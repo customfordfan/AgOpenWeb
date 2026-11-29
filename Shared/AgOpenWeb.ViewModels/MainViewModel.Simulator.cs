@@ -38,6 +38,7 @@ public partial class MainViewModel
     // Time-lapse (the sim bar's 10x, fork only): the motion clock runs ten times faster and
     // the simulated tractor keeps the speed shown (SimulatorTimeLapse).
     private SimulatorTimeLapse? _timeLapse;
+    private double? _sectionTickHzReal;
     private bool _timeLapseOn;
 
     #endregion
@@ -92,8 +93,13 @@ public partial class MainViewModel
         double scale = on ? SimulatorTimeLapse.Scale : 1.0;
         MotionClock.SetScale(scale);
         _gpsPipelineService.SetSimulatorTimeLapse(on);
-        if (_controlLoop is not null && _sectionControlService is Services.Section.SectionControlService scs)
-            scs.TickHz = _controlLoop.FrequencyHz / scale;
+        // The section timers count control ticks: in motion time, the loop's real rate (the one the
+        // backend gave them, WebBackend.WireCrossServices) over the scale.
+        if (_sectionControlService is Services.Section.SectionControlService scs)
+        {
+            _sectionTickHzReal ??= scs.TickHz;
+            scs.TickHz = _sectionTickHzReal.Value / scale;
+        }
         _timeLapse ??= new SimulatorTimeLapse(_simulatorService);
         _timeLapse.Start(MotionClock.GetTimestamp());
         _timeLapseOn = on;
