@@ -329,7 +329,7 @@ public partial class YouTurnCreationService
             var input = alongPass && (wall == null || wallOffTheArea) ? null : BuildCreationInput(
                 currentPosition, selectedTrack, headingRadians, abHeading, turnLeft,
                 boundary, headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth,
-                out obstacles, extraSetback, plan, wall);
+                out obstacles, extraSetback, plan, wall, obstacleAtEnd);
 
             if (input == null)
             {
@@ -368,9 +368,9 @@ public partial class YouTurnCreationService
             // A pass that runs into an obstacle turns before it. When no turn fits there, the
             // fallback (laid out from the outer boundary) would drive the tractor into the
             // obstacle, so there is no turn and the operator is told.
-            // Seated back along the pass, the obstacle is the one the first try met: the wall stands
-            // before it.
-            var obstacle = alongPass
+            // Seated back, the obstacle is the one the first try met: along the pass the wall stands
+            // before it, and with the turn lines moved in it is the one whose line moved (fork only).
+            var obstacle = alongPass || extraSetback > 0
                 ? (obstacleAtEnd >= 0 ? obstacles.Find(o => o.InnerIndex == obstacleAtEnd) : null)
                 : ObstacleAhead(input, obstacles);
             if (extraSetback <= 0) obstacleAtEnd = obstacle?.InnerIndex ?? -1;
@@ -906,7 +906,8 @@ public partial class YouTurnCreationService
         out List<TurnObstacle> obstacles,
         double extraInwardSetback = 0.0,
         FrontToolPlan plan = default,
-        PassSeatWall.Wall? wall = null)
+        PassSeatWall.Wall? wall = null,
+        int turnedAt = -1)
     {
         obstacles = EmptyObstacles;
         if (boundary?.OuterBoundary == null || !boundary.OuterBoundary.IsValid)
@@ -993,9 +994,25 @@ public partial class YouTurnCreationService
         if (bend != null && bend.GoneRound.Count > 0) offsetCurve = bend.Points;
         IReadOnlyList<int> promoted = bend?.Blocked ?? Array.Empty<int>();
 
-        // The obstacles a U-turn is made at, turn lines 1..n after the outer one. The extra
-        // setback the clearance loop asks for moves them out from the obstacle the same way.
-        obstacles = TurnObstacles(boundary, distanceFromBoundary, promoted, HardReach(config));
+        // The obstacles a U-turn is made at, turn lines 1..n after the outer one. The extra setback
+        // the clearance loop asks for moves them out from the obstacle the same way, but for one whose
+        // line moved out takes in the tractor: an obstacle beside the pass. Its line moved out over
+        // the pass, it was met first and named as the obstacle the turn is made at, the obstacle the
+        // pass runs into was held to its whole turn area (a turn laid along its line is let off by the
+        // arc's tolerance), and the turn was seated back 4 m more on every try, each moving that line
+        // out again: made 40 m back for a bend that asked 12 m, or refused as starting behind the
+        // tractor (Quinta Torta, the obstacle test field, the farm job harness, 29 Nov 2026). The
+        // obstacle the turn is made at (`turnedAt`, the first try's) always moves. Fork only.
+        double grownBy = distanceFromBoundary - config.Guidance.UTurnDistanceFromBoundary;
+        obstacles = TurnObstacles(boundary, config.Guidance.UTurnDistanceFromBoundary, promoted, HardReach(config), grownBy);
+        if (grownBy > 0)
+        {
+            var besideThePass = obstacles
+                .Where(o => o.InnerIndex != turnedAt && o.Area.Contains(currentPosition.Easting, currentPosition.Northing))
+                .Select(o => o.InnerIndex).ToList();
+            if (besideThePass.Count > 0)
+                obstacles = TurnObstacles(boundary, config.Guidance.UTurnDistanceFromBoundary, promoted, HardReach(config), grownBy, besideThePass);
+        }
         foreach (var o in obstacles)
             boundaryTurnLines.Add(new BoundaryTurnLine { Points = o.TurnLine, BoundaryIndex = o.InnerIndex + 1 });
 
