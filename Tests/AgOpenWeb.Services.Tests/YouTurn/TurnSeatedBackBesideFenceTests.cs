@@ -103,12 +103,12 @@ public class TurnSeatedBackBesideFenceTests
 
     // Pass 0 of a line at x = 0 with an 8 m implement is x = 4, driven north from y; the turn goes
     // left, two rows skipped, onto x = -20.
-    private static YouTurnCreationService.TurnPathResult TurnLeft(YouTurnCreationService creation, Boundary field, double y)
+    private static YouTurnCreationService.TurnPathResult TurnLeft(YouTurnCreationService creation, Boundary field, double y, double x = 0)
     {
         var track = AgOpenWeb.Models.Track.Track.FromABLine("AB", new Vec3(0, -200, 0), new Vec3(0, 200, 0));
         var guidance = new GuidanceWorkingState { IsHeadingSameWay = true, HowManyPathsAway = 0 };
         var turn = new YouTurnWorkingState { IsTurnLeft = true, DistanceToHeadland = 98 - y };
-        return creation.CreateTurnPath(new Position { Easting = 0, Northing = y, Heading = 0 }, track,
+        return creation.CreateTurnPath(new Position { Easting = x, Northing = y, Heading = 0 }, track,
             headingRadians: 0, abHeading: 0, field, TurnLine(field), guidance, turn,
             uTurnSkipRows: 2, headlandCalculatedWidth: 12, headlandDistance: 98 - y);
     }
@@ -307,6 +307,76 @@ public class TurnSeatedBackBesideFenceTests
         var south = PassSeatWall.At(pass, endIndex: 2, step: -1, tractorIndex: 3, setback: 5.0, tractor: new Vec3(4, -42, Math.PI), minAhead: 2.0);
         Assert.That(south, Is.Not.Null);
         Assert.That(south!.Value.Northing, Is.EqualTo(-55).Within(1e-9));
+    }
+
+    // A field with no fence beside the pass, and a long hard obstacle a U-turn is made at (a wall, a
+    // ditch) beside the pass driven, from y = `south` to `north`: its turn line (the 2 m from boundary
+    // and half the implement more) is `clear` m east of the pass.
+    private static Boundary FieldWithWallBesideThePass(double clear, double north = 0, double south = -140)
+    {
+        var fence = new List<Vec2> { new(-100, -150), new(100, -150), new(100, 100), new(-100, 100) };
+        var b = new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon
+            {
+                Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(),
+                IsHard = true,
+            },
+        };
+        double west = 4 + clear + 2.0 + 4.0;
+        var wall = ObstacleTestField.Box(west + 1, (south + north) / 2, length: north - south, width: 2, angleDeg: 0);
+        wall.AtObstacle = ObstacleAction.Turn;
+        wall.IsHard = true;
+        b.InnerBoundaries.Add(wall);
+        return b;
+    }
+
+    // The boom's clearance from the north fence seats the turn back by moving every turn line in, and
+    // the turn line of the obstacle beside the pass moves out as far, over the pass: met first on
+    // that try, it was named as the obstacle the turn is made at. The turn is made at the field's end.
+    [Test]
+    public void A_turn_seated_back_at_the_fence_is_not_told_as_one_at_an_obstacle_beside_the_pass()
+    {
+        var r = TurnLeft(NewCreation(), FieldWithWallBesideThePass(clear: 0.5), y: -120, x: 4);
+
+        Assert.That(r.Path, Is.Not.Null,
+            $"no turn (blocked {r.ClearanceBlocked}, at an obstacle {r.AtObstacle}, failure {r.Failure}, fallback {r.UsedFallback})");
+        Assert.That(r.ArcStart!.Value.Northing, Is.GreaterThan(50), "the turn is made at the end of the pass");
+        Assert.That(r.AtObstacle, Is.False, "the turn is at the field's end, not at the obstacle beside the pass");
+        Assert.That(r.AtObstacleIndex, Is.EqualTo(-1));
+    }
+
+    // The pass runs into a hard obstacle across it (Inner 2), and the turn before it lands on the next
+    // pass where that pass bends round a tree (Go around, Inner 3): it is seated 12 m further back. With
+    // every turn line moved in, the line of the obstacle beside the pass driven (Inner 1, ending 100 m
+    // before the turn) moved out over the pass and the tractor and was met first, and Inner 2 was held
+    // to its whole turn area: the turn, laid along Inner 2's line, was seated back 4 m more on every
+    // try, each moving that line out again, and was made 40 m back. The same with the obstacle beside
+    // the pass starting 20 m ahead of the tractor: its line, moved out, crosses the pass ahead of the
+    // tractor (the first tries) before it takes the tractor in.
+    [TestCase(-140.0)]
+    [TestCase(-100.0)]
+    public void A_turn_seated_back_before_an_obstacle_is_told_as_the_one_the_pass_runs_into(double wallSouth)
+    {
+        var field = FieldWithWallBesideThePass(clear: 0.5, north: -60, south: wallSouth);
+        var across = ObstacleTestField.Box(0, 40, length: 4, width: 24, angleDeg: 0);
+        across.AtObstacle = ObstacleAction.Turn;
+        across.IsHard = true;
+        field.InnerBoundaries.Add(across);
+        var tree = ObstacleTestField.Circle(NextPass + 3, 8, 1.5);
+        tree.AtObstacle = ObstacleAction.GoRound;
+        tree.IsHard = false;
+        field.InnerBoundaries.Add(tree);
+
+        var r = TurnLeft(NewCreation(), field, y: -120, x: 4);
+
+        Assert.That(r.Path, Is.Not.Null,
+            $"no turn (blocked {r.ClearanceBlocked}, at an obstacle {r.AtObstacle}, failure {r.Failure}, fallback {r.UsedFallback})");
+        Assert.That(r.ObstacleSetback, Is.GreaterThan(0), "seated back off the bend round the tree");
+        Assert.That(r.ObstacleSetback, Is.LessThanOrEqualTo(16), "seated back as far as the bend asks, not 40 m");
+        Assert.That(r.Path!.Max(p => p.Northing), Is.LessThan(34), "the turn is made before the obstacle across the pass");
+        Assert.That(r.AtObstacle, Is.True);
+        Assert.That(r.AtObstacleIndex, Is.EqualTo(1), "the turn is made at the obstacle across the pass");
     }
 
     [Test]
