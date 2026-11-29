@@ -379,6 +379,58 @@ public class TurnSeatedBackBesideFenceTests
         Assert.That(r.AtObstacleIndex, Is.EqualTo(1), "the turn is made at the obstacle across the pass");
     }
 
+    // The pass runs into a hard obstacle across it (Inner 1) and the turn before it lands on the next
+    // pass where that pass bends round a tree (Go around, Inner 2): it is seated back, 12 m without
+    // Inner 3. Inner 3 is a hard U-turn obstacle 13 m beyond the next pass, its turn line 5 m from it.
+    // With the turn lines moved in, Inner 3's moved out over the next pass for 20 to 40 m, and the
+    // turn, walked back along the pass until it fitted, was made 63 m back from the end with a setback
+    // of 16 m (from 15 m beyond Inner 3: 47 m). The setback is seated along the pass instead, the
+    // lines where they are (a tester's field, the farm job harness, 29 Nov 2026: a turn made 90 m
+    // before the end landed at the far end of the next pass and the job stopped).
+    [TestCase(-5.0)]
+    [TestCase(5.0)]
+    public void A_turn_is_not_walked_back_past_an_obstacle_beside_the_next_pass(double besideNorthing)
+    {
+        var fence = new List<Vec2> { new(-100, -150), new(100, -150), new(100, 100), new(-100, 100) };
+        var field = new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon
+            {
+                Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(),
+                IsHard = true,
+            },
+        };
+        var across = ObstacleTestField.Box(0, 40, length: 4, width: 24, angleDeg: 0);
+        across.AtObstacle = ObstacleAction.Turn;
+        across.IsHard = true;
+        field.InnerBoundaries.Add(across);
+        var tree = ObstacleTestField.Circle(NextPass + 3, 8, 1.5);
+        tree.AtObstacle = ObstacleAction.GoRound;
+        tree.IsHard = false;
+        field.InnerBoundaries.Add(tree);
+        const double BesideE = NextPass - 13, BesideRadius = 2;
+        var beside = ObstacleTestField.Circle(BesideE, besideNorthing, BesideRadius);
+        beside.AtObstacle = ObstacleAction.Turn;
+        beside.IsHard = true;
+        field.InnerBoundaries.Add(beside);
+
+        var r = TurnLeft(NewCreation(), field, y: -120, x: 4);
+
+        Assert.That(r.Path, Is.Not.Null,
+            $"no turn (blocked {r.ClearanceBlocked}, at an obstacle {r.AtObstacle}, failure {r.Failure}, fallback {r.UsedFallback})");
+        Assert.That(r.AtObstacleIndex, Is.EqualTo(0), "the turn is made before the obstacle across the pass");
+        Assert.That(r.ObstacleSetback, Is.LessThanOrEqualTo(16));
+        // The pass ends at y = 33 (Inner 1's turn line): the turn leaves it at most the setback and
+        // two radii and a step before that, not 47 to 63 m.
+        Assert.That(r.ArcStart!.Value.Northing, Is.GreaterThan(33 - 16 - 2 * 8.0 - 4), "the turn is walked back along the pass");
+        Assert.That(r.Path!.Max(p => p.Northing), Is.LessThan(34), "the turn is made before the obstacle across the pass");
+        // Inner 3's turn area, the lines where they are: its 2 m, the 2 m from boundary and half the implement.
+        double nearest = r.Path!.Min(p => Math.Sqrt((p.Easting - BesideE) * (p.Easting - BesideE)
+            + (p.Northing - besideNorthing) * (p.Northing - besideNorthing)));
+        Assert.That(nearest, Is.GreaterThan(BesideRadius + 2.0 + 4.0 - 0.1), "the turn runs into Inner 3's turn area");
+        Assert.That(r.Path![^1].Easting, Is.EqualTo(NextPass).Within(0.4), "the turn ends beside the next pass");
+    }
+
     [Test]
     public void The_turn_area_is_cut_off_at_the_wall_and_keeps_its_sides()
     {
