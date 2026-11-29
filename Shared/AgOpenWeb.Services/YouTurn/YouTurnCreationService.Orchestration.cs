@@ -1080,8 +1080,12 @@ public partial class YouTurnCreationService
         Func<Vec3, bool> isPointDrivenThrough = p => !obstacleAreas.Exists(o => o.Area.Contains(p.Easting, p.Northing))
             && boundary.OuterBoundary.IsPointInside(p.Easting, p.Northing);
         // Beside a hard fence the stretch is driven through only where the rig fits (the implement's
-        // ends and the wheels inside the fence), as the state machine finds the same end.
-        var rigFits = PassEnds.RigFits(boundary.OuterBoundary, PassEnds.RigHalfWidth(config));
+        // ends and the wheels inside the fence), as the state machine finds the same end. This pass
+        // is the tractor's line, walked the way it is driven; the next pass is walked from abreast
+        // of the tractor towards this end, against the way it will be driven, so its sides change
+        // places.
+        var rig = PassEnds.RigSides(config, onToolLine: false);
+        var rigFits = PassEnds.RigFits(boundary.OuterBoundary, rig);
         var passEnd = PassEnds.Find(currentCurvePoints, currentLocationIndex, guidance.IsHeadingSameWay,
             p => isPointInsideTurnArea(p) == 0, turnBoundaryVec3,
             isPointDrivenThrough,
@@ -1104,7 +1108,7 @@ public partial class YouTurnCreationService
             MaxGapCrossing = config.Guidance.UTurnCrossGap,
             IsPointInHeadlandStrip = isPointInHeadlandStrip,
             IsPointDrivenThrough = isPointDrivenThrough,
-            RigFitsBetween = rigFits,
+            RigFitsBetween = PassEnds.RigFits(boundary.OuterBoundary, rig.Mirrored),
 
             // The single generator walks these points (the current offset pass).
             GuidancePoints = currentCurvePoints,

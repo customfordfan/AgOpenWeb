@@ -78,9 +78,10 @@ public class GapPastFenceTipTests
         };
     }
 
-    /// <summary>The rig's test beside the field's fence: null beside a soft one.</summary>
+    /// <summary>The rig's test beside the field's fence, on the implement's line as the gap is
+    /// walked: null beside a soft one.</summary>
     private static Func<Vec3, Vec3, bool>? RigFits(Boundary field) =>
-        PassEnds.RigFits(field.OuterBoundary, PassEnds.RigHalfWidth(ConfigurationStore.Instance));
+        PassEnds.RigFits(field.OuterBoundary, PassEnds.RigSides(ConfigurationStore.Instance, onToolLine: true));
 
     private static Position At(double e, double n) => new() { Easting = e, Northing = n };
 
@@ -99,7 +100,7 @@ public class GapPastFenceTipTests
     public void The_scenario_the_implement_does_not_fit_past_the_tip()
     {
         // Half the 4 m implement less the 0.5 m the fence guard allows: 1.5 m either side of the pass.
-        Assert.That(PassEnds.RigHalfWidth(ConfigurationStore.Instance), Is.EqualTo(1.5).Within(1e-9));
+        Assert.That(PassEnds.RigSides(ConfigurationStore.Instance, onToolLine: true), Is.EqualTo(new RigReach(1.5, 1.5)));
         var fits = RigFits(Field(hard: true, tipClear: 0.7))!;
         Assert.That(fits(new Vec3(Pass6, -1, 0), new Vec3(Pass6, 0, 0)), Is.False, "the tip is inside the rig's band");
         Assert.That(fits(new Vec3(Pass6, -12, 0), new Vec3(Pass6, -11, 0)), Is.True, "before the bay the rig fits");
