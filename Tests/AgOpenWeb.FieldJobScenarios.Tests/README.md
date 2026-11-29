@@ -107,7 +107,7 @@ of any fixture here (field, path, rig, turn or imperial jobs) fails at once on a
 |---|---|
 | `AGOPENWEB_SCENARIO_ONLY=J1,J3` | only these jobs |
 | `AGOPENWEB_SCENARIO_OPERATOR=careful` or `careless` | one operator |
-| `AGOPENWEB_SCENARIO_PACE=8` | real milliseconds per simulated fix (0.1 s): 8 is about 12x |
+| `AGOPENWEB_SCENARIO_PACE=8` | real milliseconds per simulated fix (0.1 s): 8 is about 12x. On Windows the harness asks for a 1 ms system timer (`WindowsTimer`, fork only): without it every wait is rounded up to 15.6 ms, and at pace 1 the jobs ran ten times slower than asked. Asked only on Windows 10 2004 and later (for this process alone), given back at the end; a job's steps say when it was refused |
 | `AGOPENWEB_SCENARIO_TRACE=path.log` | every step and pass to this file while the run goes |
 | `AGOPENWEB_SCENARIO_VERBOSE=0` | quiet console |
 | `AGOPENWEB_SCENARIO_EVIDENCE=all` or `0` | evidence for every job, or for none (unset: for each job with a finding) |

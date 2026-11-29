@@ -446,6 +446,9 @@ public sealed class JobRun : IAsyncDisposable
         Field = Spec.FieldFolder != null ? ScenarioField.FromFieldFolder(Spec.FieldFolder, Spec.Field) : ScenarioFields.Get(Spec.Field);
 
         S.Step(F($"Vehicle & Tool: {Spec.V.Name}, {T.Name}, {Spec.Sys.Label}"));
+        // On Windows the pace's waits need a 1 ms timer (WindowsTimer; fork only): say it when Windows refused it.
+        if (WindowsTimer.Refused is { } refused)
+            S.Step(F($"harness: no 1 ms timer on this PC ({refused}): every wait of the pace takes about 16 ms, so the job runs slower than AGOPENWEB_SCENARIO_PACE={PaceMs} asks"));
         var settings = Spec.V.Settings(Spec.Sys).Concat(T.Settings()).ToList();
         if (!Spec.DefaultRelays)
             for (int s = 0; s < Math.Min(16, T.Sections); s++) settings.Add(F($"machine.pin:{s},{s + 1}"));
@@ -1351,6 +1354,7 @@ public sealed class JobRun : IAsyncDisposable
             // evenly apart. Ten sent together, then a pause of ten, read a bend to AgOpenWeb's pose
             // estimator (heading change over the time between arrivals) as many times faster than it
             // is, and the implement was turned off the tractor's heading between fixes (#971).
+            // On Windows the wait needs a 1 ms timer (WindowsTimer, asked for when the first job starts).
             await Task.Delay(PaceMs);
         }
         CyclesAtEnd = Rig.CycleCount; FixesAtEnd = Fix;
