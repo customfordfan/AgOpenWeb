@@ -221,6 +221,48 @@ public partial class YouTurnCreationService
         double headlandDistance,
         TrailedOpenPlan open = default)
     {
+        _slidTry = null;
+        var result = CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open, resume: null);
+        if (_slidTry is not { } slid || (result.Path != null && !result.UsedFallback)) return result;
+        // Seated along the pass for a turn walked far back (below) and no turn there: the turn
+        // with the turn lines moved in, as before, from the try that was walked back (the tries
+        // before it are not made again). Never no turn where there was one.
+        _logger.LogDebug("[YouTurn] No turn seated along the pass; the turn with the turn lines moved in {S:F1} m", slid.ExtraSetback);
+        return CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open, resume: slid);
+    }
+
+    /// <summary>
+    /// A try with the turn lines moved in that was walked far back along the pass, where the turn
+    /// was seated along the pass instead (CreateTurnPathFor): the loop's state at that
+    /// try, to go on from it with the lines moved in when no turn is seated along the pass. Fork only.
+    /// </summary>
+    private readonly record struct SlidTry(
+        double ExtraSetback, bool ObstacleSetback, int SetbackObstacle, int TurnLineEnd, bool OmegaOnly,
+        List<Vec3> FirstPass, int FirstLocation, int ObstacleAtEnd, double WallIntrusion, double FirstArcBack,
+        Func<Vec3, int>? TurnAreaAsItIs);
+
+    // Set when a try with the turn lines moved in was walked far back and the turn was seated along
+    // the pass instead. Fork only.
+    private SlidTry? _slidTry;
+
+    private TurnPathResult CreateTurnPathFor(
+        FrontToolPlan plan,
+        Position currentPosition,
+        Models.Track.Track selectedTrack,
+        double headingRadians,
+        double abHeading,
+        Boundary? boundary,
+        IReadOnlyList<Vec3>? headlandLine,
+        GuidanceWorkingState guidance,
+        YouTurnWorkingState turn,
+        int uTurnSkipRows,
+        double headlandCalculatedWidth,
+        double headlandDistance,
+        TrailedOpenPlan open,
+        SlidTry? resume)
+    {
         if (headlandLine == null)
             return new TurnPathResult(null, false);
 
@@ -295,7 +337,26 @@ public partial class YouTurnCreationService
         int obstacleAtEnd = -1;
         // How far the implement was over a hard fence's margin on the last try along the pass.
         double wallIntrusion = double.PositiveInfinity;
+        // How far back along the pass from the end it found the first try's turn leaves the pass (m).
+        double firstArcBack = double.NaN;
         var tractor = new Vec3(currentPosition.Easting, currentPosition.Northing, headingRadians);
+        // A turn walked far back with the turn lines moved in is seated along the pass instead (below),
+        // except when going on from such a try after no turn was seated along the pass (the caller).
+        bool seatAlongWhenSlid = resume == null;
+        if (resume is { } slid)
+        {
+            extraSetback = slid.ExtraSetback;
+            obstacleSetback = slid.ObstacleSetback;
+            setbackObstacle = slid.SetbackObstacle;
+            turnLineEnd = slid.TurnLineEnd;
+            omegaOnly = slid.OmegaOnly;
+            firstPass = slid.FirstPass;
+            firstLocation = slid.FirstLocation;
+            obstacleAtEnd = slid.ObstacleAtEnd;
+            wallIntrusion = slid.WallIntrusion;
+            firstArcBack = slid.FirstArcBack;
+            turnAreaAsItIs = slid.TurnAreaAsItIs;
+        }
 
         var obstacles = EmptyObstacles;
         // No turn where it was seated back to: told by what seated it back, an obstacle (a bend round
@@ -363,6 +424,27 @@ public partial class YouTurnCreationService
                 turnLineEnd = output.TurnLineEndIndex;
                 firstPass = input.GuidancePoints;
                 firstLocation = input.CurrentLocationIndex;
+                firstArcBack = ArcBackFromEnd(input.GuidancePoints, output, turnLineEnd.Value) ?? double.NaN;
+            }
+            // With the turn lines moved in, every obstacle's line moves out as far: one beside the
+            // next pass takes in a long stretch of it, and the turn, walked back along the pass until
+            // it fits, was made far back from the end, where it then met another obstacle moved out,
+            // and so on. A turn seated far further back than the setback asks is not the turn at this
+            // end: the same setback along the pass instead (PassSeatWall), the lines where they are.
+            // Only for a turn an obstacle seated back: seated back for the implement's clearance
+            // alone, the fence beside the pass is as near along it, and the tries there were turns
+            // built for nothing. Fork only.
+            else if (seatAlongWhenSlid && obstacleSetback && !alongPass && output.Success && turnLineEnd != null && firstPass != null
+                && ArcBackFromEnd(input.GuidancePoints, output, turnLineEnd.Value) is double arcBack && !double.IsNaN(firstArcBack)
+                && arcBack - firstArcBack > extraSetback + SlidAllowance(input.TurnRadius)
+                && PassSeatWall.At(firstPass, turnLineEnd.Value, passStep, firstLocation, extraSetback, tractor, MinArcStartAhead) != null)
+            {
+                _logger.LogDebug("[YouTurn] With the turn lines moved in {S:F1} m the turn would be made {B:F0} m back from the end of the pass; seating it back along the pass instead",
+                    extraSetback, arcBack);
+                _slidTry = new SlidTry(extraSetback, obstacleSetback, setbackObstacle, turnLineEnd.Value, omegaOnly,
+                    firstPass, firstLocation, obstacleAtEnd, wallIntrusion, firstArcBack, turnAreaAsItIs);
+                alongPass = true;
+                continue;
             }
 
             // A pass that runs into an obstacle turns before it. When no turn fits there, the
@@ -890,6 +972,28 @@ public partial class YouTurnCreationService
     private const double ManualTurnFenceSlack = 0.01;
 
     // ── Input builder ───────────────────────────────────────────────────
+
+    /// <summary>
+    /// How far back along <paramref name="pass"/> from <paramref name="end"/> (the end of the pass the
+    /// first try found) a turn built leaves the pass (its <see cref="YouTurnCreationOutput.ArcStart"/>),
+    /// in metres. Null when the turn has no such point. Fork only.
+    /// </summary>
+    private static double? ArcBackFromEnd(IReadOnlyList<Vec3> pass, YouTurnCreationOutput output, int end)
+    {
+        if (output.ArcStart is not { } arc || end < 0 || end >= pass.Count) return null;
+        int a = PassEnds.NearestIndex(pass, arc.Easting, arc.Northing);
+        double along = 0;
+        for (int i = Math.Min(a, end); i < Math.Max(a, end); i++)
+            along += Distance(pass[i], pass[i + 1]);
+        return along;
+    }
+
+    /// <summary>
+    /// How much further back than the first try, past the setback, a try with the turn lines moved
+    /// in may leave the pass: the arc and its lead-in (two radii) and a step of the obstacle setback.
+    /// More is a turn walked back along the pass until it fits, not the turn at this end. Fork only.
+    /// </summary>
+    private static double SlidAllowance(double turnRadius) => 2.0 * Math.Max(0.0, turnRadius) + 4.0;
 
     private YouTurnCreationInput? BuildCreationInput(
         Position currentPosition,
