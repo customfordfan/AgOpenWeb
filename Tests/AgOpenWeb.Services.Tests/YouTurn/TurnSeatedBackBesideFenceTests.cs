@@ -310,9 +310,9 @@ public class TurnSeatedBackBesideFenceTests
     }
 
     // A field with no fence beside the pass, and a long hard obstacle a U-turn is made at (a wall, a
-    // ditch) beside the pass driven, from y = -140 to `north`: its turn line (the 2 m from boundary and
-    // half the implement more) is `clear` m east of the pass.
-    private static Boundary FieldWithWallBesideThePass(double clear, double north = 0)
+    // ditch) beside the pass driven, from y = `south` to `north`: its turn line (the 2 m from boundary
+    // and half the implement more) is `clear` m east of the pass.
+    private static Boundary FieldWithWallBesideThePass(double clear, double north = 0, double south = -140)
     {
         var fence = new List<Vec2> { new(-100, -150), new(100, -150), new(100, 100), new(-100, 100) };
         var b = new Boundary
@@ -324,7 +324,7 @@ public class TurnSeatedBackBesideFenceTests
             },
         };
         double west = 4 + clear + 2.0 + 4.0;
-        var wall = ObstacleTestField.Box(west + 1, (-140 + north) / 2, length: north + 140, width: 2, angleDeg: 0);
+        var wall = ObstacleTestField.Box(west + 1, (south + north) / 2, length: north - south, width: 2, angleDeg: 0);
         wall.AtObstacle = ObstacleAction.Turn;
         wall.IsHard = true;
         b.InnerBoundaries.Add(wall);
@@ -351,11 +351,14 @@ public class TurnSeatedBackBesideFenceTests
     // every turn line moved in, the line of the obstacle beside the pass driven (Inner 1, ending 100 m
     // before the turn) moved out over the pass and the tractor and was met first, and Inner 2 was held
     // to its whole turn area: the turn, laid along Inner 2's line, was seated back 4 m more on every
-    // try, each moving that line out again, and was made 40 m back.
-    [Test]
-    public void A_turn_seated_back_before_an_obstacle_is_told_as_the_one_the_pass_runs_into()
+    // try, each moving that line out again, and was made 40 m back. The same with the obstacle beside
+    // the pass starting 20 m ahead of the tractor: its line, moved out, crosses the pass ahead of the
+    // tractor (the first tries) before it takes the tractor in.
+    [TestCase(-140.0)]
+    [TestCase(-100.0)]
+    public void A_turn_seated_back_before_an_obstacle_is_told_as_the_one_the_pass_runs_into(double wallSouth)
     {
-        var field = FieldWithWallBesideThePass(clear: 0.5, north: -60);
+        var field = FieldWithWallBesideThePass(clear: 0.5, north: -60, south: wallSouth);
         var across = ObstacleTestField.Box(0, 40, length: 4, width: 24, angleDeg: 0);
         across.AtObstacle = ObstacleAction.Turn;
         across.IsHard = true;

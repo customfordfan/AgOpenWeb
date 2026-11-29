@@ -42,8 +42,8 @@ public partial class YouTurnCreationService
 
     // Built once per boundary, choice, distances and promoted set: a turn is planned again every
     // cycle while it fails, and a field may have dozens of obstacles.
-    private (Boundary? Boundary, double Distance, double HardExtra, long Key, long Promoted, long Grown, double GrownBy, List<TurnObstacle> List) _turnObstacles =
-        (null, 0, 0, 0, 0, 0, 0, new List<TurnObstacle>());
+    private (Boundary? Boundary, double Distance, double HardExtra, long Key, long Promoted, int[] Grown, double GrownBy, List<TurnObstacle> List) _turnObstacles =
+        (null, 0, 0, 0, 0, Array.Empty<int>(), 0, new List<TurnObstacle>());
 
     /// <summary>
     /// How much further a hard obstacle's turn line stands off the obstacle than a soft one's: the
@@ -82,11 +82,12 @@ public partial class YouTurnCreationService
         long key = ObstacleStamp(boundary);
         long promotedKey = 0;
         if (promoted != null) foreach (int p in promoted) promotedKey = promotedKey * 31 + p + 1;
-        long grownKey = 0;
-        if (notGrown != null) foreach (int g in notGrown.Order()) grownKey = grownKey * 31 + g + 1;
+        // The obstacles left as they are, compared one by one: two such sets on the same boundary and
+        // setback are two tractor positions, and the cache must not take one for the other.
+        int[] grown = notGrown?.Order().ToArray() ?? Array.Empty<int>();
         var cached = _turnObstacles;
         if (ReferenceEquals(cached.Boundary, boundary) && cached.Distance == distance && cached.HardExtra == hardExtra && cached.Key == key
-            && cached.Promoted == promotedKey && cached.Grown == grownKey && cached.GrownBy == grownBy)
+            && cached.Promoted == promotedKey && cached.Grown.AsSpan().SequenceEqual(grown) && cached.GrownBy == grownBy)
             return cached.List;
 
         var list = new List<TurnObstacle>();
@@ -125,7 +126,7 @@ public partial class YouTurnCreationService
             list.Add(new TurnObstacle(i, withHeadings, area, fence, inner.IsHard, tight));
         }
 
-        _turnObstacles = (boundary, distance, hardExtra, key, promotedKey, grownKey, grownBy, list);
+        _turnObstacles = (boundary, distance, hardExtra, key, promotedKey, grown, grownBy, list);
         return list;
     }
 
