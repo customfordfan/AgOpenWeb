@@ -1621,9 +1621,17 @@ public sealed class GpsPipelineService : IGpsPipelineService
             if (_youTurn.TurnPath is { Count: > 0 } plannedTurn)
                 lookAhead = Math.Min(lookAhead, Math.Max(0, HardFenceGuard.AheadOf(plannedTurn[0],
                     driftedEasting, driftedNorthing, headingRad)));
-            double reach = toolWidth / 2 + Math.Abs(config.Tool.Offset);
+            // The implement's ends: half its width either side of its own centre, the offset (+ = right)
+            // across its heading from the tool's point, as the sections are laid. Half the width plus
+            // the offset either side put an end of an implement offset to one side as far out on the
+            // other, where only the tractor's wheels are: with a pass driven past a tip of the fence on
+            // that side (the rig fits there, PassEnds.RigSides), AutoSteer went off at the tip.
+            double offset = double.IsFinite(config.Tool.Offset) ? config.Tool.Offset : 0;
+            var toolCentre = new Vec3(toolPos.Easting + Math.Cos(toolHeading) * offset,
+                toolPos.Northing - Math.Sin(toolHeading) * offset, toolPos.Heading);
+            double reach = toolWidth / 2;
             double curvature = HardFenceGuard.Curvature(lastSteer, config.Vehicle.Wheelbase, config.Vehicle.MaxSteerAngle);
-            double outBy = HardFenceGuard.HeadingOut(hardOuter, toolPos, toolHeading, reach, lookAhead,
+            double outBy = HardFenceGuard.HeadingOut(hardOuter, toolCentre, toolHeading, reach, lookAhead,
                 new Vec3(driftedEasting, driftedNorthing, headingRad), curvature);
             if (outBy > 0)
             {
