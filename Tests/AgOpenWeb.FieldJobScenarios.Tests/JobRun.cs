@@ -196,6 +196,8 @@ public sealed class JobRun : IAsyncDisposable
     /// <summary>Real ms per simulated fix (0.1 s): 8 = about 12x real time.</summary>
     public static int PaceMs = int.TryParse(Environment.GetEnvironmentVariable("AGOPENWEB_SCENARIO_PACE"), out var p) ? p : 8;
     public static readonly bool Verbose = Environment.GetEnvironmentVariable("AGOPENWEB_SCENARIO_VERBOSE") != "0";
+    /// <summary>On Windows a 1 ms timer, or the pace's 1 ms wait takes 16 (<see cref="WindowsTimer"/>; fork only).</summary>
+    private static readonly bool FineTimer = WindowsTimer.OneMillisecond();
 
     public JobSpec Spec { get; }
     public Scenario S { get; }
@@ -412,7 +414,7 @@ public sealed class JobRun : IAsyncDisposable
     public int PassesDriven => _passEdges.Count == 0 ? 1 : _passEdges.Keys.Max() - _passEdges.Keys.Min() + 1;
     private readonly (double E, double N)?[] _prevEdge = new (double E, double N)?[65];
 
-    public JobRun(JobSpec spec, Scenario s) { Spec = spec; S = s; }
+    public JobRun(JobSpec spec, Scenario s) { _ = FineTimer; Spec = spec; S = s; }
 
     public static string F(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
 
@@ -1351,6 +1353,7 @@ public sealed class JobRun : IAsyncDisposable
             // evenly apart. Ten sent together, then a pause of ten, read a bend to AgOpenWeb's pose
             // estimator (heading change over the time between arrivals) as many times faster than it
             // is, and the implement was turned off the tractor's heading between fixes (#971).
+            // On Windows the wait needs a 1 ms timer (WindowsTimer, asked for when the harness starts).
             await Task.Delay(PaceMs);
         }
         CyclesAtEnd = Rig.CycleCount; FixesAtEnd = Fix;
