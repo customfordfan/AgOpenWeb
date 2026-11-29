@@ -54,7 +54,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private readonly Func<double, double, bool> _isPointCovered;
     private readonly IAutoSteerService _autoSteerService;
     private readonly YouTurnGuidanceService _youTurnGuidanceService;
-    private readonly YouTurnStateMachine _youTurnStateMachine;
     private readonly IAudioService _audioService;
     private readonly IPipelineIntents _intents;
     // Where the fix puts the vehicle: plane, heading, reversing, roll, pivot, with their own state (PoseStep).
@@ -144,9 +143,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // when snap / nudge / set-active-track all become intents).
 
     private bool _youTurnEnabled;
-    // Cycle-thread copy of the toggle from the previous cycle, to clear a turn
-    // only on the on→off edge.
-    private bool _youTurnWasEnabled;
     // One-shot direction override for the next armed automatic turn. The UI
     // toggle pre-flips this while idle; the cycle mirrors it into
     // _youTurn.NextUTurnDirectionLeftOverride and the state machine consumes
@@ -172,17 +168,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // sequence and the next turn rebuilds it for the new pattern.
     private bool _snakeResetPending;
 
-    // Synthetic headland for the no-headland-but-has-boundary workflow.
-    // Computed once per (boundary, UTurnRadius, UTurnDistanceFromBoundary)
-    // tuple by insetting the outer boundary so an auto-uturn arc's apex
-    // sits inside the outer boundary. Only consulted by ProcessCycle (worker
-    // thread) so no lock is needed on the cache itself.
-    private readonly PolygonOffsetService _syntheticHeadlandOffset = new();
-    private List<Vec3>? _syntheticHeadlandLine;
-    private Boundary? _syntheticHeadlandSourceBoundary;
-    private double _syntheticHeadlandConfigKey;
-    private double _syntheticHeadlandInsetUsed;
-
     // ── Pipeline-owned guidance state (only touched on background thread) ─
     private Models.Track.TrackGuidanceState? _trackGuidanceState;
     // Previous along-track travel direction; a change forces a global nearest
@@ -196,13 +181,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // only mutated on the cycle worker thread, via state-machine Tick /
     // TriggerManual / ClearState. ApplyGpsCycleResult mirrors back to the
     // observable State.* on the UI thread.
-    private readonly YouTurnWorkingState _youTurn = new();
-    private Models.Track.Track? _youTurnTrack; // the track _youTurn was planned on
-    private List<Vec3>? _youTurnTrackPoints; // its points then: a moved line is a new set of passes
-    private double _youTurnPassSpacing;      // width less overlap then: another spacing is a new set too
-    private double _youTurnToolReach;        // the implement's reach to the side then (YouTurnCreationService.HardReach)
-    private double _youTurnFrontReach;       // what turns were planned for then: a front implement's reach, 0 the pivot (FrontToolPlanFor)
-    private int _youTurnTrailedSwing;        // and whether their exit was swung wide for a trailed implement, and for which (TrailedSwingStamp)
+    // The U-turn: its working state, the turn line and a curve's opening, its own (UTurnStep).
+    private readonly UTurnStep _uTurnStep;
+    // The planner itself, for the fork's checks that ask it outside the U-turn step: the way
+    // onto a pass, the end-of-pass, obstacle and outside-fence stops. Fork only.
+    private readonly YouTurnStateMachine _youTurnStateMachine;
     private readonly GuidanceWorkingState _guidanceWorking = new();
 
     // ── Joining a new line at the start of the pass (fork only) ─────────
@@ -320,7 +303,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _isPointCovered = coverageMapService.IsPointCovered;
         _autoSteerService = autoSteerService;
         _youTurnGuidanceService = youTurnGuidanceService;
-        _youTurnStateMachine = youTurnStateMachine;
+        _uTurnStep = new UTurnStep(youTurnStateMachine, audioService, configStore, _isPointCovered, logger);
+        _youTurnStateMachine = youTurnStateMachine; // fork only
         _audioService = audioService;
         _contourStep = new ContourStep(configStore, sectionControlService, _isPointCovered, audioService);
         _autoSteerRules = new AutoSteerRules(configStore, audioService);
@@ -572,6 +556,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // ══════════════════════════════════════════════════════════════════════
 
     public bool IsAutoSteerEngaged { get { lock (_stateLock) return _autoSteerEngaged; } }
+    /// <summary>The U-turn's working state, for tests that set a turn up (UTurnStep).</summary>
+    internal YouTurnWorkingState YouTurnWorking => _uTurnStep.Working;
     public double SimulatorSteerAngle => Volatile.Read(ref _simulatorSteerAngle);
 
     // ══════════════════════════════════════════════════════════════════════
@@ -692,7 +678,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // track computation so this cycle's visuals reflect the new pass.
         var intents = _intents.Drain();
         if (intents.ClearYouTurn)
-            YouTurnStateMachine.ClearState(_youTurn);
+            _uTurnStep.Clear();
         // #50. A snap mid-turn is IGNORED entirely: applying it would shift the
         // displayed track (HowManyPathsAway) while the tractor is committed to the
         // executing arc's already-computed target — so it lands on the OLD pass and
@@ -700,7 +686,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // the confusing behavior). The arc can't be safely re-planned mid-swing, so
         // we drop the snap outright; the client also hints "finish the turn first".
         // The armed-but-not-executing case still re-plans cleanly below (#408).
-        if (intents.GuidanceSnap.HasValue && !_youTurn.IsExecuting)
+        if (intents.GuidanceSnap.HasValue && !_uTurnStep.IsExecuting)
         {
             // Phase D D4. IsHeadingSameWay is the cycle's view of whether the
             // tractor is aligned with the track direction. Snap "left" from
@@ -739,7 +725,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // armed arc and lands on the *old* NextTrack (the original
             // exit pass) instead of replanning for the just-snapped pass.
             // Mirrors the direction-override re-arm in YouTurnStateMachine.
-            YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
+            _uTurnStep.DiscardPlanned();
         }
         else if (intents.GuidanceSnap.HasValue)
         {
@@ -760,13 +746,13 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 : -intents.GuidanceNudgeMeters;
             _guidanceWorking.NudgeOffset += adjusted;
             _trackGuidanceState = null;
-            if (!_youTurn.IsExecuting) YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
+            if (!_uTurnStep.IsExecuting) _uTurnStep.DiscardPlanned();
         }
         if (intents.GuidanceResetNudge)
         {
             _guidanceWorking.NudgeOffset = 0;
             _trackGuidanceState = null;
-            if (!_youTurn.IsExecuting) YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
+            if (!_uTurnStep.IsExecuting) _uTurnStep.DiscardPlanned();
         }
 
         // Stage 2: Fix-quality status. The validator labels the fix; it does not
@@ -844,67 +830,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
             _nextUTurnDirectionLeftOverride = null;
         }
 
-        // Another track (or none: the field closed). The turn, the pass it lands on and the snake
-        // order were the old track's; kept, they started a turn mid-field on the new one and
-        // landed on the old pass number. AgOpenGPS resets the U-turn on a track change
-        // (FormBuildTracks: yt.ResetYouTurn).
-        double passSpacing = _configStore.ActualToolWidth - _configStore.Tool.Overlap;
-        double toolReach = YouTurnCreationService.HardReach(_configStore);
-        double frontReach = YouTurnCreationService.FrontToolPlanFor(_configStore).Reach;
-        int trailedSwing = YouTurnCreationService.TrailedSwingStamp(_configStore);
-        if (!ReferenceEquals(track, _youTurnTrack))
-        {
-            _youTurnTrack = track;
-            _youTurnTrackPoints = track?.Points;
-            _youTurnPassSpacing = passSpacing;
-            _youTurnToolReach = toolReach;
-            _youTurnFrontReach = frontReach;
-            _youTurnTrailedSwing = trailedSwing;
-            _youTurnStateMachine.ForgetTrack(_youTurn);
-        }
-        else if (track != null
-            && (!ReferenceEquals(track.Points, _youTurnTrackPoints) || Math.Abs(passSpacing - _youTurnPassSpacing) > 1e-6))
-        {
-            // (With no track there are no passes to forget: the spacing is first noted with a track.)
-            // The same track with its line moved (Reference Line Nudge, a trimmed end), or with
-            // its passes laid at another spacing (the implement's width or the overlap changed):
-            // pass N is another strip of ground now, so what was found out about each pass (worked,
-            // open at this end, an end with no turn) and the snake order go, and a turn planned but
-            // not yet driven is planned again. Kept, the snake turned past the clean passes of the
-            // moved line (Tapada da Casa). Fork only.
-            _youTurnTrackPoints = track?.Points;
-            _youTurnPassSpacing = passSpacing;
-            _youTurnToolReach = toolReach;
-            _youTurnFrontReach = frontReach;
-            _youTurnTrailedSwing = trailedSwing;
-            _youTurnStateMachine.ForgetPassStatus(_youTurn);
-        }
-        else if (track != null && (Math.Abs(toolReach - _youTurnToolReach) > 1e-6 || Math.Abs(frontReach - _youTurnFrontReach) > 1e-6
-            || trailedSwing != _youTurnTrailedSwing))
-        {
-            // The passes are where they were (the same spacing), but the implement reaches
-            // further to one side or less far: its offset changed, or its width and the overlap
-            // by the same amount. A turn planned but not yet driven was kept clear of a hard
-            // fence or a hard obstacle by the old reach, so it is planned again; the order and
-            // what was found about each pass still hold. The same when turns are planned for
-            // another point of the rig: the pivot, or a front implement's centre (its reach ahead
-            // changed, or the operator's choice), and when their exit is swung wide for a trailed
-            // implement or no longer, or for one of other lengths. Fork only.
-            _youTurnToolReach = toolReach;
-            _youTurnFrontReach = frontReach;
-            _youTurnTrailedSwing = trailedSwing;
-            if (!_youTurn.IsExecuting) YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
-        }
+        _uTurnStep.OnTrack(track);
 
         if (resetSnake)
         {
-            // Rebuilt by the state machine on the next turn (HandleSnakeCreation).
-            _youTurn.SnakeSequence = null;
-            _youTurn.SnakeIndex = -1;
-            // A planned turn aims at the pass the old skip chose: drop it so the next tick
-            // plans for the new one (AgOpenGPS cboxpRowWidth: ResetCreatedYouTurn unless
-            // triggered, #410). A turn already being driven is left alone.
-            if (!_youTurn.IsExecuting) YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
+            _uTurnStep.ResetSnake();
         }
 
         // Boundary-follow curve (NoPassOffset): only SUPPRESS the free-drive nearest-pass snap
@@ -924,7 +854,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // and fitted by MoveTurnInsideTurnLine, so this line does not shape the arc.
         if (headlandLine == null && boundary?.OuterBoundary != null && boundary.OuterBoundary.IsValid)
         {
-            var synth = GetOrComputeSyntheticHeadland(boundary);
+            var synth = _uTurnStep.GetOrComputeSyntheticHeadland(boundary);
             if (synth.Line != null && synth.Line.Count >= 3)
             {
                 headlandLine = synth.Line;
@@ -942,31 +872,15 @@ public sealed class GpsPipelineService : IGpsPipelineService
         List<Vec3>? turnLine = headlandLine;
         if (boundary?.OuterBoundary != null && boundary.OuterBoundary.IsValid)
         {
-            var tl = GetOrComputeSyntheticHeadland(boundary);
+            var tl = _uTurnStep.GetOrComputeSyntheticHeadland(boundary);
             if (tl.Line != null && tl.Line.Count >= 3) turnLine = tl.Line;
         }
         var workHeadland = headlandOn && _headlandLine != null && _headlandLine.Count >= 3 ? _headlandLine : null;
 
-        // YouTurn working state is cycle-owned — no cross-thread writers.
-        // TriggerManual (manual U-turn) and ClearState (field close / track
-        // deselect) run on the cycle thread via intents drained above.
-        // Mirror the user's YouTurn-enabled toggle into the cycle-owned working
-        // state so the YouTurnSnapshot.IsEnabled flag (and therefore
-        // State.YouTurn.IsEnabled, used by the distance-to-trigger widget's
-        // visibility predicate) tracks the toggle. Without this the snapshot
-        // always reports IsEnabled=false because nothing else writes the
-        // working-state flag, hiding the distance widget on every cycle.
-        _youTurn.IsEnabled = youTurnEnabled;
-
-        // Mirror the UI's direction override (one-shot) into the cycle's
-        // working state. Only overwrite when the UI posted a new value —
-        // otherwise an unconsumed override (set on a prior cycle, not yet
-        // consumed because the tractor isn't in turn-creation range) survives.
-        if (nextUTurnDirectionOverride.HasValue)
-            _youTurn.NextUTurnDirectionLeftOverride = nextUTurnDirectionOverride;
-        bool isYouTurnTriggered = _youTurn.IsTriggered;
-        bool isInYouTurn = _youTurn.IsExecuting;
-        List<Vec3>? youTurnPath = _youTurn.TurnPath;
+        _uTurnStep.Mirror(youTurnEnabled, nextUTurnDirectionOverride);
+        bool isYouTurnTriggered = _uTurnStep.IsTriggered;
+        bool isInYouTurn = _uTurnStep.IsExecuting;
+        List<Vec3>? youTurnPath = _uTurnStep.TurnPath;
         bool contourOn;
         contourOn = _contourStep.IsOn;
         _guidanceWorking.IsContourMode = contourOn;
@@ -1043,86 +957,16 @@ public sealed class GpsPipelineService : IGpsPipelineService
             nudgeOffset, boundary, headlandLine, youTurnEnabled, contourOn || recordedPath != null,
             driftedEasting, driftedNorthing, headingRad, pos.Speed);
 
-        // ── Phase C C4/C6: YouTurn state machine on the cycle worker ───
-        // Two entry points, both running here on the background thread
-        // against the cycle-owned _youTurn / _guidanceWorking POCOs:
-        //   • Manual trigger via intent (C6 — drained above).
-        //   • Auto tick, gated on autosteer + track + youturn-enabled +
-        //     valid headland (matches pre-C4 MVM guards).
-        // Snapshots built later in the cycle; the VM mirrors them back
-        // via ApplyGpsCycleResult on the UI thread.
-        YouTurnEffects? youTurnTickEffects = null;
-        bool hasValidHeadlandLine = turnLine != null && turnLine.Count >= 3;
-        // No U-turns in contour mode (AgOpenGPS DisableYouTurnButtons).
-        bool hasTickableTrack = track != null && track.Points.Count >= 2 && !contourOn && recordedPath == null;
-
-        var tickPosition = pos with { Easting = driftedEasting, Northing = driftedNorthing };
-        // An open curve whose ends face each other turns at the opening between them as at a
-        // headland: the U-turn gets the field with that opening as a virtual boundary (#694).
-        var turnField = hasTickableTrack && hasValidHeadlandLine
-            ? CurveEndTurnField(track!, boundary, turnLine, OpeningTurnRoom())
-            : null;
-        var tickCtx = new YouTurnStateMachine.TickContext(
-            tickPosition,
-            track,
-            turnField?.Boundary ?? boundary,
-            turnField?.HeadlandLine ?? turnLine,
-            uTurnSkipRows,
-            isSkipWorkedMode,
-            headlandCalculatedWidth,
-            headlandDistanceConfig,
-            isAlternateSkipMode,
-            _isPointCovered,
-            workHeadland,
-            // Fork only: the fork's end-of-pass checks measure from where the crop ends.
-            turnField?.HeadlandLine ?? headlandLine,
-            PlanningBudget: _planningBudget,
-            // Fork only: the time-lapse's cycles come ten times as fast; an end with no turn is not
-            // tried again ten times as often.
-            TimeLapse: _simulatorTimeLapse ? SimulatorTimeLapse.Scale : 1.0);
-
-        // Manual trigger — runs even when the auto gate would fail (e.g., YouTurn
-        // toggle off). TriggerManual enforces its own preconditions (autosteer +
-        // track + no turn already in progress) and sets a status message otherwise.
-        if (intents.ManualYouTurn.HasValue && hasTickableTrack)
-        {
-            // IsHeadingSameWay is computed fresh by the state machine each tick;
-            // HowManyPathsAway and NudgeOffset are already authoritative on
-            // _guidanceWorking (D3 — SetActiveTrack writes directly).
-            youTurnTickEffects = _youTurnStateMachine.TriggerManual(
-                intents.ManualYouTurn.Value, autoSteerEngaged,
-                in tickCtx, _guidanceWorking, _youTurn);
-        }
-        else if (intents.ManualYouTurn.HasValue)
-        {
-            // No line to turn on (no track, contour, a recorded path): the press is answered too.
-            youTurnTickEffects = new YouTurnEffects { StatusMessage = YouTurnEffects.NoLineForManualTurn, TellOperator = true };
-        }
-
-        // Not while the way to the start of the pass is driven: the tractor crosses the headland
-        // along it, and a turn would be planned for where it heads now.
-        if (autoSteerEngaged && hasTickableTrack
-            && youTurnEnabled && hasValidHeadlandLine && _lineEntryPath == null && _sideStepPath == null)
-        {
-            _youTurn.YouTurnCounter++;
-
-            var autoEffects = _youTurnStateMachine.Tick(in tickCtx, _guidanceWorking, _youTurn);
-            // If a manual trigger already set effects this cycle, keep those —
-            // state-machine branches make the auto tick a no-op mid-turn anyway.
-            youTurnTickEffects ??= autoEffects;
-        }
-        else if (autoSteerEngaged && hasTickableTrack && _youTurn.IsExecuting)
-        {
-            // A manual turn is executing but the auto tick is gated off (no headland —
-            // manual turns don't need one — or the YouTurn toggle off). Still run the
-            // completion checks, or the turn never completes and the tractor is left
-            // without steering (#163).
-            youTurnTickEffects ??= _youTurnStateMachine.TickExecutingTurn(in tickCtx, _guidanceWorking, _youTurn);
-        }
-
-        // U-turn sounds (#110); the audio service gates them on the U-turn sound setting.
-        if (youTurnTickEffects?.TurnCreationFailedSound == true) _audioService.Play(SoundEffect.UTurnTooClose);
-        if (youTurnTickEffects?.ApproachAlarmSound == true) _audioService.Play(SoundEffect.YouTurnApproach);
+        // ── The U-turn (UTurnStep): before the guidance, as completing a turn moves the pass ──
+        var youTurnTickEffects = _uTurnStep.Tick(intents.ManualYouTurn, autoSteerEngaged, youTurnEnabled,
+            pos, driftedEasting, driftedNorthing, track, boundary, turnLine, workHeadland,
+            uTurnSkipRows, isSkipWorkedMode, headlandCalculatedWidth, headlandDistanceConfig,
+            isAlternateSkipMode, contourOn, recordedPath, _guidanceWorking,
+            // Fork only: where the crop ends (the end-of-pass checks), this cycle's time for the
+            // snake's search, the time-lapse, and a way onto the line being driven.
+            headlandLine, _planningBudget, _simulatorTimeLapse ? SimulatorTimeLapse.Scale : 1.0,
+            _lineEntryPath != null || _sideStepPath != null,
+            out bool hasValidHeadlandLine, out bool hasTickableTrack, out var tickCtx);
 
         // Refresh the locals the downstream guidance branch reads — the tick
         // (or a drained intent above) may have updated them. CompleteTurn
@@ -1134,33 +978,18 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // a hard-side steer for one tick (visible front-wheel spike), which
         // showed up as a leftward coverage curve at U-turn exit (worse at
         // higher speed because lateral excursion scales with velocity).
-        isYouTurnTriggered = _youTurn.IsTriggered;
-        isInYouTurn = _youTurn.IsExecuting;
-        youTurnPath = _youTurn.TurnPath;
+        isYouTurnTriggered = _uTurnStep.IsTriggered;
+        isInYouTurn = _uTurnStep.IsExecuting;
+        youTurnPath = _uTurnStep.TurnPath;
         passNumber = _guidanceWorking.HowManyPathsAway;
         nudgeOffset = _guidanceWorking.NudgeOffset;
 
-        // Switching the YouTurn toggle OFF drops any turn in progress so a stale
-        // arc doesn't linger on the map (the auto tick that would otherwise
-        // advance or reset it is gated on youTurnEnabled). Only on the on→off
-        // edge, like AgOpenGPS btnAutoYouTurn (ResetYouTurn when switched off):
-        // manual turns stay available with the toggle off while autosteer is
-        // engaged (AgOpenGPS draws/accepts them on isBtnAutoSteerOn ||
-        // isYouTurnBtnOn), and a manual turn started then completes through
-        // TickExecutingTurn above. Clearing every cycle while off used to kill
-        // manual turns the moment they were created.
-        if (!youTurnEnabled && _youTurnWasEnabled) _youTurnStateMachine.OnYouTurnSwitchedOff();
-        if (!youTurnEnabled && _youTurnWasEnabled
-            && (_youTurn.IsTriggered || _youTurn.IsExecuting || _youTurn.TurnPath != null))
+        if (_uTurnStep.OnYouTurnSwitch(youTurnEnabled))
         {
-            _logger.LogInformation("[YouTurn] Automatic U-turns switched off: the turn {What} is dropped",
-                _youTurn.IsExecuting ? "being driven" : "planned");
-            YouTurnStateMachine.ClearState(_youTurn);
             isYouTurnTriggered = false;
             isInYouTurn = false;
             youTurnPath = null;
         }
-        _youTurnWasEnabled = youTurnEnabled;
 
         // ── (3) Tool position ───────────────────────────────────────────
         // ToolPositionService is updated by ControlLoopService at 100 Hz
@@ -1186,7 +1015,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         bool autoSteerDisengaged = false;
         string? disengageReason = null;
         _autoSteerRules.UpdateOutOfBounds(boundary, turnLine, youTurnEnabled && hasValidHeadlandLine,
-            _youTurn.IsTriggered || _youTurn.IsExecuting,
+            _uTurnStep.IsTriggered || _uTurnStep.IsExecuting,
             driftedEasting, driftedNorthing);
 
         // (5a) A dual heading across the direction of travel: its offset doesn't match how
@@ -1225,7 +1054,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         if (autoSteerEngaged && hasTickableTrack && boundary != null && boundary.InnerBoundaries.Count > 0)
         {
             double reach = ObstacleStopDistance + ObstacleStopSeconds * Math.Abs(pos.Speed);
-            int inner = _youTurnStateMachine.ObstacleAheadWithoutTurn(in tickCtx, _youTurn, reach, _goAround.CurrentBlocked);
+            int inner = _youTurnStateMachine.ObstacleAheadWithoutTurn(in tickCtx, _uTurnStep.Working, reach, _goAround.CurrentBlocked);
             if (inner >= 0)
             {
                 autoSteerEngaged = false;
@@ -1241,7 +1070,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // (5b''') An obstacle changed under a turn being driven (another choice, made hard,
             // added or moved) and the rest of the turn, or the next pass's first metres, run into
             // it: a turn being driven is not planned again, so AutoSteer goes off with the alarm.
-            else if ((inner = _youTurnStateMachine.ObstacleChangedUnderTurn(in tickCtx, _youTurn, _goAround.CurrentBlocked)) >= 0)
+            else if ((inner = _youTurnStateMachine.ObstacleChangedUnderTurn(in tickCtx, _uTurnStep.Working, _goAround.CurrentBlocked)) >= 0)
             {
                 autoSteerEngaged = false;
                 autoSteerDisengaged = true;
@@ -1254,7 +1083,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // reach is off that line. Off it by more than the safety margin (the room the bend
             // gave the implement is spent) AutoSteer goes off with the alarm; a tractor on the
             // line, or lagging it a little on the way into the bend, drives on.
-            else if (!_youTurn.IsExecuting && Math.Abs(_lastLineXte) > GoAroundOffLine)
+            else if (!_uTurnStep.IsExecuting && Math.Abs(_lastLineXte) > GoAroundOffLine)
             {
                 int round = _goAround.ObstacleAhead(boundary, driftedEasting, driftedNorthing, headingRad, reach);
                 if (round >= 0)
@@ -1293,7 +1122,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 // that no longer fits) left AutoSteer steering on to the fence, the one look
                 // having been spent a metre in, when the turn was still there. A turn planned
                 // again at once (a nudge, the skip, the arrow) is not a turn lost.
-                bool turnHere = _youTurn.TurnPath != null || _youTurn.IsExecuting;
+                bool turnHere = _uTurnStep.TurnPath != null || _uTurnStep.IsExecuting;
                 if (turnHere) { _headlandEntryTurnSeen = true; _headlandEntryNoTurnCycles = 0; }
                 else _headlandEntryNoTurnCycles++;
                 bool atLook = de * de + dn * dn >= HeadlandEntryCheckAfter * HeadlandEntryCheckAfter;
@@ -1313,7 +1142,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
                     // A line joined in the headland along it (_headlandPassWatch) crosses a sliver of
                     // crop: its end is the fence ahead, watched below, not the sliver's edge.
                     if (autoSteerEngaged && !_poseStep.IsReverse && !_headlandPassWatch && fence.IsPointInside(driftedEasting, driftedNorthing)
-                        && _youTurnStateMachine.EndOfPassWithoutTurn(in tickCtx, _guidanceWorking, _youTurn,
+                        && _youTurnStateMachine.EndOfPassWithoutTurn(in tickCtx, _guidanceWorking, _uTurnStep.Working,
                             SteeredLineNow(track, config)))
                     {
                         autoSteerEngaged = false;
@@ -1347,7 +1176,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // goes off before the fence (_headlandPassWatch, below). Walked to MaxWalkToFence, the look
         // refused pass 13L on Tapada da Casa (23 Nov 2026), in the headland band along the west
         // fence with the north fence 155 m ahead, and its strip stayed unsprayed. Fork only.
-        if ((joinedNewLine || _lineEntryOfferUntaken) && autoSteerEngaged && !_poseStep.IsReverse && !_youTurn.IsExecuting
+        if ((joinedNewLine || _lineEntryOfferUntaken) && autoSteerEngaged && !_poseStep.IsReverse && !_uTurnStep.IsExecuting
             && _lineEntryPath == null && _lineEntryOffer == null
             && boundary?.OuterBoundary is { IsHard: true, IsValid: true } && hasValidHeadlandLine && hasTickableTrack
             && InHeadland(boundary, headlandLine!, driftedEasting, driftedNorthing))
@@ -1401,7 +1230,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             else
             {
                 _headlandPassCropFrom = null;
-                if (!_poseStep.IsReverse && !_youTurn.IsExecuting && _youTurn.TurnPath == null
+                if (!_poseStep.IsReverse && !_uTurnStep.IsExecuting && _uTurnStep.TurnPath == null
                     && _lineEntryPath == null && _lineEntryOffer == null && _sideStepPath == null
                     && _youTurnStateMachine.LineAheadLeavesField(in tickCtx, _guidanceWorking, SteeredLineNow(track, config),
                         YouTurnPathingService.HeadlandPassStopReach))
@@ -1439,14 +1268,14 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // pass, and the pass, driven through a stretch outside the turn line (PassEnds.Find), took
         // a 12 m boom's end 1.1 m over a spike of the fence (the beta robot on Quinta Torta,
         // simulator). Fork only.
-        if (autoSteerEngaged && !_poseStep.IsReverse && !_youTurn.IsExecuting
+        if (autoSteerEngaged && !_poseStep.IsReverse && !_uTurnStep.IsExecuting
             && _lastLineSteerAngle is double lastSteer
             && boundary?.OuterBoundary is { IsHard: true, IsValid: true } hardOuter
             && _toolPositionService.HasPosition
             && hardOuter.IsPointInside(driftedEasting, driftedNorthing))
         {
             double lookAhead = HardFenceGuard.LookAheadSeconds * Math.Abs(pos.Speed);
-            if (_youTurn.TurnPath is { Count: > 0 } plannedTurn)
+            if (_uTurnStep.TurnPath is { Count: > 0 } plannedTurn)
                 lookAhead = Math.Min(lookAhead, Math.Max(0, HardFenceGuard.AheadOf(plannedTurn[0],
                     driftedEasting, driftedNorthing, headingRad)));
             double reach = toolWidth / 2 + Math.Abs(config.Tool.Offset);
@@ -1491,7 +1320,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // and a 12 m implement was 0.4 m in a hard Go around obstacle (margin 0.5 m) with AutoSteer
         // on (the beta robot on Olival, simulator). On the line the bend keeps it at least the
         // margin out, so this asks nothing new of a tractor that follows it. Fork only.
-        if (autoSteerEngaged && !_poseStep.IsReverse && !_youTurn.IsExecuting
+        if (autoSteerEngaged && !_poseStep.IsReverse && !_uTurnStep.IsExecuting
             && _lastLineSteerAngle is double steerNow
             && boundary is { InnerBoundaries.Count: > 0 }
             && _toolPositionService.HasPosition)
@@ -1500,7 +1329,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             var noRoom = _goAround.CurrentBlocked;
             double lookAhead = HardFenceGuard.LookAheadSeconds * Math.Abs(pos.Speed);
             double lookOnLine = lookAhead;
-            if (_youTurn.TurnPath is { Count: > 0 } turnAhead)
+            if (_uTurnStep.TurnPath is { Count: > 0 } turnAhead)
                 lookOnLine = Math.Min(lookOnLine, Math.Max(0, HardFenceGuard.AheadOf(turnAhead[0],
                     driftedEasting, driftedNorthing, headingRad)));
             double lookOffLine = Math.Abs(pos.Speed) > HardFenceGuard.MovingSpeed
@@ -1571,9 +1400,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // Re-engaging autosteer rebuilds the turn from scratch via the auto
         // tick or a manual trigger.
         if (!autoSteerEngaged
-            && (_youTurn.IsTriggered || _youTurn.IsExecuting || _youTurn.TurnPath != null))
+            && _uTurnStep.HasTurn)
         {
-            YouTurnStateMachine.ClearState(_youTurn);
+            _uTurnStep.Clear();
             isYouTurnTriggered = false;
             isInYouTurn = false;
             youTurnPath = null;
@@ -1631,7 +1460,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // The landing pass is driven the other way: its tool shift has the other sign (#446).
             int shownPass = passNumber;
             double shownShift = toolShift;
-            if (isInYouTurn && TurnTargetPass() is { } landing)
+            if (isInYouTurn && _uTurnStep.TurnTargetPass() is { } landing)
             {
                 shownPass = landing;
                 shownShift = -toolShift;
@@ -1698,7 +1527,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             {
                 guideArgs = (widthMinusOverlap, toolShift, extendDisp, config2.Display.ExtraGuidelinesCount);
                 guideLines = GuideLines(track, shownPass, widthMinusOverlap, nudgeOffset, toolShift, extendDisp,
-                    config2.Display.ExtraGuidelinesCount, TurnTargetPass());
+                    config2.Display.ExtraGuidelinesCount, _uTurnStep.TurnTargetPass());
             }
         }
 
@@ -1793,13 +1622,13 @@ public sealed class GpsPipelineService : IGpsPipelineService
                     goalN = ytResult.Value.goalN;
                     youTurnCompleted = ytResult.Value.turnComplete;
                     hasGuidance = !youTurnCompleted;
-                    if (youTurnCompleted && _youTurn.IsExecuting)
+                    if (youTurnCompleted && _uTurnStep.IsExecuting)
                     {
                         // Guidance ran off the end of the path before the state machine's
                         // own checks fired. Complete the turn here (AgOpenGPS does the same
                         // from its U-turn guidance) so the next cycle follows the new pass
                         // instead of sitting in a turn with no steering (#163).
-                        var completion = _youTurnStateMachine.CompleteFromGuidance(in tickCtx, _guidanceWorking, _youTurn);
+                        var completion = _uTurnStep.CompleteFromGuidance(in tickCtx, _guidanceWorking);
                         if (youTurnTickEffects == null) youTurnTickEffects = completion;
                         else youTurnTickEffects.TurnCompleted |= completion.TurnCompleted;
                     }
@@ -1914,7 +1743,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 baseTrack = onReference ? null : track;
                 // The guidelines go either side of the pass shown.
                 if (guideArgs is { } ga)
-                    guideLines = GuideLines(track!, nearestPass, ga.Width, nudgeOffset, ga.Shift, ga.Extend, ga.Count, TurnTargetPass());
+                    guideLines = GuideLines(track!, nearestPass, ga.Width, nudgeOffset, ga.Shift, ga.Extend, ga.Count, _uTurnStep.TurnTargetPass());
                 if (toolPassArgs is { } ta)
                     toolPass = ToolPass(track!, nearestPass, ta.Width, nudgeOffset, ta.Extend, driftedEasting, driftedNorthing);
 
@@ -2083,8 +1912,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // Guidance snapshot emits every cycle — Phase D D3 made the cycle
             // the sole writer of _guidanceWorking.HowManyPathsAway, so the
             // snapshot can no longer fight an opposing UI-thread writer.
-            YouTurn = BuildYouTurnSnapshot(
-                _youTurn,
+            YouTurn = _uTurnStep.Snapshot(
                 justCompleted: youTurnCompleted || (youTurnTickEffects?.TurnCompleted ?? false)),
             Guidance = BuildGuidanceSnapshot(
                 WithLineLabel(_guidanceWorking, shownLandingPass), displayTrack, baseTrack, hasGuidance,
@@ -2122,7 +1950,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             FixTimeCentiseconds = data.FixTimeCentiseconds,
             DriftEasting = driftE,
             DriftNorthing = driftN,
-            YouTurnNotice = YouTurnNoticeOf(youTurnTickEffects, _youTurn.TurnPath),
+            YouTurnNotice = YouTurnNoticeOf(youTurnTickEffects, _uTurnStep.TurnPath),
             LineEntryPath = _lineEntryPath ?? _lineEntryOffer ?? _sideStepPath,
             LineEntryOfferPass = _lineEntryPath == null && _lineEntryOffer != null ? PassName(_lineEntryOfferPass) : null,
             LineEntryNotice = TakeLineEntryNotice(),
@@ -2160,39 +1988,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private long _perfGpsCycleAllocs;
     private int _perfGpsCycleCount;
     private DateTime _perfGpsWindowStart = DateTime.UtcNow;
-
-    private static YouTurnSnapshot BuildYouTurnSnapshot(YouTurnWorkingState src, bool justCompleted) => new()
-    {
-        IsEnabled = src.IsEnabled,
-        IsTriggered = src.IsTriggered,
-        IsExecuting = src.IsExecuting,
-        TurnPath = src.TurnPath,
-        PathIndex = src.PathIndex,
-        ArcStart = src.ArcStart,
-        TurnAtObstacle = src.TurnAtObstacle,
-        TurnAtObstacleIndex = src.TurnAtObstacleIndex,
-        IsTurnLeft = src.IsTurnLeft,
-        LastTurnWasLeft = src.LastTurnWasLeft,
-        DistanceToHeadland = src.DistanceToHeadland,
-        DistanceToTrigger = src.DistanceToTrigger,
-        NextTrack = src.NextTrack,
-        LastCompletionPosition = src.LastCompletionPosition,
-        HasCompletedFirstTurn = src.HasCompletedFirstTurn,
-        YouTurnCounter = src.YouTurnCounter,
-        WasHeadingSameWayAtTurnStart = src.WasHeadingSameWayAtTurnStart,
-        NextTrackTurnOffset = src.NextTrackTurnOffset,
-        ReturnPassTargetPath = src.ReturnPassTargetPath,
-        SnakeSequence = src.SnakeSequence,
-        SnakeIndex = src.SnakeIndex,
-        AltSign = src.AltSign,
-        AltBaseWidth = src.AltBaseWidth,
-        AltWidth = src.AltWidth,
-        AltTurnSkips = src.AltTurnSkips,
-        AltPrevBig = src.AltPrevBig,
-        CurrentZone = src.CurrentZone,
-        NextUTurnDirectionLeftOverride = src.NextUTurnDirectionLeftOverride,
-        JustCompleted = justCompleted,
-    };
 
     // The pass label, as AgOpenGPS's DrawTrackInfo: an arrow for the way you drive (up = A→B, its
     // font's '{'; down = B→A, its '}') and the pass counted from the reference line, which is the
@@ -2277,37 +2072,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // The cross-track error that tells the steer module there is no line (TrackGuidanceService's,
     // AgOpenGPS's 32000; PgnBuilder sends it as such).
     private const double NoLineDistance = 32000;
-
-    // How deep a strip past A and B the U-turn has in a curve's opening (CurveEndOpening): room for
-    // the turn itself, twice its radius, and the distance from boundary it keeps from that virtual
-    // fence; not the headland's width, since the turn is made at the turn line whatever the headland
-    // (with none, the strip was the 4 m U-turn distance and no turn fitted there).
-    private double OpeningTurnRoom()
-    {
-        var g = _configStore.Guidance;
-        return 2 * YouTurnCreationService.PlannedTurnRadius(_configStore) + Math.Max(0, g.UTurnDistanceFromBoundary);
-    }
-
-    // The U-turn's field for a curve whose ends face each other, kept until the track, its
-    // points, the boundary, the headland or its width change (CurveEndOpening, #694).
-    private (Models.Track.Track? Track, List<Vec3>? Points, int Count, Boundary? Boundary, List<Vec3>? Headland, double Width) _turnFieldKey;
-    private CurveEndOpening.TurnField? _turnField;
-
-    private CurveEndOpening.TurnField? CurveEndTurnField(Models.Track.Track track, Boundary? boundary,
-        List<Vec3>? headlandLine, double headlandWidth)
-    {
-        var key = (track, track.Points, track.Points.Count, boundary, headlandLine, headlandWidth);
-        if (!ReferenceEquals(key.track, _turnFieldKey.Track) || !ReferenceEquals(key.Points, _turnFieldKey.Points)
-            || key.Count != _turnFieldKey.Count || !ReferenceEquals(boundary, _turnFieldKey.Boundary)
-            || !ReferenceEquals(headlandLine, _turnFieldKey.Headland) || headlandWidth != _turnFieldKey.Width)
-        {
-            _turnFieldKey = key;
-            _turnField = track.Points.Count > 2 && !track.IsClosed && !track.IsPivot
-                ? CurveEndOpening.Build(track.Points, boundary, headlandLine, headlandWidth)
-                : null;
-        }
-        return _turnField;
-    }
 
     /// <summary>
     /// The line AutoSteer steers on the pass it is on now, when that is not the plain pass (bent
@@ -2742,10 +2506,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
         return _toolPass = line;
     }
 
-    /// <summary>The pass a planned or driven U-turn lands on, if one is planned.</summary>
-    private int? TurnTargetPass() =>
-        _youTurn.TurnPath is { Count: > 0 } ? _youTurn.ReturnPassTargetPath ?? _youTurn.PlannedNextPath : null;
-
     private (Models.Track.Track Track, List<Vec3> Points, int Pass, double Width, double Nudge, double Shift, bool Extend, int Count, int? Target) _guideKey;
     private IReadOnlyList<IReadOnlyList<Vec3>>? _guideLines;
 
@@ -3108,7 +2868,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         bool canPlan = autoSteerEngaged && !otherGuidance
             && track != null && track.Points.Count >= 2 && !track.IsClosed
             && headlandLine is { Count: >= 3 } && boundary?.OuterBoundary is { IsValid: true }
-            && !_poseStep.IsReverse && !_youTurn.IsExecuting;
+            && !_poseStep.IsReverse && !_uTurnStep.IsExecuting;
         bool possible = mode != LineEntryMode.Nearest && canPlan;
 
         // A way being driven belongs to its pass: dropped when the line or the mode changes or a
@@ -3144,7 +2904,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         var offerSeen = _lineEntryOffer;
 
         // A new line: AutoSteer engaged, the line moved a pass (the snap applied above), another track.
-        bool snapped = intents.GuidanceSnap.HasValue && !_youTurn.IsExecuting;
+        bool snapped = intents.GuidanceSnap.HasValue && !_uTurnStep.IsExecuting;
         bool joined = autoSteerEngaged && (engagedNow || snapped || trackSwitched);
 
         // Engaged in the headland with "Ignore worked tracks": the nearest pass still to do that the
@@ -3168,7 +2928,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 {
                     _guidanceWorking.HowManyPathsAway = c.Pass;
                     _trackGuidanceState = null;
-                    YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
+                    _uTurnStep.DiscardPlanned();
                     _passNotice = $"AutoSteer joins pass {PassName(c.Pass)}, the nearest one still to do";
                     _logger.LogInformation("[LineEntry] Engaged in the headland by pass {From}: joining pass {To}, the nearest still to do with a straight way in",
                         PassName(passNumber), PassName(c.Pass));
@@ -3369,7 +3129,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // The pass is driven the way the path joins it: its side of the tool offset, its label.
         _guidanceWorking.IsHeadingSameWay = plan.HeadingSameWay;
         _trackGuidanceState = null;
-        YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
+        _uTurnStep.DiscardPlanned();
     }
 
     /// <summary>The steer along the way to the start of the pass; false (and the way dropped) at
@@ -3398,7 +3158,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         double speed)
     {
         bool possible = autoSteerEngaged && !otherGuidance && track != null && track.Points.Count >= 2
-            && !_poseStep.IsReverse && !_youTurn.IsExecuting && _lineEntryPath == null && _lineEntryOffer == null
+            && !_poseStep.IsReverse && !_uTurnStep.IsExecuting && _lineEntryPath == null && _lineEntryOffer == null
             && boundary?.OuterBoundary is { IsHard: true, IsValid: true };
 
         // An S belongs to its line: dropped when the line changes or a manual U-turn is asked for.
@@ -3419,7 +3179,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             _sideStepNudge = nudgeOffset;
             _sideStepTrack = track;
             _trackGuidanceState = null;
-            YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
+            _uTurnStep.DiscardPlanned();
         }
         return plan.Outcome == SideStepOutcome.NoRoom;
     }
@@ -3666,41 +3426,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
             }
             return signedDist;
         }
-    }
-
-    // Returns the synthetic headland line (inset of the outer boundary) plus
-    // the inset distance, recomputing only when the boundary reference or the
-    // relevant config values change. Called only from the cycle worker thread.
-    private (List<Vec3>? Line, double Inset) GetOrComputeSyntheticHeadland(Boundary boundary)
-    {
-        var guidanceConfig = _configStore.Guidance;
-        // AgOpen CTurn.BuildTurnLines: turn line = fence inset by uturnDistanceFromBoundary
-        // ONLY (no turn-radius inset). A deeper inset would push a fence-hugging boundary
-        // pass outside the "in-turn-bounds" polygon and it would never arm; the turn radius
-        // is accounted for by MoveTurnInsideTurnLine fitting the arc, not by pre-insetting
-        // this line.
-        double inset = guidanceConfig.UTurnDistanceFromBoundary;
-        double configKey = inset;
-
-        if (ReferenceEquals(boundary, _syntheticHeadlandSourceBoundary)
-            && Math.Abs(configKey - _syntheticHeadlandConfigKey) < 1e-9)
-        {
-            return (_syntheticHeadlandLine, _syntheticHeadlandInsetUsed);
-        }
-
-        var outerPoints = boundary.OuterBoundary!.Points
-            .Select(p => new Vec2(p.Easting, p.Northing))
-            .ToList();
-        var inwardOffset = _syntheticHeadlandOffset.CreateInwardOffset(outerPoints, inset);
-        _syntheticHeadlandLine = (inwardOffset != null && inwardOffset.Count >= 3)
-            ? _syntheticHeadlandOffset.CalculatePointHeadings(inwardOffset)
-            : null;
-        _syntheticHeadlandSourceBoundary = boundary;
-        _syntheticHeadlandConfigKey = configKey;
-        _syntheticHeadlandInsetUsed = inset;
-        _logger.LogDebug("[YouTurn] Synthesized turn line (no user headland): inset={I:F1}m (uturnDistanceFromBoundary), pts={P}",
-            inset, _syntheticHeadlandLine?.Count ?? 0);
-        return (_syntheticHeadlandLine, _syntheticHeadlandInsetUsed);
     }
 
 
