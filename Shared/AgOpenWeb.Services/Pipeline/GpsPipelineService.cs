@@ -37,23 +37,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // Lookahead time (seconds) used for auto-track-select in free-drive mode.
     // Matches AgOpen's setAS_guidanceLookAheadTime default. See #261.
 
-    // Re-anchor the temporary first-fix LocalPlane when the live GPS jumps
-    // farther than this from the existing origin (no field loaded). The
-    // flat-earth approximation gets noisy at very large local-plane offsets
-    // and the camera/render math goes weird, so silently re-anchor.
-    private const double TempOriginReinitDistanceM = 50_000.0;
-
     // An obstacle chosen as U-turn this far ahead (plus ObstacleStopSeconds of travel) with no
     // turn planned before it takes AutoSteer off.
     private const double ObstacleStopDistance = 10.0;
     private const double ObstacleStopSeconds = 2.0;
     // Heading into a Go around obstacle counts only this far off the steered line (5b'').
     private const double GoAroundOffLine = 1.5;
-
-    // Surface a "GPS far from field" warning when the live GPS reports a
-    // position farther than this from the loaded field's origin. Autosteer
-    // is dropped immediately as a safety measure on the UI thread.
-    private const double FieldOriginWarnDistanceM = 10_000.0;
 
     // ── Dependencies ────────────────────────────────────────────────────
     private readonly IGpsService _gpsService;
@@ -68,11 +57,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private readonly YouTurnStateMachine _youTurnStateMachine;
     private readonly IAudioService _audioService;
     private readonly IPipelineIntents _intents;
-    private readonly IGpsHeadingFusionService _headingFusion;
-    private LocalPlane? _headingPlane; // plane the heading's stored fixes are in
-    private bool _isReverse;           // this cycle's reverse detection (#125)
-    private double _sentenceHeading;   // heading field of this cycle's sentence, before fusion
-    private double _roll;              // filtered roll, degrees (#110)
+    // Where the fix puts the vehicle: plane, heading, reversing, roll, pivot, with their own state (PoseStep).
+    private readonly PoseStep _poseStep;
     private double _lastCrossTrackError; // last cycle's XTE, for the look-ahead (#110)
     // The contour (#110): its strips, line and steering, its own state (ContourStep).
     private readonly ContourStep _contourStep;
@@ -197,25 +183,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private double _syntheticHeadlandConfigKey;
     private double _syntheticHeadlandInsetUsed;
 
-    // One-shot latch so the field-far warning fires once per loaded field.
-    // SetHasActiveField clears it on the false->true transition (new field
-    // opened) so the next field gets a fresh chance to warn.
-    private bool _farFromFieldWarned;
-
     // ── Pipeline-owned guidance state (only touched on background thread) ─
     private Models.Track.TrackGuidanceState? _trackGuidanceState;
     // Previous along-track travel direction; a change forces a global nearest
     // re-acquire so a stranded local index can recover (#422).
     private bool _lastHeadingSameWay = true;
     private double _simulatorSteerAngle;
-
-    // Phase E: cycle-local cache of a LocalPlane auto-created from the first
-    // GPS fix. The cycle uses this for coord conversion in the same tick it
-    // emits it on GpsCycleResult.FirstFixLocalPlane; ApplyGpsCycleResult then
-    // commits it to State.Field.LocalPlane on the UI thread, which pushes it back
-    // here through SetLocalPlane. Once the UI commit catches up (next cycle we see
-    // _committedLocalPlane match _cycleLocalPlane), we drop our reference.
-    private LocalPlane? _cycleLocalPlane;
 
     // ── YouTurn + Guidance working state (Phase C) ──────────────────────
     // POCOs mirroring State.YouTurn and the subset of State.Guidance that
@@ -308,9 +281,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// </summary>
     internal const double HeadlandEntryCheckAfter = 1.0;
 
-    // Hold the line when RTK is lost (fork only): the receiver's step taken out, cycle-owned.
-    private readonly RtkLossHold _rtkHold = new();
-    private bool _rtkHoldSimulator;
 
     // ── Curve limit warning throttling ──────────────────────────────────
     private DateTime _lastCurveLimitWarning = DateTime.MinValue;
@@ -356,7 +326,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _autoSteerRules = new AutoSteerRules(configStore, audioService);
         _headlandStep = new HeadlandStep(configStore, sectionControlService);
         _intents = intents;
-        _headingFusion = headingFusion;
+        _poseStep = new PoseStep(configStore, headingFusion);
         _logger = logger;
         if (youTurnStateMachine?.GoAround is { } planners && !ReferenceEquals(_goAround, planners))
             _logger.LogWarning("[Go around] The pipeline and the U-turn planner were given two sets of bent passes: the planner does not see the sides the pipeline holds round an obstacle");
@@ -440,7 +410,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         }
         if (_fieldOpenedPending)
         {
-            _farFromFieldWarned = false;
+            _poseStep.FieldOpened();
             _fieldOpenedPending = false;
         }
     }
@@ -1005,160 +975,20 @@ public sealed class GpsPipelineService : IGpsPipelineService
         var pos = data.CurrentPosition;
         bool hasTrack = track != null && track.Points.Count >= 2;
 
-        // ── (1) Coordinate conversion for real GPS path ─────────────────
-        double posEasting = pos.Easting;
-        double posNorthing = pos.Northing;
-
-        // Phase E: if a UI-committed LocalPlane already exists (user opened a
-        // field, or we auto-created one on a previous cycle and ApplyGpsCycleResult
-        // has since committed it and pushed it back through SetLocalPlane), drop our
-        // cycle-local cache — the committed instance is now the authoritative one.
-        if (_cycleLocalPlane != null && ReferenceEquals(committedLocalPlane, _cycleLocalPlane))
-            _cycleLocalPlane = null;
-
-        LocalPlane? firstFixLocalPlane = null;
-        if (Math.Abs(posEasting) < 0.001 && Math.Abs(posNorthing) < 0.001
-            && data.FixQuality > 0)
-        {
-            // Auto-create local plane from first GPS fix if none exists.
-            // Cycle-local cache so we don't cross-thread-write an ObservableObject;
-            // the UI thread commits it via ApplyGpsCycleResult.
-            var localPlane = committedLocalPlane ?? _cycleLocalPlane;
-            if (localPlane == null)
-            {
-                localPlane = new LocalPlane(
-                    new Wgs84(pos.Latitude, pos.Longitude),
-                    new SharedFieldProperties());
-                _cycleLocalPlane = localPlane;
-                firstFixLocalPlane = localPlane; // emit to UI this cycle
-            }
-
-            var geoCoord = localPlane.ConvertWgs84ToGeoCoord(
-                new Wgs84(pos.Latitude, pos.Longitude));
-            posEasting = geoCoord.Easting;
-            posNorthing = geoCoord.Northing;
-        }
-
-        // Origin guard: if the live GPS source has drifted very far from the
-        // current LocalPlane origin, either silently re-anchor (no field) or
-        // surface a warning (field loaded). Skip when only the cycle-local
-        // cache exists — that means we just bootstrapped the plane this tick.
-        LocalPlane? replacementLocalPlane = null;
-        double replacementDistanceKm = 0.0;
-        FarFromFieldWarning? farFromFieldWarning = null;
-        if (committedLocalPlane != null && data.FixQuality > 0)
-        {
-            var converted = committedLocalPlane.ConvertWgs84ToGeoCoord(
-                new Wgs84(pos.Latitude, pos.Longitude));
-            double distFromOrigin = Math.Sqrt(
-                converted.Easting * converted.Easting +
-                converted.Northing * converted.Northing);
-
-            if (!hasActiveField && distFromOrigin > TempOriginReinitDistanceM)
-            {
-                var newPlane = new LocalPlane(
-                    new Wgs84(pos.Latitude, pos.Longitude),
-                    new SharedFieldProperties());
-                _cycleLocalPlane = newPlane;
-                replacementLocalPlane = newPlane;
-                replacementDistanceKm = distFromOrigin / 1000.0;
-                posEasting = 0;
-                posNorthing = 0;
-            }
-            else if (hasActiveField
-                     && distFromOrigin > FieldOriginWarnDistanceM
-                     && !_farFromFieldWarned)
-            {
-                farFromFieldWarning = new FarFromFieldWarning(
-                    distFromOrigin, pos.Latitude, pos.Longitude);
-                _farFromFieldWarned = true;
-            }
-        }
-
-        // Stored fixes are in local-plane metres: when the plane changes (field
-        // opened/closed, re-anchor) the old ones are in another frame (#112).
-        var headingPlane = replacementLocalPlane ?? committedLocalPlane ?? _cycleLocalPlane;
-        if (!ReferenceEquals(headingPlane, _headingPlane))
-        {
-            _headingFusion.Reset();
-            _rtkHold.Reset();
-            _headingPlane = headingPlane;
-        }
-
-        // ── Hold the line when RTK is lost (fork only) ──────────────────
-        // The step the receiver's position makes when it leaves RTK fixed (no corrections in a
-        // valley) is taken out here, before the heading and everything after it, so neither the
-        // heading nor AutoSteer sees a jump; it goes out gently when RTK fixed is back.
-        if (simulatorEnabled != _rtkHoldSimulator)
-        {
-            _rtkHold.Reset(); // another position source
-            _rtkHoldSimulator = simulatorEnabled;
-        }
-        string? rtkHoldNotice = null;
-        if (data.FixQuality > 0)
-        {
-            var clock = Clock.Current;
-            var held = _rtkHold.Update(data.FixQuality, posEasting, posNorthing,
-                clock.GetTimestamp() / (double)clock.Frequency,
-                _configStore.Connections.RtkHold && !simulatorEnabled);
-            rtkHoldNotice = RtkHoldNotice(held, _rtkHold.OffsetM);
-            if (held.What == RtkLossHold.Change.LimitReached && _configStore.Connections.RtkLostAlarm)
-                _audioService.Play(SoundEffect.RtkLost);
-            posEasting += _rtkHold.OffsetE;
-            posNorthing += _rtkHold.OffsetN;
-        }
-
-        // Stage 3 (Phase B C2): Heading fusion. Replaces the raw NMEA heading
-        // with the dual-antenna-aware / fix-to-fix / IMU-blended value.
-        // Receives real local easting/northing — see TMP-009 in the parking lot.
-        _sentenceHeading = pos.Heading;
-        double fusedHeading = _headingFusion.FuseHeading(
-            pos.Heading, data.ImuHeading, data.ImuValid,
-            pos.Speed, posEasting, posNorthing, data.HasDualHeading);
-        _headingFusion.UpdateDualHeadingWarning(data.FixQuality);
-        pos = pos with { Heading = fusedHeading };
-        // A sideways position jump (the receiver changed its solution): the heading was kept
-        // across it; say so, since AutoSteer now follows a position that moved.
-        string? jumpNotice = null;
-        if (_headingFusion.JumpCount != _lastJumpCount)
-        {
-            _lastJumpCount = _headingFusion.JumpCount;
-            jumpNotice = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "GPS position jumped {0:F1} m sideways (the receiver changed its solution): heading kept, AutoSteer follows the new position",
-                _headingFusion.LastJumpM);
-        }
-        // Reverse (#125): guidance, U-turn and hydraulic lift need to know, and the
-        // heading above already faces the way the vehicle points.
-        _isReverse = _headingFusion.IsReverse;
-        _guidanceWorking.IsReverse = _isReverse;
-        _autoSteerService.SetReverse(_isReverse); // deadzone is off in reverse (#110)
-        _sectionControlService.IsReversing = _isReverse; // Auto sections off in reverse (#173)
-
-        // Roll filter (AgOpenGPS ahrs.rollFilter: roll = roll × f + new × (1 − f)). AgOpenGPS
-        // smooths the steer module's IMU roll; AgOpenWeb's roll comes with the GPS
-        // sentence, so it's filtered here (#110). 0 = no filtering (the default).
-        double rollFilter = Math.Clamp(_configStore.Ahrs.RollFilter, 0, 0.99);
-        _roll = _roll * rollFilter + data.ImuRoll * (1 - rollFilter);
-
-        // Antenna in local metres (AgOpenGPS pn.fix): contour Pure Pursuit measures its
-        // distance from the line here (#110).
-        double antennaE = posEasting + driftE, antennaN = posNorthing + driftN;
-
-        // ── (1b) Antenna-to-pivot transform in local coordinates ────────
-        // Single source of truth for the antenna-to-pivot transform. Runs
-        // here on local-plane (E, N) so the math is consistent regardless
-        // of how the GPS data arrived (real NMEA, simulator, replay).
-        AntennaToPivotTransform.Apply(
-            ref posEasting,
-            ref posNorthing,
-            pos.Heading * Math.PI / 180.0,
-            _configStore.Vehicle,
-            _roll);
-
-        // ── (2) Apply drift compensation ────────────────────────────────
-        double driftedEasting = posEasting + driftE;
-        double driftedNorthing = posNorthing + driftN;
-        double headingRad = pos.Heading * Math.PI / 180.0;
+        _poseStep.SimulatorEnabled = simulatorEnabled; // the RTK hold is never used with it (fork only)
+        _poseStep.Locate(data, ref pos, committedLocalPlane, hasActiveField, driftE, driftN,
+            out LocalPlane? firstFixLocalPlane, out LocalPlane? replacementLocalPlane, out double replacementDistanceKm,
+            out FarFromFieldWarning? farFromFieldWarning, out LocalPlane? headingPlane, out string? jumpNotice,
+            out double antennaE, out double antennaN,
+            out double driftedEasting, out double driftedNorthing, out double headingRad);
+        // RTK lost and the line held (fork only): its notice, and the RTK lost sound when the hold
+        // reaches its limit.
+        string? rtkHoldNotice = _poseStep.RtkHoldNotice;
+        if (_poseStep.RtkHoldLimitReached && _configStore.Connections.RtkLostAlarm)
+            _audioService.Play(SoundEffect.RtkLost);
+        _guidanceWorking.IsReverse = _poseStep.IsReverse;
+        _autoSteerService.SetReverse(_poseStep.IsReverse); // deadzone is off in reverse (#110)
+        _sectionControlService.IsReversing = _poseStep.IsReverse; // Auto sections off in reverse (#173)
 
         // ── (2b) Publish canonical pose to the position estimator ───────
         // The estimator is the bridge between GPS arrivals (10 Hz) and
@@ -1176,7 +1006,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // the predicted heading 10 degrees and back at every fix.
             const double yawRateRadPerSec = 0.0;
             double rollRad = hasAttitude
-                ? _roll * Math.PI / 180.0
+                ? _poseStep.Roll * Math.PI / 180.0
                 : 0.0;
             // The motion clock (real time, or the simulator's time-lapse); a fix that knows
             // the instant it stands for (the time-lapse's) brings it along (fork only).
@@ -1363,11 +1193,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // the antennas are mounted (front to back set up as side by side). Guidance would
         // steer for a tractor driving across its line, and the tractor leaves the pass.
         // Also on the simulator, which takes the offset too.
-        if (autoSteerEngaged && _headingFusion.IsDualHeadingOffTravel)
+        if (autoSteerEngaged && _poseStep.IsDualHeadingOffTravel)
         {
             autoSteerEngaged = false;
             autoSteerDisengaged = true;
-            disengageReason = "AutoSteer disengaged - " + DualHeadingOffTravelText(_headingFusion.DualHeadingOffTravelDeg);
+            disengageReason = "AutoSteer disengaged - " + DualHeadingOffTravelText(_poseStep.DualHeadingOffTravelDeg);
             lock (_stateLock) _autoSteerEngaged = false;
         }
 
@@ -1482,7 +1312,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
                     _headlandEntryArmed = false;
                     // A line joined in the headland along it (_headlandPassWatch) crosses a sliver of
                     // crop: its end is the fence ahead, watched below, not the sliver's edge.
-                    if (autoSteerEngaged && !_isReverse && !_headlandPassWatch && fence.IsPointInside(driftedEasting, driftedNorthing)
+                    if (autoSteerEngaged && !_poseStep.IsReverse && !_headlandPassWatch && fence.IsPointInside(driftedEasting, driftedNorthing)
                         && _youTurnStateMachine.EndOfPassWithoutTurn(in tickCtx, _guidanceWorking, _youTurn,
                             SteeredLineNow(track, config)))
                     {
@@ -1517,7 +1347,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // goes off before the fence (_headlandPassWatch, below). Walked to MaxWalkToFence, the look
         // refused pass 13L on Tapada da Casa (23 Nov 2026), in the headland band along the west
         // fence with the north fence 155 m ahead, and its strip stayed unsprayed. Fork only.
-        if ((joinedNewLine || _lineEntryOfferUntaken) && autoSteerEngaged && !_isReverse && !_youTurn.IsExecuting
+        if ((joinedNewLine || _lineEntryOfferUntaken) && autoSteerEngaged && !_poseStep.IsReverse && !_youTurn.IsExecuting
             && _lineEntryPath == null && _lineEntryOffer == null
             && boundary?.OuterBoundary is { IsHard: true, IsValid: true } && hasValidHeadlandLine && hasTickableTrack
             && InHeadland(boundary, headlandLine!, driftedEasting, driftedNorthing))
@@ -1571,7 +1401,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             else
             {
                 _headlandPassCropFrom = null;
-                if (!_isReverse && !_youTurn.IsExecuting && _youTurn.TurnPath == null
+                if (!_poseStep.IsReverse && !_youTurn.IsExecuting && _youTurn.TurnPath == null
                     && _lineEntryPath == null && _lineEntryOffer == null && _sideStepPath == null
                     && _youTurnStateMachine.LineAheadLeavesField(in tickCtx, _guidanceWorking, SteeredLineNow(track, config),
                         YouTurnPathingService.HeadlandPassStopReach))
@@ -1609,7 +1439,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // pass, and the pass, driven through a stretch outside the turn line (PassEnds.Find), took
         // a 12 m boom's end 1.1 m over a spike of the fence (the beta robot on Quinta Torta,
         // simulator). Fork only.
-        if (autoSteerEngaged && !_isReverse && !_youTurn.IsExecuting
+        if (autoSteerEngaged && !_poseStep.IsReverse && !_youTurn.IsExecuting
             && _lastLineSteerAngle is double lastSteer
             && boundary?.OuterBoundary is { IsHard: true, IsValid: true } hardOuter
             && _toolPositionService.HasPosition
@@ -1661,7 +1491,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // and a 12 m implement was 0.4 m in a hard Go around obstacle (margin 0.5 m) with AutoSteer
         // on (the beta robot on Olival, simulator). On the line the bend keeps it at least the
         // margin out, so this asks nothing new of a tractor that follows it. Fork only.
-        if (autoSteerEngaged && !_isReverse && !_youTurn.IsExecuting
+        if (autoSteerEngaged && !_poseStep.IsReverse && !_youTurn.IsExecuting
             && _lastLineSteerAngle is double steerNow
             && boundary is { InnerBoundaries.Count: > 0 }
             && _toolPositionService.HasPosition)
@@ -1705,7 +1535,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // harness starts). The implement's centre (its offset to the side too) must be outside as
         // well: a side-shifted implement can work along the inside of the fence with the tractor
         // beyond it. Fork only.
-        if (autoSteerEngaged && !_isReverse && hasTickableTrack
+        if (autoSteerEngaged && !_poseStep.IsReverse && hasTickableTrack
             && boundary?.OuterBoundary is { IsHard: true, IsValid: true } fenceAround
             && _toolPositionService.HasPosition
             && HardFenceGuard.OutsideBy(fenceAround, driftedEasting, driftedNorthing) > OutsideFenceMargin
@@ -1727,7 +1557,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // single antenna with no IMU can't yet tell a direction change. PGN 254
         // status goes to 0 for those cycles.
         bool steerPaused = autoSteerEngaged
-            && ((_isReverse && !_configStore.AutoSteer.SteerInReverse) || _headingFusion.IsChangingDirection);
+            && ((_poseStep.IsReverse && !_configStore.AutoSteer.SteerInReverse) || _poseStep.IsChangingDirection);
         _autoSteerService.SetSteerPaused(steerPaused);
 
         // U-turn lifecycle is bound to autosteer: when autosteer is not
@@ -1761,7 +1591,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         Models.Track.Track? contourDisplay = null;
         if (hasActiveField || contourOn)
             contourSteer = _contourStep.ProcessContour(contourOn, hasActiveField, driftedEasting, driftedNorthing,
-                headingRad, antennaE, antennaN, pos.Speed * 3.6, autoSteerEngaged, _isReverse, _roll, out contourDisplay);
+                headingRad, antennaE, antennaN, pos.Speed * 3.6, autoSteerEngaged, _poseStep.IsReverse, _poseStep.Roll, out contourDisplay);
 
         // ── (6) Guidance calculation ────────────────────────────────────
         double steerAngle = 0;
@@ -2137,7 +1967,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // section bits current itself (SetSectionBits, #311).
         // The tool in the headland raises the lift and, as in AgOpenGPS, turns the tram lights off.
         bool toolInHeadland = _headlandStep.IsToolInHeadland(toolPos, toolHeading, pos.Speed, headlandLine, headlandOn);
-        byte hydLiftState = _headlandStep.HydLiftFor(toolInHeadland, pos.Speed, headlandLine, boundary, headlandOn, _isReverse);
+        byte hydLiftState = _headlandStep.HydLiftFor(toolInHeadland, pos.Speed, headlandLine, boundary, headlandOn, _poseStep.IsReverse);
         _autoSteerService.SetMachineState(
             _sectionControlService.GetSectionBits64(),
             isInYouTurn,
@@ -2214,19 +2044,19 @@ public sealed class GpsPipelineService : IGpsPipelineService
             Northing = driftedNorthing,
             Heading = pos.Heading,
             Speed = pos.Speed,
-            RollDegrees = _roll,
+            RollDegrees = _poseStep.Roll,
             SatelliteCount = data.SatellitesInUse,
             Hdop = data.Hdop,
             DifferentialAge = data.DifferentialAge,
             FixQuality = data.FixQuality,
             GpsValid = data.IsValid,
             SentenceType = data.SentenceType,
-            SentenceHeading = _sentenceHeading,
+            SentenceHeading = _poseStep.SentenceHeading,
             ImuValid = data.ImuValid,
-            IsReverse = _isReverse,
-            IsDualHeadingMissing = _headingFusion.IsDualHeadingMissing,
-            IsDualHeadingOffTravel = _headingFusion.IsDualHeadingOffTravel,
-            DualHeadingOffTravelDeg = _headingFusion.DualHeadingOffTravelDeg,
+            IsReverse = _poseStep.IsReverse,
+            IsDualHeadingMissing = _poseStep.IsDualHeadingMissing,
+            IsDualHeadingOffTravel = _poseStep.IsDualHeadingOffTravel,
+            DualHeadingOffTravelDeg = _poseStep.DualHeadingOffTravelDeg,
 
             // Tool position
             ToolEasting = toolPos.Easting,
@@ -2288,7 +2118,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             ObstacleNotice = Interlocked.Exchange(ref _obstacleNotice, null),
             GoAroundSpeedNotice = Interlocked.Exchange(ref _goAroundSpeedNotice, null),
             RtkHoldNotice = rtkHoldNotice,
-            RtkHoldM = _rtkHold.OffsetM,
+            RtkHoldM = _poseStep.RtkHold.OffsetM,
             FixTimeCentiseconds = data.FixTimeCentiseconds,
             DriftEasting = driftE,
             DriftNorthing = driftN,
@@ -2650,7 +2480,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // The pins of obstacles left behind are let go before the bend is asked for: the first bend
         // on another pass is made without them, as the planner's is.
         // Backing up nothing is passed: what trails then is the tractor's front and a front implement.
-        double? travelHeading = _isReverse ? null : headingRad;
+        double? travelHeading = _poseStep.IsReverse ? null : headingRad;
         _goAround.LetGo(track, distAway, driftedEasting, driftedNorthing, travelHeading);
         var bend = GoRoundBend(track, distAway, currentTrack.Points, boundary, report: true, Track.GoAroundPasses.Lap.Whole);
         var bent = bend != null && bend.GoneRound.Count > 0 ? bend.Points : null;
@@ -2708,10 +2538,10 @@ public sealed class GpsPipelineService : IGpsPipelineService
             PurePursuitIntegralGain = config.Guidance.PurePursuitIntegralGain,
             FixHeading = headingRad,
             AvgSpeed = speedKmh,
-            IsReverse = _isReverse,
+            IsReverse = _poseStep.IsReverse,
             IsAutoSteerOn = true,
             IsYouTurnTriggered = isYouTurnTriggered,
-            ImuRoll = _roll, // 0 with no roll source → no side-hill term (#110)
+            ImuRoll = _poseStep.Roll, // 0 with no roll source → no side-hill term (#110)
             PreviousState = _trackGuidanceState,
             // Re-acquire the nearest segment globally on engage AND whenever the
             // travel direction along the track flips — otherwise a stranded local
@@ -2728,13 +2558,13 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // is swung out by the implement's reach: the wheels follow the line's own bend there instead
         // (FrontToolFollower), blended in from Pure Pursuit as the tractor comes onto the line. Not
         // with Stanley, reversing or in a U-turn. Fork only.
-        if (frontMoved && FrontToolFollowerEnabled && !config.Guidance.IsStanley && !_isReverse && !isYouTurnTriggered
+        if (frontMoved && FrontToolFollowerEnabled && !config.Guidance.IsStanley && !_poseStep.IsReverse && !isYouTurnTriggered
             && output.State != null
             && Track.FrontToolFollower.Steer(currentTrack.Points, currentTrack.IsClosed, output.CurrentLocationIndex,
                 output.State.IsHeadingSameWay, driftedEasting, driftedNorthing, headingRad,
                 GoalLookAheadFor(speedKmh, 0), Math.Abs(currentPosition.Speed), config.Vehicle.Wheelbase) is { Weight: > 0 } follow)
         {
-            double sideHill = _roll != 88888 ? _roll * -config.AutoSteer.SideHillCompensation : 0;
+            double sideHill = _poseStep.Roll != 88888 ? _poseStep.Roll * -config.AutoSteer.SideHillCompensation : 0;
             double steer = follow.Weight * (follow.SteerDeg + sideHill) + (1 - follow.Weight) * output.SteerAngle;
             output.SteerAngle = Math.Clamp(steer, -config.Vehicle.MaxSteerAngle, config.Vehicle.MaxSteerAngle);
             output.GuidanceLineSteerAngle = (short)(output.SteerAngle * 100);
@@ -2750,7 +2580,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // A bend round a Go around obstacle a few seconds ahead and the tractor too fast for it: the
         // speed to slow down to, with a sound (only a warning: nothing steers or slows). Pure Pursuit
         // only: the cut is worked out with its look-ahead. Fork only.
-        if (bent != null && bend != null && !_isReverse && !config.Guidance.IsStanley)
+        if (bent != null && bend != null && !_poseStep.IsReverse && !config.Guidance.IsStanley)
         {
             var follower = new Track.GoAroundSpeed.Follower(config.Vehicle.Wheelbase, config.Vehicle.MaxSteerAngle,
                 LookAheadHold, config.Guidance.GoalPointLookAheadMult, config.Guidance.MinLookAheadDistance);
@@ -2779,7 +2609,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             int at = bent == null && output.CurrentLocationIndex >= 0 && output.CurrentLocationIndex < unfit.Length
                 ? output.CurrentLocationIndex
                 : CurveProcessing.NearestIndex(lapPoints, driftedEasting, driftedNorthing);
-            double travel = _isReverse ? headingRad + Math.PI : headingRad;
+            double travel = _poseStep.IsReverse ? headingRad + Math.PI : headingRad;
             double reach = ObstacleStopDistance + ObstacleStopSeconds * Math.Abs(currentPosition.Speed);
             unfitAhead = CurveProcessing.UnfitAhead(lapPoints, unfit, at, travel, reach);
         }
@@ -2795,7 +2625,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 var toolPass = _offsetPasses.Get(track, toolDist, config.Guidance.UTurnRadius).Points;
                 if (toolUnfit.Length == toolPass.Count)
                 {
-                    double travel = _isReverse ? headingRad + Math.PI : headingRad;
+                    double travel = _poseStep.IsReverse ? headingRad + Math.PI : headingRad;
                     double reach = ObstacleStopDistance + ObstacleStopSeconds * Math.Abs(currentPosition.Speed);
                     unfitAhead = CurveProcessing.UnfitAhead(toolPass, toolUnfit,
                         CurveProcessing.NearestIndex(toolPass, driftedEasting, driftedNorthing), travel, reach);
@@ -3222,7 +3052,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             UTurnCompensation = config.Guidance.UTurnCompensation,
             FixHeading = headingRad,
             AvgSpeed = speedKmh,
-            IsReverse = _isReverse,
+            IsReverse = _poseStep.IsReverse,
             UTurnStyle = config.Guidance.UTurnStyle
         };
 
@@ -3278,7 +3108,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         bool canPlan = autoSteerEngaged && !otherGuidance
             && track != null && track.Points.Count >= 2 && !track.IsClosed
             && headlandLine is { Count: >= 3 } && boundary?.OuterBoundary is { IsValid: true }
-            && !_isReverse && !_youTurn.IsExecuting;
+            && !_poseStep.IsReverse && !_youTurn.IsExecuting;
         bool possible = mode != LineEntryMode.Nearest && canPlan;
 
         // A way being driven belongs to its pass: dropped when the line or the mode changes or a
@@ -3568,7 +3398,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         double speed)
     {
         bool possible = autoSteerEngaged && !otherGuidance && track != null && track.Points.Count >= 2
-            && !_isReverse && !_youTurn.IsExecuting && _lineEntryPath == null && _lineEntryOffer == null
+            && !_poseStep.IsReverse && !_youTurn.IsExecuting && _lineEntryPath == null && _lineEntryOffer == null
             && boundary?.OuterBoundary is { IsHard: true, IsValid: true };
 
         // An S belongs to its line: dropped when the line changes or a manual U-turn is asked for.
@@ -3873,12 +3703,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
         return (_syntheticHeadlandLine, _syntheticHeadlandInsetUsed);
     }
 
-    private int _lastJumpCount; // the fusion's JumpCount already told
 
     /// <summary>The lift byte for a tool at this pose (HeadlandStep), reversing as the cycle last saw it.</summary>
     private byte ComputeHydLiftState(Vec3 toolPosition, double toolHeading, double speed, List<Vec3>? headlandLine,
         Boundary? boundary, bool headlandOn)
-        => _headlandStep.ComputeHydLiftState(toolPosition, toolHeading, speed, headlandLine, boundary, headlandOn, _isReverse);
+        => _headlandStep.ComputeHydLiftState(toolPosition, toolHeading, speed, headlandLine, boundary, headlandOn, _poseStep.IsReverse);
 
     // Monotonic ms clock of the steering speed limits; tests substitute it (AutoSteerRules.NowMs).
     internal Func<long> NowMs { get => _autoSteerRules.NowMs; set => _autoSteerRules.NowMs = value; }
