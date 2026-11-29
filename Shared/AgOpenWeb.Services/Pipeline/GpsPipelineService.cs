@@ -76,6 +76,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private double _lastCrossTrackError; // last cycle's XTE, for the look-ahead (#110)
     // The contour (#110): its strips, line and steering, its own state (ContourStep).
     private readonly ContourStep _contourStep;
+    // Out of bounds, the steering speed limits and the RTK alarm, with their own state (AutoSteerRules).
+    private readonly AutoSteerRules _autoSteerRules;
     private readonly ILogger<GpsPipelineService> _logger;
     private readonly ConfigurationStore _configStore;
 
@@ -276,12 +278,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // ── Headland proximity ──────────────────────────────────────────────
     private readonly HeadlandDetectionService _headlandDetector = new();
     private readonly PolygonIndexCache _headlandIndex = new(); // the hydraulic lift's test
-    private readonly PolygonIndexCache _turnLineIndex = new(); // the out-of-bounds test's turn area
-
-    // Out of bounds (#494): the pivot outside the field. Kept between cycles: during a U-turn
-    // outside the turn area it holds its last value, as AgOpenGPS's mc.isOutOfBounds does.
-    private bool _isOutOfBounds;
-
     // End of a pass with no U-turn at a hard boundary (fork only): armed while the pivot is in the
     // cultivated area, looked at once as it gets HeadlandEntryCheckAfter metres into the headland.
     private bool _headlandEntryArmed;
@@ -289,6 +285,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // A turn was planned or driven since the entry: the end is looked at when that turn is gone
     // and no other has taken its place for HeadlandEntryTurnWait cycles.
     private bool _headlandEntryTurnSeen;
+    private readonly PolygonIndexCache _headlandEntryTurnLineIndex = new(); // the turn area, with U-turns off
     private int _headlandEntryNoTurnCycles;
 
     // A line joined in the headland that runs along it, out of the field with no crop on it, the
@@ -311,9 +308,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// the snake order makes in the headland is planned on the first cycle there.
     /// </summary>
     internal const double HeadlandEntryCheckAfter = 1.0;
-
-    // ── RTK quality tracking ────────────────────────────────────────────
-    private int _previousFixQuality;
 
     // Hold the line when RTK is lost (fork only): the receiver's step taken out, cycle-owned.
     private readonly RtkLossHold _rtkHold = new();
@@ -362,6 +356,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _youTurnStateMachine = youTurnStateMachine;
         _audioService = audioService;
         _contourStep = new ContourStep(configStore, sectionControlService, _isPointCovered, audioService);
+        _autoSteerRules = new AutoSteerRules(configStore, audioService);
         _intents = intents;
         _headingFusion = headingFusion;
         _logger = logger;
@@ -1362,7 +1357,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // "Youturn"): the boundary shows it and PGN 239 carries geoStop for the machine module.
         bool autoSteerDisengaged = false;
         string? disengageReason = null;
-        _isOutOfBounds = OutOfBounds(boundary, turnLine, youTurnEnabled && hasValidHeadlandLine,
+        _autoSteerRules.UpdateOutOfBounds(boundary, turnLine, youTurnEnabled && hasValidHeadlandLine,
+            _youTurn.IsTriggered || _youTurn.IsExecuting,
             driftedEasting, driftedNorthing);
 
         // (5a) A dual heading across the direction of travel: its offset doesn't match how
@@ -1380,7 +1376,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // (5b) Steering speed limits (#106) — like AgOpenGPS, and like it not on the simulator.
         if (autoSteerEngaged && !simulatorEnabled)
         {
-            var speedReason = CheckSteerSpeedLimits(pos.Speed * 3.6);
+            var speedReason = _autoSteerRules.CheckSteerSpeedLimits(pos.Speed * 3.6);
             if (speedReason != null)
             {
                 autoSteerEngaged = false;
@@ -1391,7 +1387,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         }
         else
         {
-            _belowMinSteerSpeedSinceMs = null;
+            _autoSteerRules.NotSteering();
         }
 
         // (5b') An obstacle chosen as U-turn ahead and no turn to take before it (lost, missed,
@@ -1480,8 +1476,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 // 24 m headland, AutoSteer went off with 130 m of the pass still to the fence
                 // (Couto da Ribeira, 20 Nov 2026). The fence guard keeps watching the implement.
                 if (atLook && !youTurnEnabled && turnLine is { Count: >= 3 })
-                    atLook = !_turnLineIndex.Contains(turnLine, driftedEasting, driftedNorthing)
-                        || (_toolPositionService.HasPosition && !_turnLineIndex.Contains(turnLine, toolPos.Easting, toolPos.Northing));
+                    atLook = !_headlandEntryTurnLineIndex.Contains(turnLine, driftedEasting, driftedNorthing)
+                        || (_toolPositionService.HasPosition && !_headlandEntryTurnLineIndex.Contains(turnLine, toolPos.Easting, toolPos.Northing));
                 if (atLook && !turnHere
                     && (!_headlandEntryTurnSeen || _headlandEntryNoTurnCycles > HeadlandEntryTurnWait))
                 {
@@ -2148,7 +2144,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             _sectionControlService.GetSectionBits64(),
             isInYouTurn,
             hydLiftState,
-            _isOutOfBounds,
+            _autoSteerRules.IsOutOfBounds,
             toolInHeadland);
 
         // ── (9) AutoSteer pipeline (PGN/latency) ────────────────────────
@@ -2209,7 +2205,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         }
 
         // ── (11) RTK quality sounds ─────────────────────────────────────
-        if (CheckRtkQualityChange(data.FixQuality) && autoSteerEngaged)
+        if (_autoSteerRules.CheckRtkQualityChange(data.FixQuality) && autoSteerEngaged)
         {
             // "Alarm stops AutoSteer" (#106) — same path as the boundary kickout.
             autoSteerEngaged = false;
@@ -2270,7 +2266,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             IsAutoSteerEngaged = autoSteerEngaged,
             AutoSteerDisengagedThisCycle = autoSteerDisengaged,
             HydLiftState = hydLiftState,
-            IsOutOfBounds = _isOutOfBounds,
+            IsOutOfBounds = _autoSteerRules.IsOutOfBounds,
             ContourRef = _contourStep.RefShown,
             IsContourLocked = _contourStep.LockedShown,
             HasContoursToSave = _contourStep.HasPending,
@@ -3930,30 +3926,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     }
 
     /// <summary>
-    /// Is the pivot out of bounds (#494)? AgOpenGPS mc.isOutOfBounds (CFence.IsPointInsideFenceArea):
-    /// outside the outer boundary or inside any inner one, drive-through or not (an inner boundary
-    /// is an obstacle: a creek, a wet hole, a pylon); no boundary, never. With automatic U-turns on,
-    /// inside the turn area (the turn line: the fence moved in by the U-turn distance) is in bounds, and outside it the test is made only
-    /// when no turn is under way: a turn reaching past the turn line keeps the last answer.
-    /// Inside an inner boundary is out of bounds whatever U-turns are doing (#611): AgOpenGPS
-    /// counts it as turn area with U-turns on (IsPointInsideTurnArea != -1), so a tractor in a
-    /// ditch sent no geoStop there; an inner boundary is never driven through.
-    /// </summary>
-    private bool OutOfBounds(Boundary? boundary, List<Vec3>? turnLine, bool youTurnArea,
-        double easting, double northing)
-    {
-        if (boundary?.OuterBoundary is not { IsValid: true }) return false;
-        foreach (var inner in boundary.InnerBoundaries)
-            if (inner.IsPointInside(easting, northing)) return true;
-        if (youTurnArea)
-        {
-            if (_turnLineIndex.Contains(turnLine!, easting, northing)) return false;
-            if (_youTurn.IsTriggered || _youTurn.IsExecuting) return _isOutOfBounds;
-        }
-        return !boundary.OuterBoundary.IsPointInside(easting, northing);
-    }
-
-    /// <summary>
     /// Is the tool in the headland, as AgOpenGPS decides it for the lift and the tram lights
     /// (OpenGL.Designer.cs, CHead / HeadlandDetectionService): both outer corners of the tool
     /// out of the work area (inside the headland line), and no work area in the band ahead of
@@ -4019,12 +3991,10 @@ public sealed class GpsPipelineService : IGpsPipelineService
         => HydLiftFor(IsToolInHeadland(toolPosition, toolHeading, speed, headlandLine, headlandOn),
             speed, headlandLine, boundary, headlandOn);
 
-    // Monotonic ms clock; tests substitute it to step past the below-min-speed grace period.
-    internal Func<long> NowMs { get; set; } = () => Environment.TickCount64;
-    private long? _belowMinSteerSpeedSinceMs;
     private int _lastJumpCount; // the fusion's JumpCount already told
-    private const long BelowMinSteerSpeedGraceMs = 8000; // AgOpenGPS: 80 frames at 10 Hz
 
+    // Monotonic ms clock of the steering speed limits; tests substitute it (AutoSteerRules.NowMs).
+    internal Func<long> NowMs { get => _autoSteerRules.NowMs; set => _autoSteerRules.NowMs = value; }
     /// <summary>Why AutoSteer won't steer with a dual heading that runs across the direction of
     /// travel (<see cref="IGpsHeadingFusionService.IsDualHeadingOffTravel"/>), for the toast.</summary>
     public static string DualHeadingOffTravelText(double offDeg) =>
@@ -4032,45 +4002,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
             "the dual antenna heading is {0:F0}° off the direction of travel: check its Heading offset (GPS tab)",
             double.IsFinite(offDeg) ? offDeg : 90);
 
-    /// <summary>
-    /// AgOpenGPS steering speed limits: above Max steer speed disengages at once; below Min
-    /// steer speed for ~8 s disengages (so you can engage from a standstill and pull away).
-    /// A limit of 0 is off. Returns the disengage reason, or null. The panel settings used to
-    /// be read by nothing (#106).
-    /// </summary>
-    private string? CheckSteerSpeedLimits(double speedKmh)
-    {
-        var a = _configStore.AutoSteer;
-        if (a.MaxSteerSpeed > 0 && speedKmh > a.MaxSteerSpeed)
-        {
-            _belowMinSteerSpeedSinceMs = null;
-            return $"AutoSteer disengaged - above maximum steering speed ({FormatSpeed(a.MaxSteerSpeed)})";
-        }
-        if (a.MinSteerSpeed > 0 && speedKmh < a.MinSteerSpeed)
-        {
-            long now = NowMs();
-            _belowMinSteerSpeedSinceMs ??= now;
-            if (now - _belowMinSteerSpeedSinceMs.Value >= BelowMinSteerSpeedGraceMs)
-            {
-                _belowMinSteerSpeedSinceMs = null;
-                return $"AutoSteer disengaged - below minimum steering speed ({FormatSpeed(a.MinSteerSpeed)})";
-            }
-            return null;
-        }
-        _belowMinSteerSpeedSinceMs = null;
-        return null;
-    }
-
-    private string FormatSpeed(double kmh) =>
-        _configStore.IsMetric ? $"{kmh:0.#} km/h" : $"{kmh * 0.621371:0.#} mph";
-
-    /// <summary>
-    /// RTK fix alarm, as AgOpenGPS (isRTK_AlarmOn / isRTK_KillAutosteer): only when the
-    /// "RTK lost alarm" setting is on; "lost" means leaving RTK fixed (quality 4) — float
-    /// counts as lost. Returns true on the lost edge when "Alarm stops AutoSteer" is set, so
-    /// the caller disengages. Both settings used to be ignored (#106): the sound played
-    /// regardless and autosteer never stopped.
-    /// </summary>
     /// <summary>What the operator is told when the RTK hold starts, ends at its limit, or lets go
     /// (fork only); null when there is nothing worth a message.</summary>
     internal static string? RtkHoldNotice(RtkLossHold.Step held, double offsetM)
@@ -4087,26 +4018,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 "RTK back: the line moves the {0:0.0} m it was held to the true position, slowly", offsetM),
             _ => null,
         };
-    }
-
-    private bool CheckRtkQualityChange(int fixQuality)
-    {
-        if (fixQuality == _previousFixQuality) return false;
-        bool wasRtk = _previousFixQuality == 4;
-        bool isRtk = fixQuality == 4;
-        _previousFixQuality = fixQuality;
-
-        var con = _configStore.Connections;
-        if (!con.RtkLostAlarm) return false;
-
-        if (wasRtk && !isRtk)
-        {
-            _audioService.Play(SoundEffect.RtkLost);
-            return con.RtkLostAction != 0; // web toggle "Alarm stops AutoSteer" (1 = pause AutoSteer)
-        }
-        if (!wasRtk && isRtk)
-            _audioService.Play(SoundEffect.RtkRecovered);
-        return false;
     }
 
 }
