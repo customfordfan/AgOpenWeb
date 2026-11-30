@@ -1594,6 +1594,43 @@ asked for, or the tractor reverses. No S fits, or beside the fence the line ends
 one could: AutoSteer off with the alarm (`SideStepNoRoomReason`). The fence
 guard keeps running on the S. Tests: `SideStepTests`, `SideStepPipelineTests`. Fork only.
 
+## A way through the headland at a dead end
+U-turn tab › *Dead end: no U-turn fits* (`GuidanceConfig.DeadEndWay`, `DeadEndWayMode`: Off, Ask, Drive without asking;
+`uturn.deadEndWay`, saved with the tool profile as `youTurn.deadEndWay`, the Config frame's byte after the trailed
+implement's; **Ask by definition**; fork only). Where no U-turn is made at the end of the pass ahead
+(`YouTurnStateMachine.NoTurnAtThisEnd`: every shape refused, the snake's passes with no room, a landing too short) the
+operator turned by hand: AutoSteer went off a metre into the headland. Now, from `HeadlandWaySearchFrom` (80 m) before
+the crop's end on the pass, a forward-only way is looked for (`HeadlandWayStep` in `Services/Pipeline/Cycle`, run by
+`GpsPipelineService.UpdateHeadlandWay` after the U-turn step): on along the pass past the crop's end, through the
+headland and onto a pass still to do (the snake's test, `IsPassToJoin`, in any skip mode; up to
+`HeadlandWayPassReach`, 8, passes either side, each way, at its start nearest where the way starts, the line-entry
+straight and a front implement's reach before the crop; a pass further over costs 5 m more). The search is a hybrid A*
+(`Services/PathPlanning`: `HybridAStar`, forward only, steps of 1.5 m on five curvatures up to the U-turn radius, 72
+headings, a Dubins shot to the goal tried as it goes, `DubinsCurve`) on a grid of the field (`FreeSpaceGrid`: 0.5 m
+cells, 1 m past 3 million; the crop, the fence's distance and the obstacles as a turn keeps out of them) with the real
+rig at every step (`RigFootprint`, the swept implement of `ImplementSweptPath`: the implement off the fence by the
+U-turn distance on a hard one, out of every obstacle not driven through, never over the crop; the pivot outside a
+U-turn obstacle's turn line and a Go around obstacle's room). It is made for the U-turn radius, 600 m at most, in
+3 s at most; the way found is checked again on the real outlines on the cycle's thread (`HeadlandWayFits`: off the
+crop between the two passes, `LeavesField`, `ManualTurnClearsHardBoundary`, `ClearsTurnObstacles`). **Ask** offers it
+as the way to the start of a pass is offered (drawn dashed from the crop's end, the approach sound, the scene's
+`entryOffer` as `deadend|<pass>`: "No U-turn here. Drive through the headland to pass N?", *Stop at the end* /
+*Through the headland*, `youturn.entryTake` / `entryKeep`) until the tractor is where the end of the pass stops
+AutoSteer (`OfferEndsAlong`); **Drive** takes it 3 s of travel (20 m at least) before it leaves the pass, with a
+toast. Taken, it is the pipeline's way onto a line (`_lineEntryPath`, `_lineEntryChosen`), from the tractor on (the
+pass behind it left out: the follower steers to the nearest point of its path, and the way's end beside the tractor's
+pass took it back onto that pass), for the tractor's pass until it leaves it, then for the pass it leads to
+(`Action.SwitchPass`: `HowManyPathsAway` and the way), and the line takes over at its end. Not taken, none found
+("No way through the headland to a pass still to do - AutoSteer stops at the end of the pass", once), Off, a U-turn
+planned meanwhile, the pass, nudge, field or a turn setting changed: as before. An obstacle changed under a way driven
+takes AutoSteer off with the alarm. The guards (the hard fence, hard obstacles) still watch it. Threads: the cycle owns
+the step; the search runs on the thread pool on an immutable `HeadlandWayInput`, inline in the tests' synchronous
+cycles and the time-lapse (`_planningBudget` null). Phase 1 keeps the way in the headland; across the wheel marks of
+passes already done is phase 2 (Renato, 30 Nov 2026). The farm job harness types it from the tester's profile. Tests:
+`HeadlandWaySearchTests` (Dubins words, the grid, the search on its own: a dead end, the cheaper goal, no room, a front boom, a trailed drill, cancelled),
+`HeadlandWayPipelineTests` (the real cycle: asked and taken, not answered, refused, driven, off, no way, an obstacle
+changed under it).
+
 ## Passes outside a hard fence
 A pass lying wholly outside a hard outer boundary is never worked, so it is never shown or moved onto
 (`HardFencePasses`; fork only). With AutoSteer off the pass picked is the nearest one not wholly outside

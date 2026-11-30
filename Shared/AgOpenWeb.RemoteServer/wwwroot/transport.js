@@ -500,7 +500,8 @@ window.RemoteTransport = {
           const uturn = { style: i32(), extension: f64(), smoothing: i32(), radius: f64(), distanceFromBoundary: f64(),
             goAroundRadius: f64(), goAroundMargin: f64(), crossGap: f64(), entryMode: i32(), entryStraight: f64(),
             frontTool: u8(),     // U-turns planned for a front implement's centre: 0 the tractor, 1 the implement (fork only)
-            trailedTool: u8() }; // U-turns for a trailed implement: 0 the tractor, 1 the exit swung wide, 2 the whole turn sized for it (fork only)
+            trailedTool: u8(),   // U-turns for a trailed implement: 0 the tractor, 1 the exit swung wide, 2 the whole turn sized for it (fork only)
+            deadEndWay: u8() };  // at a dead end, the way through the headland: 0 off, 1 ask, 2 drive without asking (fork only)
           const tram = { passes: i32(), display: !!u8(), line: i32(), width: f64(), outerInverted: !!u8() };
           const machine = {
             hydraulicLiftEnabled: !!u8(), raiseTime: i32(), lookAhead: f64(), lowerTime: i32(), invertRelay: !!u8(),

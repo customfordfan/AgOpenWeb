@@ -188,6 +188,7 @@ public static class ProfileJsonServiceV1
                 ForFrontTool = store.Guidance.UTurnForFrontTool,
                 ForTrailedTool = store.Guidance.UTurnForTrailedTool,
                 TrailedOpen = store.Guidance.UTurnTrailedOpen,
+                DeadEndWay = (int)store.Guidance.DeadEndWay,
                 Style = store.Guidance.UTurnStyle,
                 Smoothing = store.Guidance.UTurnSmoothing,
                 GoAroundRadius = store.Guidance.GoAroundRadius,
@@ -257,6 +258,8 @@ public static class ProfileJsonServiceV1
         store.Guidance.LineEntryStraight = GuidanceConfig.InRange(dto.YouTurn?.EntryStraight ?? GuidanceConfig.DefaultLineEntryStraight, GuidanceConfig.DefaultLineEntryStraight, 0.0, GuidanceConfig.MaxLineEntryStraight);
         store.Guidance.UTurnForFrontTool = dto.YouTurn?.ForFrontTool ?? false;
         store.Guidance.SetUTurnForTrailedTool(dto.YouTurn?.ForTrailedTool ?? false, dto.YouTurn?.TrailedOpen ?? false);
+        store.Guidance.DeadEndWay = dto.YouTurn?.DeadEndWay is int dw && Enum.IsDefined(typeof(DeadEndWayMode), dw)
+            ? (DeadEndWayMode)dw : GuidanceConfig.DefaultDeadEndWay;
         store.Guidance.UTurnStyle = dto.YouTurn?.Style ?? (int)Models.YouTurn.YouTurnType.SagittaStyle;
         store.Guidance.UTurnSmoothing = dto.YouTurn?.Smoothing ?? 14;
         var dgo = new GuidanceConfig();
@@ -475,6 +478,8 @@ public static class ProfileJsonServiceV1
         public bool? ForTrailedTool { get; set; }
         // With it, the whole turn sized for the trailed implement where the passes are far enough apart (fork only).
         public bool? TrailedOpen { get; set; }
+        // The way through the headland at a dead end (fork only): 0 off, 1 ask, 2 drive without asking.
+        public int? DeadEndWay { get; set; }
         public int Style { get; set; }
         public int Smoothing { get; set; }
     }

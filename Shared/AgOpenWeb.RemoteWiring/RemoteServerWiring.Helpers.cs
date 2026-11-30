@@ -238,6 +238,8 @@ public static partial class RemoteServerWiring
             case "uturn.crossGap": if (D(out var u8)) gd.UTurnCrossGap = Math.Max(0, u8); return;
             // Joining a new line in the headland (fork only): 0 nearest point, 1 ask, 2 start of the pass.
             case "uturn.entryMode": if (I(out var u9) && u9 >= 0 && u9 <= 2) gd.LineEntryMode = (AgOpenWeb.Models.Configuration.LineEntryMode)u9; return;
+            // The way through the headland at a dead end (fork only): 0 off, 1 ask, 2 drive without asking.
+            case "uturn.deadEndWay": if (I(out var u12) && u12 >= 0 && u12 <= 2) gd.DeadEndWay = (AgOpenWeb.Models.Configuration.DeadEndWayMode)u12; return;
             case "uturn.entryStraight": if (D(out var u10)) gd.LineEntryStraight = Math.Clamp(u10, 0.0, AgOpenWeb.Models.Configuration.GuidanceConfig.MaxLineEntryStraight); return;
             // U-turns and the way onto a pass planned for a front implement's centre, not the pivot (fork only).
             case "uturn.frontTool": gd.UTurnForFrontTool = B(); return;

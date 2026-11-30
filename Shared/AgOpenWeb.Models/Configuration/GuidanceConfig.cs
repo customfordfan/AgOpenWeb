@@ -197,6 +197,17 @@ public class GuidanceConfig : ObservableObject
 
     public const double DefaultLineEntryStraight = 3.0;
 
+    // At a dead end (no U-turn fits at the end of the pass), a way through the headland to a pass
+    // still to do is looked for and offered (the default), driven without asking, or not looked
+    // for. Fork only.
+    public const DeadEndWayMode DefaultDeadEndWay = DeadEndWayMode.Ask;
+    private DeadEndWayMode _deadEndWay = DefaultDeadEndWay;
+    public DeadEndWayMode DeadEndWay
+    {
+        get => _deadEndWay;
+        set => SetProperty(ref _deadEndWay, Enum.IsDefined(value) ? value : DefaultDeadEndWay);
+    }
+
     // With a front implement (a combine's header too), U-turns and the way onto a pass are planned
     // for the implement's centre, the tractor following it as a trailer follows its hitch
     // (YouTurnCreationService.FrontTool.cs), not for the pivot with the implement swinging

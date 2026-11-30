@@ -262,6 +262,7 @@ autosteer.maxSteerAngle
   app      GoAroundPasses.Radius  (via VehicleConfig.MinTurningRadius)
   app      GpsPipelineService.PlanSideStep  (via VehicleConfig.MinTurningRadius)
   app      GpsPipelineService.RunCycle
+  app      GpsPipelineService.UpdateHeadlandWay  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
@@ -1182,6 +1183,8 @@ tool.defaultSectionWidth
   app      GpsPipelineService.PlanSideStep  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.RunCycle  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.RunCycle  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.UpdateHeadlandWay  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.UpdateHeadlandWay  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.CalculateTrackGuidance  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.CalculateTrackGuidance  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.PassOutsideHardFence  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1433,7 +1436,7 @@ tool.length
   app      YouTurnCreationService.CreateTurnPathFor
   page     SceneProjector.BuildConfig -> Length
   page     SceneProjector.ConfigFingerprint
-  js       length: alerts.js, app-menu.js, card-pane.js, core.js, field-builder.js, fields.js, fps-test.js, frame.js, hand-tests.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, network.js, osk.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in cfg-controls.js, index.html
+  js       length: alerts.js, app-menu.js, bars.js, card-pane.js, core.js, field-builder.js, fields.js, fps-test.js, frame.js, hand-tests.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, network.js, osk.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in cfg-controls.js, index.html
   save     ToolProfileJsonService
 
 tool.lookAheadOff
@@ -1490,6 +1493,8 @@ tool.numSections
   app      GpsPipelineService.PlanSideStep  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.RunCycle  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.RunCycle  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.UpdateHeadlandWay  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.UpdateHeadlandWay  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.CalculateTrackGuidance  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.CalculateTrackGuidance  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.PassOutsideHardFence  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1707,6 +1712,7 @@ tool.overlap
   app      GpsPipelineService.EntryPassLine
   app      GpsPipelineService.PlanLineEntry
   app      GpsPipelineService.PlanSideStep
+  app      GpsPipelineService.UpdateHeadlandWay
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.PassOutsideHardFence
   app      GuidanceStep.PassUnfit
@@ -1760,6 +1766,7 @@ tool.overlapSide
   app      GpsPipelineService.EntryPassLine
   app      GpsPipelineService.PlanLineEntry
   app      GpsPipelineService.PlanSideStep
+  app      GpsPipelineService.UpdateHeadlandWay
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.PassOutsideHardFence
   app      GuidanceStep.PassUnfit
@@ -1818,9 +1825,11 @@ tool.passesOverLow
   app      GoAroundPasses (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      GpsPipelineService.RunCycle  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.UpdateHeadlandWay  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      LowObstacleService (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      LowObstacleService.Tick  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      UTurnStep.OnTrack  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.PrepareHeadlandWay  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.RoundObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.TurnObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
@@ -1882,6 +1891,7 @@ tool.sectionWidth
   app      GpsPipelineService.PlanLineEntry  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanSideStep  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.RunCycle  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.UpdateHeadlandWay  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.CalculateTrackGuidance  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.PassOutsideHardFence  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.PassUnfit  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -2038,6 +2048,7 @@ tool.type
   app      GoAroundPasses (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.MayPassOverLowObstacles)
   app      GpsPipelineService.RunCycle  (via ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.UpdateHeadlandWay  (via ToolConfig.MayPassOverLowObstacles)
   app      LowObstacleService (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      LowObstacleService.Tick  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.SteeringGeometry
@@ -2048,6 +2059,7 @@ tool.type
   app      RigGeometry.TrailedToolCentre
   app      UTurnStep.OnTrack  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.ClearsTurnObstacles
+  app      YouTurnCreationService.PrepareHeadlandWay  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.RoundObstacles  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.TurnObstacles  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig.MayPassOverLowObstacles)
@@ -2161,8 +2173,18 @@ uturn.crossGap
   js       crossGap: used by no script; shown in index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
+uturn.deadEndWay
+  writes   GuidanceConfig.DeadEndWay
+  app      GpsPipelineService.UpdateHeadlandWay
+  page     SceneProjector.BuildConfig -> DeadEndWay
+  page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
+  js       deadEndWay: used by no script; shown in index.html
+  save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
+
 uturn.distanceFromBoundary
   writes   GuidanceConfig.UTurnDistanceFromBoundary
+  app      GpsPipelineService.UpdateHeadlandWay
   app      GuidanceStep.CheckUTurnSpeed
   app      UTurnStep.GetOrComputeSyntheticHeadland
   app      UTurnStep.OpeningTurnRoom
@@ -2173,6 +2195,7 @@ uturn.distanceFromBoundary
   app      YouTurnCreationService.ImplementClearsHardBoundary
   app      YouTurnCreationService.ManualArcPathFor
   app      YouTurnCreationService.ManualTurnClearsHardBoundary
+  app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnCreationService.TurnObstacleAhead
   app      YouTurnPathingService.NoLandingMessage
@@ -2198,7 +2221,9 @@ uturn.entryMode
 
 uturn.entryStraight
   writes   GuidanceConfig.LineEntryStraight
+  app      GpsPipelineService.UpdateHeadlandWay
   app      YouTurnCreationService.EntryWay
+  app      YouTurnCreationService.PrepareHeadlandWay
   page     SceneProjector.BuildConfig -> EntryStraight
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -2231,6 +2256,7 @@ uturn.frontTool
 uturn.goAroundMargin
   writes   GuidanceConfig.GoAroundMargin
   app      GoAroundPasses.SafetyMargin
+  app      GpsPipelineService.UpdateHeadlandWay
   app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> GoAroundMargin
   page     SceneProjector.ConfigFingerprint
@@ -2241,6 +2267,7 @@ uturn.goAroundMargin
 uturn.goAroundRadius
   writes   GuidanceConfig.GoAroundRadius
   app      GoAroundPasses.Radius
+  app      GpsPipelineService.UpdateHeadlandWay
   app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> GoAroundRadius
   page     SceneProjector.ConfigFingerprint
@@ -2253,6 +2280,7 @@ uturn.radius
   app      ContourStep.ProcessContour
   app      GpsPipelineService.EntryPassLine
   app      GpsPipelineService.PlanSideStep
+  app      GpsPipelineService.UpdateHeadlandWay
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.FrontToolSteered
   app      GuidanceStep.GuideLines
@@ -2270,6 +2298,7 @@ uturn.radius
   app      YouTurnCreationService.FrontToolPlanFor
   app      YouTurnCreationService.ManualArcPathFor
   app      YouTurnCreationService.PlannedTurnRadius
+  app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnCreationService.SwingsExitForTrailedTool
   app      YouTurnCreationService.TrailedOpenPlanFor
@@ -2474,6 +2503,7 @@ vehicle.trackWidth
   app      GoAroundPasses.GrownForAhead
   app      GoAroundPasses.KeepOut
   app      GoAroundPasses.LowKeepOutFor
+  app      GpsPipelineService.UpdateHeadlandWay
   app      PassEnds.RigSides
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      TramLineService.DetectTramWheels
@@ -2485,6 +2515,7 @@ vehicle.trackWidth
   app      VehicleDimensionsStepViewModel.ReloadFromStore
   app      YouTurnCreationService.EntryLegRunsInto
   app      YouTurnCreationService.GoAroundRoom
+  app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> TrackWidth
   page     SceneProjector.BuildTick
@@ -2499,6 +2530,7 @@ vehicle.type
   app      GoAroundPasses (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.MayPassOverLowObstacles)
   app      GpsPipelineService.RunCycle  (via ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.UpdateHeadlandWay  (via ToolConfig.MayPassOverLowObstacles)
   app      JobRig.From
   app      LowObstacleService (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      LowObstacleService.Tick  (via ToolConfig.MayPassOverLowObstacles)
@@ -2511,6 +2543,7 @@ vehicle.type
   app      UTurnStep.OnTrack  (via ToolConfig.MayPassOverLowObstacles)
   app      VehicleTypeStepViewModel.OnEntering
   app      YouTurnCreationService.ClearsTurnObstacles
+  app      YouTurnCreationService.PrepareHeadlandWay  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.RoundObstacles  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.TurnObstacles  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig.MayPassOverLowObstacles)
@@ -2534,6 +2567,8 @@ vehicle.wheelbase
   app      GoAroundPasses.TractorOffLineOnBend
   app      GpsPipelineService.PlanSideStep  (via VehicleConfig.MinTurningRadius)
   app      GpsPipelineService.RunCycle
+  app      GpsPipelineService.UpdateHeadlandWay
+  app      GpsPipelineService.UpdateHeadlandWay  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
@@ -2546,6 +2581,7 @@ vehicle.wheelbase
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      VehicleDimensionsStepViewModel.OnEntering
   app      VehicleDimensionsStepViewModel.ReloadFromStore
+  app      YouTurnCreationService.PrepareHeadlandWay
   page     SceneProjector.BuildConfig -> Wheelbase
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot

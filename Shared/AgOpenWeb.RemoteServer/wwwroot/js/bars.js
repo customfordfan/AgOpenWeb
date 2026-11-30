@@ -91,16 +91,26 @@ function applyOnScreenButtons() {
 // U-turn settings › Joining a new line: Ask. The host offers the way through the headland
 // (drawn dashed on the map, scene.entryPath) for the pass in scene.entryOffer; AutoSteer
 // steers to the nearest point until the operator answers or the offer runs out.
+// U-turn settings › Dead end: Ask. With no U-turn at the end of the pass, the host offers a way
+// through the headland to a pass still to do (scene.entryOffer 'deadend|' and the pass); not
+// taken, AutoSteer goes off at the end of the pass.
+const DEAD_END_OFFER = 'deadend|';
 let _eoShown = '';
 function renderEntryOffer() {
-  const pass = (scene && scene.entryOffer && scene.entryPath) ? scene.entryOffer : '';
-  const key = pass + '|' + (iHoldControl ? 1 : 0);
+  const offer = (scene && scene.entryOffer && scene.entryPath) ? scene.entryOffer : '';
+  const key = offer + '|' + (iHoldControl ? 1 : 0);
   if (key === _eoShown) return;
   _eoShown = key;
   const box = document.getElementById('entryoffer');
-  box.hidden = !pass;
-  if (!pass) return;
-  document.getElementById('eo-msg').textContent = tr('Pass {n}: enter at its start through the headland?', { n: pass });
+  box.hidden = !offer;
+  if (!offer) return;
+  const deadEnd = offer.startsWith(DEAD_END_OFFER);
+  const pass = deadEnd ? offer.slice(DEAD_END_OFFER.length) : offer;
+  document.getElementById('eo-msg').textContent = deadEnd
+    ? tr('No U-turn here. Drive through the headland to pass {n}?', { n: pass })
+    : tr('Pass {n}: enter at its start through the headland?', { n: pass });
+  document.getElementById('eo-keep').textContent = deadEnd ? tr('Stop at the end') : tr('Nearest point');
+  document.getElementById('eo-take').textContent = deadEnd ? tr('Through the headland') : tr('Start of the pass');
   document.getElementById('eo-take').disabled = !iHoldControl;
   document.getElementById('eo-keep').disabled = !iHoldControl;
 }

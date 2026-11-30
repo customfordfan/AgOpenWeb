@@ -1,0 +1,346 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Pipeline;
+using AgOpenWeb.Models.State;
+using AgOpenWeb.Services.AutoSteer;
+using AgOpenWeb.Services.Coverage;
+using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Pipeline;
+using AgOpenWeb.Services.Section;
+using AgOpenWeb.Services.Tool;
+using AgOpenWeb.Services.Track;
+using AgOpenWeb.Services.YouTurn;
+
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+using NSubstitute;
+
+using NUnit.Framework;
+
+namespace AgOpenWeb.Services.Tests.Pipeline;
+
+/// <summary>
+/// The way through the headland at a dead end (U-turn settings › Dead end; fork only), through the
+/// real GPS cycle. The field is 100 × 200 m with a hard fence. The tractor works north on the pass at
+/// the crop's east edge (pass 0, its implement E 63-66) beside a strip of trees (a hard U-turn
+/// obstacle, E 20-61, N 100-195): no U-turn onto the pass west of it fits before the trees, and the
+/// north headland (12 m) is closed west of the pass. The headland east of the crop is 34 m wide, the
+/// south one 30 m: the way goes on out of the crop, round by the east and south headlands, and into
+/// pass -1 at its south end, going north.
+/// </summary>
+[TestFixture]
+[NonParallelizable] // ConfigurationStore is a singleton.
+public class HeadlandWayPipelineTests
+{
+    private const double Wheelbase = 2.5;
+    private const double SpeedKmh = 8;
+    private const double TrackE = 63;
+    private const double CropEnd = 188;
+
+    private readonly Wgs84 _origin = new(43.7128, -74.006);
+    private LocalPlane _plane = null!;
+    private PipelineIntents _intents = null!;
+    private IAudioService _audio = null!;
+    private GpsService _gpsService = null!;
+    private GpsPipelineService _pipeline = null!;
+    private List<GpsCycleResult> _results = null!;
+    private ConfigurationStore _config = null!;
+    private Boundary _boundary = null!;
+    private readonly List<string> _log = new();
+
+    private sealed class ListLogger<T>(List<string> into) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel)) lock (into) into.Add(formatter(state, exception));
+        }
+    }
+
+    [SetUp]
+    public void SetUp()
+    {
+        _log.Clear();
+        ConfigurationStore.SetInstance(new ConfigurationStore());
+        _config = ConfigurationStore.Instance;
+        _config.Vehicle.AntennaPivot = 0;
+        _config.Vehicle.AntennaOffset = 0;
+        _config.Vehicle.AntennaHeight = 0;
+        _config.Vehicle.Wheelbase = Wheelbase;
+        _config.Tool.SetToolType("rear");
+        _config.Tool.Width = 3;
+        _config.NumSections = 1;
+        _config.Tool.SetSectionWidth(0, 300);
+        _config.Tool.Overlap = 0;
+        _config.Guidance.UTurnRadius = 6;
+        _config.Guidance.UTurnDistanceFromBoundary = 1;
+
+        _gpsService = new GpsService();
+        _gpsService.Start();
+        var toolPosition = new ToolPositionService(_config);
+        var coverage = new CoverageMapService(_config);
+        var sectionControl = new SectionControlService(toolPosition, coverage, _config);
+        var autoSteer = new AutoSteerService(new TrackGuidanceService(),
+            Substitute.For<IUdpCommunicationService>(), _gpsService, _config);
+        var headingFusion = Substitute.For<IGpsHeadingFusionService>();
+        headingFusion.FuseHeading(Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(),
+                Arg.Any<double>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>())
+            .Returns(ci => ci.ArgAt<double>(0));
+        _intents = new PipelineIntents();
+        _audio = Substitute.For<IAudioService>();
+        _pipeline = new GpsPipelineService(
+            _gpsService, toolPosition, new TrackGuidanceService(),
+            sectionControl, coverage, autoSteer,
+            new YouTurnGuidanceService(),
+            new YouTurnStateMachine(
+                new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance,
+                    new Geometry.PolygonOffsetService(), _config),
+                new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, _config),
+                new ListLogger<YouTurnStateMachine>(_log), _config),
+            _audio,
+            _intents,
+            headingFusion,
+            new ListLogger<GpsPipelineService>(_log),
+            _config,
+            new PositionEstimator());
+
+        _plane = new LocalPlane(_origin, new SharedFieldProperties());
+        _pipeline.SetLocalPlane(_plane);
+        _pipeline.SynchronousMode = true;
+        _pipeline.Start();
+        _results = new List<GpsCycleResult>();
+        _pipeline.CycleCompleted += r => _results.Add(r);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _pipeline.Stop();
+        _gpsService.Stop();
+        TestContext.Out.WriteLine(string.Join("\n", _log.Where(l => l.Contains("[HeadlandWay]")).Take(40)));
+    }
+
+    private void OpenField(DeadEndWayMode mode, double eastFence = 100)
+    {
+        _config.Guidance.DeadEndWay = mode;
+        var outer = new BoundaryPolygon
+        {
+            Points = new List<BoundaryPoint> { new(0, 0, 0), new(eastFence, 0, 0), new(eastFence, 200, 0), new(0, 200, 0) },
+            IsHard = true,
+        };
+        var trees = new BoundaryPolygon
+        {
+            Points = new List<BoundaryPoint> { new(20, 100, 0), new(61, 100, 0), new(61, 195, 0), new(20, 195, 0) },
+            IsHard = true,
+            AtObstacle = ObstacleAction.Turn,
+        };
+        _boundary = new Boundary { OuterBoundary = outer };
+        _boundary.InnerBoundaries.Add(trees);
+        _pipeline.SetBoundary(_boundary);
+        _pipeline.SetHeadlandLine(new List<Vec3>
+        {
+            new(10, 30, 0), new(66, 30, 0), new(66, CropEnd, 0), new(10, CropEnd, 0),
+        });
+        var track = Models.Track.Track.FromABLine("AB", new Vec3(TrackE, 0, 0), new Vec3(TrackE, 200, 0));
+        _pipeline.SetActiveTrack(track, passNumber: 0, nudgeOffset: 0);
+        _pipeline.SetYouTurnEnabled(true);
+        _pipeline.SetAutoSteerEngaged(true);
+    }
+
+    private GpsCycleResult Cycle(double e, double n, double headingRad)
+    {
+        var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(n, e));
+        _gpsService.UpdateGpsData(new GpsData
+        {
+            CurrentPosition = new Position
+            {
+                Latitude = w.Latitude, Longitude = w.Longitude,
+                Heading = headingRad * 180.0 / Math.PI, Speed = SpeedKmh / 3.6, // m/s
+            },
+            FixQuality = 4,
+            IsValid = true,
+        });
+        return _results[^1];
+    }
+
+    private static bool IsDeadEndOffer(GpsCycleResult r) =>
+        r.LineEntryOfferPass is { } offer && offer.StartsWith(GpsPipelineService.DeadEndOfferPrefix, StringComparison.Ordinal);
+
+    /// <summary>On pass -1 (E 61.5), going north, 15 m into the crop: the way has been driven.</summary>
+    private static bool OnPassWestInCrop(Vec3 p, GpsCycleResult r) =>
+        r.Guidance?.HowManyPathsAway == -1 && Math.Cos(p.Heading) > 0.99 && Math.Abs(p.Easting - (TrackE - 1.5)) < 0.3 && p.Northing > 45;
+
+    /// <summary>Drive a bicycle on the cycle's steer angle from the pass at N 115, going north, for up
+    /// to 3000 cycles, until AutoSteer goes off or the tractor is on pass -1 in the crop. An offer of
+    /// the way is answered with <paramref name="answer"/> when it shows; <paramref name="each"/> is
+    /// called after each cycle.</summary>
+    private List<(Vec3 Pose, GpsCycleResult Result)> Drive(bool? answer = null, Action<GpsCycleResult>? each = null)
+    {
+        double e = TrackE + 1.5, n = 115, h = 0, step = SpeedKmh / 3.6 * 0.1;
+        var run = new List<(Vec3, GpsCycleResult)>();
+        bool answered = false;
+        for (int i = 0; i < 3000; i++)
+        {
+            var r = Cycle(e, n, h);
+            var pose = new Vec3(e, n, h);
+            run.Add((pose, r));
+            each?.Invoke(r);
+            if (!r.IsAutoSteerEngaged || r.Guidance is not { } g || OnPassWestInCrop(pose, r)) break;
+            if (!answered && answer is { } take && IsDeadEndOffer(r))
+            {
+                answered = true;
+                _intents.RequestLineEntryAnswer(take);
+            }
+            double steer = g.SteerAngle * Math.PI / 180.0;
+            h += step / Wheelbase * Math.Tan(steer);
+            e += Math.Sin(h) * step;
+            n += Math.Cos(h) * step;
+        }
+        return run;
+    }
+
+    /// <summary>The way driven: the pivot stays 1 m inside the fence and, from where it leaves the
+    /// crop at the end of its pass until it is on pass -1 going north, out of the crop.</summary>
+    private static void AssertDrivenThroughTheHeadland(List<(Vec3 Pose, GpsCycleResult Result)> run)
+    {
+        var last = run[^1];
+        Assert.That(OnPassWestInCrop(last.Pose, last.Result), Is.True,
+            $"on pass -1 in the crop at the end, not at {last.Pose.Easting:F1},{last.Pose.Northing:F1} " +
+            $"(pass {last.Result.Guidance?.HowManyPathsAway}, AutoSteer {last.Result.IsAutoSteerEngaged}: {last.Result.DisengageReason})");
+        Assert.That(last.Result.IsAutoSteerEngaged, Is.True);
+        bool left = false;
+        foreach (var (p, r) in run)
+        {
+            Assert.That(p.Easting, Is.InRange(1.0, 99.0), $"inside the fence at {p.Easting:F1},{p.Northing:F1}");
+            Assert.That(p.Northing, Is.InRange(1.0, 199.0), $"inside the fence at {p.Easting:F1},{p.Northing:F1}");
+            if (p.Northing > CropEnd + 0.5) left = true;
+            if (!left || (r.Guidance?.HowManyPathsAway == -1 && Math.Cos(p.Heading) > 0.98 && p.Northing < 60)) continue;
+            bool inCrop = p.Easting > 10 && p.Easting < 66 && p.Northing > 30 && p.Northing < CropEnd;
+            Assert.That(inCrop, Is.False, $"out of the crop on the way, not at {p.Easting:F1},{p.Northing:F1}");
+        }
+        Assert.That(left, Is.True, "the way goes on past the crop's end");
+    }
+
+    /// <summary>AutoSteer went off at the end of the pass, as with no way: just past the crop's end.</summary>
+    private static void AssertStoppedAtTheEndOfThePass(List<(Vec3 Pose, GpsCycleResult Result)> run)
+    {
+        var last = run[^1];
+        Assert.That(last.Result.IsAutoSteerEngaged, Is.False, "AutoSteer goes off at the end of the pass");
+        Assert.That(last.Result.DisengageReason, Does.Contain("end of the pass"));
+        Assert.That(last.Pose.Northing, Is.InRange(CropEnd, CropEnd + 4), "just past the crop's end");
+        Assert.That(last.Pose.Easting, Is.EqualTo(TrackE + 1.5).Within(0.3), "still on its pass");
+    }
+
+    [Test]
+    public void Asked_the_way_is_offered_and_taken_it_is_driven_to_a_pass_still_to_do()
+    {
+        OpenField(DeadEndWayMode.Ask);
+        var run = Drive(answer: true);
+
+        var offered = run.Select(x => x.Result).FirstOrDefault(IsDeadEndOffer);
+        Assert.That(offered, Is.Not.Null, "the way is offered");
+        Assert.That(offered!.LineEntryOfferPass, Is.EqualTo(GpsPipelineService.DeadEndOfferPrefix + "1L"));
+        Assert.That(offered.LineEntryPath, Is.Not.Null.And.Count.GreaterThan(10), "drawn");
+        Assert.That(offered.LineEntryPath![0].Northing, Is.EqualTo(CropEnd).Within(1.0), "drawn from the crop's end");
+        _audio.Received(1).Play(SoundEffect.YouTurnApproach);
+        AssertDrivenThroughTheHeadland(run);
+        Assert.That(_log, Has.Some.Contains("[HeadlandWay] The operator took the way to pass 1L"));
+    }
+
+    [Test]
+    public void Asked_and_not_answered_AutoSteer_goes_off_at_the_end_of_the_pass()
+    {
+        OpenField(DeadEndWayMode.Ask);
+        var run = Drive();
+
+        Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.True, "offered");
+        AssertStoppedAtTheEndOfThePass(run);
+        Assert.That(_log, Has.Some.Contains("was not answered by the end of the pass"));
+    }
+
+    [Test]
+    public void Asked_and_refused_AutoSteer_goes_off_at_the_end_of_the_pass()
+    {
+        OpenField(DeadEndWayMode.Ask);
+        var run = Drive(answer: false);
+
+        AssertStoppedAtTheEndOfThePass(run);
+        Assert.That(run.SkipWhile(x => !IsDeadEndOffer(x.Result)).Skip(2).Any(x => IsDeadEndOffer(x.Result)), Is.False,
+            "the offer is gone once refused");
+    }
+
+    [Test]
+    public void Without_asking_the_way_is_driven_and_the_operator_is_told()
+    {
+        OpenField(DeadEndWayMode.Drive);
+        var run = Drive();
+
+        Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.False, "nothing offered");
+        Assert.That(run.Select(x => x.Result.PassNotice).Where(t => t != null),
+            Has.Some.Contains("AutoSteer drives through the headland to pass 1L"));
+        AssertDrivenThroughTheHeadland(run);
+    }
+
+    [Test]
+    public void Switched_off_the_end_of_the_pass_is_as_before()
+    {
+        OpenField(DeadEndWayMode.Off);
+        var run = Drive(answer: true);
+
+        Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.False);
+        Assert.That(_log, Has.None.Contains("[HeadlandWay]"));
+        AssertStoppedAtTheEndOfThePass(run);
+    }
+
+    [Test]
+    public void With_no_way_through_the_operator_is_told_and_AutoSteer_goes_off_at_the_end()
+    {
+        // The headland east of the crop is 6 m wide: no way round.
+        OpenField(DeadEndWayMode.Ask, eastFence: 72);
+        var run = Drive(answer: true);
+
+        Assert.That(run.Select(x => x.Result.LineEntryNotice), Has.Some.EqualTo(HeadlandWayStep.NoWayNotice));
+        Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.False);
+        AssertStoppedAtTheEndOfThePass(run);
+    }
+
+    [Test]
+    public void An_obstacle_changed_under_the_way_takes_AutoSteer_off()
+    {
+        OpenField(DeadEndWayMode.Drive);
+        bool changed = false;
+        var run = Drive(each: r =>
+        {
+            if (changed || r.Guidance?.HowManyPathsAway != -1) return;
+            changed = true; // off the tractor's pass: a tree added in the east headland
+            var tree = new BoundaryPolygon
+            {
+                Points = new List<BoundaryPoint> { new(80, 60, 0), new(84, 60, 0), new(84, 64, 0), new(80, 64, 0) },
+                IsHard = true,
+                AtObstacle = ObstacleAction.Turn,
+            };
+            var moved = new Boundary { OuterBoundary = _boundary.OuterBoundary };
+            moved.InnerBoundaries.AddRange(_boundary.InnerBoundaries);
+            moved.InnerBoundaries.Add(tree);
+            _pipeline.SetBoundary(moved);
+        });
+
+        Assert.That(changed, Is.True);
+        var last = run[^1];
+        Assert.That(last.Result.IsAutoSteerEngaged, Is.False);
+        Assert.That(last.Result.DisengageReason, Is.EqualTo(HeadlandWayStep.ObstaclesChangedReason));
+        _audio.Received().Play(SoundEffect.UTurnTooClose);
+    }
+}
