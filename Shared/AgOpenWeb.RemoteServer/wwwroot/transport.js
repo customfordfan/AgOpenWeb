@@ -126,6 +126,7 @@ window.RemoteTransport = {
           const glc = i32(); const guideLines = new Array(glc); // #450
           for (let k = 0; k < glc; k++) guideLines[k] = pts();
           const toolPass = optPts();
+          const headlandCanUndo = !!u8(); // #978
           // The way through the headland to the start of the pass (fork only): offered (entryOffer
           // names the pass it leads to) or driven (entryOffer '').
           const entryPath = optPts(), entryOffer = str();
@@ -135,7 +136,7 @@ window.RemoteTransport = {
             version, originLat, originLon, fieldName, hasField, boundaries, boundaryInner, boundaryKind, tracks,
             headland, guidanceLine, toolSections, uTurnPath, nextTrack, flags, imagery, trackList,
             headlandSegs, tramSystems, tramLines, recordedPaths, contourStrips, contourRef, contourLocked,
-            guideLines, toolPass, entryPath, entryOffer, areaSelection,
+            guideLines, toolPass, headlandCanUndo, entryPath, entryOffer, areaSelection,
           });
           break;
         }

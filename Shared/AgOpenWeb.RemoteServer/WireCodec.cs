@@ -645,6 +645,7 @@ public static class WireCodec
         w.Write(s.GuideLines.Count);                              // #450
         foreach (var line in s.GuideLines) WritePts(w, line);
         WriteOptPts(w, s.ToolPass);
+        w.Write((byte)(s.HeadlandCanUndo ? 1 : 0));               // #978
         WriteOptPts(w, s.EntryPath);                             // fork only
         WriteStr(w, s.EntryOffer);                               // "" = driven (or none)
         WriteOptPts(w, s.AreaSelection);                         // fork only
