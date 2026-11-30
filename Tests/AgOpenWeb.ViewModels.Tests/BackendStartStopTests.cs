@@ -41,7 +41,7 @@ public class BackendStartStopTests
     {
         var timers = Substitute.For<IUiTimerFactory>();
         timers.Create().Returns(_lowObstaclesTimer);
-        return new(new AgOpenWeb.Models.State.ApplicationState(), ConfigurationStore.Instance,
+        return new(new AgOpenWeb.Models.State.FieldState(), ConfigurationStore.Instance,
             new AgOpenWeb.Services.Threading.InlineUiDispatcher(), timers,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AgOpenWeb.Services.Fields.LowObstacleService>.Instance);
     }

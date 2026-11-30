@@ -65,9 +65,9 @@ public class ObstacleLevelTests
 
     private static Boundary OnDisk(string dir) => new FieldService().LoadField(dir).Boundary!;
 
-    // The service the backend registers, on the view model's state and the store the tests set.
+    // The service the backend registers, on the view model's open field and the store the tests set.
     private static LowObstacleService LowObstacles(MainViewModel vm) =>
-        new(vm.State, ConfigurationStore.Instance, new InlineUiDispatcher(), Substitute.For<IUiTimerFactory>(),
+        new(vm.State.Field, ConfigurationStore.Instance, new InlineUiDispatcher(), Substitute.For<IUiTimerFactory>(),
             NullLogger<LowObstacleService>.Instance);
 
     // The boundary list's Hard cell, as the web wiring sends it (boundary.level|row:level).

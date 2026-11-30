@@ -124,7 +124,9 @@ public static class BackendServices
         services.AddSingleton<YouTurnStateMachine>();
 
         // Low obstacles (a ditch): an obstacle's level, and whether the implement passes over them (fork only)
-        services.AddSingleton<AgOpenWeb.Services.Fields.LowObstacleService>();
+        // It is given the open field only, not the whole application state (ThreadingModelTests).
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgOpenWeb.Services.Fields.LowObstacleService>(
+            sp, sp.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>().Field));
 
         // Tool position service (for trailing implements)
         services.AddSingleton<IToolPositionService, ToolPositionService>();

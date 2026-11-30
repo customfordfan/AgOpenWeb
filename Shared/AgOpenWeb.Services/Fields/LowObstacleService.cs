@@ -22,14 +22,15 @@ namespace AgOpenWeb.Services.Fields;
 /// <para><b>Thread.</b> The host loop owns its one piece of state, what the operator was last told: the list's
 /// command comes there from the web wiring, and <see cref="Tick"/> runs there on its own 5 Hz timer, started and
 /// stopped by the backend (<c>WebBackend.StartServices</c>, <c>StopServices</c>); debug and test builds fail a
-/// write from another thread. It reads the open field's boundary (<see cref="ApplicationState"/>) and the tool
-/// (<see cref="ConfigurationStore"/>), both written on the host loop. <see cref="Notice"/> is raised there too.
+/// write from another thread. It reads the open field's boundary (<see cref="FieldState"/>, the one piece of the
+/// application state it is given: a service takes no <c>ApplicationState</c>, CONTRIBUTING, Threading Model) and the
+/// tool (<see cref="ConfigurationStore"/>), both written on the host loop. <see cref="Notice"/> is raised there too.
 /// Nothing is kept per field: the tick reads the field open now, so a field closed is said nothing and another one
 /// opened with low obstacles is told afresh.</para>
 /// </summary>
 public sealed class LowObstacleService
 {
-    private readonly ApplicationState _state;
+    private readonly FieldState _field;
     private readonly ConfigurationStore _config;
     private readonly IUiDispatcher _host;
     private readonly ILogger<LowObstacleService> _logger;
@@ -39,10 +40,10 @@ public sealed class LowObstacleService
     // implement loaded passes over them, "keep:" when it keeps out, "" with none.
     private string _told = "";
 
-    public LowObstacleService(ApplicationState state, ConfigurationStore config, IUiDispatcher host,
+    public LowObstacleService(FieldState field, ConfigurationStore config, IUiDispatcher host,
         IUiTimerFactory timers, ILogger<LowObstacleService> logger)
     {
-        _state = state;
+        _field = field;
         _config = config;
         _host = host;
         _logger = logger;
@@ -87,7 +88,7 @@ public sealed class LowObstacleService
     public void Tick()
     {
         OwnerThread.Assert(_host, "What the operator was told about low obstacles");
-        var inners = _state.Field.CurrentBoundary?.InnerBoundaries;
+        var inners = _field.CurrentBoundary?.InnerBoundaries;
         var names = new List<string>();
         if (inners != null)
             for (int i = 0; i < inners.Count; i++)
