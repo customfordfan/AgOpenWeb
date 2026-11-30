@@ -426,7 +426,8 @@ public partial class MainViewModel
                 {
                     if (currentIndex == SelectedBoundaryIndex)
                     {
-                        boundary.InnerBoundaries[i].IsHard = !boundary.InnerBoundaries[i].IsHard;
+                        // Hard and soft, as before: a low obstacle made soft and hard again is hard, not low.
+                        boundary.InnerBoundaries[i].Level = boundary.InnerBoundaries[i].IsHard ? ObstacleLevel.Soft : ObstacleLevel.Hard;
                         SaveFieldBoundary(boundary, fieldPath);
                         SetCurrentBoundary(boundary);
                         RefreshBoundaryList(keepSelection: true);

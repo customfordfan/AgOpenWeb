@@ -93,6 +93,8 @@ public static class FieldPropertyKeys
     public const string IsVisible = "isVisible";
     public const string IsDriveThrough = "isDriveThrough";
     public const string IsHard = "isHard";
+    /// <summary>An inner boundary that is low (a ditch): true only with <see cref="IsHard"/> true (fork only).</summary>
+    public const string IsLow = "isLow";
     /// <summary>An inner boundary's <see cref="ObstacleAction"/>: "turn", "goRound" or "driveThrough".</summary>
     public const string AtObstacle = "atObstacle";
     /// <summary>A round inner boundary's centre, [lon, lat] (with <see cref="CircleDiameter"/>).</summary>

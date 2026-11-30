@@ -644,6 +644,7 @@ function updateLineWidths() {
   SKP.boundary.setStrokeWidth(wb(3.0));   // boundaryOuter 1 × 3
   SKP.boundaryInner.setStrokeWidth(wb(3.0)); // boundaryInner 1 × 3
   SKP.boundaryGoRound.setStrokeWidth(wb(3.0)); SKP.boundaryDriveThru.setStrokeWidth(wb(3.0));
+  SKP.boundaryLow.setStrokeWidth(wb(3.0)); // over a low obstacle's ring (fork only)
   SKP.boundarySel.setStrokeWidth(wb(3.0) + 5);
   SKP.boundaryTicked.setStrokeWidth(wb(3.0) + 7);
   SKP.boundaryOut.setStrokeWidth(3 * 2 * k);  // out of bounds: AgOpenGPS ABLine.lineWidth × 3 (#494)

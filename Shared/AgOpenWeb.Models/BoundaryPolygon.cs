@@ -278,7 +278,41 @@ public class BoundaryPolygon
     /// U-turn. Soft boundaries (default) allow the implement to swing close, as
     /// today. Used by the U-turn clearance check to keep the implement clear.
     /// </summary>
-    public bool IsHard { get; set; } = false;
+    public bool IsHard
+    {
+        get => _isHard;
+        set
+        {
+            _isHard = value;
+            if (!value) _isLow = false; // a soft obstacle is never low (fork only)
+        }
+    }
+    private bool _isHard;
+
+    private bool _isLow;
+    /// <summary>
+    /// A low obstacle (a ditch, a drain): <see cref="ObstacleLevel.Low"/>. Only an obstacle that is
+    /// <see cref="IsHard"/> is low (set on a soft one, it stays not low), and a low one is hard for
+    /// the tractor everywhere: everything that reads <see cref="IsHard"/> keeps the tractor and the
+    /// implement out of it, as before. Only an implement whose tool profile passes over low obstacles
+    /// may go over it. Fork only.
+    /// </summary>
+    public bool IsLow
+    {
+        get => _isLow;
+        set => _isLow = value && _isHard;
+    }
+
+    /// <summary>Soft, low or hard (<see cref="IsHard"/> and <see cref="IsLow"/> together); fork only.</summary>
+    public ObstacleLevel Level
+    {
+        get => !IsHard ? ObstacleLevel.Soft : IsLow ? ObstacleLevel.Low : ObstacleLevel.Hard;
+        set
+        {
+            IsHard = value != ObstacleLevel.Soft;
+            IsLow = value == ObstacleLevel.Low;
+        }
+    }
 
     /// <summary>
     /// Area in square meters (calculated from points)

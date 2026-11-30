@@ -329,6 +329,14 @@ public static partial class RemoteServerWiring
                                         vm.RemoteSetObstacleAction(boi, boa);
                                     return;
                                 }
+                                case "boundary.level": // arg = "index:soft|low|hard": the obstacle on that
+                                {                      // list row (field data; fork only)
+                                    var blc = arg.IndexOf(':');
+                                    if (blc > 0 && int.TryParse(arg[..blc], out var bli)
+                                        && AgOpenWeb.Models.ObstacleLevelNames.Parse(arg[(blc + 1)..]) is { } bll)
+                                        vm.RemoteSetObstacleLevel(bli, bll);
+                                    return;
+                                }
                                 case "boundary.deleteObstacles": // arg = "rows:i,j,k": the obstacles on list
                                 {                                // rows i, j, k, the list being that many rows long
                                     var bdc = arg.IndexOf(':');
@@ -1134,7 +1142,7 @@ public static partial class RemoteServerWiring
                         foreach (var it in vm.BoundaryItems)
                             items.Add(new AgOpenWeb.RemoteServer.BoundaryItemDto(
                                 it.Index, it.BoundaryType, it.AreaHectares, it.IsDriveThrough, it.IsHard,
-                                it.IsInner, (int)it.AtObstacle, it.SizeMeters, it.CircleDiameter));
+                                it.IsInner, (int)it.AtObstacle, it.SizeMeters, it.CircleDiameter, it.IsLow));
                         var bpts = new System.Collections.Generic.List<double>(brs.RecordedPoints.Count * 2);
                         foreach (var p in brs.RecordedPoints) { bpts.Add(p.Easting); bpts.Add(p.Northing); }
                         return new AgOpenWeb.RemoteServer.BoundaryDto(

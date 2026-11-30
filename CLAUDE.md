@@ -1362,6 +1362,22 @@ either side on a lap is a blocked obstacle: AutoSteer goes off 10 m plus 2 s bef
 to go around Inner N on this lap: steer round by hand". Tests: `ClosedLapGoAroundTests`, `ObstacleDetourTests`
 (`A_lap_is_bent_as_a_loop...`), `GoAroundPassesTests`.
 
+## Low obstacles (a ditch)
+An obstacle has a level (`BoundaryPolygon.Level`, `ObstacleLevel`; fork only): soft, low or hard, set in the boundary
+list's Hard cell (a tap gives the next: hard, low, soft; `boundary.level|row:soft|low|hard`,
+`MainViewModel.RemoteSetObstacleLevel`). The outer boundary stays hard or soft (`boundary.hard`). Low is a ditch or a
+drain: a fact about the ground, set once, never per field job. A low obstacle is hard (`IsHard` true, `IsLow` true
+only with it: a soft obstacle is never low, and the hard toggle never makes one low), so every check that reads
+`IsHard` keeps the tractor and the implement out of it as before; in the file `isHard` stays true and `isLow` says
+low (`Docs/FIELD_FILE_FORMATS.md`), so a reader without it keeps everything out. The map draws a low obstacle's ring
+in its choice's colour with dark brown dashes over it (`SceneProjector.LowObstacleBit` in its ring's kind,
+`scene.boundaryLow`, `SKP.boundaryLow`); the Boundary frame's hard byte is 0 soft, 1 hard, 2 low. An AgShare
+re-download keeps the level of a hole that is still there. Asked by a tester (28 Nov 2026): a hard ditch kept a
+sprayer's whole boom out though the boom passes over it, high above the ground; letting a mounted implement whose
+tool profile says so pass over low obstacles comes next, the tractor's wheels always kept out (his rule: the choice
+is the implement's, in its profile, so a change of job is a change of profile and nothing is switched in the field).
+Tests: `ObstacleLevelTests` (Models, ViewModels), `LowObstacleOnScreenTests`, `AgShareDownloadTests`.
+
 ## A closed track's pass across a neck
 On a closed track (a boundary curve) the offset leaves out the points too near the reference and joins what
 is left, so where the field is narrower than twice a pass's offset the pass runs across the gap along the

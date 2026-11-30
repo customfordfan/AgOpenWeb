@@ -226,7 +226,7 @@ public class AgShareDownloadTests
             var pond = Box(40, 40, 60, 55); pond.AtObstacle = ObstacleAction.GoRound;
             boundary.AddNewObstacle(tree);
             boundary.AddNewObstacle(pond);
-            pond.IsHard = false;
+            pond.Level = ObstacleLevel.Low; // a ditch round the pond (fork only)
             var fields = new FieldService();
             fields.SaveField(new Field
             {
@@ -247,9 +247,9 @@ public class AgShareDownloadTests
             Assert.Multiple(() =>
             {
                 Assert.That(holes[0].AtObstacle, Is.EqualTo(ObstacleAction.GoRound), "the pond: go round, as chosen");
-                Assert.That(holes[0].IsHard, Is.False, "and not hard, as chosen");
+                Assert.That(holes[0].Level, Is.EqualTo(ObstacleLevel.Low), "and low, as chosen");
                 Assert.That(holes[1].AtObstacle, Is.EqualTo(ObstacleAction.Turn), "the tree: U-turn, as chosen");
-                Assert.That(holes[1].IsHard, Is.True);
+                Assert.That(holes[1].Level, Is.EqualTo(ObstacleLevel.Hard));
                 Assert.That(holes[2].AtObstacle, Is.EqualTo(ObstacleAction.DriveThrough), "a hole the field did not have");
             });
         }
