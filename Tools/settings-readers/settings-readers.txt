@@ -1359,7 +1359,7 @@ tool.length
   app      YouTurnCreationService.CreateTurnPathFor
   page     SceneProjector.BuildConfig -> Length
   page     SceneProjector.ConfigFingerprint
-  js       length: alerts.js, app-menu.js, card-pane.js, core.js, field-builder.js, fields.js, fps-test.js, frame.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, network.js, osk.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in cfg-controls.js, index.html
+  js       length: alerts.js, app-menu.js, card-pane.js, core.js, field-builder.js, fields.js, fps-test.js, frame.js, hand-tests.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, network.js, osk.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in cfg-controls.js, index.html
   save     ToolProfileJsonService
 
 tool.lookAheadOff
@@ -1744,8 +1744,8 @@ tool.passesOverLow
   app      GoAroundPasses (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      GpsPipelineService.RunCycle  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
-  app      MainViewModel (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
-  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      LowObstacleService (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      LowObstacleService.Tick  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      UTurnStep.OnTrack  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.RoundObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.TurnObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
@@ -1964,8 +1964,8 @@ tool.type
   app      GoAroundPasses (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.MayPassOverLowObstacles)
   app      GpsPipelineService.RunCycle  (via ToolConfig.MayPassOverLowObstacles)
-  app      MainViewModel (initializer)  (via ToolConfig.MayPassOverLowObstacles)
-  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig.MayPassOverLowObstacles)
+  app      LowObstacleService (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      LowObstacleService.Tick  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
   app      ProfilePicker.Apply
@@ -2424,8 +2424,8 @@ vehicle.type
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.MayPassOverLowObstacles)
   app      GpsPipelineService.RunCycle  (via ToolConfig.MayPassOverLowObstacles)
   app      JobRig.From
-  app      MainViewModel (initializer)  (via ToolConfig.MayPassOverLowObstacles)
-  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig.MayPassOverLowObstacles)
+  app      LowObstacleService (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      LowObstacleService.Tick  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
   app      ProfilePicker.Apply
