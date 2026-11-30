@@ -337,7 +337,7 @@ function renderRecPath() {
 }
 
 // Boundary recording menu: the field's boundaries (Outer / Inner N). The outer one shows its
-// area and the Hard flag; each obstacle (inner boundary) its size and what the tractor does at
+// area and the Hard flag (an obstacle's is Hard, Low or Soft); each obstacle (inner boundary) its size and what the tractor does at
 // it: a U-turn, go around, or drive through, one lit cell of three. The obstacles are listed by
 // size, smallest first, so the few big ones sit together at the end. Tap a row to select it
 // (its obstacle is outlined on the map), a cell to give that obstacle the choice, a column
@@ -410,11 +410,17 @@ function renderBoundaryMenu() {
       const none = document.createElement('span'); none.className = 'bm-none'; none.textContent = '--';
       row.appendChild(none);
     }
+    // The outer boundary is hard or soft; an obstacle hard, low (a ditch: hard for the tractor, an implement
+    // whose tool profile passes over low obstacles may go over it) or soft, a tap giving the next (fork only).
     const hard = document.createElement('span');
-    hard.className = 'bm-flag ' + (it.hard ? 'on' : 'off');
-    hard.textContent = it.hard ? tr('Hard') : tr('Soft');
+    hard.className = 'bm-flag ' + (it.low ? 'low' : it.hard ? 'on' : 'off');
+    hard.textContent = it.low ? tr('Low') : it.hard ? tr('Hard') : tr('Soft');
+    if (it.isInner) hard.title = tr('Hard, Low (a ditch) or Soft: tap for the next');
     hard.addEventListener('pointerdown', ev => {
-      ev.stopPropagation(); transport.send('boundary.select|' + it.index); transport.send('boundary.hard');
+      ev.stopPropagation();
+      if (!it.isInner) { transport.send('boundary.select|' + it.index); transport.send('boundary.hard'); return; }
+      const next = it.low ? 'soft' : it.hard ? 'low' : 'hard';
+      transport.send('boundary.level|' + it.index + ':' + next);
     });
     row.appendChild(hard);
     row.addEventListener('pointerdown', ev => { ev.stopPropagation(); transport.send('boundary.select|' + it.index); });

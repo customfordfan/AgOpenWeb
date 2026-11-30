@@ -46,6 +46,7 @@ public partial class GeoJsonFieldService
     private static readonly HashSet<string> BoundaryKeys = new()
     {
         FieldPropertyKeys.Role, FieldPropertyKeys.IsDriveThrough, FieldPropertyKeys.IsHard, FieldPropertyKeys.AreaHectares,
+        FieldPropertyKeys.IsLow, // written for every inner boundary, so never kept as unknown (a stale true written back)
     };
     private static readonly HashSet<string> TrackKeys = new()
     {
@@ -355,6 +356,8 @@ public partial class GeoJsonFieldService
                             ?? (GetBoolProp(feature, FieldPropertyKeys.IsDriveThrough) ? ObstacleAction.DriveThrough : ObstacleAction.Turn);
                         if (choice == null && inner.AtObstacle == ObstacleAction.Turn) boundary.ObstaclesNowUTurn++;
                         inner.IsHard = GetBoolProp(feature, FieldPropertyKeys.IsHard);
+                        // Low only when hard: a file another program made soft keeps its old isLow (fork only).
+                        inner.IsLow = GetBoolProp(feature, FieldPropertyKeys.IsLow);
                         inner.Circle = ReadCircle(geo, feature, inner);
                         boundary.InnerBoundaries.Add(inner);
                     }
@@ -468,6 +471,7 @@ public partial class GeoJsonFieldService
         if (role == FeatureRoles.InnerBoundary)
         {
             feature.Properties[FieldPropertyKeys.AtObstacle] = polygon.AtObstacle.ToName();
+            feature.Properties[FieldPropertyKeys.IsLow] = polygon.IsLow; // fork only; a reader without it sees isHard
             if (polygon.Circle is { } circle && circle.Matches(polygon.Points))
             {
                 var (lat, lon) = geo.ToWgs84(new Vec2(circle.CenterEasting, circle.CenterNorthing));

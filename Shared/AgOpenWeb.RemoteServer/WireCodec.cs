@@ -134,7 +134,7 @@ public static class WireCodec
             WriteStr(w, it.BoundaryType);
             w.Write(it.AreaHa);            // f64 (hectares; the client formats ha/ac)
             w.Write((byte)(it.DriveThru ? 1 : 0));
-            w.Write((byte)(it.Hard ? 1 : 0));
+            w.Write((byte)(it.Hard && it.Low ? 2 : it.Hard ? 1 : 0)); // 0 soft, 1 hard, 2 low: hard too (fork only)
             w.Write((byte)(it.IsInner ? 1 : 0));
             w.Write((byte)it.AtObstacle);  // ObstacleAction
             w.Write((float)it.SizeM);      // f32, metres

@@ -4,6 +4,7 @@
 
 using System.IO;
 using AgOpenWeb.Models;
+using Microsoft.Extensions.Logging;
 
 namespace AgOpenWeb.ViewModels;
 
@@ -32,6 +33,34 @@ public partial class MainViewModel
         boundary.InnerBoundaries[i].AtObstacle = action;
         SaveObstacleChoice(boundary, fieldPath, listIndex);
         StatusMessage = $"Inner {i + 1}: {Describe(action)}";
+    }
+
+    /// <summary>
+    /// The obstacle on boundary list row <paramref name="listIndex"/> becomes soft, low (a ditch) or hard
+    /// (<see cref="ObstacleLevel"/>). Only an obstacle is low: the outer boundary is hard or soft, set with
+    /// the hard toggle. The row stays selected. A low obstacle is hard for the tractor and, unless the
+    /// implement's tool profile passes over low obstacles, for the implement too. Fork only.
+    /// </summary>
+    public void RemoteSetObstacleLevel(int listIndex, ObstacleLevel level)
+    {
+        if (!TryLoadBoundaryForEdit(out var boundary, out var fieldPath)) return;
+        int i = InnerIndexOfListRow(boundary, listIndex);
+        if (i < 0)
+        {
+            if (level == ObstacleLevel.Low) StatusMessage = "Only an obstacle can be low";
+            return;
+        }
+
+        var inner = boundary.InnerBoundaries[i];
+        if (inner.Level == level)
+        {
+            SelectedBoundaryIndex = listIndex; // sent twice (a double tap): nothing to change
+            return;
+        }
+        inner.Level = level;
+        SaveObstacleChoice(boundary, fieldPath, listIndex);
+        _logger.LogInformation("[Boundary] Inner {N} is now {Level}", i + 1, level);
+        StatusMessage = $"Inner {i + 1}: {level.ToName()}";
     }
 
     /// <summary>Every inner boundary of the field gets <paramref name="action"/>.</summary>

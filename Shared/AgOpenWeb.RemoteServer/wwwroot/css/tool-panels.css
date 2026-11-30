@@ -84,6 +84,7 @@
 .bm-flag { padding: 2px 8px; border-radius: 4px; font-size: 12px; }
 .bm-flag.on { background: rgba(80,200,120,0.3); color: #6de29a; }
 .bm-flag.off { color: var(--text-dim); }
+.bm-flag.low { background: rgba(150,100,50,0.35); color: #e8b47a; } /* a low obstacle, a ditch (fork only) */
 /* One choice cell per row and choice: the lit one is the obstacle's choice. */
 .bm-choice { height: 36px; border: 1px solid var(--border); border-radius: 6px; background: transparent; cursor: pointer;
   display: flex; align-items: center; justify-content: center; }
