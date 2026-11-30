@@ -117,7 +117,7 @@ trailed drill slides downhill, and the model cannot know. A second GPS on the im
 **What it does, and does not.** With Network IO › *Implement GPS* on, the app listens on **UDP 9990**, draws the real
 implement beside the model's (a dashed magenta line where it works, its centre line to the pin, a dot for the antenna)
 and writes every fix to a file. It **steers nothing** and changes nothing else: sections, coverage and turns still use
-the model.
+the model. One thing more only when asked: the board's WORK input as the work switch (below).
 
 **The sender.** An AiO board on the implement, on the tractor's network cable, set to *Settings › Module role ›
 Implement* (renatorgr/Boards, firmware README "Implement mode"): one `$PANDA` (F9P / X20P) or `$PAOGI` (UM982, dual F9P)
@@ -161,6 +161,25 @@ row with nothing worked out, why (`no_pose`: `no_fix`, `no_tractor_fix`, `tracto
 Network IO shows the count. It grows by about 10 MB an hour while the implement's GPS sends, and the app never deletes
 these files: turn the setting off when the measuring is done, and delete the old ones by hand. A day's file stops at
 512 MB (two days without a stop), and Network IO says so.
+
+**In work or lifted: the board's WORK input.** A trailed drill does not follow the tractor the same way in work (its
+wheels off the ground, the discs holding it sideways) and lifted (rolling on its wheels). A sensor on the implement,
+wired to the WORK input of the implement's own board (AmpSeal pin 9; an NPN, normally open proximity sensor or a switch
+to ground: the firmware README has the wiring), tells which, and the board sends it with each position as one more
+field at the end of the sentence: `W1` closed to ground, `W0` open. Network IO shows it and the file has it
+(`impl_work_input`: 1, 0, or empty from a board whose firmware does not send it).
+
+*Its WORK input is the work switch* (Network IO › Implement GPS, off by default) puts that input in the place of the
+tractor module's work switch: **Tool › Switches › Work switch** then acts on it (on or off, *Active low (closed)* or
+*Active high (open)*, the Auto or the manual sections), so the sections go on when the implement goes into work and off
+when it is lifted. While it is on, the tractor module's own work switch is not used. As with any work switch, the app
+acts when the input **changes**: the section buttons stay the operator's in between. An input that is not known is
+never "in work": with the board silent for 2 s (its power, its cable) or a firmware that does not send the input, it
+reads as lifted, the sections go off, and the operator is told once; they come back on when the board is heard in work
+again, or by hand. Like the tractor module's switch, it is taken from the network as it comes: with the option on,
+whatever sends positions to UDP 9990 first can switch the sections.
+
+A day's file begun by a build with other columns is left as it is: the rows go to `ImplementGps_yyyy-MM-dd_2.csv`.
 
 ## Setting up a receiver
 
