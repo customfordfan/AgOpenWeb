@@ -480,6 +480,10 @@ with their methods in the fork's files (`MainViewModel.Obstacles.Remote.cs`, `.F
 headland segments and tracks are the field session's (`FieldFlags`, `FieldHeadland`, `HeadlandSegmentBuilder` with the
 fork's Along the Passes, `TrackFile`). The characterization tests and `Tools/settings-readers/settings-readers.txt` hold
 the fork's data: at a sync remake them (their update switches) and check every difference is a fork feature.
+So do the architecture budgets (`TestData/ArchitectureBudgets.txt`, official #997): MainViewModel's lines and fields
+with the fork's features, and the fork's own service files whose doc comment states no thread (the field move, the
+sprayer, the U-turn's front tool, go-around bend, line entry, obstacles and trailed turns): remake them with
+`AGOPENWEB_UPDATE_ARCHITECTURE=1` and check every new line is a fork file.
 Rounds 4 and 5 (#981, #983, merged 28 Nov 2026): the 100 Hz tick is `ControlTick` (`Services/Pipeline`, wired in
 `WebBackend.WireCrossServices`) and the render pull `RenderPose.OnRenderPullTick`, with the fork's time-lapse lines (the
 pose at the motion clock's now, `RenderPoseMs` real time). The GPS cycle is its list of steps (`ProcessCycle`'s header;
