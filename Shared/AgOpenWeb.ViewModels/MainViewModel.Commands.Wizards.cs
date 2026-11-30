@@ -146,8 +146,8 @@ public partial class MainViewModel
             // so a bug report has them.
             if (SteerWizardViewModel?.CurrentStep is TuneSteeringStepViewModel { Stage: TuneStage.Result, TuneCompleted: true } tune)
                 _logger.LogWarning(
-                    "[Steer wizard] Closed with the tuning values found and not taken: Minimum To Move {Min}, Max Limit {Max}, Proportional Gain {Kp}{Sides}",
-                    tune.FoundMinPwm, tune.FoundMaxPwm, tune.FoundKp, TuneSteeringStepViewModel.SidesText(tune.FoundSideBalance, tune.FoundSideMinExtra));
+                    "[Steer wizard] Closed with the tuning values found and not taken: {MinToMove}, Max Limit {Max}, Proportional Gain {Kp}{Balance}",
+                    TuneSteeringStepViewModel.MinText(tune.FoundMinPwm, tune.FoundSideMinExtra), tune.FoundMaxPwm, tune.FoundKp, TuneSteeringStepViewModel.BalanceText(tune.FoundSideBalance));
             EndRemoteSteerWizard();
             SteerWizardClosedByHost = true;
             StatusMessage = "Steer wizard closed: " + offReason;

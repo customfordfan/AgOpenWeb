@@ -194,12 +194,12 @@ function buildWizardContent(w) {
         '</div><div class="wz-hint" data-live="hint"></div><div class="wz-desc wz-phase" data-live="phase"></div><div class="wz-desc wz-tuneresult" data-live="result"></div>' +
         '<details class="wz-tunemore" data-fold="measured"><summary>Measurements</summary><div class="wz-desc" data-live="measured"></div></details></div>' +
         '<div class="wz-rows" data-stage="0 2 3 4">' +
-        wzNum(tr('Minimum To Move'), null, 'autosteer.minPwm', '1', '') +
+        // fork: each side's Minimum To Move and the balance the step finds (PGN 252, PGN 251 bytes 10, 11)
+        wzNum(tr('Minimum To Move Right'), null, 'autosteer.minPwmRight', '1', '') +
+        wzNum(tr('Minimum To Move Left'), null, 'autosteer.minPwmLeft', '1', '') +
         wzNum(tr('Max Limit'), null, 'autosteer.maxPwm', '1', '') +
         wzNum(tr('Proportional Gain'), null, 'autosteer.proportionalGain', '1', '') +
-        // fork: the left / right balance the step finds (PGN 251 bytes 10, 11)
-        wzNum(tr('Slow the Faster Side (%)'), tr('+ the right side, - the left'), 'autosteer.sideBalance', '1', '') +
-        wzNum(tr('More Minimum To Move, One Side'), tr('+ the right side, - the left'), 'autosteer.sideMinExtra', '1', '') + '</div>';
+        wzNum(tr('Slow the Faster Side (%)'), tr('+ the right side, - the left'), 'autosteer.sideBalance', '1', '') + '</div>';
     }
     case 'gains':
       return head + '<div class="wz-rows">' + wzTgl(tr('Guidance algorithm (Stanley)'), tr('Pure Pursuit default; Stanley more responsive at low speed'), 'autosteer.isStanleyMode') +

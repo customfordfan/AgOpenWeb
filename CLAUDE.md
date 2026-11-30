@@ -1646,9 +1646,11 @@ Limit rules above came from it.
 **Each side its own** (fork only; asked by Renato 30 Nov 2026 after Travis's single-rod cylinder, official #954's
 tester). A single-rod cylinder turns the wheels faster one way at the same PWM (the rod's side holds less oil), and a
 valve can need more PWM to open one way. Two settings of the vehicle profile (`AutoSteerConfig.SideBalance`,
-`SideMinExtra`, -50 to 50, 0 by definition; `autosteer.sideBalance`, `autosteer.sideMinExtra`; the AutoSteer page's Gain
-tab; the Config frame's last two i32) go to the module in PGN 251 bytes 10 and 11, signed, where AgOpenGPS sends 0: +n
-the right side, -n the left. The balance drives that side at (100 - n) % above its Minimum To Move, the extra adds n to
+`SideMinExtra`, -50 to 50, 0 by definition; the Config frame's last two i32) go to the module in PGN 251 bytes 10 and
+11, signed, where AgOpenGPS sends 0: +n the right side, -n the left. The Gain tab and the step's rows show Minimum To
+Move Right and Left (`autosteer.minPwmRight` / `minPwmLeft`, `AutoSteerConfig.SetSideMinPwm`: MinPwm is the lower, which
+PGN 252 carries, the extra the difference, the side set held within 50 of the other; Travis found "one side" with an
+arrow hard to read) and Slow the Faster Side (`autosteer.sideBalance`, its readout "Left 12" / "Right 12"). The balance drives that side at (100 - n) % above its Minimum To Move, the extra adds n to
 that side's Minimum To Move; renatorgr/Boards' AiO_WEB (30 Nov 2026, `AutosteerPID.ino` `steerSideMin`,
 `steerSidePct`) reads them, the side being where the wheels go, whatever Invert Motor says; other firmware leaves them
 unread. The step finds both (`SteerTuneMath.Balance`: the median over the Max Limit levels of each side's speed for

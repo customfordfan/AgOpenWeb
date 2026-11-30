@@ -263,7 +263,8 @@ public class SteerWizardTuneTests
             Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
             Assert.That(step.FoundSideBalance, Is.InRange(28, 38), step.PhaseResult);   // 100 × (1 - 1 / 1.5) = 33
             Assert.That(step.FoundSideMinExtra, Is.EqualTo(0), step.PhaseResult);
-            Assert.That(step.PhaseResult, Does.Contain("Left / right balance: 0 → right " + step.FoundSideBalance));
+            Assert.That(step.PhaseResult, Does.Contain("Slow the Faster Side: 0 → right " + step.FoundSideBalance));
+            Assert.That(step.PhaseResult, Does.Contain($"Minimum To Move: 25 → {step.FoundMinPwm}  ("), "no side its own: one Minimum To Move");
             Assert.That(step.PhaseResult, Does.Contain("The right side turns 1."));
             Assert.That(_log.Any(l => l.Contains("left / right check at PWM") && !l.Contains("not taken")), Is.True, "the check is in the log");
             // Not kept until Use these values.
@@ -353,20 +354,25 @@ public class SteerWizardTuneTests
         _fake.RightRateScale = 1.5;
         _store.AutoSteer.SideBalance = 7;
         _store.AutoSteer.SideMinExtra = -4;
+        int origMin = _store.AutoSteer.MinPwm;
         var step = CreateStep();
 
         await RunAsync(step);
 
         Assume.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
         Assert.That((_store.AutoSteer.SideBalance, _store.AutoSteer.SideMinExtra), Is.EqualTo((7, -4)), "the operator's own, until taken");
-        Assert.That(step.PhaseResult, Does.Contain("Left / right balance: right 7 → right " + step.FoundSideBalance));
-        Assert.That(step.PhaseResult, Does.Contain("Left / right Minimum To Move: left 4 → 0"));
-        Assert.That(_log[0], Does.Contain("left / right balance right 7, Minimum To Move left 4."), "the start line says what was in use");
+        // Each side as the Gain tab shows it (Minimum To Move Right / Left), the balance by its name there
+        Assert.That(step.PhaseResult, Does.Contain("Slow the Faster Side: right 7 → right " + step.FoundSideBalance));
+        Assert.That(step.PhaseResult, Does.Contain($"Minimum To Move Right: {origMin} → {step.FoundMinPwm}"));
+        Assert.That(step.PhaseResult, Does.Contain($"Minimum To Move Left: {origMin + 4} → {step.FoundMinPwm}"));
+        Assert.That(_log[0], Does.Contain($"In use: Minimum To Move Right {origMin}, Left {origMin + 4}, Max Limit"), "the start line says what was in use");
+        Assert.That(_log[0], Does.Contain("Slow the Faster Side right 7 %."));
 
         step.AcceptCommand.Execute(null);
 
         Assert.That((_store.AutoSteer.SideBalance, _store.AutoSteer.SideMinExtra), Is.EqualTo((step.FoundSideBalance, step.FoundSideMinExtra)));
-        Assert.That(_log[^1], Does.Contain($"left / right balance right {step.FoundSideBalance}, Minimum To Move 0."));
+        Assert.That(_log[^1], Does.Contain($"In use now: Minimum To Move {step.FoundMinPwm}, Max Limit {step.FoundMaxPwm}, " +
+            $"Proportional Gain {step.FoundKp}, Slow the Faster Side right {step.FoundSideBalance} %."));
     }
 
     [TestCase("Minimum To Move")]
