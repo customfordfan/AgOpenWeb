@@ -13,6 +13,8 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// degrees of the set point: AutosteerPID.ino), settings arriving a moment after they change in
 /// the store (the host's 150 ms debounce), and wheels that move above a break-away PWM, each
 /// side its own, after a dead time and through a lag, with play and sensor noise when asked for.
+/// The module takes the left / right balance as the AiO_WEB firmware does (PGN 251 bytes 10 and
+/// 11, AutosteerPID.ino), or ignores it as an older firmware (<see cref="TakesSides"/>).
 /// For the wheel tuning step's tests (<see cref="SteerWizardTuneTests"/>).
 /// </summary>
 internal sealed class FakeSteering
@@ -28,6 +30,10 @@ internal sealed class FakeSteering
     public int BreakawayRight = 30, BreakawayLeft = 30;
     /// <summary>Degrees per second for each PWM above the break-away.</summary>
     public double DegPerSecPerPwm = 0.25;
+    /// <summary>The right side turns this many times as fast (a single-rod cylinder: less oil on the rod side).</summary>
+    public double RightRateScale = 1.0;
+    /// <summary>The firmware takes the left / right values (AiO_WEB of 30 Nov 2026); false: an older one that ignores them.</summary>
+    public bool TakesSides = true;
     /// <summary>Speed at the break-away PWM itself (a valve cracks open, a motor jumps free).</summary>
     public double RateAtBreakaway = 0.5;
     /// <summary>Top speed: the valve fully open, the motor at its limit.</summary>
@@ -68,9 +74,9 @@ internal sealed class FakeSteering
     /// <summary>Highest PWM the module drove at.</summary>
     public int PeakPwm { get; private set; }
 
-    private int _kp = 50, _high = 180, _min = 25;
+    private int _kp = 50, _high = 180, _min = 25, _balance, _extra;
     private bool _invert;
-    private (int Kp, int High, int Min, bool Invert) _seen;
+    private (int Kp, int High, int Min, bool Invert, int Balance, int Extra) _seen;
     private double _seenAt;
     private bool _kicked;
     private double _againstHandsMs;
@@ -113,7 +119,7 @@ internal sealed class FakeSteering
         Script?.Invoke(this);
 
         // Settings: what the store has held unchanged for 170 ms (debounce, then the packet).
-        var now = (_config.ProportionalGain, _config.MaxPwm, _config.MinPwm, _config.InvertMotor);
+        var now = (_config.ProportionalGain, _config.MaxPwm, _config.MinPwm, _config.InvertMotor, _config.SideBalance, _config.SideMinExtra);
         if (now != _seen) { _seen = now; _seenAt = NowMs; }
         else if (NowMs - _seenAt >= 170)
         {
@@ -121,6 +127,8 @@ internal sealed class FakeSteering
             _high = Math.Clamp(now.MaxPwm, 50, 255);
             _min = Math.Clamp(now.MinPwm, 1, 200);
             _invert = now.InvertMotor;
+            _balance = TakesSides ? Math.Clamp(now.SideBalance, -50, 50) : 0;
+            _extra = TakesSides ? Math.Clamp(now.SideMinExtra, -50, 50) : 0;
         }
 
         _noise = NoiseDeg > 0 ? (_random.NextDouble() * 2 - 1) * NoiseDeg : 0;
@@ -130,11 +138,24 @@ internal sealed class FakeSteering
         {
             double err = Reported - SetPoint;
             pwm = (int)(_kp * err);
-            double low = (byte)(_min * 1.2);
+            // The side the wheels are driven to (+ = the angle down = left) and its own Minimum To Move.
+            bool toRight = pwm < 0;
+            int side = toRight ? _extra : -_extra;
+            int min = Math.Min(255, _min + Math.Max(0, side));
+            double low = (byte)(min * 1.2);
             double errAbs = Math.Abs(err);
             int newMax = errAbs < LowHighDeg ? (int)(errAbs * (_high - low) / LowHighDeg + low) : _high;
-            if (pwm < 0) pwm -= _min; else if (pwm > 0) pwm += _min;
+            newMax = Math.Min(newMax, _high);
+            if (pwm < 0) pwm -= min; else if (pwm > 0) pwm += min;
             pwm = Math.Clamp(pwm, -newMax, newMax);
+            // The faster side's drive above its Minimum To Move cut to its share.
+            int b = toRight ? _balance : -_balance;
+            if (b > 0 && pwm != 0)
+            {
+                int mag = Math.Abs(pwm);
+                if (mag > min) mag = min + ((mag - min) * (100 - b) + 50) / 100;
+                pwm = toRight ? -mag : mag;
+            }
             if (_invert) pwm = -pwm;
         }
         Pwm = pwm;
@@ -160,6 +181,7 @@ internal sealed class FakeSteering
         double want = Math.Abs(delayed) >= breakaway
             ? Math.Sign(delayed) * Math.Min(MaxRate, (Math.Abs(delayed) - breakaway) * DegPerSecPerPwm + RateAtBreakaway)
             : 0;
+        if (want > 0) want *= RightRateScale;
         _rate = LagMs > 0 ? _rate + (want - _rate) * Math.Min(1, dt * 1000 / LagMs) : want;
 
         if (Hands is { } hand)

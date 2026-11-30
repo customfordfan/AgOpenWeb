@@ -39,6 +39,70 @@ internal static class SteerTuneMath
         return e <= 0 ? 0 : Math.Min(Math.Floor(kp * e) + min, cap);
     }
 
+    // ------------------------------------------------------------ the left / right balance (fork)
+
+    /// <summary>
+    /// The Minimum To Move of one side as the AiO_WEB firmware takes PGN 251 byte 11
+    /// (AutosteerPID.ino steerSideMin): the setting, plus the extra when it is that side's.
+    /// </summary>
+    internal static int SideMin(int min, int extra, bool toRight)
+    {
+        int e = toRight ? extra : -extra;
+        return Math.Min(255, min + Math.Max(0, e));
+    }
+
+    /// <summary>The share (%) of the drive above its Minimum To Move one side gets (PGN 251 byte 10, steerSidePct).</summary>
+    internal static int SidePct(int balance, bool toRight)
+    {
+        int b = toRight ? balance : -balance;
+        return b > 0 ? 100 - b : 100;
+    }
+
+    /// <summary>
+    /// <see cref="ModulePwm(double,int,int,int,double)"/> with the left / right balance, as the AiO_WEB
+    /// firmware drives (<paramref name="errDeg"/>: target minus wheels, + = to the right): that side's
+    /// Minimum To Move, then the drive above it cut to that side's share.
+    /// </summary>
+    internal static double ModulePwm(double errDeg, int kp, int min, int max, double lowHighDeg, int balance, int extra)
+    {
+        bool toRight = errDeg > 0;
+        int sideMin = SideMin(min, extra, toRight);
+        double pwm = ModulePwm(errDeg, kp, sideMin, max, lowHighDeg);
+        int pct = SidePct(balance, toRight);
+        return pct < 100 && pwm > sideMin ? sideMin + Math.Round((pwm - sideMin) * pct / 100.0) : pwm;
+    }
+
+    /// <summary>
+    /// The left / right balance from the Max Limit levels (the wheels' speed each way at each PWM;
+    /// <paramref name="rightMoves"/> and <paramref name="leftMoves"/> the PWM that starts each side):
+    /// how much faster one side turns for each PWM above its own first movement, the median of the
+    /// levels. Within <paramref name="threshold"/> (0.10: 10 %) it is 0; otherwise the share that
+    /// slows the faster side to the other's (+ the right, - the left), at most
+    /// <see cref="Models.Configuration.AutoSteerConfig.SideLimit"/>. Also the ratio itself (1: none measured).
+    /// </summary>
+    internal static (int Balance, double Ratio) Balance(IReadOnlyList<(int Pwm, double Right, double Left)> levels,
+        int rightMoves, int leftMoves, double threshold)
+    {
+        var q = new List<double>();
+        foreach (var (p, r, l) in levels)
+        {
+            if (r < 1 || l < 1 || p <= rightMoves || p <= leftMoves) continue;
+            q.Add(r / (p - rightMoves) / (l / (p - leftMoves)));
+        }
+        if (q.Count == 0) return (0, 1);
+        double m = Median(q);
+        int limit = Models.Configuration.AutoSteerConfig.SideLimit;
+        if (m >= 1 + threshold) return (Math.Min(limit, (int)Math.Round(100 * (1 - 1 / m))), m);
+        if (m <= 1 / (1 + threshold)) return (-Math.Min(limit, (int)Math.Round(100 * (1 - m))), m);
+        return (0, m);
+    }
+
+    /// <summary>A left / right value as the page and the log say it: "right 12", "left 8" or "0".</summary>
+    internal static string Side(int value) =>
+        value > 0 ? "right " + value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : value < 0 ? "left " + (-value).ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : "0";
+
     internal static int Median(IReadOnlyList<int> values)
     {
         if (values.Count == 0) return 0;

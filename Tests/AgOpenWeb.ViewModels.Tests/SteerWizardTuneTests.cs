@@ -101,6 +101,54 @@ public class SteerWizardTuneTests
         return (Math.Max(0, peak - target), settledAt / 1000.0);
     }
 
+    /// <summary>
+    /// With the values found in the module (the left / right ones too), the wheels driven hard each
+    /// way from where they are: their speed to the right and to the left, degrees per second.
+    /// </summary>
+    private (double Right, double Left) SpeedsWithFoundValues(TuneSteeringStepViewModel step)
+    {
+        _store.AutoSteer.ProportionalGain = 200;
+        _store.AutoSteer.MaxPwm = step.FoundMaxPwm;
+        _store.AutoSteer.MinPwm = step.FoundMinPwm;
+        _store.AutoSteer.SideBalance = step.FoundSideBalance;
+        _store.AutoSteer.SideMinExtra = step.FoundSideMinExtra;
+        double Run(int dir)
+        {
+            _fake.EnableFreeDrive();
+            _fake.SetFreeDriveAngle(_fake.Angle);
+            _fake.Advance(600);
+            double start = _fake.Angle;
+            _fake.SetFreeDriveAngle(start + dir * 30);
+            _fake.Advance(400);   // up to speed
+            double from = _fake.Angle;
+            _fake.Advance(300);
+            double speed = Math.Abs(_fake.Angle - from) / 0.3;
+            _fake.SetFreeDriveAngle(start);
+            _fake.Advance(2500);
+            _fake.DisableFreeDrive();
+            return speed;
+        }
+        return (Run(+1), Run(-1));
+    }
+
+    /// <summary>With the values found, a turn of <paramref name="stepDeg"/> (+ right): how far short of it the wheels rest.</summary>
+    private double ShortOfTurnWithFoundValues(TuneSteeringStepViewModel step, double stepDeg)
+    {
+        _store.AutoSteer.ProportionalGain = step.FoundKp;
+        _store.AutoSteer.MaxPwm = step.FoundMaxPwm;
+        _store.AutoSteer.MinPwm = step.FoundMinPwm;
+        _store.AutoSteer.SideBalance = step.FoundSideBalance;
+        _store.AutoSteer.SideMinExtra = step.FoundSideMinExtra;
+        _fake.EnableFreeDrive();
+        _fake.SetFreeDriveAngle(_fake.Angle);
+        _fake.Advance(600);
+        double target = _fake.Angle + stepDeg;
+        _fake.SetFreeDriveAngle(target);
+        _fake.Advance(3000);
+        _fake.DisableFreeDrive();
+        return (target - _fake.Angle) * Math.Sign(stepDeg);
+    }
+
     // ------------------------------------------------------------ three kinds of steering
 
     [Test]
@@ -123,6 +171,8 @@ public class SteerWizardTuneTests
         Assert.That(step.FoundMinPwm, Is.InRange(55, 62), "just under the PWM that opens the valve");
         // 25°/s needs 62 + 25 / 0.3 = 145.
         Assert.That(step.FoundMaxPwm, Is.InRange(130, 160), "Max Limit for 25°/s");
+        Assert.That((step.FoundSideBalance, step.FoundSideMinExtra), Is.EqualTo((0, 0)), "both sides alike: nothing of their own");
+        Assert.That(step.PhaseResult, Does.Contain("Left / right: both sides alike"));
         var (over, settle) = StepWithFoundValues(step);
         Assert.That(over, Is.LessThan(1.0), $"Kp {step.FoundKp}: past the target on an 8° step");
         Assert.That(settle, Is.LessThan(1.5), $"Kp {step.FoundKp}: time to settle an 8° step");
@@ -188,6 +238,171 @@ public class SteerWizardTuneTests
         Assert.That(step.MinLeftPwm, Is.InRange(57, 61));
         Assert.That(step.FoundMinPwm, Is.InRange(35, 40), "from the lower side");
         Assert.That(step.PhaseResult, Does.Contain("The two sides differ"));
+        // Fork: the left side gets its own Minimum To Move (PGN 251 byte 11), the difference.
+        Assert.That(step.FoundSideMinExtra, Is.EqualTo(-(step.MinLeftPwm - step.MinRightPwm)), step.PhaseResult);
+        Assert.That(step.FoundSideBalance, Is.EqualTo(0), "the same speed for each PWM above each side's first movement");
+        Assert.That(step.PhaseResult, Does.Contain("the left side gets its own Minimum To Move"));
+    }
+
+    // ------------------------------------------------------------ each side its own (fork)
+
+    [Test]
+    public async Task A_single_rod_cylinder_gets_a_balance_that_evens_the_two_sides()
+    {
+        // Travis's steering (official #954's tester): a single-rod cylinder, the wheels 1.5 times
+        // as fast to the right at the same PWM. The faster side is driven at two thirds above its
+        // Minimum To Move, and the Max Limit is the one that gives the slower side the speed wanted.
+        _fake.BreakawayRight = _fake.BreakawayLeft = 40;
+        _fake.RightRateScale = 1.5;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+            Assert.That(step.FoundSideBalance, Is.InRange(28, 38), step.PhaseResult);   // 100 × (1 - 1 / 1.5) = 33
+            Assert.That(step.FoundSideMinExtra, Is.EqualTo(0), step.PhaseResult);
+            Assert.That(step.PhaseResult, Does.Contain("Left / right balance: 0 → right " + step.FoundSideBalance));
+            Assert.That(step.PhaseResult, Does.Contain("The right side turns 1."));
+            Assert.That(_log.Any(l => l.Contains("left / right check at PWM") && !l.Contains("not taken")), Is.True, "the check is in the log");
+            // Not kept until Use these values.
+            Assert.That((_store.AutoSteer.SideBalance, _store.AutoSteer.SideMinExtra), Is.EqualTo((0, 0)));
+        });
+        var (right, left) = SpeedsWithFoundValues(step);
+        Assert.That(right / left, Is.InRange(0.88, 1.12), $"{right:F1} deg/s right, {left:F1} left");
+        Assert.That(left, Is.InRange(21.0, 30.0), "the slower side turns about as fast as wanted (25)");
+        var (over, settle) = StepWithFoundValues(step);
+        Assert.That(over, Is.LessThan(1.0), step.PhaseResult);
+        Assert.That(settle, Is.LessThan(1.5), step.PhaseResult);
+    }
+
+    [Test]
+    public async Task A_faster_left_side_is_slowed_on_the_left()
+    {
+        // The cylinder mounted the other way round, and the motor wired the other way (Invert
+        // Motor): the side is the way the wheels go, whatever the motor's wiring.
+        _fake.BreakawayRight = _fake.BreakawayLeft = 40;
+        _fake.RightRateScale = 1 / 1.4;
+        _fake.MotorReversed = true;
+        _store.AutoSteer.InvertMotor = true;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+        Assert.That(step.FoundSideBalance, Is.InRange(-34, -24), step.PhaseResult);   // -100 × (1 - 1 / 1.4) = -29
+        var (right, left) = SpeedsWithFoundValues(step);
+        Assert.That(right / left, Is.InRange(0.88, 1.12), $"{right:F1} deg/s right, {left:F1} left");
+    }
+
+    [Test]
+    public async Task A_side_that_starts_later_gets_its_own_minimum_to_move_and_small_turns_reach_it()
+    {
+        // A valve that needs 58 to open to the left and 40 to the right. With one Minimum To Move
+        // (set from the right) a small turn to the left stops short by (58 - 38) / gain; with its own
+        // it moves as the right side does.
+        _fake.BreakawayRight = 40;
+        _fake.BreakawayLeft = 58;
+        _fake.DegPerSecPerPwm = 0.3;
+        _fake.DeadTimeMs = 100;
+        _fake.LagMs = 60;
+        _fake.LowHighDeg = 1.5;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+        Assert.That(step.FoundSideMinExtra, Is.InRange(-21, -15), step.PhaseResult);
+        Assert.That(step.FoundSideBalance, Is.EqualTo(0), step.PhaseResult);
+        Assert.That(_log.Any(l => l.Contains("left / right check, Minimum To Move left") && !l.Contains("not taken")), Is.True, "the check is in the log");
+        double shortLeft = ShortOfTurnWithFoundValues(step, -2.0);
+        double shortRight = ShortOfTurnWithFoundValues(step, 2.0);
+        Assert.That(shortLeft, Is.LessThan(0.6), $"left: {shortLeft:F2}° short (Kp {step.FoundKp})");
+        Assert.That(Math.Abs(shortLeft - shortRight), Is.LessThan(0.4), $"left {shortLeft:F2}°, right {shortRight:F2}° short");
+    }
+
+    [TestCase(1.5, 40, 40, TestName = "An_older_firmware_leaves_the_balance_at_0_and_says_to_update_it")]
+    [TestCase(1.0, 40, 58, TestName = "An_older_firmware_leaves_a_sides_minimum_to_move_at_0_and_says_to_update_it")]
+    public async Task An_older_firmware_leaves_the_sides_at_0(double rightScale, int rightPwm, int leftPwm)
+    {
+        // A module whose firmware does not read PGN 251 bytes 10 and 11 drives as if they were 0:
+        // the step sees it, proposes nothing of the sort, and the gain search runs on as before
+        // (a stiff side not read as a hand on the wheel).
+        _fake.BreakawayRight = rightPwm;
+        _fake.BreakawayLeft = leftPwm;
+        _fake.RightRateScale = rightScale;
+        _fake.TakesSides = false;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+            Assert.That((step.FoundSideBalance, step.FoundSideMinExtra), Is.EqualTo((0, 0)), step.PhaseResult);
+            Assert.That(step.PhaseResult, Does.Contain(TuneSteeringStepViewModel.OldFirmwareText));
+            Assert.That(_log.Any(l => l.Contains("left / right check") && l.Contains("not taken")), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task The_operators_left_right_values_are_back_until_use_these_values()
+    {
+        _fake.BreakawayRight = _fake.BreakawayLeft = 40;
+        _fake.RightRateScale = 1.5;
+        _store.AutoSteer.SideBalance = 7;
+        _store.AutoSteer.SideMinExtra = -4;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assume.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+        Assert.That((_store.AutoSteer.SideBalance, _store.AutoSteer.SideMinExtra), Is.EqualTo((7, -4)), "the operator's own, until taken");
+        Assert.That(step.PhaseResult, Does.Contain("Left / right balance: right 7 → right " + step.FoundSideBalance));
+        Assert.That(step.PhaseResult, Does.Contain("Left / right Minimum To Move: left 4 → 0"));
+        Assert.That(_log[0], Does.Contain("left / right balance right 7, Minimum To Move left 4."), "the start line says what was in use");
+
+        step.AcceptCommand.Execute(null);
+
+        Assert.That((_store.AutoSteer.SideBalance, _store.AutoSteer.SideMinExtra), Is.EqualTo((step.FoundSideBalance, step.FoundSideMinExtra)));
+        Assert.That(_log[^1], Does.Contain($"left / right balance right {step.FoundSideBalance}, Minimum To Move 0."));
+    }
+
+    [TestCase("Minimum To Move")]
+    [TestCase("Max Limit")]
+    [TestCase("Left / right")]
+    [TestCase("Proportional Gain")]
+    public async Task Leaving_the_step_puts_the_operators_values_back_at_once(string part)
+    {
+        // The wizard closed in the middle of a run (Cancel, the screen in control gone) saves the
+        // profile at once, before the run's own clean-up has run: the values under test must not
+        // be in the settings by then.
+        _fake.BreakawayRight = _fake.BreakawayLeft = 40;
+        _fake.RightRateScale = 1.5;
+        _store.AutoSteer.SideBalance = 7;
+        _store.AutoSteer.SideMinExtra = -4;
+        (int, int, int, int, int)? atLeaving = null;
+        var step = CreateStep();
+        typeof(AgOpenWeb.ViewModels.Wizards.WizardStepViewModel).GetProperty("IsActive")!.SetValue(step, true);
+        _fake.Script = f => { if (f.Steering && step.PhaseDescription.StartsWith("Stop check: switch", StringComparison.Ordinal)) f.SwitchOn = false; };
+        await step.RunStopCheckAsync();
+        Assume.That(step.Stage, Is.EqualTo(TuneStage.StopChecked), step.PhaseResult);
+        _fake.SwitchOn = true;
+        _fake.Script = f =>
+        {
+            if (atLeaving != null || !step.PhaseDescription.StartsWith(part, StringComparison.Ordinal) || !f.Steering) return;
+            typeof(AgOpenWeb.ViewModels.Wizards.WizardStepViewModel).GetProperty("IsActive")!.SetValue(step, false);
+            var a = _store.AutoSteer;
+            atLeaving = (a.ProportionalGain, a.MaxPwm, a.MinPwm, a.SideBalance, a.SideMinExtra);
+        };
+
+        await step.RunTuningAsync();
+
+        Assert.That(atLeaving, Is.EqualTo((50, 180, 25, 7, -4)), "the operator's values the moment the step was left");
+        var b = _store.AutoSteer;
+        Assert.That((b.ProportionalGain, b.MaxPwm, b.MinPwm, b.SideBalance, b.SideMinExtra), Is.EqualTo((50, 180, 25, 7, -4)));
+        Assert.That(_fake.FreeDriveOn, Is.False);
     }
 
     [Test]
@@ -937,6 +1152,54 @@ public class SteerWizardTuneTests
         Assert.That(SteerTuneMath.ModulePwm(1, 100, 25, 180, 3), Is.EqualTo(80));
         Assert.That(SteerTuneMath.ModulePwm(1, 100, 25, 180, 5), Is.EqualTo(60), "a wider band: less");
         Assert.That(SteerTuneMath.ModulePwm(0, 100, 25, 180, 3), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void The_modules_pwm_with_the_left_right_values_follows_the_firmwares_rule()
+    {
+        // AutosteerPID.ino (AiO_WEB): the side's Minimum To Move, then the drive above it cut to the
+        // side's share. + error = to the right.
+        Assert.That(SteerTuneMath.ModulePwm(10, 40, 25, 180, 1.5, 0, 0), Is.EqualTo(SteerTuneMath.ModulePwm(10, 40, 25, 180, 1.5)), "0, 0: as before");
+        Assert.That(SteerTuneMath.ModulePwm(-2, 20, 25, 180, 1.5, 0, -10), Is.EqualTo(75), "the left side's own minimum: 40 + 35");
+        Assert.That(SteerTuneMath.ModulePwm(2, 20, 25, 180, 1.5, 0, -10), Is.EqualTo(65), "the right side as before");
+        Assert.That(SteerTuneMath.ModulePwm(10, 40, 25, 180, 1.5, 30, 0), Is.EqualTo(25 + Math.Round(155 * 0.7)), "the right side at 70 % of its drive");
+        Assert.That(SteerTuneMath.ModulePwm(-10, 40, 25, 180, 1.5, 30, 0), Is.EqualTo(180), "the left side as before");
+        Assert.That(SteerTuneMath.SideMin(25, 10, true), Is.EqualTo(35));
+        Assert.That(SteerTuneMath.SideMin(25, 10, false), Is.EqualTo(25));
+        Assert.That(SteerTuneMath.SidePct(-20, false), Is.EqualTo(80));
+        Assert.That(SteerTuneMath.SidePct(-20, true), Is.EqualTo(100));
+    }
+
+    [Test]
+    public void The_balance_is_the_speed_for_each_pwm_above_each_sides_first_movement()
+    {
+        // Right 1.5 times as fast above its first movement: the right driven at 67 %.
+        var levels = new List<(int Pwm, double Right, double Left)> { (80, 15, 10), (100, 22.5, 15), (125, 31.9, 21.3) };
+        var (balance, ratio) = SteerTuneMath.Balance(levels, 40, 40, 0.10);
+        Assert.That(balance, Is.EqualTo(33));
+        Assert.That(ratio, Is.EqualTo(1.5).Within(0.01));
+        // The same speed for each PWM above two different first movements: no balance.
+        var even = new List<(int, double, double)> { (80, 10, 5.5), (100, 15, 10.5) };
+        Assert.That(SteerTuneMath.Balance(even, 40, 58, 0.10).Balance, Is.EqualTo(0));
+        // Within 10 %: none; the left faster: minus; never past 50.
+        Assert.That(SteerTuneMath.Balance(new List<(int, double, double)> { (100, 16, 15) }, 40, 40, 0.10).Balance, Is.EqualTo(0));
+        Assert.That(SteerTuneMath.Balance(new List<(int, double, double)> { (100, 10, 15) }, 40, 40, 0.10).Balance, Is.EqualTo(-33));
+        Assert.That(SteerTuneMath.Balance(new List<(int, double, double)> { (100, 40, 10) }, 40, 40, 0.10).Balance, Is.EqualTo(50));
+        // A level with a side that hardly moved says nothing.
+        Assert.That(SteerTuneMath.Balance(new List<(int, double, double)> { (100, 0.5, 15) }, 40, 40, 0.10), Is.EqualTo((0, 1.0)));
+    }
+
+    [Test]
+    public void A_sides_extra_minimum_to_move_is_the_difference_of_the_first_movements()
+    {
+        Assert.That(TuneSteeringStepViewModel.SideExtraFor(40, 58), Is.EqualTo(-18), "the left needs more");
+        Assert.That(TuneSteeringStepViewModel.SideExtraFor(36, 39), Is.EqualTo(-3), "a tester's Puma: 3 more to the left");
+        Assert.That(TuneSteeringStepViewModel.SideExtraFor(62, 64), Is.EqualTo(0), "within what the search reads");
+        Assert.That(TuneSteeringStepViewModel.SideExtraFor(100, 104), Is.EqualTo(0), "under 5 % of the lower");
+        Assert.That(TuneSteeringStepViewModel.SideExtraFor(30, 110), Is.EqualTo(-50), "never past 50");
+        Assert.That(SteerTuneMath.Side(12), Is.EqualTo("right 12"));
+        Assert.That(SteerTuneMath.Side(-8), Is.EqualTo("left 8"));
+        Assert.That(SteerTuneMath.Side(0), Is.EqualTo("0"));
     }
 
     [Test]

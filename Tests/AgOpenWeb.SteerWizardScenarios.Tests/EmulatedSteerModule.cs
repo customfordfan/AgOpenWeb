@@ -13,7 +13,7 @@ namespace AgOpenWeb.SteerWizardScenarios.Tests;
 /// <list type="bullet">
 /// <item>PGN 252 / 251 are applied byte by byte as the firmware reads them (Kp, high/low/min PWM,
 /// counts per degree, WAS offset, Ackermann fix; invert WAS, motor direction, steer switch or
-/// button).</item>
+/// button; with <see cref="TakesSides"/>, the left / right values of renatorgr's AiO_WEB).</item>
 /// <item>PGN 254: status, speed and set point, read as Autosteer.ino reads them: every packet
 /// sets <c>guidanceStatusChanged = (status != previous status)</c>, and the control block, every
 /// LOOP_TIME = 25 ms, engages on <c>guidanceStatusChanged &amp;&amp; guidanceStatus == 1</c>
@@ -93,6 +93,13 @@ public sealed class EmulatedSteerModule : IDisposable
     /// host makes a new edge or the button is pressed.
     /// </summary>
     public bool KickoutFitted { get; set; }
+    /// <summary>
+    /// The module's firmware reads PGN 251's left / right values (bytes 10 and 11), as renatorgr's
+    /// AiO_WEB of 30 Nov 2026 and newer: the Min To Move of the side driven to is the setting plus
+    /// that side's extra, and the side that turns faster gets only its share of the drive above it.
+    /// Off, the module is the AiO v4 firmware, which leaves them unread (0 from AgOpenGPS).
+    /// </summary>
+    public bool TakesSides { get; set; }
     /// <summary>The lower of the two break-away PWMs: from here the motor moves the wheels at least one way.</summary>
     public int LowestBreakawayPwm => Math.Min(BreakawayPwm, BreakawayLeftPwm ?? BreakawayPwm);
     /// <summary>Real roll of the tractor (+ = right side down).</summary>
@@ -117,6 +124,10 @@ public sealed class EmulatedSteerModule : IDisposable
     public byte HighPwm { get; private set; } = 180;
     public byte LowPwm { get; private set; } = 30;
     public byte MinPwm { get; private set; } = 25;
+    /// <summary>PGN 251 byte 10, the left / right balance (+ the right side slowed), as received.</summary>
+    public sbyte SideBalance { get; private set; }
+    /// <summary>PGN 251 byte 11, one side's extra Min To Move (+ the right side), as received.</summary>
+    public sbyte SideMinExtra { get; private set; }
     public byte Cpd { get; private set; } = 100;
     public short WasOffset { get; private set; }
     public double AckermanFix { get; private set; } = 1.0;
@@ -239,6 +250,8 @@ public sealed class EmulatedSteerModule : IDisposable
                     TurnSensorConfigured = (s & 0x80) != 0;
                     PulseCountMax = p[6];
                     KickoutConfigured = TurnSensorConfigured || (p[8] & 0x06) != 0;
+                    SideBalance = unchecked((sbyte)p[10]);
+                    SideMinExtra = unchecked((sbyte)p[11]);
                     ConfigReceived++;
                     break;
             }
@@ -370,10 +383,23 @@ public sealed class EmulatedSteerModule : IDisposable
                 pwm = (int)p;
                 double errAbs = Math.Abs(err);
                 double lowHighDeg = LowHighDegrees;
-                double highLowPerDeg = (HighPwm - LowPwm) / lowHighDeg;
-                int newMax = errAbs < lowHighDeg ? (int)(errAbs * highLowPerDeg + LowPwm) : HighPwm;
-                if (pwm < 0) pwm -= MinPwm; else if (pwm > 0) pwm += MinPwm;
+                // AiO_WEB (TakesSides): the Min To Move of the side driven to; - pwm = to the right.
+                bool toRight = pwm < 0;
+                int extra = !TakesSides ? 0 : toRight ? SideMinExtra : -SideMinExtra;
+                int sideMin = Math.Min(255, MinPwm + Math.Max(0, extra));
+                double low = sideMin == MinPwm ? LowPwm : sideMin * 1.2 < 255 ? Math.Floor(sideMin * 1.2) : 255;
+                double highLowPerDeg = (HighPwm - low) / lowHighDeg;
+                int newMax = errAbs < lowHighDeg ? (int)(errAbs * highLowPerDeg + low) : HighPwm;
+                if (TakesSides) newMax = Math.Min(newMax, HighPwm);
+                if (pwm < 0) pwm -= sideMin; else if (pwm > 0) pwm += sideMin;
                 pwm = Math.Clamp(pwm, -newMax, newMax);
+                int balance = !TakesSides ? 0 : toRight ? SideBalance : -SideBalance;
+                if (balance > 0 && pwm != 0)
+                {
+                    int mag = Math.Abs(pwm);
+                    if (mag > sideMin) mag = sideMin + ((mag - sideMin) * (100 - balance) + 50) / 100;
+                    pwm = toRight ? -mag : mag;
+                }
                 if (MotorDriveDirection) pwm = -pwm;
             }
             _pwmOut = pwm;

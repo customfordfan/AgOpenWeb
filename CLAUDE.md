@@ -1604,6 +1604,26 @@ steering (`FakeSteering`); the tuning stories of the steer wizard harness (`Tune
 tractor 17 Nov 2026 (a load-sensing valve block, standing still): Minimum To Move and the gain looked right; the Max
 Limit rules above came from it.
 
+**Each side its own** (fork only; asked by Renato 30 Nov 2026 after Travis's single-rod cylinder, official #954's
+tester). A single-rod cylinder turns the wheels faster one way at the same PWM (the rod's side holds less oil), and a
+valve can need more PWM to open one way. Two settings of the vehicle profile (`AutoSteerConfig.SideBalance`,
+`SideMinExtra`, -50 to 50, 0 by definition; `autosteer.sideBalance`, `autosteer.sideMinExtra`; the AutoSteer page's Gain
+tab; the Config frame's last two i32) go to the module in PGN 251 bytes 10 and 11, signed, where AgOpenGPS sends 0: +n
+the right side, -n the left. The balance drives that side at (100 - n) % above its Minimum To Move, the extra adds n to
+that side's Minimum To Move; renatorgr/Boards' AiO_WEB (30 Nov 2026, `AutosteerPID.ino` `steerSideMin`,
+`steerSidePct`) reads them, the side being where the wheels go, whatever Invert Motor says; other firmware leaves them
+unread. The step finds both (`SteerTuneMath.Balance`: the median over the Max Limit levels of each side's speed for
+each PWM above that side's first movement, a balance only past 10 %; `SideExtraFor`: the difference of the two first
+movements, from 3 PWM and 5 % of the lower), judges the Max Limit by the slower side, and before using them checks the
+module takes them (`CheckSidesAsync`: a drive each way with the balance, the speeds' ratio must move half the way
+expected; or a hold 0.5° to the side with the extra, its PWM must show it). Not taken: both stay 0 and the result says
+to update the module's firmware (`OldFirmwareText`), and the gain search runs as before. The gain search runs with them
+(`SideGain`, `SideMin`, `ModulePwm`). Leaving the step puts the operator's five values back at once
+(`PutOperatorValuesBack`): Cancel or a lost screen saves the profile before the run's own clean-up runs. Tests:
+`SteerWizardTuneTests` (`A_single_rod_cylinder...`, `A_side_that_starts_later...`, `An_older_firmware...`,
+`Leaving_the_step_puts_the_operators_values_back_at_once`), `SteerSideBalanceTests` (Models),
+`SteerConfigSideBalanceTests`; `FakeSteering` and `EmulatedSteerModule` (`TakesSides`) follow the firmware's rule.
+
 **What the tests found goes to the log** (`SwitchGatedWizardStep.Log` / `LogLines`, wired by
 `MainViewModel.NewSteerWizard`; fork only): the three steps that move the wheels (motor test, maximum steering
 angle, tune steering) write every result or refusal the page shows as `[Steer wizard] <step title>: ...` lines, a
