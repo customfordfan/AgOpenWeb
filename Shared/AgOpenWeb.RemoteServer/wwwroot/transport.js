@@ -70,7 +70,7 @@ window.RemoteTransport = {
     window.addEventListener('offline', () => note('the device is offline'));
     window.addEventListener('online', () => note('the device is online'));
 
-    const TYPE = { SCENE: 1, TICK: 2, COVERAGE_INIT: 3, COVERAGE_CELLS: 4, STATUS: 5, CONTROL_STATE: 6, HELLO: 7, CONFIG: 8, PROFILES: 9, WIZARD: 10, NTRIP_PROFILES: 11, FIELD_OPS: 12, AGSHARE: 13, APP_INFO: 14, FIELD_TOOLS: 15, RECORDED_PATH: 16, BOUNDARY: 17, SOUND: 18, PONG: 19, COVERAGE_EDGE: 20, VIEW_PREFS: 21, PROMPT: 22, TOAST: 23, DRIVE_PICK: 24, HW_MSG: 25, VT: 26, VT_IMAGE: 27, NTRIP_MOUNTPOINTS: 28, WEB_CARDS: 29 };
+    const TYPE = { SCENE: 1, TICK: 2, COVERAGE_INIT: 3, COVERAGE_CELLS: 4, STATUS: 5, CONTROL_STATE: 6, HELLO: 7, CONFIG: 8, PROFILES: 9, WIZARD: 10, NTRIP_PROFILES: 11, FIELD_OPS: 12, AGSHARE: 13, APP_INFO: 14, FIELD_TOOLS: 15, RECORDED_PATH: 16, BOUNDARY: 17, SOUND: 18, PONG: 19, COVERAGE_EDGE: 20, VIEW_PREFS: 21, PROMPT: 22, TOAST: 23, DRIVE_PICK: 24, HW_MSG: 25, VT: 26, VT_IMAGE: 27, NTRIP_MOUNTPOINTS: 28, WEB_CARDS: 29, HAND_TESTS: 100 /* fork only */ };
     const td = new TextDecoder();
 
     function decode(buffer) {
@@ -375,6 +375,12 @@ window.RemoteTransport = {
           const np = i32(); scan.pages = new Array(np);
           for (let k = 0; k < np; k++) scan.pages[k] = { title: str(), url: str() };
           handlers.onWebCards && handlers.onWebCards(cards, scan);
+          break;
+        }
+        case TYPE.HAND_TESTS: { // fork only: the guided hand tests, one JSON object (HandTestService)
+          let ht = null;
+          try { ht = JSON.parse(str()); } catch (e) { console.warn('hand tests frame', e); }
+          if (ht) handlers.onHandTests && handlers.onHandTests(ht);
           break;
         }
         case TYPE.NTRIP_MOUNTPOINTS: {

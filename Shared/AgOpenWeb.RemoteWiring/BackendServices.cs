@@ -178,6 +178,11 @@ public static class BackendServices
         // No native map control in the web build — the browser/CanvasKit client renders the map.
         services.AddSingleton<IMapService, NullMapService>();
 
+        // Guided hand tests: the tester's pack of tests, the test being done and the results (fork only).
+        services.AddSingleton(sp => new AgOpenWeb.Services.HandTests.HandTestService(
+            sp.GetRequiredService<IUiDispatcher>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
+
         return services;
     }
 }

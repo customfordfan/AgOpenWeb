@@ -1346,6 +1346,7 @@
     <div class="cfg-label" style="margin-top:10px">Simulator</div>
     <div class="fo-grid">
       <button class="fo-btn" id="fm-simulator">Simulator</button>
+      <button class="fo-btn" id="fm-handtests">Hand Tests</button>
     </div>
     <div class="cfg-label" style="margin-top:10px">Help &amp; Info</div>
     <div class="fo-grid">
@@ -2054,6 +2055,56 @@
       <div id="hp-wait" hidden></div>
     </div>
   </div>
+  <!-- Hand Tests (fork only, js/hand-tests.js): one window over the map. Opened from the app menu, it lists the
+       tester's pack of tests still to do; a test started takes the list's place, step by step, until it ends. It
+       stays when the map is tapped or a menu is opened (a step may need one) and folds to its top line when it is
+       in the way. Its buttons send what the operator says of the test; it changes nothing else in the app. -->
+  <div id="ht-win" hidden>
+    <div class="ht-top"><span id="ht-head">Hand Tests</span><button class="ln-x" id="ht-fold" title="Fold the window">▾</button><button class="ln-x" id="ht-close" title="Close">✕</button></div>
+    <div id="ht-body">
+      <div id="ht-listview">
+        <div class="sa-hint" id="ht-packinfo"></div>
+        <div id="ht-list"></div>
+        <div class="ht-lbl">Done today</div>
+        <textarea class="fj-notes" id="ht-summary" readonly></textarea>
+        <div class="ht-row">
+          <button class="ht-btn" id="ht-copy">Copy</button>
+          <button class="ht-btn" id="ht-load">Load Tests…</button>
+        </div>
+        <input type="file" id="ht-file" accept=".json,application/json" hidden>
+      </div>
+      <div id="ht-testview" hidden>
+        <div id="ht-title"></div>
+        <div class="ht-lbl">Do</div>
+        <div id="ht-do"></div>
+        <div class="ht-lbl" id="ht-shouldlbl">Should</div>
+        <div id="ht-should"></div>
+        <div id="ht-marked"></div>
+        <div class="ht-row">
+          <button class="ht-btn" id="ht-back">◀ Back</button>
+          <button class="ht-btn ht-good" id="ht-ok">As Expected</button>
+          <button class="ht-btn ht-bad" id="ht-not">Not as Expected</button>
+        </div>
+        <div id="ht-end" hidden>
+          <div class="ht-lbl" id="ht-endq">How did the test go?</div>
+          <div class="ht-row">
+            <button class="ht-btn" id="ht-next">Next Step ▶</button>
+            <button class="ht-btn ht-good" id="ht-passed">Passed</button>
+            <button class="ht-btn ht-bad" id="ht-failed">Failed</button>
+          </div>
+        </div>
+        <div id="ht-notebox" hidden>
+          <textarea class="fj-notes" id="ht-note" placeholder="What did you see?"></textarea>
+          <button class="ht-btn" id="ht-notesave">Save Note</button>
+        </div>
+        <div class="ht-row">
+          <button class="ht-btn" id="ht-notebtn">Note…</button>
+          <button class="ht-btn ht-stop" id="ht-stop">Stop Test</button>
+        </div>
+        <div class="ht-safe">You drive: this guide never turns on AutoSteer, sections or Bench.</div>
+      </div>
+    </div>
+  </div>
   <div id="toast"></div>
   <!-- The link to the host is down: what the screen shows is out of date (the quiet-link
        watchdog in transport.js, or the socket closed). -->
@@ -2247,6 +2298,7 @@
   <script src="/js/network.js"></script>
   <script src="/js/fields.js"></script>
   <script src="/js/app-menu.js"></script>
+  <script src="/js/hand-tests.js"></script>
   <script src="/js/wizards.js"></script>
   <script src="/js/control.js"></script>
   <script src="/js/projection.js"></script>

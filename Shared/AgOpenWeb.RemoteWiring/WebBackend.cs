@@ -136,6 +136,7 @@ public sealed class WebBackend
             lowObstacles.Notice += vm.ReportFailure;
             lowObstacles.Start();
         }
+        sp.GetService<Services.HandTests.HandTestService>()?.Start(); // reads the hand test pack and results (fork only; a rig without it has none)
         vm.Start(sp.GetRequiredService<IUdpCommunicationService>().StartAsync());
     }
 

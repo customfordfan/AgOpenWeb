@@ -1725,6 +1725,22 @@ Rules from the first runs on tractors (17 and 18 Nov 2026, 3.3 to 6 km/h; keep t
 - `LineTuneSim` with the steering a Steer Wizard measured (24 deg/s, 0.19 s late) matches a tractor at 3 to 4 km/h
   and is far too pessimistic at 6: do not read field advice from it.
 
+## Guided hand tests
+App menu › Simulator › *Hand Tests* (fork only; `Docs/HAND_TESTS.md`): the tester's list of tests still to do by hand,
+loaded as a pack file (`HandTestPack`, `Models/HandTests`: JSON, `format` `agopenweb-hand-tests`, version 1, words
+only, refused whole with the reason when anything in it is wrong; a later version, which will say what the app sets up
+for a test, is refused by this one). One window over the map (`#ht-win`, `js/hand-tests.js`): the list, then the test
+being done step by step (Do, Should, As Expected / Not as Expected, a note, Passed / Failed / Stop Test), then the list
+again; not a menu panel, so a tap on the map or a menu leaves it; a failed test offers a bug report with the steps
+written in. `HandTestService` (`Services/HandTests`, registered in `BackendServices`, started in
+`WebBackend.StartServices`, owned by the host loop, not the view model) keeps the pack and `results.jsonl` in
+`<data folder>/HandTests/`, writes `[HandTest]` log lines and a bug report's `hand_tests.txt`, and publishes its state
+as one JSON snapshot that `MapBroadcaster` sends as the HandTests frame (type 100, kept clear of the official numbers)
+in the seed and when its version changes. Commands `handtest.*` (`RemoteServerWiring.HandTests.cs`). **It guides and
+records; it changes nothing else**: the window sends only `handtest.*` (`HandTestsPageTests` holds it), never
+AutoSteer, sections, Bench, Free Drive or a setting. Packs are the tester's data (field and machine names): never in
+the repo. Tests: `HandTestPackTests`, `HandTestServiceTests`, `HandTestsPageTests`.
+
 ## CI/CD
 
 GitHub Actions workflows, split by purpose:
