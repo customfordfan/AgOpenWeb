@@ -1,0 +1,92 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Threading;
+using Microsoft.Extensions.Logging;
+
+namespace AgOpenWeb.Services.Extras;
+
+/// <summary>
+/// The *Fork Extras* page's switches (fork only): an extra switched off on that page runs the official app's way at
+/// its one door (<see cref="ForkExtras"/>). The page sends <c>extras.set|key|0</c> or <c>|1</c>; this saves the choice
+/// in AppSettings (it is this computer's, not a machine's), writes it in the log, and passes the official switched
+/// features (web cards, AgShare, the virtual terminal) on to <see cref="FeatureSwitches"/>, which the web server reads.
+/// Each extra reads its own switch where it starts (the GPS cycle, the page): nothing else is held here.
+///
+/// <para><b>Thread.</b> The host loop owns the choice (<see cref="ConfigurationStore.ForkExtras"/>): the page's command
+/// comes there from the web wiring and <see cref="Start"/> runs there, called by the backend
+/// (<c>WebBackend.StartServices</c>); debug and test builds fail a write from another thread. The GPS cycle's worker
+/// reads the choice whole (one 32-bit value), and the web server's threads read <see cref="FeatureSwitches.Enabled"/>,
+/// which is set here and only replaced whole.</para>
+/// </summary>
+public sealed class ForkExtrasService
+{
+    private readonly ConfigurationStore _config;
+    private readonly IConfigurationService _configService;
+    private readonly IUiDispatcher _host;
+    private readonly ILogger<ForkExtrasService> _logger;
+
+    // The extras off when the backend started: the virtual terminal is started (or not) once, at the start.
+    private ForkExtra _offAtStart;
+
+    public ForkExtrasService(ConfigurationStore config, IConfigurationService configService, IUiDispatcher host,
+        ILogger<ForkExtrasService> logger)
+    {
+        _config = config;
+        _configService = configService;
+        _host = host;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// The choice loaded with the settings, put in force: the official features switched off here are taken out of
+    /// <see cref="FeatureSwitches.Enabled"/> (the build's default, plus <c>AGOPENWEB_FEATURES</c>) before the web server
+    /// starts the virtual terminal and greets a browser. Called once, on the host loop, by the backend, after the
+    /// settings are loaded.
+    /// </summary>
+    public void Start()
+    {
+        OwnerThread.Assert(_host, "The fork extras");
+        _offAtStart = _config.ForkExtras.Off;
+        // Made afresh: on Android and iOS the process outlives a backend, and the last one's changes with it.
+        FeatureSwitches.Enabled = (FeatureSwitches.Default
+            | FeatureSwitches.Parse(System.Environment.GetEnvironmentVariable(FeatureSwitches.EnvironmentVariable)))
+            & ~ForkExtras.FeaturesOff(_offAtStart);
+        if (_offAtStart != ForkExtra.None)
+            _logger.LogInformation("[Fork extras] {What}", ForkExtras.Describe(_offAtStart));
+    }
+
+    /// <summary>
+    /// The page's <c>extras.set</c>: <paramref name="arg"/> is <c>key|1</c> (on) or <c>key|0</c> (off). Saves and logs
+    /// a change; returns what the operator is told (a change that waits for the next start), or null.
+    /// </summary>
+    public string? Set(string arg)
+    {
+        OwnerThread.Assert(_host, "The fork extras");
+        int bar = arg.IndexOf('|');
+        if (bar < 0 || ForkExtras.Find(arg[..bar]) is not { } extra) return null;
+        bool on = arg[(bar + 1)..] == "1";
+        var off = _config.ForkExtras.Off;
+        var now = on ? off & ~extra.Extra : off | extra.Extra;
+        if (now == off) return null; // sent twice (a double tap): nothing to change
+        _config.ForkExtras.Off = now;
+        _configService.SaveAppSettings();
+        _logger.LogInformation("[Fork extras] {Name}: {State}", extra.Name, on ? "on" : "off (as official)");
+
+        if (extra.AtNextStart)
+        {
+            bool runs = (_offAtStart & extra.Extra) == 0;
+            return runs == on
+                ? null // back to what runs now
+                : $"{extra.Name}: {(on ? "on" : "off")} the next time AgOpenWeb starts";
+        }
+        var feature = ForkExtras.FeaturesOff(extra.Extra);
+        if (feature != SwitchedFeature.None)
+            FeatureSwitches.Enabled = on ? FeatureSwitches.Enabled | feature : FeatureSwitches.Enabled & ~feature;
+        return null;
+    }
+}

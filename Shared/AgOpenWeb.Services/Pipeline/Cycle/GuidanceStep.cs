@@ -968,8 +968,9 @@ internal sealed class GuidanceStep
 
         // A bend round a Go around obstacle a few seconds ahead and the tractor too fast for it: the
         // speed to slow down to, with a sound (only a warning: nothing steers or slows). Pure Pursuit
-        // only: the cut is worked out with its look-ahead. Fork only.
-        if (bent != null && bend != null && !isReverse && !config.Guidance.IsStanley)
+        // only: the cut is worked out with its look-ahead. Fork only; switched off on the Fork Extras page, as official.
+        if (bent != null && bend != null && !isReverse && !config.Guidance.IsStanley
+            && config.ForkExtras.IsOn(Models.ForkExtra.GoAroundSlowDownWarning))
         {
             var follower = new Track.GoAroundSpeed.Follower(config.Vehicle.Wheelbase, config.Vehicle.MaxSteerAngle,
                 LookAheadHold, config.Guidance.GoalPointLookAheadMult, config.Guidance.MinLookAheadDistance);

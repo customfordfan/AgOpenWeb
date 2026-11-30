@@ -298,9 +298,15 @@ function moduleAggColor(s) {
 // Area/rate formatting — matches MainViewModel.FormatArea / WorkRateDisplay.
 function fmtArea(m2) { return fmtUnit(m2 * 0.0001, 'ha'); }
 function fmtRate(haPerHr) { return haPerHr == null ? '—' : fmtUnit(haPerHr, 'ha', 1) + '/hr'; }
+// The official app's Rate: the speed (m/s) times the whole implement; null without a tool width (#398).
+function officialRateHa() { const tw = toolWidthM(), v = lastTick ? lastTick.speed : 0; return tw > 0 ? v * 3600 * tw / 10000 : null; }
 // The Rate shown: the host's, the speed times the width of the sections that are on, so 0 with
-// every section off (MainViewModel.WorkRateHaPerHour; fork only).
-function workingRateHa() { const fd = statusBar && statusBar.fieldData; return fd ? fd.workRateHaPerHour : null; }
+// every section off (MainViewModel.WorkRateHaPerHour; fork only). Switched off on the Fork Extras
+// page (js/fork-extras.js), the official app's.
+function workingRateHa() {
+  if (!extraOn(FX.RATE)) return officialRateHa();
+  const fd = statusBar && statusBar.fieldData; return fd ? fd.workRateHaPerHour : null;
+}
 // Workable area (m²) from the Scene the client already has: headland polygon if
 // present, else the outer boundary (shoelace) — matches WorkableAreaSqM.
 function shoelace(pts) {
@@ -321,6 +327,10 @@ function workableAreaSqM() {
 // headland's area and went below 0 ("Left -14%").
 function fieldStats() {
   const fd = statusBar && statusBar.fieldData, worked = (statusBar && statusBar.workedAreaSqM) || 0;
+  if (!extraOn(FX.FIELD_LEFT)) { // switched off on the Fork Extras page: the official app's, the field less the area worked
+    const total = fd ? fd.boundaryAreaSqM : 0;
+    return { done: worked, leftPct: total > 0 ? Math.max(0, total - worked) * 100 / total : 100 };
+  }
   if (fd && fd.boundaryAreaSqM > 0 && Number.isFinite(fd.unpaintedSqM) && Number.isFinite(fd.paintedInsideSqM))
     return { done: fd.paintedInsideSqM, leftPct: Math.min(100, Math.max(0, fd.unpaintedSqM * 100 / fd.boundaryAreaSqM)) };
   const workable = workableAreaSqM();
@@ -449,6 +459,7 @@ const FC = {
   worked: document.getElementById('fc-worked'), remain: document.getElementById('fc-remain'),
   time: document.getElementById('fc-time'), overlap: document.getElementById('fc-overlap'),
   actual: document.getElementById('fc-actual'), pace: document.getElementById('fc-pace'),
+  actRemain: document.getElementById('fc-actremain'), // the official app's row: the fork's extra switched off
   rate: document.getElementById('fc-rate'), tripArea: document.getElementById('fc-triparea'),
   tripDist: document.getElementById('fc-tripdist'),
 };
@@ -565,10 +576,19 @@ function renderFieldCard() {
   FC.worked.textContent = fmtArea(worked);
   FC.overlap.textContent = (worked > 0 ? (1 - actual / worked) * 100 : 0).toFixed(1) + '%';
   FC.actual.textContent = fmtArea(actual);
-  FC.rate.textContent = fmtRate(fd.workRateHaPerHour);
+  FC.rate.textContent = fmtRate(workingRateHa());
   FC.tripArea.textContent = fmtArea(fd.tripAreaSqM);
   FC.tripDist.textContent = fmtUnit(fd.tripDistanceM, 'm', 0);
-  if (total > 0) {
+  if (total > 0 && !extraOn(FX.FIELD_LEFT)) {
+    // Switched off on the Fork Extras page: the official app's rows (Actual remaining in Pace's place, by CSS).
+    const left = Math.max(0, total - worked), haPerHr = officialRateHa();
+    FC.total.textContent = fmtArea(total);
+    FC.remain.textContent = fmtArea(left) + '  (' + (left * 100 / total).toFixed(1) + '%)';
+    FC.actRemain.textContent = fmtArea(Math.max(0, total - actual));
+    // AgOpenGPS: no estimate below 2 km/h.
+    FC.time.textContent = (lastTick ? lastTick.speed : 0) * 3.6 > 2 && haPerHr > 0
+      ? fmtHoursMinutes(left / 10000 / haPerHr * 3600) : '∞';
+  } else if (total > 0) {
     // Until the host has counted the field: the boundary less the ground covered, as before.
     const left = Number.isFinite(fd.unpaintedSqM) ? fd.unpaintedSqM : Math.max(0, total - actual);
     FC.total.textContent = fmtArea(total);

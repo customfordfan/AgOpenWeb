@@ -507,6 +507,7 @@ public class ConfigurationService(
         store.Display.StartFullscreen = settings.StartFullscreen;
         store.Display.ImageryVisible = settings.ImageryVisible;
         store.Display.RollingWheels = settings.RollingWheels;
+        store.ForkExtras.Off = ForkExtras.FromKeys(settings.ForkExtrasOff); // fork only
         store.Display.SvennArrowVisible = settings.SvennArrowVisible;
         store.Display.KeyboardEnabled = settings.KeyboardEnabled;
         store.Display.HeadlandDistanceVisible = settings.HeadlandDistanceVisible;
@@ -596,6 +597,7 @@ public class ConfigurationService(
         settings.StartFullscreen = store.Display.StartFullscreen;
         settings.ImageryVisible = store.Display.ImageryVisible;
         settings.RollingWheels = store.Display.RollingWheels;
+        settings.ForkExtrasOff = ForkExtras.ToKeys(store.ForkExtras.Off); // fork only
         settings.SvennArrowVisible = store.Display.SvennArrowVisible;
         settings.KeyboardEnabled = store.Display.KeyboardEnabled;
         settings.HeadlandDistanceVisible = store.Display.HeadlandDistanceVisible;

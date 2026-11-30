@@ -55,6 +55,7 @@ Boundary frame's last byte). Test: `BoundaryRecorderPageTests`.
 | `js/fields.js` | Field Operations (fields and jobs), AgShare |
 | `js/app-menu.js` | The application menu: settings and tools, language, About, bug report |
 | `js/hand-tests.js` | The guided hand tests' window: the pack's list, then the test being done step by step (fork only, `Docs/HAND_TESTS.md`) |
+| `js/fork-extras.js` | The Fork Extras page: the fork's extras switched on or off on this computer (`extraOn`, `FX`), their page-side doors (fork only) |
 | `js/wizards.js` | Steer wizard, vehicle and tool picker |
 | `js/control.js` | Control authority (operator / observer, #397) and the right nav's actions |
 | `js/projection.js` | The screen matrix, `w2s` / `s2w` |
@@ -71,7 +72,7 @@ Boundary frame's last byte). Test: `BoundaryRecorderPageTests`.
 
 The styles follow the same areas: `css/base.css` (safe areas, the map's area, the theme
 palette), `map-hud.css`, `panels.css`, `dialogs.css`, `map-side.css`, `cards.css`,
-`tool-panels.css`. `index.html` starts with a contents comment for the markup.
+`tool-panels.css`, and the fork's `fork-extras.css`. `index.html` starts with a contents comment for the markup.
 
 Each file starts with a line saying what it holds. To find where something is handled, search
 for the element's `id` or the command id (`transport.send('…`) across `js/`.

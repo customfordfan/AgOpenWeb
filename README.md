@@ -36,6 +36,14 @@ The readout was proposed to the official project in [AgOpenGPS-Official/AgOpenWe
 
 Most of these have been offered to the official project too. When one is merged there, it comes off this list.
 
+### Switching the extras off
+
+**Fork Extras page.** File / Application Menu › *Fork Extras* switches some of this fork's extras off on this computer. An extra switched off works the official way at that point, so you can try without it on the tractor without installing another build. Every extra is on by default. The choice is kept on this computer (not in the vehicle or tool profile), written in the log, and listed in a bug report.
+
+- *Field card beside the buttons*, *Rate counts the sections on*, *Ground left and time left*, *Slow down before a Go around bend*, *Speeds in km/h*: the extras of the same names below.
+- *Web cards*, *AgShare*, *ISOBUS virtual terminal*: the official app has them built but switched off until its v1.0; this fork runs them. The virtual terminal changes the next time AgOpenWeb starts.
+- The safety stops, the bug fixes and the log lines have no switch: with every extra off this is still not the official app.
+
 ### Obstacles and U-turns
 
 **Obstacles.** In the boundary list, each obstacle gets its own choice: a U-turn before it, Go around (the pass bends round it), or Drive through.

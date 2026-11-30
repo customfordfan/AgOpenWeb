@@ -530,10 +530,12 @@ window.RemoteTransport = {
             manualTurnsEnabled: !!u8(), manualTurnsSpeed: f64(), minSteerSpeed: f64(), maxSteerSpeed: f64(),
             lineWidth: i32(), nudgeDistance: i32(), nextGuidanceTime: f64(), cmPerPixel: i32(),
             lightbarEnabled: !!u8(), steerBarEnabled: !!u8(), guidanceBarOn: !!u8(), refNudgeDistance: i32(),
-            // fork: the left / right balance (PGN 251 bytes 10, 11), the frame's last bytes
+            // fork: the left / right balance (PGN 251 bytes 10, 11)
             sideBalance: i32(), sideMinExtra: i32(),
           };
-          handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer });
+          // fork: the extras switched off on the Fork Extras page (ForkExtra bits), the frame's last bytes
+          const forkExtrasOff = i32() >>> 0;
+          handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer, forkExtrasOff });
           break;
         }
         case TYPE.WIZARD: {

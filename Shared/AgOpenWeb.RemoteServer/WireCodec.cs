@@ -516,8 +516,10 @@ public static class WireCodec
         w.Write(a.LineWidth); w.Write(a.NudgeDistance); w.Write(a.NextGuidanceTime); w.Write(a.CmPerPixel);
         DB(a.LightbarEnabled); DB(a.SteerBarEnabled); DB(a.GuidanceBarOn);
         w.Write(a.RefNudgeDistance); // i32 — Ref Nudge panel step, cm
-        // Fork: the left / right balance, i32 each (PGN 251 bytes 10 and 11); the frame's last bytes.
+        // Fork: the left / right balance, i32 each (PGN 251 bytes 10 and 11).
         w.Write(a.SideBalance); w.Write(a.SideMinExtra);
+        // Fork: the extras switched off on the Fork Extras page (ForkExtra bits, i32); the frame's last bytes.
+        w.Write((int)c.ForkExtrasOff);
         return ms.ToArray();
     }
 

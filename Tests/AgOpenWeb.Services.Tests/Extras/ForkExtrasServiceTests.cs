@@ -1,0 +1,137 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Services.Extras;
+using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Threading;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
+
+namespace AgOpenWeb.Services.Tests.Extras;
+
+/// <summary>
+/// The Fork Extras page's switches as a service (fork only): the page's command saves and logs the choice, and the
+/// official switched features (web cards, AgShare, the virtual terminal) follow it, the terminal at the next start.
+/// </summary>
+[TestFixture, NonParallelizable] // FeatureSwitches.Enabled is the process's
+public class ForkExtrasServiceTests
+{
+    private ConfigurationStore _config = null!;
+    private IConfigurationService _configService = null!;
+    private LinesLogger _log = null!;
+    private SwitchedFeature _enabledBefore;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _enabledBefore = FeatureSwitches.Enabled;
+        _config = new ConfigurationStore();
+        _configService = Substitute.For<IConfigurationService>();
+        _log = new LinesLogger();
+    }
+
+    [TearDown]
+    public void TearDown() => FeatureSwitches.Enabled = _enabledBefore;
+
+    private ForkExtrasService Service(IUiDispatcher? host = null) =>
+        new(_config, _configService, host ?? new InlineUiDispatcher(), _log);
+
+    [Test]
+    public void A_switch_from_the_page_is_saved_and_written_in_the_log()
+    {
+        var s = Service();
+        s.Start();
+        Assert.That(s.Set("rate|0"), Is.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_config.ForkExtras.IsOn(ForkExtra.RateBySectionsOn), Is.False);
+            Assert.That(_log.Lines, Does.Contain("[Fork extras] Rate counts the sections on: off (as official)"));
+        });
+        _configService.Received(1).SaveAppSettings();
+
+        s.Set("rate|1");
+        Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtra.None));
+        Assert.That(_log.Lines, Does.Contain("[Fork extras] Rate counts the sections on: on"));
+        _configService.Received(2).SaveAppSettings();
+    }
+
+    [Test]
+    public void The_same_choice_again_or_a_key_no_extra_has_changes_nothing()
+    {
+        var s = Service();
+        s.Start();
+        s.Set("kmh|1");            // already on
+        s.Set("nothing|0");        // no such extra
+        s.Set("kmh");              // no state
+        Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtra.None));
+        _configService.DidNotReceive().SaveAppSettings();
+    }
+
+    [Test]
+    public void Web_cards_and_AgShare_follow_the_switch_at_once()
+    {
+        var s = Service();
+        s.Start();
+        Assert.That(FeatureSwitches.WebCards && FeatureSwitches.AgShare, Is.True, "the fork runs them by default");
+        s.Set("webCards|0");
+        s.Set("agShare|0");
+        Assert.That(FeatureSwitches.WebCards || FeatureSwitches.AgShare, Is.False);
+        Assert.That(FeatureSwitches.Allows("webcard.save", "", FeatureSwitches.Enabled), Is.False, "their commands refused");
+        s.Set("webCards|1");
+        Assert.That(FeatureSwitches.WebCards, Is.True);
+    }
+
+    [Test]
+    public void The_virtual_terminal_changes_at_the_next_start_and_the_operator_is_told()
+    {
+        var s = Service();
+        s.Start();
+        Assert.That(s.Set("vt|0"), Is.EqualTo("ISOBUS virtual terminal: off the next time AgOpenWeb starts"));
+        Assert.That(FeatureSwitches.VirtualTerminal, Is.True, "it runs until the app starts again");
+        Assert.That(s.Set("vt|1"), Is.Null, "back to what runs: nothing to wait for");
+
+        s.Set("vt|0");
+        Service().Start(); // the next start, with the choice saved
+        Assert.That(FeatureSwitches.VirtualTerminal, Is.False);
+    }
+
+    [Test]
+    public void The_start_puts_the_saved_choice_in_force_afresh_and_logs_it()
+    {
+        FeatureSwitches.Enabled = SwitchedFeature.None; // the last backend's, in a process that outlives it
+        _config.ForkExtras.Off = ForkExtra.AgShare | ForkExtra.KmPerHour;
+        Service().Start();
+        Assert.Multiple(() =>
+        {
+            Assert.That(FeatureSwitches.Enabled, Is.EqualTo(SwitchedFeature.VirtualTerminal | SwitchedFeature.WebCards));
+            Assert.That(_log.Lines, Does.Contain("[Fork extras] off: Speeds in km/h, AgShare"));
+        });
+    }
+
+    [Test]
+    public void A_choice_is_made_on_the_host_loop_only()
+    {
+        var elsewhere = Substitute.For<IUiDispatcher>();
+        elsewhere.CheckAccess().Returns(false);
+        var s = Service(elsewhere);
+#if DEBUG
+        Assert.Throws<InvalidOperationException>(() => s.Set("rate|0"));
+#else
+        Assert.Pass("checked in debug builds only");
+#endif
+    }
+
+    private sealed class LinesLogger : ILogger<ForkExtrasService>
+    {
+        public List<string> Lines { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Add(formatter(state, exception));
+    }
+}

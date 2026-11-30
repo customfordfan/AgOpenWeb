@@ -1,0 +1,17 @@
+/* The Fork Extras page and the official ways the extras switched off there bring back (fork only, js/fork-extras.js). */
+
+#fx-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; max-width: 420px; }
+.fx-row { border-top: 1px solid var(--border); padding-top: 8px; }
+.fx-head { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 13px; font-weight: 700; color: var(--text-2); }
+.fx-what { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+.fx-what.cur { color: var(--text-2); }
+.fx-wait:empty { display: none; }
+.fx-wait { font-size: 11px; color: #f59e0b; margin-top: 3px; }
+.fx-always { max-width: 420px; }
+
+/* Field card beside the buttons, switched off: under the fix readout, as official. */
+body.fx-off-fieldCard #sb-fieldcard { position: absolute; top: calc(100% + 8px); left: 0; right: auto; }
+/* Ground left and time left: the Pace row is the fork's, Actual remaining the official app's. */
+body.fx-off-fieldLeft #sb-fieldcard .fx-fork-row,
+body:not(.fx-off-fieldLeft) #sb-fieldcard .fx-official-row { display: none; }

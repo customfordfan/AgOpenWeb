@@ -64,7 +64,9 @@ public static partial class RemoteServerWiring
 
                     // The ISOBUS virtual terminal (VT card), when this head has one.
                     var vt = services.GetService<IVirtualTerminalService>();
-                    if (vt is not null) VirtualTerminalRemote.Start(server, vt);
+                    // Fork: registered whatever the Fork Extras page says (the head registers before the settings
+                    // are read), started only when it was on at this start.
+                    if (vt is not null && AgOpenWeb.Models.FeatureSwitches.VirtualTerminal) VirtualTerminalRemote.Start(server, vt);
 
                     // Capture + save the aerial imagery covering a boundary in a
                     // CRASH-ISOLATED child process — SkiaSharp can hard-crash on a
@@ -99,6 +101,8 @@ public static partial class RemoteServerWiring
                     // Guided hand tests (fork only): their own service, commands and frame.
                     var handTests = services.GetService<AgOpenWeb.Services.HandTests.HandTestService>();
                     var handTestSetup = WireHandTests(server, handTests, services, vm, operatorLog);
+                    // The Fork Extras page's switches (fork only): their own service, not the view model.
+                    var forkExtras = services.GetService<AgOpenWeb.Services.Extras.ForkExtrasService>();
                     server.CommandHandler = (cmd, arg) =>
                         dispatcher.Post(() =>
                         {
@@ -106,6 +110,13 @@ public static partial class RemoteServerWiring
                             {
                                 if (handTests is not null) HandTestCommand(handTests, handTestSetup, server, cmd, arg);
                                 return;
+                            }
+                            switch (cmd)
+                            {
+                                // Before the switched features' gate: it is how they are switched back on.
+                                case "extras.set":
+                                    if (forkExtras?.Set(arg) is { } say) server.ShowToast(say);
+                                    return;
                             }
                             // A feature switched off (VT, web cards, AgShare) takes no
                             // commands: its controls are gone, and an old page can't reach it.

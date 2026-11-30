@@ -945,6 +945,27 @@ controller's section control (#312) is not hidden.
 **In this fork they are on** (`FeatureSwitches.Default` is `All`): the sprayer and seed drill modules' own
 pages are web cards. At a sync keep the fork's default and its test.
 
+## The Fork Extras page
+File / Application Menu › *Fork Extras* (`js/fork-extras.js`, `css/fork-extras.css`; fork only) switches some of the
+fork's extras off on this computer: off, the app runs the official way at that point. The list is `ForkExtras.All`
+(`Shared/AgOpenWeb.Models/ForkExtras.cs`, one `ForkExtra` bit and key each; the page's `FORK_EXTRAS` has the same keys and
+bits, `ForkExtrasPageTests`). Every extra is on by default; AppSettings names only the ones off (`ForkExtrasOff`, keys),
+so an extra added later starts on and a key no extra has is left out. The store's `ForkExtras.Off`
+(`ForkExtrasConfig`) ends the Config frame (i32, after the fork's left / right balance; `config.forkExtrasOff`). The
+page sends `extras.set|key|0` or `|1`, routed by `RemoteServerWiring` to `ForkExtrasService` (`Services/Extras`, not the
+view model; registered in `BackendServices`, started by `WebBackend.StartServices`), which saves, logs
+(`[Fork extras] ...`) and passes the official switched features on to `FeatureSwitches.Enabled`: web cards and AgShare
+at once, the virtual terminal at the next start (the heads register it before the settings are read, so the fork
+starts it in `RemoteServerWiring` only when `FeatureSwitches.VirtualTerminal`). The bug report's `system_info.txt` says
+`Fork extras: all on` or the ones off. **One `if` at the door of each extra**: the Go around slow-down warning in
+`GuidanceStep`; on the page `extraOn(FX.…)` in `workingRateHa` and `fieldStats`/`renderFieldCard` (`js/overlays.js`,
+the official ways kept beside: `officialRateHa`, the Actual remaining row), the field card's place and those rows by
+`body.fx-off-<key>` classes (`css/fork-extras.css`), and "kph" by `I18n.setKph` (every text on the page) and
+`UNIT_DEFS.kmh.metric`. Safety, bug fixes and log lines have no switch. A steering extra (phase 2: the front
+implement's bends, the S onto a line beside a hard fence) must change only with AutoSteer off. When the official app
+takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models), `ForkExtrasServiceTests`,
+`GoAroundSpeedRigTests` (switched off: no warning, the same steering), `ForkExtrasPageTests`.
+
 ## ISOBUS virtual terminal (VT card)
 The VT cards show ISOBUS implements' own screens. `Shared/AgOpenWeb.VirtualTerminal`
 (`IVirtualTerminalService`) runs SharpIsoTerm's terminal stack on the implement bus through
