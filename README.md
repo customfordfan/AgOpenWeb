@@ -336,21 +336,30 @@ Get the [Beta build of this fork](https://github.com/renatorgr/AgOpenWeb/release
 - Its title shows when it was built and from which commit.
 - Links below that point to AgOpenGPS-Official give you the official build, without the changes above.
 
-The beta is not rebuilt on a schedule. To build a new one from `pulverizador`, go to Actions › Build Deployment Bundles › Run workflow, and keep "publish" on `beta`.
+The beta is not rebuilt on a schedule. To build a new one from `implements-extras`, go to Actions › Build Deployment Bundles › Run workflow, and keep "publish" on `beta`.
 
 ## Branches and tags
 
 | Branch | What it holds |
 |---|---|
-| `pulverizador` (default) | The official `develop` plus the changes above. All work on this fork goes here. |
+| `implements-extras` (default) | The official `develop` plus the changes above. All work on this fork goes here. |
 | `develop` | An exact copy of the official `develop`. Don't commit to it. |
-| `sync-pulverizador` | The daily update on its way into `pulverizador`. Don't commit to it. |
+| `sync-implements-extras` | The daily update on its way into `implements-extras`. Don't commit to it. |
+
+Until 30 November 2026 `implements-extras` was called `pulverizador` (and `sync-implements-extras` was `sync-pulverizador`). GitHub sends old links to the new names. A clone made before then moves to the new name with:
+
+```
+git branch -m pulverizador implements-extras
+git fetch origin --prune
+git branch -u origin/implements-extras implements-extras
+git remote set-head origin -a
+```
 
 The official changes come in once a day, with nothing to press:
 
-1. The newest official `develop` commit is merged into `sync-pulverizador`, and any conflict with this fork's changes is resolved there.
-2. A pull request, "Sync pulverizador with official develop …", runs CI on it.
-3. It is merged into `pulverizador` only when every check has passed on that same commit. With a red check it stays open until it is fixed.
+1. The newest official `develop` commit is merged into `sync-implements-extras`, and any conflict with this fork's changes is resolved there.
+2. A pull request, "Sync implements-extras with official develop …", runs CI on it.
+3. It is merged into `implements-extras` only when every check has passed on that same commit. With a red check it stays open until it is fixed.
 
 This is done by a scheduled Claude Code session, not by a GitHub Action:
 
@@ -358,9 +367,9 @@ This is done by a scheduled Claude Code session, not by a GitHub Action:
 - it may not change workflow files;
 - and a pull request it opens starts no CI.
 
-Don't use "Sync fork" or "Discard commits" on `pulverizador`.
+Don't use "Sync fork" or "Discard commits" on `implements-extras`.
 
-A GitHub Action ([`sync-develop.yml`](.github/workflows/sync-develop.yml)) only keeps `develop` a copy of the official one. Its run fails when `pulverizador` has fallen more than three days behind, which means the daily update has stopped.
+A GitHub Action ([`sync-develop.yml`](.github/workflows/sync-develop.yml)) only keeps `develop` a copy of the official one. Its run fails when `implements-extras` has fallen more than three days behind, which means the daily update has stopped.
 
 Tags:
 

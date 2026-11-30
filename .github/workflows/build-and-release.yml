@@ -6,16 +6,16 @@ name: CI
 # check that never starts). It does NOT package or publish anything — all artifacts, tagged
 # releases, and the beta prerelease are produced by build-deploy-bundles.yml.
 #
-# renatorgr fork: no run on a push to pulverizador. Every change gets there by a pull request,
-# and its run tests the pull request merged into pulverizador, so the run after the merge was
+# renatorgr fork: no run on a push to implements-extras. Every change gets there by a pull request,
+# and its run tests the pull request merged into implements-extras, so the run after the merge was
 # the same 20 minutes again. GitHub stopped the fork's workflows for the scale of their use
-# (21 Nov 2026). For a run on pulverizador itself (after a sync), start this workflow by hand
+# (21 Nov 2026). For a run on implements-extras itself (after a sync), start this workflow by hand
 # (workflow_dispatch).
 on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop, pulverizador]
+    branches: [main, develop, implements-extras]
   workflow_dispatch:
 
 concurrency:
