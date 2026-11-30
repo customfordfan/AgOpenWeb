@@ -123,6 +123,9 @@ public static class BackendServices
         services.AddSingleton<YouTurnPathingService>();
         services.AddSingleton<YouTurnStateMachine>();
 
+        // Low obstacles (a ditch): an obstacle's level, and whether the implement passes over them (fork only)
+        services.AddSingleton<AgOpenWeb.Services.Fields.LowObstacleService>();
+
         // Tool position service (for trailing implements)
         services.AddSingleton<IToolPositionService, ToolPositionService>();
 

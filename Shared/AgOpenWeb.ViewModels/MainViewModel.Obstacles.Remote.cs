@@ -4,7 +4,6 @@
 
 using System.IO;
 using AgOpenWeb.Models;
-using Microsoft.Extensions.Logging;
 
 namespace AgOpenWeb.ViewModels;
 
@@ -36,31 +35,19 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// The obstacle on boundary list row <paramref name="listIndex"/> becomes soft, low (a ditch) or hard
-    /// (<see cref="ObstacleLevel"/>). Only an obstacle is low: the outer boundary is hard or soft, set with
-    /// the hard toggle. The row stays selected. A low obstacle is hard for the tractor and, unless the
-    /// implement's tool profile passes over low obstacles, for the implement too. Fork only.
+    /// The obstacle on boundary list row <paramref name="listIndex"/> changed by <paramref name="edit"/>, given the
+    /// field's boundary and the row's index in its inner boundaries (-1: not an obstacle), which says whether it
+    /// changed and what to say: saved if it did, the row kept selected. Fork only: the level of a low obstacle, a
+    /// ditch (<c>LowObstacleService.SetLevel</c>), whose logic is that service's.
     /// </summary>
-    public void RemoteSetObstacleLevel(int listIndex, ObstacleLevel level)
+    public void RemoteEditObstacle(int listIndex, Func<Boundary, int, (bool Changed, string? Say)> edit)
     {
         if (!TryLoadBoundaryForEdit(out var boundary, out var fieldPath)) return;
         int i = InnerIndexOfListRow(boundary, listIndex);
-        if (i < 0)
-        {
-            if (level == ObstacleLevel.Low) StatusMessage = "Only an obstacle can be low";
-            return;
-        }
-
-        var inner = boundary.InnerBoundaries[i];
-        if (inner.Level == level)
-        {
-            SelectedBoundaryIndex = listIndex; // sent twice (a double tap): nothing to change
-            return;
-        }
-        inner.Level = level;
-        SaveObstacleChoice(boundary, fieldPath, listIndex);
-        _logger.LogInformation("[Boundary] Inner {N} is now {Level}", i + 1, level);
-        StatusMessage = $"Inner {i + 1}: {level.ToName()}";
+        var (changed, say) = edit(boundary, i);
+        if (changed) SaveObstacleChoice(boundary, fieldPath, listIndex);
+        else if (i >= 0) SelectedBoundaryIndex = listIndex;
+        if (say != null) StatusMessage = say;
     }
 
     /// <summary>Every inner boundary of the field gets <paramref name="action"/>.</summary>
@@ -167,40 +154,6 @@ public partial class MainViewModel
             row++;
         }
         return -1;
-    }
-
-    // What the operator was last told about the low obstacles of the open field: "pass:" and their names when the
-    // implement loaded passes over them, "keep:" when it keeps out, "" with none (LowObstaclesStatusTick).
-    private string _lowObstaclesTold = "";
-
-    /// <summary>
-    /// 5 Hz: the operator is told when the implement loaded passes over low obstacles (a ditch) of the open field
-    /// (<see cref="Models.Configuration.ToolConfig.MayPassOverLowObstacles"/>): when a field opens with some, when
-    /// another tool profile is loaded or its mark or mount changes, and when an obstacle is made low; and when an
-    /// implement that passed over them no longer does. Read at the tick, not on each property: a change of mount
-    /// sets the mount flags one at a time and would be told twice. Fork only.
-    /// </summary>
-    internal void LowObstaclesStatusTick()
-    {
-        var inners = State.Field.CurrentBoundary?.InnerBoundaries;
-        var names = new List<string>();
-        if (inners != null)
-            for (int i = 0; i < inners.Count; i++)
-                if (inners[i].IsLow && inners[i].IsValid) names.Add($"Inner {i + 1}");
-        bool passes = ConfigStore.Tool.MayPassOverLowObstacles;
-        string told = names.Count == 0 ? "" : (passes ? "pass:" : "keep:") + string.Join(", ", names);
-        if (told == _lowObstaclesTold) return;
-        bool passedBefore = _lowObstaclesTold.StartsWith("pass:", StringComparison.Ordinal);
-        _lowObstaclesTold = told;
-        if (names.Count == 0) return;
-        string message = passes
-            ? (names.Count == 1
-                ? $"This implement passes over the low obstacle {names[0]}: the tractor keeps out of it"
-                : $"This implement passes over the low obstacles {string.Join(", ", names)}: the tractor keeps out of them")
-            : passedBefore ? "This implement keeps out of the low obstacles" : "";
-        if (message.Length == 0) return;
-        _logger.LogInformation("[Boundary] {Message}", message);
-        ReportFailure(message);
     }
 
     private static string Describe(ObstacleAction action) => action switch

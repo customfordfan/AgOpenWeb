@@ -26,6 +26,7 @@ public class BackendStartStopTests
     private readonly IUdpCommunicationService _udp = Substitute.For<IUdpCommunicationService>();
     private readonly IChartDataService _charts = Substitute.For<IChartDataService>();
     private readonly IUiTimer _renderTimer = Substitute.For<IUiTimer>();
+    private readonly IUiTimer _lowObstaclesTimer = Substitute.For<IUiTimer>();
 
     private RenderPose RenderPose()
     {
@@ -36,12 +37,22 @@ public class BackendStartStopTests
             Substitute.For<IUiDispatcher>(), timers, Substitute.For<IPositionEstimator>());
     }
 
+    private AgOpenWeb.Services.Fields.LowObstacleService LowObstacles()
+    {
+        var timers = Substitute.For<IUiTimerFactory>();
+        timers.Create().Returns(_lowObstaclesTimer);
+        return new(new AgOpenWeb.Models.State.ApplicationState(), ConfigurationStore.Instance,
+            new AgOpenWeb.Services.Threading.InlineUiDispatcher(), timers,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AgOpenWeb.Services.Fields.LowObstacleService>.Instance);
+    }
+
     [SetUp] public void SetUp() => ConfigurationStore.SetInstance(new ConfigurationStore());
     [TearDown] public void TearDown() => ConfigurationStore.SetInstance(new ConfigurationStore());
 
     private IServiceProvider Services() => new ServiceCollection()
         .AddSingleton(_battery).AddSingleton(_autoSteer).AddSingleton(_pipeline)
         .AddSingleton(_controlLoop).AddSingleton(_udp).AddSingleton(_charts).AddSingleton(RenderPose())
+        .AddSingleton(LowObstacles())
         .BuildServiceProvider();
 
     [Test]
@@ -56,6 +67,7 @@ public class BackendStartStopTests
             _controlLoop.Start();
             _charts.Start();
             _renderTimer.Start(); // the map's pose pull, which the view model's start began with
+            _lowObstaclesTimer.Start(); // what the operator is told about low obstacles (fork only)
             _udp.StartAsync();
         });
     }
@@ -66,6 +78,7 @@ public class BackendStartStopTests
         WebBackend.StopServices(Services(), new MainViewModelBuilder().Build());
         Received.InOrder(() =>
         {
+            _lowObstaclesTimer.Stop();
             _charts.Stop();
             _controlLoop.Stop();
             _pipeline.Stop();
