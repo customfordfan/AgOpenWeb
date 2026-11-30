@@ -169,6 +169,40 @@ public partial class MainViewModel
         return -1;
     }
 
+    // What the operator was last told about the low obstacles of the open field: "pass:" and their names when the
+    // implement loaded passes over them, "keep:" when it keeps out, "" with none (LowObstaclesStatusTick).
+    private string _lowObstaclesTold = "";
+
+    /// <summary>
+    /// 5 Hz: the operator is told when the implement loaded passes over low obstacles (a ditch) of the open field
+    /// (<see cref="Models.Configuration.ToolConfig.MayPassOverLowObstacles"/>): when a field opens with some, when
+    /// another tool profile is loaded or its mark or mount changes, and when an obstacle is made low; and when an
+    /// implement that passed over them no longer does. Read at the tick, not on each property: a change of mount
+    /// sets the mount flags one at a time and would be told twice. Fork only.
+    /// </summary>
+    internal void LowObstaclesStatusTick()
+    {
+        var inners = State.Field.CurrentBoundary?.InnerBoundaries;
+        var names = new List<string>();
+        if (inners != null)
+            for (int i = 0; i < inners.Count; i++)
+                if (inners[i].IsLow && inners[i].IsValid) names.Add($"Inner {i + 1}");
+        bool passes = ConfigStore.Tool.MayPassOverLowObstacles;
+        string told = names.Count == 0 ? "" : (passes ? "pass:" : "keep:") + string.Join(", ", names);
+        if (told == _lowObstaclesTold) return;
+        bool passedBefore = _lowObstaclesTold.StartsWith("pass:", StringComparison.Ordinal);
+        _lowObstaclesTold = told;
+        if (names.Count == 0) return;
+        string message = passes
+            ? (names.Count == 1
+                ? $"This implement passes over the low obstacle {names[0]}: the tractor keeps out of it"
+                : $"This implement passes over the low obstacles {string.Join(", ", names)}: the tractor keeps out of them")
+            : passedBefore ? "This implement keeps out of the low obstacles" : "";
+        if (message.Length == 0) return;
+        _logger.LogInformation("[Boundary] {Message}", message);
+        ReportFailure(message);
+    }
+
     private static string Describe(ObstacleAction action) => action switch
     {
         ObstacleAction.GoRound => "go around",

@@ -34,6 +34,15 @@ function cfgSend(key, val) {
 // until Confirm, so Cancel or a tap beside the box leaves nothing changed.
 const ACKERMANN_ASK_BELOW = 50;
 function cfgAskFirst(key, val) {
+  // An implement passing over low obstacles (a ditch) is asked first when switched on, since it lets the implement
+  // over ground the app kept it out of (fork only). Off goes at once.
+  if (key === 'tool.passesOverLow') {
+    if (val !== '1') return false;
+    showConfirm(tr('Let this implement pass over low obstacles?'),
+      tr('Only for an implement high above the ground, as a sprayer\'s boom: it will go over the obstacles marked Low (ditches) in every field, while this tool profile is loaded. The tractor\'s wheels always keep out of them, and hard obstacles stay hard.'),
+      () => { cfgEditedSinceOpen = true; transport.send('config.set|' + key + ':' + val); });
+    return true;
+  }
   if (key !== 'autosteer.ackermann') return false;
   const v = Number(val), was = Number(cfgGet(key));
   if (!(v < ACKERMANN_ASK_BELOW) || (Number.isFinite(was) && !(v < was))) return false;

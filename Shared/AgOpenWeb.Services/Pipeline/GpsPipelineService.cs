@@ -235,6 +235,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private double _youTurnToolReach;        // the implement's reach to the side then (YouTurnCreationService.HardReach)
     private double _youTurnFrontReach;       // what turns were planned for then: a front implement's reach, 0 the pivot (FrontToolPlanFor)
     private int _youTurnTrailedSwing;        // and whether their exit was swung wide for a trailed implement, and for which (TrailedSwingStamp)
+    private bool _youTurnPassesOverLow;      // and whether the implement passed over low obstacles (ToolConfig.MayPassOverLowObstacles)
     private readonly GuidanceWorkingState _guidanceWorking = new();
 
     // ── Joining a new line at the start of the pass (fork only) ─────────
@@ -885,6 +886,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         double toolReach = YouTurnCreationService.HardReach(_configStore);
         double frontReach = YouTurnCreationService.FrontToolPlanFor(_configStore).Reach;
         int trailedSwing = YouTurnCreationService.TrailedSwingStamp(_configStore);
+        bool passesOverLow = _configStore.Tool.MayPassOverLowObstacles;
         if (!ReferenceEquals(track, _youTurnTrack))
         {
             _youTurnTrack = track;
@@ -893,6 +895,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             _youTurnToolReach = toolReach;
             _youTurnFrontReach = frontReach;
             _youTurnTrailedSwing = trailedSwing;
+            _youTurnPassesOverLow = passesOverLow;
             _youTurnStateMachine.ForgetTrack(_youTurn);
         }
         else if (track != null
@@ -910,10 +913,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
             _youTurnToolReach = toolReach;
             _youTurnFrontReach = frontReach;
             _youTurnTrailedSwing = trailedSwing;
+            _youTurnPassesOverLow = passesOverLow;
             _youTurnStateMachine.ForgetPassStatus(_youTurn);
         }
         else if (track != null && (Math.Abs(toolReach - _youTurnToolReach) > 1e-6 || Math.Abs(frontReach - _youTurnFrontReach) > 1e-6
-            || trailedSwing != _youTurnTrailedSwing))
+            || trailedSwing != _youTurnTrailedSwing || passesOverLow != _youTurnPassesOverLow))
         {
             // The passes are where they were (the same spacing), but the implement reaches
             // further to one side or less far: its offset changed, or its width and the overlap
@@ -922,10 +926,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // what was found about each pass still hold. The same when turns are planned for
             // another point of the rig: the pivot, or a front implement's centre (its reach ahead
             // changed, or the operator's choice), and when their exit is swung wide for a trailed
-            // implement or no longer, or for one of other lengths. Fork only.
+            // implement or no longer, or for one of other lengths. And when the implement passes over
+            // low obstacles (a ditch) or no longer: the turn kept it off them, or did not. Fork only.
             _youTurnToolReach = toolReach;
             _youTurnFrontReach = frontReach;
             _youTurnTrailedSwing = trailedSwing;
+            _youTurnPassesOverLow = passesOverLow;
             if (!_youTurn.IsExecuting) YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
         }
 
@@ -1688,10 +1694,13 @@ public sealed class GpsPipelineService : IGpsPipelineService
             double reach = toolWidth / 2 + Math.Abs(config.Tool.Offset);
             double curvature = HardFenceGuard.Curvature(steerNow, config.Vehicle.Wheelbase, config.Vehicle.MaxSteerAngle);
             var pivotNow = new Vec3(driftedEasting, driftedNorthing, headingRad);
+            // A low obstacle (a ditch) the implement passes over is not the implement's to keep out of; the
+            // tractor's own checks still keep its wheels out (fork only).
+            bool implementOverLow = config.Tool.MayPassOverLowObstacles;
             for (int i = 0; i < boundary.InnerBoundaries.Count; i++)
             {
                 var inner = boundary.InnerBoundaries[i];
-                if (!inner.IsHard || inner.IsDriveThrough || !inner.IsValid) continue;
+                if (!inner.IsHardForImplement(implementOverLow) || inner.IsDriveThrough || !inner.IsValid) continue;
                 bool turnedAt = inner.AtObstacle == ObstacleAction.Turn || noRoom.Contains(i);
                 bool inIt = HardFenceGuard.In(inner, toolPos, toolHeading, reach) > HardFenceGuard.ObstacleMargin;
                 if (!inIt && !offLine && !turnedAt) continue;

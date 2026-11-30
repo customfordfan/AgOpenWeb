@@ -1708,6 +1708,23 @@ tool.paintedArea
   js       paintedArea: fps-test.js, map-layers.js; shown in config-panels.js, index.html
   save     ToolProfileJsonService
 
+tool.passesOverLow
+  writes   ToolConfig.PassesOverLowObstacles
+  app      BoundaryPolygon (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.ProcessCycle  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.RoundObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.TurnObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.TurnObstacleCuts  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.EndKey  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.ObstacleTurnedAt  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  page     SceneProjector.BuildConfig -> PassesOverLow
+  page     SceneProjector.ConfigFingerprint
+  js       passesOverLow: used by no script; shown in cfg-controls.js, index.html
+  save     ToolProfileJsonService
+
 tool.picture
   writes   ToolConfig.Picture
   page     SceneProjector.BuildConfig -> Picture
@@ -1907,6 +1924,10 @@ tool.turnOffDelay
 
 tool.type
   writes   ToolConfig.IsToolFrontFixed, ToolConfig.IsToolRearFixed, ToolConfig.IsToolTBT, ToolConfig.IsToolTrailing
+  app      BoundaryPolygon (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.ProcessCycle  (via ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
   app      ProfilePicker.Apply
@@ -1914,6 +1935,12 @@ tool.type
   app      RigGeometry.Mount
   app      RigGeometry.TrailedToolCentre
   app      YouTurnCreationService.ClearsTurnObstacles
+  app      YouTurnCreationService.RoundObstacles  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.TurnObstacles  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.TurnObstacleCuts  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.EndKey  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.ObstacleTurnedAt  (via ToolConfig.MayPassOverLowObstacles)
   report   DebugDumpService.BuildConfigSnapshot
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService
 
@@ -2352,7 +2379,11 @@ vehicle.trackWidth
 
 vehicle.type
   writes   ToolConfig.IsToolFrontFixed, ToolConfig.IsToolRearFixed, ToolConfig.IsToolTBT, ToolConfig.IsToolTrailing, VehicleConfig.Type
+  app      BoundaryPolygon (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.ProcessCycle  (via ToolConfig.MayPassOverLowObstacles)
   app      JobRig.From
+  app      MainViewModel (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
   app      ProfilePicker.Apply
@@ -2361,6 +2392,12 @@ vehicle.type
   app      RigGeometry.TrailedToolCentre
   app      VehicleTypeStepViewModel.OnEntering
   app      YouTurnCreationService.ClearsTurnObstacles
+  app      YouTurnCreationService.RoundObstacles  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.TurnObstacles  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.TurnObstacleCuts  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.EndKey  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.ObstacleTurnedAt  (via ToolConfig.MayPassOverLowObstacles)
   page     SceneProjector.BuildConfig -> Type
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot

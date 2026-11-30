@@ -95,6 +95,8 @@ public static class AgOpenGpsSettings
         // AgOpenGPS plans every U-turn for the tractor (fork only): not the choice of the implement open before.
         store.Guidance.UTurnForFrontTool = false;
         store.Guidance.SetUTurnForTrailedTool(false, false);
+        // AgOpenGPS has no low obstacles: an implement read in keeps out of them (fork only).
+        store.Tool.PassesOverLowObstacles = false;
 
         // Tool config
         store.Tool.Width = GetDouble(settings, "setVehicle_toolWidth", 6.0);

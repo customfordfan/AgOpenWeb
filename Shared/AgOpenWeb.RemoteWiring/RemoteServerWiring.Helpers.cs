@@ -184,6 +184,9 @@ public static partial class RemoteServerWiring
             // colour (PaintedAreaLook; fork only).
             case "tool.paintedArea": if (I(out var look) && System.Enum.IsDefined(typeof(AgOpenWeb.Models.Configuration.PaintedAreaLook), look))
                     tool.PaintedArea = (AgOpenWeb.Models.Configuration.PaintedAreaLook)look; return;
+            // The implement passes over low obstacles, a ditch: 1 or 0, saved with the tool profile; only a front- or
+            // rear-fixed tool does (ToolConfig.MayPassOverLowObstacles; fork only).
+            case "tool.passesOverLow": tool.PassesOverLowObstacles = B(); return;
             case "tool.workingPointFromHitch": if (D(out var t1)) tool.WorkingPointFromHitch = t1; return;
             case "tool.trailingHitchLength": if (D(out var t2)) tool.TrailingHitchLength = t2; return;
             case "tool.tankTrailingHitchLength": if (D(out var t3)) tool.TankTrailingHitchLength = t3; return;

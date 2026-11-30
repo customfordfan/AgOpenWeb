@@ -62,6 +62,41 @@ public class ObstacleLevelTests
         Assert.That(level.ToName(), Is.EqualTo(name));
     }
 
+    [TestCase(ObstacleLevel.Hard, false, true)]
+    [TestCase(ObstacleLevel.Hard, true, true)]
+    [TestCase(ObstacleLevel.Low, false, true)]
+    [TestCase(ObstacleLevel.Low, true, false)]
+    [TestCase(ObstacleLevel.Soft, false, false)]
+    [TestCase(ObstacleLevel.Soft, true, false)]
+    public void Only_a_low_obstacle_is_left_to_an_implement_that_passes_over_low_ones(ObstacleLevel level, bool passesOver, bool hardForImplement)
+    {
+        var p = new BoundaryPolygon { Level = level };
+        Assert.That(p.IsHardForImplement(passesOver), Is.EqualTo(hardForImplement));
+        Assert.That(p.IsHard, Is.EqualTo(level != ObstacleLevel.Soft), "for the tractor a low obstacle stays hard");
+    }
+
+    [TestCase(true, false, false, false, true, Description = "rear fixed")]
+    [TestCase(false, true, false, false, true, Description = "front fixed")]
+    [TestCase(false, false, true, false, false, Description = "trailed: its wheels run on the ground")]
+    [TestCase(false, false, false, true, false, Description = "TBT")]
+    public void Only_a_mounted_implement_passes_over_low_obstacles(bool rear, bool front, bool trailing, bool tbt, bool may)
+    {
+        var t = new Configuration.ToolConfig
+        {
+            IsToolRearFixed = rear, IsToolFrontFixed = front, IsToolTrailing = trailing, IsToolTBT = tbt,
+            PassesOverLowObstacles = true,
+        };
+        Assert.That(t.MayPassOverLowObstacles, Is.EqualTo(may));
+        t.PassesOverLowObstacles = false;
+        Assert.That(t.MayPassOverLowObstacles, Is.False, "off in the profile, never");
+    }
+
+    [Test]
+    public void A_new_tool_keeps_out_of_low_obstacles()
+    {
+        Assert.That(new Configuration.ToolConfig().PassesOverLowObstacles, Is.False);
+    }
+
     [Test]
     public void A_name_that_is_no_level_is_none()
     {

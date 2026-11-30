@@ -107,6 +107,46 @@ public class ObstacleLevelTests
     }
 
     [Test]
+    public async Task The_operator_is_told_when_the_implement_passes_over_the_field_s_low_obstacles()
+    {
+        // A front boom whose tool profile passes over low obstacles (fork only): the screen says what the app will do.
+        var tool = ConfigurationStore.Instance.Tool;
+        tool.IsToolRearFixed = false;
+        tool.IsToolFrontFixed = true;
+        tool.PassesOverLowObstacles = true;
+        var vm = _b.Build();
+        var told = new List<string>();
+        vm.FailureReported += told.Add;
+        await vm.OpenFieldAsync(_dir, "F");
+        vm.LowObstaclesStatusTick();
+        Assert.That(told, Is.Empty, "no low obstacle in the field");
+
+        vm.RemoteSetObstacleLevel(1, ObstacleLevel.Low); // the ditch
+        vm.LowObstaclesStatusTick();
+        vm.LowObstaclesStatusTick();
+        Assert.That(told, Is.EqualTo(new[] { "This implement passes over the low obstacle Inner 1: the tractor keeps out of it" })
+            .AsCollection, "once");
+
+        tool.PassesOverLowObstacles = false; // the drill's tool profile loaded
+        vm.LowObstaclesStatusTick();
+        Assert.That(told[^1], Is.EqualTo("This implement keeps out of the low obstacles"));
+
+        tool.PassesOverLowObstacles = true; // a trailed implement whose profile says it passes over
+        tool.IsToolFrontFixed = false;
+        tool.IsToolTrailing = true;
+        vm.LowObstaclesStatusTick();
+        Assert.That(told, Has.Count.EqualTo(2), "a trailed implement keeps out: nothing new to tell");
+
+        tool.IsToolTrailing = false;
+        tool.IsToolRearFixed = true; // the sprayer's profile again, on the rear links
+        vm.LowObstaclesStatusTick();
+        await vm.CloseFieldAsync();
+        vm.LowObstaclesStatusTick();
+        Assert.That(told, Has.Count.EqualTo(3), "told again, and nothing when the field closes");
+        Assert.That(told[^1], Does.StartWith("This implement passes over the low obstacle Inner 1"));
+    }
+
+    [Test]
     public async Task The_cell_goes_from_hard_to_low_to_soft_and_back_to_hard()
     {
         var vm = _b.Build();
