@@ -972,7 +972,7 @@ public sealed class SceneProjector : System.IDisposable
             a.ManualTurnsEnabled, a.ManualTurnsSpeed, a.MinSteerSpeed, a.MaxSteerSpeed,
             a.LineWidth, a.NudgeDistance, a.NextGuidanceTime, a.CmPerPixel,
             a.LightbarEnabled, a.SteerBarEnabled, a.GuidanceBarOn, a.RefNudgeDistance,
-            a.SideBalance, a.SideMinExtra);
+            a.SideBalance, a.SideMinExtra, a.WheelSpeedDegS);
     }
 
     private DisplayConfigDto BuildDisplay()
@@ -1098,7 +1098,7 @@ public sealed class SceneProjector : System.IDisposable
         foreach (var d in new[] { gdc.GoalPointLookAheadHold, gdc.PurePursuitIntegralGain, gdc.StanleyDistanceErrorGain,
                                   gdc.StanleyHeadingErrorGain, asc.CountsPerDegree, asc.DeadzoneHeading,
                                   gdc.GoalPointLookAheadMult, gdc.GoalPointAcquireFactor, gdc.UTurnCompensation, asc.SideHillCompensation,
-                                  asc.ManualTurnsSpeed, asc.MinSteerSpeed, asc.MaxSteerSpeed, asc.NextGuidanceTime })
+                                  asc.ManualTurnsSpeed, asc.MinSteerSpeed, asc.MaxSteerSpeed, asc.NextGuidanceTime, asc.WheelSpeedDegS })
             h = h * 31 + d.GetHashCode();
         return h;
     }

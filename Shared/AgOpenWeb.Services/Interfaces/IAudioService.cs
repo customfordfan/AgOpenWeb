@@ -26,8 +26,8 @@ public enum SoundEffect
     /// <summary>A sprayer alarm came on: pressure out of range or the flow not what the
     /// open nozzles should spray (SprayerService).</summary>
     SprayerAlarm,
-    /// <summary>A bend round a Go around obstacle ahead and the tractor too fast for it
-    /// (<c>GoAroundSpeedWarning</c>; fork only).</summary>
+    /// <summary>A bend round a Go around obstacle, or a U-turn, ahead and the tractor too fast for it
+    /// (<c>GoAroundSpeedWarning</c>, <c>UTurnSpeedWarning</c>; fork only).</summary>
     GoAroundSlowDown
 }
 

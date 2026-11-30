@@ -532,6 +532,8 @@ window.RemoteTransport = {
             lightbarEnabled: !!u8(), steerBarEnabled: !!u8(), guidanceBarOn: !!u8(), refNudgeDistance: i32(),
             // fork: the left / right balance (PGN 251 bytes 10, 11)
             sideBalance: i32(), sideMinExtra: i32(),
+            // fork: how fast the steering turns the wheels, °/s (0 = not measured; the U-turn slow-down warning)
+            wheelSpeed: f64(),
           };
           // fork: the extras switched off on the Fork Extras page (ForkExtra bits), the frame's last bytes
           const forkExtrasOff = i32() >>> 0;

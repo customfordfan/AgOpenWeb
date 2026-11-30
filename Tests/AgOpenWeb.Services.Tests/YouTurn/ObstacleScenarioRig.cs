@@ -278,10 +278,10 @@ public sealed class ObstacleScenarioRig : IDisposable
         bool executing = r.YouTurn?.IsExecuting == true;
         bool planned = r.YouTurn?.TurnPath != null;
         if (r.ObstacleNotice != null) Note($"host: {r.ObstacleNotice}");
-        if (r.GoAroundSpeedNotice != null)
+        if (r.SlowDownNotice != null)
         {
-            SpeedNotices.Add((r.GoAroundSpeedNotice, _e, _n));
-            Note($"host: {r.GoAroundSpeedNotice}");
+            SpeedNotices.Add((r.SlowDownNotice, _e, _n));
+            Note($"host: {r.SlowDownNotice}");
         }
         if (planned && !_wasPlanned)
         {

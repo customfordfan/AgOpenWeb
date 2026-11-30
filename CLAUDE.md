@@ -957,7 +957,7 @@ view model; registered in `BackendServices`, started by `WebBackend.StartService
 (`[Fork extras] ...`) and passes the official switched features on to `FeatureSwitches.Enabled`: web cards and AgShare
 at once, the virtual terminal at the next start (the heads register it before the settings are read, so the fork
 starts it in `RemoteServerWiring` only when `FeatureSwitches.VirtualTerminal`). The bug report's `system_info.txt` says
-`Fork extras: all on` or the ones off. **One `if` at the door of each extra**: the Go around slow-down warning in
+`Fork extras: all on` or the ones off. **One `if` at the door of each extra**: the Go around and the U-turn slow-down warnings in
 `GuidanceStep`; on the page `extraOn(FX.…)` in `workingRateHa` and `fieldStats`/`renderFieldCard` (`js/overlays.js`,
 the official ways kept beside: `officialRateHa`, the Actual remaining row), the field card's place and those rows by
 `body.fx-off-<key>` classes (`css/fork-extras.css`), and "kph" by `I18n.setKph` (every text on the page) and
@@ -1459,7 +1459,7 @@ planned bent: no turn before the obstacle, and AutoSteer taken off by the hard o
 **Slowing down before a bend** (fork only). With AutoSteer on the line (Pure Pursuit), a bend round a Go
 around obstacle within 6 s of travel ahead (15 m at least) that the tractor is too fast for is told once each time
 it comes to it, with a sound (`SoundEffect.GoAroundSlowDown`): "Slow down to N km/h for the bend round Inner X"
-(`GoAroundSpeedWarning` in `Services/Pipeline`, `GpsCycleResult.GoAroundSpeedNotice`, a `[Go around]` log line
+(`GoAroundSpeedWarning` in `Services/Pipeline`, `GpsCycleResult.SlowDownNotice`, a `[Go around]` log line
 with the numbers). Only a warning: nothing steers or slows. Too fast is cutting the bend into the obstacle grown
 by the keep-out by more than the safety margin in force less 10 cm (`GoAroundSpeed.Allowed`), worked out by
 driving the line steered in a model of the app's own steering (`GoAroundSpeed.Cut`: the Pure Pursuit goal the
@@ -1470,6 +1470,24 @@ the speed and with Steer Response: on the obstacle rig a 5 m bend lost 0.2 m of 
 with Steer Response 3 and twice that with 4, while wheels turning at 15, 25 or 35°/s changed it by under a
 centimetre. Stanley is not looked at. Tests: `GoAroundSpeedTests`, `GoAroundSpeedRigTests` (its explicit `Table`
 compares the speed told with the rig's own clearance by radius, margin, Steer Response and implement).
+
+**Slowing down before a U-turn** (fork only; Fork Extras › *Slow down before a U-turn*, `ForkExtra.UTurnSlowDownWarning`).
+Slow steering goes wide in a U-turn: wheels turning at 12°/s took the obstacle rig's tractor 1.8 m past a 6 m turn at
+12 km/h, toward the fence, where the turn line keeps only the U-turn distance from boundary. With AutoSteer on, an
+automatic U-turn planned and the tractor within 8 s of its start (25 m at least, `UTurnSpeedWarning`), the turn is
+driven in a model of the app's own U-turn steering (`UTurnSpeed.Run`: the real `YouTurnGuidanceService` from the
+turn's first point, a bicycle of the wheelbase, the wheels 0.2 s late at the tractor's wheel speed, the look-ahead of
+the speed), once per turn and half km/h. Too fast is going past the turn's far end by more than the U-turn distance from
+boundary less 0.1 m (`UTurnSpeed.Room`), or handing the turn back more than 1 m off the next pass (`LandTolerance`), or
+losing it; then "Slow down to N km/h for the U-turn" (the fastest whole km/h driven well) with the Go around sound,
+once for each pass end, and a `[U-turn]` log line with the numbers. Only a warning: nothing steers or slows; a manual
+turn starts at once and has none. The wheel speed is the vehicle profile's `AutoSteerConfig.WheelSpeedDegS`
+(`autosteer.wheelSpeed`, the AutoSteer page's Speed Limits tab and the Tune steering step's rows; 0 to 90, 0 not
+measured, taken as 15°/s, the log says so), saved by Tune steering's *Use these values* from what it measured, the
+Config frame's f64 after `SideMinExtra`. The model is a little wider than the rig (0.1 to 0.3 m past the turn), so it
+warns a little early; with wheels at 24-25°/s (the tester's tractors) it says nothing at any speed AutoSteer steers at.
+Tests: `UTurnSpeedTests`, `UTurnSpeedRigTests` (its explicit `Table`: rig and model by wheel speed, radius, distance from
+boundary and speed), `WheelSpeedSettingTests` (Models).
 
 **A boundary curve's laps** (closed tracks) are bent too (fork only). They were not: on a tester's field
 (Eucaliptal, 22 Nov 2026, the real tractor, an 8 m front boom) lap 2 was shown and steered straight through two
@@ -1633,7 +1651,8 @@ still or at walking pace (not above 6 km/h to start, 10 km/h stops it; wheels wi
 - **Proportional Gain**: 4° turns up a ladder of gains; the lowest gain that settles as fast as the best one
   without swinging, then checked with an 8° turn.
 
-The test values are in the settings only while it runs. Every way out (Stop, ✕, Next, Back, the browser lost, the
+*Use these values* also keeps the wheel speed it measured (`FoundWheelSpeed`, °/s) as `AutoSteerConfig.WheelSpeedDegS`,
+which the warning to slow down before a U-turn reads (*Slowing down before a U-turn*). The test values are in the settings only while it runs. Every way out (Stop, ✕, Next, Back, the browser lost, the
 steer switch, a kickout, wheels held, wheels moving while only held or the wrong way, too fast) lets go of the
 module and puts the operator's values back; the values found are used only after *Use these values* and saved with
 the profile on Finish. With no kickout sensor the step itself notices a hand on the wheel (wheels that stop

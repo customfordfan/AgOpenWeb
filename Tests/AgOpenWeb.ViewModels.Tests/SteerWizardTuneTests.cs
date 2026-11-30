@@ -368,11 +368,16 @@ public class SteerWizardTuneTests
         Assert.That(_log[0], Does.Contain($"In use: Minimum To Move Right {origMin}, Left {origMin + 4}, Max Limit"), "the start line says what was in use");
         Assert.That(_log[0], Does.Contain("Slow the Faster Side right 7 %."));
 
+        Assert.That(_store.AutoSteer.WheelSpeedDegS, Is.EqualTo(0), "the wheel speed too, until taken (fork)");
+
         step.AcceptCommand.Execute(null);
 
         Assert.That((_store.AutoSteer.SideBalance, _store.AutoSteer.SideMinExtra), Is.EqualTo((step.FoundSideBalance, step.FoundSideMinExtra)));
+        // Fork: the wheel speed at that Max Limit is kept for the warning to slow down before a U-turn.
+        Assert.That(step.FoundWheelSpeed, Is.GreaterThan(5));
+        Assert.That(_store.AutoSteer.WheelSpeedDegS, Is.EqualTo(System.Math.Round(step.FoundWheelSpeed, 1)));
         Assert.That(_log[^1], Does.Contain($"In use now: Minimum To Move {step.FoundMinPwm}, Max Limit {step.FoundMaxPwm}, " +
-            $"Proportional Gain {step.FoundKp}, Slow the Faster Side right {step.FoundSideBalance} %."));
+            $"Proportional Gain {step.FoundKp}, Slow the Faster Side right {step.FoundSideBalance} %, wheel speed {_store.AutoSteer.WheelSpeedDegS:F0}°/s."));
     }
 
     [TestCase("Minimum To Move")]
@@ -695,7 +700,8 @@ public class SteerWizardTuneTests
         Assert.That(all, Does.Contain($"Proportional Gain: 50 → {step.FoundKp}"));
         Assert.That(_log.Count(l => l.Contains("first movement right: PWM") || l.Contains("first movement left: PWM")), Is.EqualTo(2), "each side's first movement");
         Assert.That(_log.Count(l => l.Contains(" deg/s")), Is.GreaterThanOrEqualTo(2), "the wheel speed at each PWM tried");
-        Assert.That(_log[^1], Does.Contain($"In use now: Minimum To Move {step.FoundMinPwm}, Max Limit {step.FoundMaxPwm}, Proportional Gain {step.FoundKp}."));
+        Assert.That(_log[^1], Does.Contain($"In use now: Minimum To Move {step.FoundMinPwm}, Max Limit {step.FoundMaxPwm}, Proportional Gain {step.FoundKp}, " +
+            $"wheel speed {_store.AutoSteer.WheelSpeedDegS:F0}°/s."));
     }
 
     [Test]

@@ -199,6 +199,7 @@ autosteer.isStanleyMode
   app      GuidanceStep.CalculateDisplayGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.CalculateTrackGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.CalculateYouTurnGuidance  (via GuidanceConfig.IsStanley)
+  app      GuidanceStep.CheckUTurnSpeed  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.Run  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Stanley  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Start  (via GuidanceConfig.IsStanley)
@@ -264,6 +265,7 @@ autosteer.maxSteerAngle
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
   app      MaxSteeringAngleStepViewModel.OnEntering
@@ -477,6 +479,7 @@ autosteer.stanleyAggressiveness
   writes   GuidanceConfig.StanleyDistanceErrorGain
   app      ContourStep.ContourParamsFor
   app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.StanleyDistanceGain
   app      LineTuneViewModel.Start
   app      SteeringGainsStepViewModel.OnEntering
@@ -491,6 +494,7 @@ autosteer.stanleyOvershootReduction
   writes   GuidanceConfig.StanleyHeadingErrorGain
   app      ContourStep.ContourParamsFor
   app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.StanleyHeadingGain
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> StanleyOvershootReduction
@@ -553,6 +557,7 @@ autosteer.turnSensorEnabled
 autosteer.uTurnCompensation
   writes   GuidanceConfig.UTurnCompensation
   app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.CheckUTurnSpeed
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -571,6 +576,16 @@ autosteer.wasOffset
   routing  RemoteServerWiring.ApplyConfigSet  (via AutoSteerConfig.SetInvertWasKeepingCentre)
   js       wasOffset: wizards.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService
+
+autosteer.wheelSpeed
+  writes   AutoSteerConfig.WheelSpeedDegS
+  app      GuidanceStep.CheckUTurnSpeed
+  app      TuneSteeringStepViewModel (initializer)
+  app      TuneSteeringStepViewModel.Accept
+  page     SceneProjector.BuildAutoSteer -> WheelSpeedDegS
+  page     SceneProjector.ConfigFingerprint
+  js       wheelSpeedDegS: not decoded by transport.js under this name
+  save     ConfigurationService
 
 conn.agShareApiKey
   writes   ConnectionConfig.AgShareApiKey
@@ -2148,6 +2163,7 @@ uturn.crossGap
 
 uturn.distanceFromBoundary
   writes   GuidanceConfig.UTurnDistanceFromBoundary
+  app      GuidanceStep.CheckUTurnSpeed
   app      UTurnStep.GetOrComputeSyntheticHeadland
   app      UTurnStep.OpeningTurnRoom
   app      YouTurnCreationService.BuildCreationInput
@@ -2281,6 +2297,7 @@ uturn.smoothing
 uturn.style
   writes   GuidanceConfig.UTurnStyle
   app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.CheckUTurnSpeed
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreateTurnPath
@@ -2520,6 +2537,7 @@ vehicle.wheelbase
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)

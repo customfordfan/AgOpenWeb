@@ -161,6 +161,22 @@ public class AutoSteerConfig : ObservableObject
         set => SetProperty(ref _sideMinExtra, Math.Clamp(value, -SideLimit, SideLimit));
     }
 
+    /// <summary>The most the wheel speed can be set to, °/s.</summary>
+    public const double MaxWheelSpeedDegS = 90;
+
+    private double _wheelSpeedDegS;
+    /// <summary>
+    /// How fast the steering turns the wheels, °/s (fork only): measured by the steer wizard's Tune the Wheel
+    /// Response step and saved with "Use these values", or typed. 0 = not measured. Nothing is sent to the
+    /// module: the warning to slow down before a U-turn (<c>UTurnSpeedWarning</c>) drives the turn in a model
+    /// with the wheels at this speed, a slow 15°/s when it is 0.
+    /// </summary>
+    public double WheelSpeedDegS
+    {
+        get => _wheelSpeedDegS;
+        set => SetProperty(ref _wheelSpeedDegS, double.IsFinite(value) ? Math.Clamp(Math.Round(value, 1), 0, MaxWheelSpeedDegS) : 0);
+    }
+
     /// <summary>One side's Minimum To Move from the lower one and the extra: <paramref name="minPwm"/>, plus <paramref name="extra"/> when it is that side's (+ right, - left).</summary>
     public static int SideMinPwm(int minPwm, int extra, bool right) => right ? minPwm + Math.Max(extra, 0) : minPwm - Math.Min(extra, 0);
 
@@ -595,6 +611,7 @@ public class AutoSteerConfig : ObservableObject
             MinPwm = MinPwm,
             SideBalance = SideBalance,
             SideMinExtra = SideMinExtra,
+            WheelSpeedDegS = WheelSpeedDegS,
             TurnSensorEnabled = TurnSensorEnabled,
             PressureSensorEnabled = PressureSensorEnabled,
             CurrentSensorEnabled = CurrentSensorEnabled,
@@ -642,6 +659,7 @@ public class AutoSteerConfig : ObservableObject
         MinPwm = dto.MinPwm;
         SideBalance = dto.SideBalance;
         SideMinExtra = dto.SideMinExtra;
+        WheelSpeedDegS = dto.WheelSpeedDegS;
         TurnSensorEnabled = dto.TurnSensorEnabled;
         PressureSensorEnabled = dto.PressureSensorEnabled;
         CurrentSensorEnabled = dto.CurrentSensorEnabled;
@@ -699,6 +717,7 @@ public class AutoSteerConfig : ObservableObject
         MinPwm = 25;
         SideBalance = 0;
         SideMinExtra = 0;
+        WheelSpeedDegS = 0;
 
         // Tab 5: Turn Sensors
         TurnSensorEnabled = false;
@@ -763,6 +782,8 @@ public record AutoSteerConfigDto
     public int SideBalance { get; init; }
     /// <summary>Fork: one side's extra Minimum To Move (<see cref="AutoSteerConfig.SideMinExtra"/>); 0 in a file saved before it.</summary>
     public int SideMinExtra { get; init; }
+    /// <summary>Fork: how fast the steering turns the wheels, °/s (<see cref="AutoSteerConfig.WheelSpeedDegS"/>); 0 (not measured) in a file saved before it.</summary>
+    public double WheelSpeedDegS { get; init; }
 
     // Tab 5: Turn Sensors
     public bool TurnSensorEnabled { get; init; } = false;

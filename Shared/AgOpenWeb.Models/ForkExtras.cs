@@ -37,6 +37,8 @@ public enum ForkExtra : uint
     GoAroundSlowDownWarning = 64,
     /// <summary>Speeds read "km/h"; official: "kph".</summary>
     KmPerHour = 128,
+    /// <summary>The warning to slow down before an automatic U-turn the steering would go wide on; official: no such warning.</summary>
+    UTurnSlowDownWarning = 256,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -53,6 +55,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.RateBySectionsOn, "rate", "Rate counts the sections on"),
         new ForkExtraInfo(ForkExtra.FieldLeftAndTimeLeft, "fieldLeft", "Ground left and time left"),
         new ForkExtraInfo(ForkExtra.GoAroundSlowDownWarning, "goAroundSlowDown", "Slow down before a Go around bend"),
+        new ForkExtraInfo(ForkExtra.UTurnSlowDownWarning, "uTurnSlowDown", "Slow down before a U-turn"),
         new ForkExtraInfo(ForkExtra.KmPerHour, "kmh", "Speeds in km/h"),
         new ForkExtraInfo(ForkExtra.WebCards, "webCards", "Web cards"),
         new ForkExtraInfo(ForkExtra.AgShare, "agShare", "AgShare"),

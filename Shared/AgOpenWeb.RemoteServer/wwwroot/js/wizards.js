@@ -199,7 +199,9 @@ function buildWizardContent(w) {
         wzNum(tr('Minimum To Move Left'), null, 'autosteer.minPwmLeft', '1', '') +
         wzNum(tr('Max Limit'), null, 'autosteer.maxPwm', '1', '') +
         wzNum(tr('Proportional Gain'), null, 'autosteer.proportionalGain', '1', '') +
-        wzNum(tr('Slow the Faster Side (%)'), tr('+ the right side, - the left'), 'autosteer.sideBalance', '1', '') + '</div>';
+        wzNum(tr('Slow the Faster Side (%)'), tr('+ the right side, - the left'), 'autosteer.sideBalance', '1', '') +
+        // fork: the wheel speed at Max Limit, for the warning to slow down before a U-turn
+        wzNum(tr('Wheel speed (°/s)'), tr('For the U-turn speed warning; 0 = not measured'), 'autosteer.wheelSpeed', '1', '') + '</div>';
     }
     case 'gains':
       return head + '<div class="wz-rows">' + wzTgl(tr('Guidance algorithm (Stanley)'), tr('Pure Pursuit default; Stanley more responsive at low speed'), 'autosteer.isStanleyMode') +

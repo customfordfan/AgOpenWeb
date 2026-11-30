@@ -1414,7 +1414,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // Status
             StatusMessage = jumpNotice ?? statusMessage ?? youTurnTickEffects?.StatusMessage ?? fixRejectionReason,
             ObstacleNotice = _guidance.TakeObstacleNotice(),
-            GoAroundSpeedNotice = _guidance.TakeGoAroundSpeedNotice(),
+            SlowDownNotice = _guidance.TakeSlowDownNotice(),
             RtkHoldNotice = rtkHoldNotice,
             RtkHoldM = _poseStep.RtkHold.OffsetM,
             FixTimeCentiseconds = data.FixTimeCentiseconds,

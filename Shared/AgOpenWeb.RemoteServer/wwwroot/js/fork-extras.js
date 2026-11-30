@@ -8,7 +8,7 @@
 // ones), what the fork does with it on, and what the app does with it off: the official app's way at that point.
 // The host keeps the choice in AppSettings and sends the extras switched off at the end of the Config frame
 // (config.forkExtrasOff); each extra asks extraOn() at its one door.
-const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEFT: 32, GO_AROUND_SLOW: 64, KMH: 128 };
+const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEFT: 32, GO_AROUND_SLOW: 64, KMH: 128, UTURN_SLOW: 256 };
 const FORK_EXTRAS = [
   { key: 'fieldCard', bit: FX.FIELD_CARD, name: tr('Field card beside the buttons'),
     on: tr('The field data card opens beside the buttons on the right, clear of the map ahead of the tractor.'),
@@ -22,6 +22,9 @@ const FORK_EXTRAS = [
   { key: 'goAroundSlowDown', bit: FX.GO_AROUND_SLOW, name: tr('Slow down before a Go around bend'),
     on: tr('A sound and the speed to slow down to, when the tractor is too fast for a bend round a Go around obstacle ahead.'),
     off: tr('No warning. The bend is steered the same.') },
+  { key: 'uTurnSlowDown', bit: FX.UTURN_SLOW, name: tr('Slow down before a U-turn'),
+    on: tr('A sound and the speed to slow down to, when the steering would take the U-turn ahead too wide at this speed (from the wheel speed Tune steering measured).'),
+    off: tr('No warning. The U-turn is steered the same.') },
   { key: 'kmh', bit: FX.KMH, name: tr('Speeds in km/h'),
     on: tr('Speeds read km/h.'),
     off: tr('Speeds read kph.') },

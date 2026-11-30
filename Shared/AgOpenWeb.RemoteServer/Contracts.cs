@@ -527,8 +527,10 @@ public record AutoSteerConfigDto(
     bool LightbarEnabled, bool SteerBarEnabled, bool GuidanceBarOn,
     // Ref Nudge panel step, cm (moves the reference line; NudgeDistance offsets the guidance line).
     int RefNudgeDistance,
-    // Fork: the left / right balance (PGN 251 bytes 10, 11), -50..50 each; the last of the frame.
-    int SideBalance = 0, int SideMinExtra = 0);
+    // Fork: the left / right balance (PGN 251 bytes 10, 11), -50..50 each.
+    int SideBalance = 0, int SideMinExtra = 0,
+    // Fork: how fast the steering turns the wheels, °/s, 0 = not measured (the U-turn slow-down warning); the last of the block.
+    double WheelSpeedDegS = 0);
 
 /// <summary>Screen &amp; Alerts panel (ConfigStore.Display): display toggles, on-screen
 /// buttons, alert sounds, plus the App-Settings device flags (keyboard / start
