@@ -18,7 +18,7 @@ autosteer.ackermann
 
 autosteer.acquireFactor
   writes   GuidanceConfig.GoalPointAcquireFactor
-  app      GpsPipelineService.GoalLookAheadFor
+  app      GoalLookAheadDistance.For
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> AcquireFactor
   page     SceneProjector.ConfigFingerprint
@@ -144,8 +144,8 @@ autosteer.imuAxisSwap
 
 autosteer.integralGain
   writes   GuidanceConfig.PurePursuitIntegralGain
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.ContourParamsFor
+  app      ContourStep.ContourParamsFor
+  app      GuidanceStep.CalculateTrackGuidance
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
   page     SceneProjector.BuildAutoSteer -> IntegralGain
@@ -194,11 +194,11 @@ autosteer.invertWas
 
 autosteer.isStanleyMode
   writes   GuidanceConfig.IsPurePursuit
-  app      GpsPipelineService.CalculateDisplayGuidance  (via GuidanceConfig.IsStanley)
-  app      GpsPipelineService.CalculateTrackGuidance  (via GuidanceConfig.IsStanley)
-  app      GpsPipelineService.CalculateYouTurnGuidance  (via GuidanceConfig.IsStanley)
-  app      GpsPipelineService.ContourParamsFor  (via GuidanceConfig.IsStanley)
-  app      GpsPipelineService.ProcessCycle  (via GuidanceConfig.IsStanley)
+  app      ContourStep.ContourParamsFor  (via GuidanceConfig.IsStanley)
+  app      GuidanceStep.CalculateDisplayGuidance  (via GuidanceConfig.IsStanley)
+  app      GuidanceStep.CalculateTrackGuidance  (via GuidanceConfig.IsStanley)
+  app      GuidanceStep.CalculateYouTurnGuidance  (via GuidanceConfig.IsStanley)
+  app      GuidanceStep.Run  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Stanley  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Start  (via GuidanceConfig.IsStanley)
   app      SteeringGainsStepViewModel.OnEntering  (via GuidanceConfig.IsStanley)
@@ -256,14 +256,15 @@ autosteer.maxPwm
 autosteer.maxSteerAngle
   writes   VehicleConfig.MaxSteerAngle
   app      AutoSteerConfigViewModel.FreeDriveLimit
+  app      ContourStep.ContourParamsFor
   app      GoAroundPasses.Radius  (via VehicleConfig.MinTurningRadius)
-  app      GpsPipelineService.CalculateDisplayGuidance
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.CalculateYouTurnGuidance
-  app      GpsPipelineService.ContourParamsFor
-  app      GpsPipelineService.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GpsPipelineService.PlanSideStep  (via VehicleConfig.MinTurningRadius)
-  app      GpsPipelineService.ProcessCycle
+  app      GpsPipelineService.RunCycle
+  app      GuidanceStep.CalculateDisplayGuidance
+  app      GuidanceStep.CalculateTrackGuidance
+  app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
+  app      GuidanceStep.Run
   app      MaxSteeringAngleStepViewModel.OnEntering
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      SteerSettingsLog.VehicleSettings
@@ -274,7 +275,7 @@ autosteer.maxSteerAngle
 
 autosteer.maxSteerSpeed
   writes   AutoSteerConfig.MaxSteerSpeed
-  app      GpsPipelineService.CheckSteerSpeedLimits
+  app      AutoSteerRules.CheckSteerSpeedLimits
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
@@ -302,7 +303,7 @@ autosteer.minPwm
 
 autosteer.minSteerSpeed
   writes   AutoSteerConfig.MinSteerSpeed
-  app      GpsPipelineService.CheckSteerSpeedLimits
+  app      AutoSteerRules.CheckSteerSpeedLimits
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
   app      PgnBuilder.BuildSteerConfigPgn
@@ -327,7 +328,7 @@ autosteer.motorDriver
 
 autosteer.nextGuidanceTime
   writes   AutoSteerConfig.NextGuidanceTime
-  app      GpsPipelineService.ProcessCycle
+  app      GuidanceStep.Run
   page     SceneProjector.BuildAutoSteer -> NextGuidanceTime
   page     SceneProjector.ConfigFingerprint
   js       nextGuidanceTime: used by no script; shown in index.html
@@ -394,8 +395,8 @@ autosteer.refNudgeDistance
 
 autosteer.sideHillCompensation
   writes   AutoSteerConfig.SideHillCompensation
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.ContourParamsFor
+  app      ContourStep.ContourParamsFor
+  app      GuidanceStep.CalculateTrackGuidance
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
   page     SceneProjector.BuildAutoSteer -> SideHillCompensation
@@ -405,8 +406,8 @@ autosteer.sideHillCompensation
 
 autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.GoalLookAheadFor
+  app      GoalLookAheadDistance.For
+  app      GuidanceStep.CalculateTrackGuidance
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> SpeedFactor
   page     SceneProjector.ConfigFingerprint
@@ -415,9 +416,9 @@ autosteer.speedFactor
 
 autosteer.stanleyAggressiveness
   writes   GuidanceConfig.StanleyDistanceErrorGain
-  app      GpsPipelineService.CalculateYouTurnGuidance
-  app      GpsPipelineService.ContourParamsFor
-  app      GpsPipelineService.StanleyDistanceGain
+  app      ContourStep.ContourParamsFor
+  app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.StanleyDistanceGain
   app      LineTuneViewModel.Start
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
@@ -429,9 +430,9 @@ autosteer.stanleyAggressiveness
 
 autosteer.stanleyOvershootReduction
   writes   GuidanceConfig.StanleyHeadingErrorGain
-  app      GpsPipelineService.CalculateYouTurnGuidance
-  app      GpsPipelineService.ContourParamsFor
-  app      GpsPipelineService.StanleyHeadingGain
+  app      ContourStep.ContourParamsFor
+  app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.StanleyHeadingGain
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> StanleyOvershootReduction
   page     SceneProjector.ConfigFingerprint
@@ -448,7 +449,7 @@ autosteer.steerBarEnabled
 
 autosteer.steerInReverse
   writes   AutoSteerConfig.SteerInReverse
-  app      GpsPipelineService.ProcessCycle
+  app      GpsPipelineService.ApplyAutoSteerRules
   app      SpeedAndSensorsStepViewModel.OnEntering
   page     SceneProjector.BuildAutoSteer -> SteerInReverse
   page     SceneProjector.ConfigFingerprint
@@ -457,8 +458,8 @@ autosteer.steerInReverse
 
 autosteer.steerResponseHold
   writes   GuidanceConfig.GoalPointLookAheadHold
-  app      GpsPipelineService.GoalLookAheadFor
-  app      GpsPipelineService.LookAheadHold
+  app      GoalLookAheadDistance.For
+  app      GuidanceStep.LookAheadHold
   app      LineTuneViewModel.Start
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
@@ -492,7 +493,7 @@ autosteer.turnSensorEnabled
 
 autosteer.uTurnCompensation
   writes   GuidanceConfig.UTurnCompensation
-  app      GpsPipelineService.CalculateYouTurnGuidance
+  app      GuidanceStep.CalculateYouTurnGuidance
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -626,7 +627,7 @@ conn.rtcmBroadcast
 
 conn.sendCorrectedPosition
   writes   ConnectionConfig.SendCorrectedPosition
-  app      GpsPipelineService.ProcessCycle
+  app      GpsPipelineService.SendPgns
   page     SceneProjector.BuildStatus -> SendCorrectedPosition
   js       sendCorrectedPosition: not decoded by transport.js under this name
   save     ConfigurationService
@@ -659,7 +660,7 @@ display.elevationLogEnabled
 
 display.extraGuidelines
   writes   DisplayConfig.ExtraGuidelines
-  app      GpsPipelineService.ProcessCycle
+  app      GuidanceStep.Run
   page     SceneProjector.BuildDisplay -> ExtraGuidelines
   page     SceneProjector.ConfigFingerprint
   js       extraGuidelines: map-draw.js; shown in index.html
@@ -667,7 +668,7 @@ display.extraGuidelines
 
 display.extraGuidelinesCount
   writes   DisplayConfig.ExtraGuidelinesCount
-  app      GpsPipelineService.ProcessCycle
+  app      GuidanceStep.Run
   page     SceneProjector.BuildDisplay -> ExtraGuidelinesCount
   page     SceneProjector.ConfigFingerprint
   js       extraGuidelinesCount: used by no script; shown in settings-panels.js
@@ -898,7 +899,7 @@ gps.reverseDetection
 
 gps.rtkHold
   writes   ConnectionConfig.RtkHold
-  app      GpsPipelineService.ProcessCycle
+  app      PoseStep.Locate
   page     SceneProjector.BuildConfig -> RtkHold
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -907,7 +908,7 @@ gps.rtkHold
 
 gps.rtkLostAction
   writes   ConnectionConfig.RtkLostAction
-  app      GpsPipelineService.CheckRtkQualityChange
+  app      AutoSteerRules.CheckRtkQualityChange
   page     SceneProjector.BuildConfig -> RtkLostAction
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -916,8 +917,8 @@ gps.rtkLostAction
 
 gps.rtkLostAlarm
   writes   ConnectionConfig.RtkLostAlarm
-  app      GpsPipelineService.CheckRtkQualityChange
-  app      GpsPipelineService.ProcessCycle
+  app      AutoSteerRules.CheckRtkQualityChange
+  app      GpsPipelineService.RunCycle
   page     SceneProjector.BuildConfig -> RtkLostAlarm
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -926,7 +927,7 @@ gps.rtkLostAlarm
 
 machine.hydraulicLiftEnabled
   writes   MachineConfig.HydraulicLiftEnabled
-  app      GpsPipelineService.HydLiftFor
+  app      HeadlandStep.HydLiftFor
   app      ModuleCommunicationService.HydraulicLiftEnabled
   app      PgnBuilder.BuildMachineConfigPgn
   page     SceneProjector.BuildConfig -> HydraulicLiftEnabled
@@ -945,7 +946,7 @@ machine.invertRelay
 
 machine.lookAhead
   writes   MachineConfig.LookAhead
-  app      GpsPipelineService.IsToolInHeadland
+  app      HeadlandStep.IsToolInHeadland
   app      ModuleCommunicationService.LookAhead
   page     SceneProjector.BuildConfig -> LookAhead
   page     SceneProjector.ConfigFingerprint
@@ -1036,7 +1037,7 @@ roll.isRollInvert
 
 roll.rollFilter
   writes   AhrsConfig.RollFilter
-  app      GpsPipelineService.ProcessCycle
+  app      PoseStep.Locate
   page     SceneProjector.BuildConfig -> RollFilter
   page     SceneProjector.ConfigFingerprint
   js       rollFilter: used by no script; shown in index.html
@@ -1082,34 +1083,36 @@ tool.defaultSectionWidth
   app      ConfigurationViewModel.CalculatedSectionTotal  (via ToolConfig.GetSectionWidth)
   app      ConfigurationViewModel.CalculatedSectionTotal  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      ConfigurationViewModel.DefaultSectionWidthDisplay
+  app      ContourStep.ContourParamsFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      ContourStep.ContourParamsFor  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      ContourStep.ProcessContour  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      ContourStep.ProcessContour  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.IsPassDriven  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.IsPassDriven  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.CalculateTrackGuidance  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.CalculateTrackGuidance  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ContourParamsFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ContourParamsFor  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassOutsideHardFence  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassOutsideHardFence  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassUnfit  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassUnfit  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanLineEntry  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanLineEntry  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanSideStep  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanSideStep  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessContour  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessContour  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessCycle  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessCycle  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.SteeredLineNow  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.SteeredLineNow  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.UpdateDisplayTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.UpdateDisplayTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.RunCycle  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.RunCycle  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.CalculateTrackGuidance  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.CalculateTrackGuidance  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassOutsideHardFence  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassOutsideHardFence  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassUnfit  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassUnfit  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.Run  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.Run  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.SteeredLineNow  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.SteeredLineNow  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ConfigurationStore.NumSections)
   app      JobRig.From  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth)
@@ -1128,8 +1131,6 @@ tool.defaultSectionWidth
   app      MainViewModel.LoadDefaultVehicleProfile  (via ConfigurationStore.NumSections)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      MainViewModel.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      MainViewModel.OnRenderPullTick  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.PassWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.PassWidth  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RefHalfWorkingWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1162,6 +1163,8 @@ tool.defaultSectionWidth
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.ImplementWidthAfter > VehicleToolLimits.Check)
+  app      RenderPose.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      RenderPose.OnRenderPullTick  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      SectionControlService.NumSections  (via ConfigurationStore.NumSections)
   app      SectionControlService.RecalculateSectionPositions  (via ToolConfig.GetSectionWidth)
   app      SectionControlService.RecalculateSectionPositions  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
@@ -1169,6 +1172,8 @@ tool.defaultSectionWidth
   app      SprayerService.OnUdpDataReceived  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      TramLineService.DetectTramWheels  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      TramLineService.DetectTramWheels  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      UTurnStep.OnTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      UTurnStep.OnTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService (initializer)  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService (initializer)  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildCreationInput  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1382,34 +1387,36 @@ tool.numSections
   app      AutoSteerService.SendSectionDimensions
   app      ConfigurationViewModel.CalculatedSectionTotal
   app      ConfigurationViewModel.CalculatedSectionTotal  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
+  app      ContourStep.ContourParamsFor  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      ContourStep.ContourParamsFor  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      ContourStep.ProcessContour  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      ContourStep.ProcessContour  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.IsPassDriven  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.IsPassDriven  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.LowKeepOutFor  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.CalculateTrackGuidance  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.CalculateTrackGuidance  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ContourParamsFor  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ContourParamsFor  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassOutsideHardFence  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassOutsideHardFence  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassUnfit  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassUnfit  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanLineEntry  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanLineEntry  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanSideStep  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanSideStep  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessContour  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessContour  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessCycle  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessCycle  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.SteeredLineNow  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.SteeredLineNow  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.UpdateDisplayTrack  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.UpdateDisplayTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.RunCycle  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.RunCycle  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.CalculateTrackGuidance  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.CalculateTrackGuidance  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassOutsideHardFence  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassOutsideHardFence  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassUnfit  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassUnfit  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.Run  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.Run  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.SteeredLineNow  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.SteeredLineNow  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.UpdateDisplayTrack  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From
   app      JobRig.From  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1426,8 +1433,6 @@ tool.numSections
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.LoadDefaultVehicleProfile  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      MainViewModel.OnRenderPullTick  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      MainViewModel.OnRenderPullTick  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.PassWidth  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.PassWidth  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RefHalfWorkingWidth  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1457,11 +1462,15 @@ tool.numSections
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.ImplementWidthAfter > VehicleToolLimits.Check)
+  app      RenderPose.OnRenderPullTick  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      RenderPose.OnRenderPullTick  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      SectionControlService.NumSections
   app      SectionControlService.RecalculateSectionPositions  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      SprayerService.OnUdpDataReceived  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      TramLineService.DetectTramWheels  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      TramLineService.DetectTramWheels  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      UTurnStep.OnTrack  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      UTurnStep.OnTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService (initializer)  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService (initializer)  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildCreationInput  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1529,16 +1538,17 @@ tool.numSections
 
 tool.offset
   writes   ToolConfig.Offset
+  app      ContourStep.ContourParamsFor
+  app      ContourStep.ProcessContour
   app      GoAroundPasses.KeepOut
   app      GoAroundPasses.LowKeepOutFor
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.ContourParamsFor
   app      GpsPipelineService.EntryPassLine
   app      GpsPipelineService.PlanSideStep
-  app      GpsPipelineService.ProcessContour
-  app      GpsPipelineService.ProcessCycle
-  app      GpsPipelineService.SteeredLineNow
-  app      GpsPipelineService.UpdateDisplayTrack
+  app      GpsPipelineService.RunCycle
+  app      GuidanceStep.CalculateTrackGuidance
+  app      GuidanceStep.Run
+  app      GuidanceStep.SteeredLineNow
+  app      GuidanceStep.UpdateDisplayTrack
   app      JobRig.From
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.RefSideOffset
@@ -1567,16 +1577,17 @@ tool.offset
 
 tool.offsetSide
   writes   ToolConfig.Offset
+  app      ContourStep.ContourParamsFor
+  app      ContourStep.ProcessContour
   app      GoAroundPasses.KeepOut
   app      GoAroundPasses.LowKeepOutFor
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.ContourParamsFor
   app      GpsPipelineService.EntryPassLine
   app      GpsPipelineService.PlanSideStep
-  app      GpsPipelineService.ProcessContour
-  app      GpsPipelineService.ProcessCycle
-  app      GpsPipelineService.SteeredLineNow
-  app      GpsPipelineService.UpdateDisplayTrack
+  app      GpsPipelineService.RunCycle
+  app      GuidanceStep.CalculateTrackGuidance
+  app      GuidanceStep.Run
+  app      GuidanceStep.SteeredLineNow
+  app      GuidanceStep.UpdateDisplayTrack
   app      JobRig.From
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.RefSideOffset
@@ -1605,18 +1616,18 @@ tool.offsetSide
 
 tool.overlap
   writes   ToolConfig.Overlap
+  app      ContourStep.ContourParamsFor
+  app      ContourStep.ProcessContour
   app      GoAroundPasses.IsPassDriven
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.ContourParamsFor
   app      GpsPipelineService.EntryPassLine
-  app      GpsPipelineService.PassOutsideHardFence
-  app      GpsPipelineService.PassUnfit
   app      GpsPipelineService.PlanLineEntry
   app      GpsPipelineService.PlanSideStep
-  app      GpsPipelineService.ProcessContour
-  app      GpsPipelineService.ProcessCycle
-  app      GpsPipelineService.SteeredLineNow
-  app      GpsPipelineService.UpdateDisplayTrack
+  app      GuidanceStep.CalculateTrackGuidance
+  app      GuidanceStep.PassOutsideHardFence
+  app      GuidanceStep.PassUnfit
+  app      GuidanceStep.Run
+  app      GuidanceStep.SteeredLineNow
+  app      GuidanceStep.UpdateDisplayTrack
   app      MainViewModel.InitializeTrackCommands
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.PassWidth
@@ -1628,6 +1639,7 @@ tool.overlap
   app      MainViewModel.SwapTrackAB
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
+  app      UTurnStep.OnTrack
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.ManualArcPathFor
   app      YouTurnCreationService.OntoPassLine
@@ -1657,18 +1669,18 @@ tool.overlap
 
 tool.overlapSide
   writes   ToolConfig.Overlap
+  app      ContourStep.ContourParamsFor
+  app      ContourStep.ProcessContour
   app      GoAroundPasses.IsPassDriven
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.ContourParamsFor
   app      GpsPipelineService.EntryPassLine
-  app      GpsPipelineService.PassOutsideHardFence
-  app      GpsPipelineService.PassUnfit
   app      GpsPipelineService.PlanLineEntry
   app      GpsPipelineService.PlanSideStep
-  app      GpsPipelineService.ProcessContour
-  app      GpsPipelineService.ProcessCycle
-  app      GpsPipelineService.SteeredLineNow
-  app      GpsPipelineService.UpdateDisplayTrack
+  app      GuidanceStep.CalculateTrackGuidance
+  app      GuidanceStep.PassOutsideHardFence
+  app      GuidanceStep.PassUnfit
+  app      GuidanceStep.Run
+  app      GuidanceStep.SteeredLineNow
+  app      GuidanceStep.UpdateDisplayTrack
   app      MainViewModel.InitializeTrackCommands
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.PassWidth
@@ -1680,6 +1692,7 @@ tool.overlapSide
   app      MainViewModel.SwapTrackAB
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
+  app      UTurnStep.OnTrack
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.ManualArcPathFor
   app      YouTurnCreationService.OntoPassLine
@@ -1719,9 +1732,10 @@ tool.passesOverLow
   app      BoundaryPolygon (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
-  app      GpsPipelineService.ProcessCycle  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.RunCycle  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      UTurnStep.OnTrack  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.RoundObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.TurnObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
   app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
@@ -1774,20 +1788,21 @@ tool.sectionColor
 tool.sectionWidth
   writes   ToolConfig._sectionWidths
   app      ConfigurationViewModel.CalculatedSectionTotal  (via ToolConfig.GetSectionWidth)
+  app      ContourStep.ContourParamsFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      ContourStep.ProcessContour  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.IsPassDriven  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.CalculateTrackGuidance  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ContourParamsFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassOutsideHardFence  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.PassUnfit  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanLineEntry  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanSideStep  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessContour  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.ProcessCycle  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.SteeredLineNow  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      GpsPipelineService.UpdateDisplayTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GpsPipelineService.RunCycle  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.CalculateTrackGuidance  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassOutsideHardFence  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.PassUnfit  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.Run  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.SteeredLineNow  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth)
   app      MainViewModel.GetSectionWidths  (via ToolConfig.GetSectionWidth)
@@ -1796,7 +1811,6 @@ tool.sectionWidth
   app      MainViewModel.InitializeTrackCommands  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.InstantSqMPerSecond  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      MainViewModel.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.PassWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RefHalfWorkingWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RefSideOffset  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1810,9 +1824,11 @@ tool.sectionWidth
   app      PassEnds.RigSides  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
+  app      RenderPose.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      SectionControlService.RecalculateSectionPositions  (via ToolConfig.GetSectionWidth)
   app      SprayerService.OnUdpDataReceived  (via ToolConfig.GetSectionWidth)
   app      TramLineService.DetectTramWheels  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      UTurnStep.OnTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService (initializer)  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildCreationInput  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildToolGeometry  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1936,7 +1952,7 @@ tool.type
   app      BoundaryPolygon (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.MayPassOverLowObstacles)
-  app      GpsPipelineService.ProcessCycle  (via ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.RunCycle  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.SteeringGeometry
@@ -1945,6 +1961,7 @@ tool.type
   app      RemoteServerWiring.ApplyCheckedConfigSet
   app      RigGeometry.Mount
   app      RigGeometry.TrailedToolCentre
+  app      UTurnStep.OnTrack  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.ClearsTurnObstacles
   app      YouTurnCreationService.RoundObstacles  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.TurnObstacles  (via ToolConfig.MayPassOverLowObstacles)
@@ -2032,9 +2049,9 @@ tram.width
 
 units
   writes   ConfigurationStore.IsMetric
+  app      AutoSteerRules.FormatSpeed
   app      ConfigurationViewModel.CalculatedTotalWidthText
   app      ConfigurationViewModel.DefaultSectionWidthDisplay
-  app      GpsPipelineService.FormatSpeed
   app      MainViewModel.BoundaryAreaDisplay
   app      MainViewModel.FormatArea
   app      MainViewModel.ManualTurnTooFast
@@ -2061,8 +2078,8 @@ uturn.crossGap
 
 uturn.distanceFromBoundary
   writes   GuidanceConfig.UTurnDistanceFromBoundary
-  app      GpsPipelineService.GetOrComputeSyntheticHeadland
-  app      GpsPipelineService.OpeningTurnRoom
+  app      UTurnStep.GetOrComputeSyntheticHeadland
+  app      UTurnStep.OpeningTurnRoom
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.ClearsTurnObstacles
   app      YouTurnCreationService.CreateTurnPathFor
@@ -2147,16 +2164,16 @@ uturn.goAroundRadius
 
 uturn.radius
   writes   GuidanceConfig.UTurnRadius
-  app      GpsPipelineService.CalculateTrackGuidance
+  app      ContourStep.ProcessContour
   app      GpsPipelineService.EntryPassLine
-  app      GpsPipelineService.FrontToolSteered
-  app      GpsPipelineService.GuideLines
-  app      GpsPipelineService.PassUnfit
   app      GpsPipelineService.PlanSideStep
-  app      GpsPipelineService.ProcessContour
-  app      GpsPipelineService.ProcessCycle
-  app      GpsPipelineService.ToolPass
-  app      GpsPipelineService.UpdateDisplayTrack
+  app      GuidanceStep.CalculateTrackGuidance
+  app      GuidanceStep.FrontToolSteered
+  app      GuidanceStep.GuideLines
+  app      GuidanceStep.PassUnfit
+  app      GuidanceStep.Run
+  app      GuidanceStep.ToolPass
+  app      GuidanceStep.UpdateDisplayTrack
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.RecalculateDubinsPreview
   app      MainViewModel.StartDrivingRecordedPath
@@ -2193,7 +2210,7 @@ uturn.smoothing
 
 uturn.style
   writes   GuidanceConfig.UTurnStyle
-  app      GpsPipelineService.CalculateYouTurnGuidance
+  app      GuidanceStep.CalculateYouTurnGuidance
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreateTurnPath
@@ -2258,7 +2275,7 @@ vehicle.antennaPivot
   app      AntennaSetupStepViewModel.OnEntering
   app      AntennaSetupStepViewModel.ReloadFromStore
   app      AntennaToPivotTransform.Apply
-  app      GpsPipelineService.ProcessCycle
+  app      GpsPipelineService.SendPgns
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
@@ -2394,7 +2411,7 @@ vehicle.type
   app      BoundaryPolygon (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.MayPassOverLowObstacles)
-  app      GpsPipelineService.ProcessCycle  (via ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.RunCycle  (via ToolConfig.MayPassOverLowObstacles)
   app      JobRig.From
   app      MainViewModel (initializer)  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig.MayPassOverLowObstacles)
@@ -2404,6 +2421,7 @@ vehicle.type
   app      RemoteServerWiring.ApplyCheckedConfigSet
   app      RigGeometry.Mount
   app      RigGeometry.TrailedToolCentre
+  app      UTurnStep.OnTrack  (via ToolConfig.MayPassOverLowObstacles)
   app      VehicleTypeStepViewModel.OnEntering
   app      YouTurnCreationService.ClearsTurnObstacles
   app      YouTurnCreationService.RoundObstacles  (via ToolConfig.MayPassOverLowObstacles)
@@ -2422,17 +2440,18 @@ vehicle.type
 vehicle.wheelbase
   writes   VehicleConfig.Wheelbase
   app      AckermannTestStepViewModel.ProcessGpsUpdate
+  app      ContourStep.ContourParamsFor
+  app      ContourStep.ProcessContour
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      GoAroundPasses.Radius  (via VehicleConfig.MinTurningRadius)
   app      GoAroundPasses.TractorOffLineOnBend
-  app      GpsPipelineService.CalculateDisplayGuidance
-  app      GpsPipelineService.CalculateTrackGuidance
-  app      GpsPipelineService.CalculateYouTurnGuidance
-  app      GpsPipelineService.ContourParamsFor
-  app      GpsPipelineService.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GpsPipelineService.PlanSideStep  (via VehicleConfig.MinTurningRadius)
-  app      GpsPipelineService.ProcessContour
-  app      GpsPipelineService.ProcessCycle
+  app      GpsPipelineService.RunCycle
+  app      GuidanceStep.CalculateDisplayGuidance
+  app      GuidanceStep.CalculateTrackGuidance
+  app      GuidanceStep.CalculateYouTurnGuidance
+  app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
+  app      GuidanceStep.Run
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.SteeringGeometry

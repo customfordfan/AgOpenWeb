@@ -119,7 +119,7 @@
    panes give up some width (a scroll bar, Full at 150 %) before the body scrolls sideways.
    The scroll bar's room is kept whether a tab scrolls or not (scrollbar-gutter): only the
    taller tabs (Steering Sensor, Deadzone / Timing) scrolled, so their sliders and boxes were
-   a scroll bar narrower than the other tabs' (fork). Screens whose scroll bars float over
+   a scroll bar narrower than the other tabs'. Screens whose scroll bars float over
    the page (Android, iOS) keep no room for one and are as before. */
 .as-shell.open { display: flex; flex-direction: column; }
 .as-titlebar, .as-statusbar { flex: none; }

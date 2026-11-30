@@ -63,6 +63,7 @@ public record SceneDto(
     bool ContourLocked, // contour lock on
     IReadOnlyList<IReadOnlyList<Vec2Dto>> GuideLines, // a curve's extra guidelines, built by the host (#450)
     IReadOnlyList<Vec2Dto>? ToolPass, // the centre of the pass shown, where the tool runs: the map draws the tool's width along it
+    bool HeadlandCanUndo, // the Field Builder's headland edits can be undone (#978)
     IReadOnlyList<Vec2Dto>? EntryPath = null, // the way through the headland to the start of the pass, driven or offered (fork only)
     string? EntryOffer = null, // while EntryPath is offered, not driven: the pass it leads to ("26R"); the operator takes it or not
     IReadOnlyList<Vec2Dto>? AreaSelection = null); // the area selected on the map to see what is left to paint in it (fork only)

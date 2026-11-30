@@ -77,7 +77,7 @@ AgOpenWeb3/
 | Windows | AgOpenWeb.Desktop | Launcher window (WebView2) by default, or Windows Service (headless) |
 | macOS | AgOpenWeb.Desktop | Launcher window (WKWebView) by default |
 | Linux | AgOpenWeb.Desktop | Headless systemd daemon by default; `--launcher` window (WebKitGTK) on real hardware |
-| iOS/iPadOS | AgOpenWeb.iOS | Requires Xcode 26.3+; TestFlight |
+| iOS/iPadOS | AgOpenWeb.iOS | Requires Xcode 27.2+ (iOS workload 27.2, workload set 10.0.404); TestFlight |
 | Android | AgOpenWeb.Android | APK build, sideload install |
 
 ### Desktop modes
@@ -96,7 +96,8 @@ dotnet build Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj
 dotnet run --project Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj            # launcher window
 dotnet run --project Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj -- --headless   # daemon; UI at http://localhost:5174
 
-# Build iOS (requires macOS with Xcode 26.3+)
+# Build iOS (requires macOS with Xcode 27.2+ and the iOS workload from workload set 10.0.404:
+#   sudo dotnet workload install ios --version 10.0.404)
 dotnet build Platforms/AgOpenWeb.iOS/AgOpenWeb.iOS.csproj -c Debug -f net10.0-ios -r iossimulator-arm64
 
 # iOS on a device: Release signs for the App Store, so for a directly installable optimized build use
@@ -406,7 +407,41 @@ Fork first, proposed to the official repo (25 Nov 2026).
 ### MainViewModel is the control brain
 `MainViewModel` has no view. It runs on the single `HostLoopDispatcher` thread (the "UI
 thread" stand-in, `IUiDispatcher`), coordinates services, and is driven only through
-`RemoteServerWiring`. It is a large partial class split by domain:
+`RemoteServerWiring`. The refactor of November 2026 (`Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md`)
+set where it is going: **the VM is a consumer of the application, not the application**. The rules
+that follow from it:
+- **A new feature does not add to MainViewModel.** Its state and logic go in a service of its own
+  (built by DI, its config and state injected: no new `ConfigurationStore.Instance` or
+  `ApplicationState.Instance` users); the VM only forwards the web command to it, until the
+  commands move to the services themselves.
+- **The backend owns lifetimes.** Services are registered once in `RemoteWiring/BackendServices.cs`
+  (a head adds only its own few), joined in `WebBackend.WireCrossServices`, started by
+  `WebBackend.StartServices` in a stated order and stopped in reverse by `StopServices`. The VM
+  constructor only subscribes; it starts nothing.
+- **A field's state lives in the field session.** `FieldSessionData` (flags, headland segments,
+  boundary list, tracks) is made new on every open and close. Opening and closing are each one
+  declared list of steps with the reason for each place (`MainViewModel.FieldSession.cs`); each
+  domain's open sits beside its close (`MainViewModel.FieldSteps.cs`). A new domain adds both;
+  `BusyFieldLifecycleTests` (a busy field on the real services, then closed) shows what a missing
+  close leaves. Work that finishes after the field changed is dropped: the field's NTRIP switch
+  carries the session number, the boundary imagery the field it was started in.
+- **Every service states its thread.** Who owns its state, who reads it from where, and how a
+  change crosses (a post, a snapshot, an intent); writes are checked with `OwnerThread` /
+  `IUiDispatcher.CheckAccess` in debug and test builds. The VM's own are in `MainViewModel.Threads.cs`;
+  the 100 Hz tick is `ControlTick`, the 30 Hz render pull `RenderPose`.
+- **The GPS cycle is its list of steps** (`GpsPipelineService.RunCycle`, on the pipeline's
+  worker thread): `PoseStep`, `UTurnStep`, `GuidanceStep`, `ContourStep`, `HeadlandStep`,
+  `AutoSteerRules` (`Services/Pipeline/Cycle/`), each owning its state. The host loop's changes are
+  taken at the cycle's start (intents in, the snapshot the one way out). A new step goes in the list
+  where its order is explained, and adds no allocation per fix.
+- `MainViewModelSurfaceTests` lists the public members the rest of the app uses; change it on
+  purpose, never as a side effect.
+- `ArchitectureTests` hold these rules against `TestData/ArchitectureBudgets.txt`: MainViewModel's
+  lines and fields may not grow, no new uses of the static instances, no service built or started
+  by the view model, and a new service states its thread. Counts only go down; a change the file
+  should take is made on purpose (`AGOPENWEB_UPDATE_ARCHITECTURE=1`) and its diff reviewed.
+
+It is a partial class split by domain:
 
 | File | Domain |
 |------|--------|
@@ -429,10 +464,13 @@ thread" stand-in, `IUiDispatcher`), coordinates services, and is driven only thr
 | `MainViewModel.Simulator.cs` | GPS simulator state |
 | `MainViewModel.ViewSettings.cs` | Display/view settings |
 | `MainViewModel.FieldData.cs` | Field data card: trip distance, boundary area |
+| `MainViewModel.FieldSession.cs` | The field session: its number, its data, the open and close steps in order |
+| `MainViewModel.FieldSteps.cs` | Each domain's open step beside its close step |
+| `MainViewModel.Threads.cs` | The control-path glue and the thread each handler is raised on |
 | `MainViewModel.ImplementGps.cs` | Fork only: a GPS on a trailed implement (UDP 9990), shown and recorded, never steered by |
 | `MainViewModel.*.Remote.cs` | Web-client-only flows (field builder edits, headland, KML, tram) |
 
-**Since the official refactor** (#977, merged 27 Nov 2026, `Plans/MAINVIEWMODEL_REFACTOR_PLAN.md`): the services are
+**Since the official refactor** (#977, merged 27 Nov 2026, `Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md`): the services are
 registered once in `Shared/AgOpenWeb.RemoteWiring/BackendServices.cs` (a head keeps only its own: logging, network,
 battery, device report, VT), so a new service goes there, not in the three heads. Opening and closing a field are
 declared steps (`MainViewModel.FieldSession.cs`, each with the reason for its place; the bodies in
@@ -442,9 +480,26 @@ with their methods in the fork's files (`MainViewModel.Obstacles.Remote.cs`, `.F
 headland segments and tracks are the field session's (`FieldFlags`, `FieldHeadland`, `HeadlandSegmentBuilder` with the
 fork's Along the Passes, `TrackFile`). The characterization tests and `Tools/settings-readers/settings-readers.txt` hold
 the fork's data: at a sync remake them (their update switches) and check every difference is a fork feature.
+So do the architecture budgets (`TestData/ArchitectureBudgets.txt`, official #997): MainViewModel's lines and fields
+with the fork's features, and the fork's own service files whose doc comment states no thread (the field move, the
+sprayer, the U-turn's front tool, go-around bend, line entry, obstacles and trailed turns): remake them with
+`AGOPENWEB_UPDATE_ARCHITECTURE=1` and check every new line is a fork file.
+Rounds 4 and 5 (#981, #983, merged 28 Nov 2026): the 100 Hz tick is `ControlTick` (`Services/Pipeline`, wired in
+`WebBackend.WireCrossServices`) and the render pull `RenderPose.OnRenderPullTick`, with the fork's time-lapse lines (the
+pose at the motion clock's now, `RenderPoseMs` real time). The GPS cycle is its list of steps (`ProcessCycle`'s header;
+`Services/Pipeline/Cycle`: `PoseStep`, `UTurnStep`, `AutoSteerRules`, `ContourStep`, `GuidanceStep`, `HeadlandStep`), each
+with its own state, and the fork's parts are in the step they belong to: the RTK hold in `PoseStep`; the U-turn's stamps
+(a moved line, the spacing, the reaches, the trailed swing), the gate for a way onto the line and the switch-off log in
+`UTurnStep`; Go around bends, the front implement's line and follower, a closed pass that does not fit, passes outside a
+hard fence, the line tune's gains and the ways onto a line (`FollowWay`) in `GuidanceStep`. The line entry and the side
+step stay in the pipeline and reach the guidance through `GuidanceStep.Working`, `ForgetSteering`, `TellPass` and
+`OffsetPasses`. The fork's AutoSteer guards (obstacles, the end of a pass, outside or across a hard fence, the side step)
+run in the cycle just after `ApplyAutoSteerRules`, as they ran after its speed limits; one that switches AutoSteer off
+then drops the turn and the ways onto the line, as the rules do. At a sync keep them there.
 
 ### ConfigurationStore
 `ConfigurationStore` is a reactive singleton holding all runtime configuration (vehicle, tool, guidance, hotkeys, etc.). It syncs to/from `AppSettings` JSON via `ConfigurationService`.
+A new service takes it (and `ApplicationState`) by injection; `ConfigurationStore.Instance` is only for the code that already uses it.
 
 ```csharp
 ConfigStore.Vehicle.AntennaHeight    // Vehicle config
@@ -680,7 +735,10 @@ whole job (a job is one work). Asked by the tester (25 Nov 2026) after the ploug
 | File | Purpose |
 |------|---------|
 | `Shared/AgOpenWeb.ViewModels/MainViewModel.cs` | Control brain, constructor, DI |
-| `Shared/AgOpenWeb.RemoteWiring/WebBackend.cs` | Boots the backend every head uses |
+| `Shared/AgOpenWeb.RemoteWiring/WebBackend.cs` | Boots the backend every head uses: joins, starts and stops the services |
+| `Shared/AgOpenWeb.RemoteWiring/BackendServices.cs` | The one registration of the services all three heads share |
+| `Shared/AgOpenWeb.Services/Pipeline/GpsPipelineService.cs` | The GPS cycle: its steps (`Pipeline/Cycle/`) in order |
+| `Shared/AgOpenWeb.Services/Pipeline/ControlTick.cs` | One 100 Hz control tick: tool, sections, PGN 254/239 |
 | `Shared/AgOpenWeb.RemoteWiring/RemoteServerWiring.cs` | Web command → VM routing |
 | `Shared/AgOpenWeb.RemoteServer/RemoteServerHost.cs` | Embedded web server, routes, static assets |
 | `Shared/AgOpenWeb.RemoteServer/SceneProjector.cs` | Host state → DTOs |

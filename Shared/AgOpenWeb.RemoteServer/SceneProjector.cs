@@ -46,6 +46,9 @@ public sealed class SceneProjector : System.IDisposable
     /// each broadcast tick (same VM-coupled provider pattern as Boundary/RecordedPath).
     /// Read off the broadcaster thread; tolerates transient races like the others.</summary>
     public System.Func<IReadOnlyList<HeadlandSegInfoDto>>? HeadlandSegsProvider { get; set; }
+
+    /// <summary>The headland builder has an edit to undo (#978): the VM's, supplied by the host.</summary>
+    public System.Func<bool>? HeadlandCanUndoProvider { get; set; }
     // Heading chart (AgOpenGPS FormGraphHeading): GPS fix-to-fix and IMU-corrected
     // heading, degrees (IMU NaN when there's none). Host-supplied (#111).
     public System.Func<(double Gps, double Imu)>? HeadingChartProvider { get; set; }
@@ -282,6 +285,7 @@ public sealed class SceneProjector : System.IDisposable
             _state.Operation.IsContourOn && _state.Operation.IsContourLocked,
             guideLines,
             _state.Guidance.ToolPass?.Select(p => new Vec2Dto(p.Easting, p.Northing)).ToList(),
+            HeadlandCanUndoProvider?.Invoke() ?? false,
             _state.Operation.LineEntryPath?.ToArray() is { } entry
                 ? WhereTheToolGoes(entry).Select(p => new Vec2Dto(p.Easting, p.Northing)).ToList() : null,
             _state.Operation.LineEntryPath != null ? _state.Operation.LineEntryOfferPass : null,
@@ -1149,6 +1153,8 @@ public sealed class SceneProjector : System.IDisposable
                 h = h * 31 + (long)(sg.EndB.E * 10) * 31 + (long)(sg.EndB.N * 10);
             }
         }
+        // Undo can become possible, or not, with the list unchanged (the first rename back).
+        h = h * 31 + ((HeadlandCanUndoProvider?.Invoke() ?? false) ? 1 : 0);
 
         // Tram systems (Field Builder list) + generated-line count — refresh on any tram edit.
         foreach (var s in _config.Tram.Systems.ToArray())

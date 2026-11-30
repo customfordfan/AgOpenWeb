@@ -22,7 +22,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// <summary>
 /// A busy field closed, on the real services: what it leaves behind, and what of it shows in the
 /// next field, held in <c>TestData/BusyFieldLifecycle.txt</c>. The refactor in
-/// <c>Plans/MAINVIEWMODEL_REFACTOR_PLAN.md</c> (item 6) moves the open and close steps into a field
+/// <c>Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md</c> (item 6) moves the open and close steps into a field
 /// session; the same things must be left behind after it, no more and no fewer.
 ///
 /// <see cref="FieldLifecycleCharacterizationTests"/> opens a field on stand-in services and places
@@ -137,6 +137,8 @@ public class BusyFieldLifecycleTests
         vm.ApplyCapturedBackground(vm.ActiveField, png, LatA + 0.001, LonA - 0.001, LatA - 0.001, LonA + 0.001,
             0, 1, 0, 1);                                                                  // boundary.captureImagery
         vm.PlaceFlagAtWorldPosition(10, 10, FlagColor.Red);                               // flag.place
+        vm.RefreshBoundaryList();                                                         // boundary.refresh
+        vm.SelectedBoundaryIndex = 0;                                                     // boundary.select
         vm.ToggleContourModeCommand.Execute(null);                                        // contour.toggle
 
         // Drive north up the AB line: the sections in Auto, a path recorded and stopped (it is the
@@ -160,6 +162,7 @@ public class BusyFieldLifecycleTests
         Need(b.Get<IJobService>().ActiveJob != null, "no job");
         Need(b.Ntrip.ConnectedTo == "A-RTK@field-a.example:2101", "NTRIP is not on the field's profile (" + b.Ntrip.ConnectedTo + ")");
         Need(vm.HasHeadland, "no headland");
+        Need(vm.BoundaryItems.Count > 0 && vm.SelectedBoundaryIndex == 0, "no boundary listed and selected");
         Need(b.Get<ITramLineService>().HasTramLines, "no tram lines");
         Need(vm.State.Field.Imagery != null, "no imagery");
         Need(vm.IsContourModeOn, "contour off");
