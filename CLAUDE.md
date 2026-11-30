@@ -1391,9 +1391,19 @@ not yet driven is planned again when the choice changes (`_youTurnPassesOverLow`
 each obstacle's level). The operator is told when the implement loaded passes over the low obstacles of the open
 field, and when it no longer does (`LowObstaclesStatusTick`, at the 5 Hz status tick: a field opened, another profile,
 an obstacle made low). On the tester's front boom (8 m wide, 4.5 m ahead) the U-turn before a low obstacle comes to
-the U-turn distance from it, where a hard one keeps 8 m. The Go around bend still keeps the implement out; that is
-next. Tests: `ObstacleLevelTests` (Models, ViewModels), `LowObstacleOnScreenTests`, `AgShareDownloadTests`,
-`LowObstacleToolProfileTests`, `HardObstacleGuardPipelineTests` (`ALowObstacle...`, `TheUTurnBeforeALowObstacle...`).
+the U-turn distance from it, where a hard one keeps 8 m. **Round a low Go around obstacle** such an implement passes
+over, the pass keeps the tractor's room alone (`GoAroundPasses.LowKeepOut`, `ObstacleDetour.TractorKeepOutFor`: half the
+track, 0.3 m, how far the tractor's wheels leave the line on a bend of the Go around radius, `TractorOffLineOnBend`, and
+the margin; never more than the usual keep-out), where any other obstacle keeps half the implement and the margin
+(`ObstacleDetour.Compute`'s `lowKeepOut`, NaN when the implement keeps out of low obstacles; the bend's cache holds it).
+The wheels' allowance: with a front implement h ahead the line is the implement's and the pivot runs inside a bend of R
+by R − √(R² − h²) (2 m with h 4.5 m and R 6 m); otherwise the line is the pivot's and the front wheels run outside it
+by √(R² + wheelbase²) − R. A turn's entry leg bent round it is held to the same (`EntryLegRunsInto`). The field's edge
+and a U-turn obstacle beside the bend keep what they did. A front boom 12 m wide beside a ditch 5 m from the pass: the
+pass is no longer bent and the boom goes 1 m over it; a ditch across the pass is gone round 6.2 m off it, not 9 m.
+Tests: `ObstacleLevelTests` (Models, ViewModels), `LowObstacleOnScreenTests`, `AgShareDownloadTests`,
+`LowObstacleToolProfileTests`, `LowObstacleGoAroundTests`, `HardObstacleGuardPipelineTests` (`ALowObstacle...`,
+`TheUTurnBeforeALowObstacle...`, `BesideALowGoAroundObstacle...`, `AGoAroundObstacleAcrossThePass...`).
 
 ## A closed track's pass across a neck
 On a closed track (a boundary curve) the offset leaves out the points too near the reference and joins what
