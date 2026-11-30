@@ -435,12 +435,14 @@ public partial class YouTurnCreationService
     /// implement and its offset, or half the track if wider (<see cref="AgOpenWeb.Services.Track.ObstacleDetour.KeepOutFor"/>
     /// with no margin). A leg bent round an obstacle keeps that and the margin (0.3 m at least), so it
     /// is clear of it by construction. Obstacles with no room on this pass (<paramref name="promoted"/>)
-    /// are U-turn obstacles, tested with the whole path. Fork only.
+    /// are U-turn obstacles, tested with the whole path. A low obstacle (a ditch) the implement passes over keeps
+    /// the tractor's room alone, as its bend does (<see cref="Track.GoAroundPasses.LowKeepOutFor"/>). Fork only.
     /// </summary>
     private int EntryLegRunsInto(IReadOnlyList<Vec3> path, int arcFrom, Boundary boundary, IReadOnlyList<int>? promoted)
     {
         var c = _configStore;
         double grow = AgOpenWeb.Services.Track.ObstacleDetour.KeepOutFor(c.ActualToolWidth, c.Tool.Offset, c.Vehicle.TrackWidth, 0);
+        double lowGrow = _goAround.LowKeepOutFor(0);
         var leg = Densified(path.Take(Math.Min(arcFrom, path.Count - 1) + 1).ToList(), 0.5).ToList();
         for (int i = 0; i < boundary.InnerBoundaries.Count; i++)
         {
@@ -449,7 +451,8 @@ public partial class YouTurnCreationService
             if (promoted != null && promoted.Contains(i)) continue;
             var outline = obstacle.Points.Select(p => new Vec2(p.Easting, p.Northing)).ToList();
             // An outline that can't be grown is held to itself, not left out.
-            var ring = _polygonOffsetService.CreateOutwardOffset(outline, grow);
+            var ring = _polygonOffsetService.CreateOutwardOffset(outline,
+                obstacle.IsLow && double.IsFinite(lowGrow) && lowGrow > 0 ? Math.Min(lowGrow, grow) : grow);
             if (ring == null || ring.Count < 3) ring = outline;
             if (leg.Exists(p => GeometryMath.IsPointInPolygon(ring, p.Easting, p.Northing))) return i;
         }

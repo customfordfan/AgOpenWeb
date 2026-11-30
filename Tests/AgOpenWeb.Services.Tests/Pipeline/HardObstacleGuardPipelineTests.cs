@@ -186,6 +186,8 @@ public class HardObstacleGuardPipelineTests
     {
         public double E, N, H;
         public double WorstIn; // the deepest a point of the boom got into the square, m
+        public double TractorIn; // the deepest a wheel of the tractor got into it, m
+        public double MinE = double.MaxValue, MaxE = double.MinValue; // where the pivot went across the passes
         public GpsCycleResult Last = null!;
         public double? OffAtN;
     }
@@ -216,6 +218,15 @@ public class HardObstacleGuardPipelineTests
                 d.WorstIn = Math.Max(d.WorstIn, InSquare(
                     d.E + Math.Sin(d.H) * Hitch + Math.Cos(d.H) * a,
                     d.N + Math.Cos(d.H) * Hitch - Math.Sin(d.H) * a));
+            // The tractor's four wheels: the rear ones beside the pivot, the front ones a wheelbase ahead, half the track out.
+            double halfTrack = ConfigurationStore.Instance.Vehicle.TrackWidth / 2;
+            foreach (double ahead in new[] { 0.0, Wheelbase })
+                foreach (double side in new[] { -halfTrack, halfTrack })
+                    d.TractorIn = Math.Max(d.TractorIn, InSquare(
+                        d.E + Math.Sin(d.H) * ahead + Math.Cos(d.H) * side,
+                        d.N + Math.Cos(d.H) * ahead - Math.Sin(d.H) * side));
+            d.MinE = Math.Min(d.MinE, d.E);
+            d.MaxE = Math.Max(d.MaxE, d.E);
             if (r.AutoSteerDisengagedThisCycle) { d.OffAtN = d.N; return d; }
             double steer = r.Guidance!.SteerAngle * Math.PI / 180.0;
             d.H += step / Wheelbase * Math.Tan(steer);
@@ -627,6 +638,74 @@ public class HardObstacleGuardPipelineTests
             Assert.That(fast.OffAtN, Is.Null, fast.Last.DisengageReason);
             Assert.That(fast.WorstIn, Is.EqualTo(0), "no point of the boom in the box");
             Assert.That(fast.N, Is.GreaterThan(-40), "driven past the box");
+        });
+    }
+
+    // A low Go around obstacle (a ditch) the boom passes over (fork only): the pass keeps the tractor's room from it
+    // alone (half its track, 0.3 m, its pivot inside the bend of a front implement's line and the margin: about
+    // 4.2 m here), where any other obstacle keeps half the boom and the margin (7 m).
+
+    [Test]
+    public void BesideALowGoAroundObstacleTheBoomPassesOver_ThePassIsNotBentWhenTheTractorHasRoom()
+    {
+        // The box 5 m right of pass 3, a ditch: the tractor has its room, so the pass runs on straight and the boom
+        // goes 1 m over the ditch. A hard box bends the pass 2 m left (the test above).
+        var box = new[] { (-3.0, -62.0), (1.0, -62.0), (1.0, -58.0), (-3.0, -58.0) };
+        Open(pass: 3, obstacle: box, at: ObstacleAction.GoRound, low: true, boomPassesOverLow: true);
+        var d = DriveNorth(-8, StartN, 600);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.OffAtN, Is.Null, d.Last.DisengageReason);
+            Assert.That(d.MinE, Is.GreaterThan(-8.3), "the pass not bent");
+            Assert.That(d.WorstIn, Is.GreaterThan(0.5), "the boom over the ditch");
+            Assert.That(d.TractorIn, Is.EqualTo(0), "no wheel in it");
+            Assert.That(d.N, Is.GreaterThan(-40), "driven past the box");
+        });
+    }
+
+    [Test]
+    public void BesideALowGoAroundObstacle_ThePassBendsForTheBoomWhenItsProfileDoesNotPassOver()
+    {
+        var box = new[] { (-3.0, -62.0), (1.0, -62.0), (1.0, -58.0), (-3.0, -58.0) };
+        Open(pass: 3, obstacle: box, at: ObstacleAction.GoRound, low: true);
+        var d = DriveNorth(-8, StartN, 600);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.OffAtN, Is.Null, d.Last.DisengageReason);
+            Assert.That(d.MinE, Is.LessThan(-9.5), "bent about 2 m left, as round a hard one");
+            Assert.That(d.WorstIn, Is.EqualTo(0), "no point of the boom in the box");
+        });
+    }
+
+    [TestCase(true, Description = "a ditch the boom passes over")]
+    [TestCase(false, Description = "hard")]
+    public void AGoAroundObstacleAcrossThePass_TheTractorAlwaysGoesRoundIt(bool lowPassedOver)
+    {
+        // A box 4 m wide across pass 3: the pass bends round it. Round a hard one by half the boom and the margin
+        // (7 m from its edge: 9 m off the pass), round a ditch the boom passes over by the tractor's room alone
+        // (about 4.2 m: 6.2 m off the pass). Neither puts a wheel in it.
+        var box = new[] { (-10.0, -62.0), (-6.0, -62.0), (-6.0, -58.0), (-10.0, -58.0) };
+        Open(pass: 3, obstacle: box, at: ObstacleAction.GoRound, low: lowPassedOver, boomPassesOverLow: lowPassedOver);
+        var d = DriveNorth(-8, StartN, 700);
+        double off = Math.Max(-8 - d.MinE, d.MaxE + 8);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.OffAtN, Is.Null, d.Last.DisengageReason);
+            Assert.That(d.TractorIn, Is.EqualTo(0), "no wheel in it");
+            Assert.That(d.N, Is.GreaterThan(-40), "driven past the box");
+            if (lowPassedOver)
+            {
+                Assert.That(off, Is.GreaterThan(5.5).And.LessThan(7.5), "the tractor's room alone");
+                Assert.That(d.WorstIn, Is.GreaterThan(0.5), "the boom over the ditch");
+            }
+            else
+            {
+                Assert.That(off, Is.GreaterThan(8.5), "half the boom and the margin");
+                Assert.That(d.WorstIn, Is.EqualTo(0), "no point of the boom in the box");
+            }
         });
     }
 }
