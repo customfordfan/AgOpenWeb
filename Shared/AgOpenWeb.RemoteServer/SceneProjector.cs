@@ -948,7 +948,7 @@ public sealed class SceneProjector : System.IDisposable
                 _config.Tram.IsOuterInverted),
             new MachineConfigDto(m.HydraulicLiftEnabled, m.RaiseTime, m.LookAhead, m.LowerTime, m.InvertRelay,
                 m.User1Value, m.User2Value, m.User3Value, m.User4Value, pins),
-            BuildDisplay(), BuildAutoSteer());
+            BuildDisplay(), BuildAutoSteer(), (uint)_config.ForkExtras.Off);
     }
 
     // AutoSteer config tab — projects the full 9-tab AutoSteer panel. The algorithm /
@@ -1094,6 +1094,7 @@ public sealed class SceneProjector : System.IDisposable
               + asc.PressureTripPoint * 29 + asc.CurrentTripPoint * 31 + asc.MotorDriver * 37 + asc.AdConverter * 41
               + asc.ImuAxisSwap * 43 + asc.ExternalEnable * 47 + asc.LineWidth * 53 + asc.NudgeDistance * 59 + asc.CmPerPixel * 61 + asc.RefNudgeDistance * 67
               + asc.SideBalance * 71 + asc.SideMinExtra * 73;
+        h = h * 31 + (int)_config.ForkExtras.Off; // the Fork Extras page (fork only)
         foreach (var d in new[] { gdc.GoalPointLookAheadHold, gdc.PurePursuitIntegralGain, gdc.StanleyDistanceErrorGain,
                                   gdc.StanleyHeadingErrorGain, asc.CountsPerDegree, asc.DeadzoneHeading,
                                   gdc.GoalPointLookAheadMult, gdc.GoalPointAcquireFactor, gdc.UTurnCompensation, asc.SideHillCompensation,

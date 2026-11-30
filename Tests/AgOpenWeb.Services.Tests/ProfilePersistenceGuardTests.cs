@@ -63,6 +63,8 @@ public class ProfilePersistenceGuardTests
         ["Connections.IsImuConfigured"] = "AppSettings",
         ["Connections.IsAutoSteerConfigured"] = "AppSettings",
         ["Connections.IsMachineConfigured"] = "AppSettings",
+        // The Fork Extras page (fork only): how this computer's app works, not a fact about a machine.
+        ["ForkExtras.Off"] = "AppSettings",
         // Read by GpsFixQualityValidator on every fix, but with no control in the web client:
         // they stay at their ConnectionConfig defaults (RTK Fixed, 5 s, HDOP 2), so there is
         // nothing to save. Give them a profile section if they ever become settable.

@@ -66,7 +66,10 @@ public class DebugDumpService
         // 1. System info
         double? quality = null;
         try { quality = configStore.Display.DisplayResolutionMultiplier; } catch { }
-        entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary, browsersSummary, quality, secondLinks, dataQualityReport)));
+        // The fork's extras switched off on this computer (fork only): a report says which way the app ran.
+        string? forkExtras = null;
+        try { forkExtras = ForkExtras.Describe(configStore.ForkExtras.Off); } catch { }
+        entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary, browsersSummary, quality, secondLinks, dataQualityReport, forkExtras)));
 
         // The guided hand tests (fork only): the pack, the test being done and the last results.
         if (handTestsReport is not null)
@@ -383,7 +386,7 @@ public class DebugDumpService
 
     private static string BuildSystemInfo(string? ntripSummary, string? browsersSummary = null, double? displayQuality = null,
         IReadOnlyList<AgOpenWeb.Models.State.SecondLink>? secondLinks = null,
-        string? dataQualityReport = null)
+        string? dataQualityReport = null, string? forkExtras = null)
     {
         var sb = new StringBuilder();
 
@@ -411,6 +414,7 @@ public class DebugDumpService
         sb.AppendLine(inv, $"Processors: {Environment.ProcessorCount}");
         sb.AppendLine(inv, $"Working Set: {Environment.WorkingSet / 1024 / 1024}MB");
         if (!string.IsNullOrEmpty(ntripSummary)) sb.AppendLine(inv, $"NTRIP: {ntripSummary}");
+        if (!string.IsNullOrEmpty(forkExtras)) sb.AppendLine(inv, $"Fork extras: {forkExtras}");
         // A module found on two network links: nothing from it was used while it was.
         foreach (var link in secondLinks ?? Array.Empty<AgOpenWeb.Models.State.SecondLink>())
             sb.AppendLine(inv, $"Two network links: {link}");

@@ -47,7 +47,7 @@ public class GoAroundSpeedRigTests
 
     /// <summary>One run north along the pass through E 0, past a tree 3 m across at (treeE, 0).</summary>
     internal static (double Clearance, List<(string Text, double E, double N)> Notices) Drive(double treeE, double radius,
-        double margin, double kmh, string tool = "rear", double hold = 3.0, bool stanley = false)
+        double margin, double kmh, string tool = "rear", double hold = 3.0, bool stanley = false, ForkExtra extrasOff = ForkExtra.None)
     {
         using var rig = new ObstacleScenarioRig(OneTree(treeE, 1.5), tool, 8);
         var c = ConfigurationStore.Instance;
@@ -56,6 +56,7 @@ public class GoAroundSpeedRigTests
         c.Guidance.GoalPointLookAheadHold = hold;
         c.Guidance.IsPurePursuit = !stanley;
         c.Vehicle.MaxSteerAngle = ObstacleScenarioRig.MaxSteerDeg;
+        c.ForkExtras.Off = extrasOff; // the rig makes a new store: switched off here, after it
         rig.SteerRate = 25;
         rig.SteerDelay = 0.2;
         rig.Speed = kmh / 3.6;
@@ -107,6 +108,16 @@ public class GoAroundSpeedRigTests
             Assert.That(clear, Is.LessThan(0.02), $"tree {treeE}, margin {margin}, {kmh} km/h: the rig goes into it");
             Assert.That(notices, Has.Count.EqualTo(1), $"tree {treeE}, margin {margin}, {kmh} km/h: told");
         }
+    }
+
+    [Test]
+    public void Switched_off_on_the_Fork_Extras_page_nothing_is_told_and_the_bend_is_steered_the_same()
+    {
+        var (told, notices) = Drive(0, 5, 0.3, 12, "front");
+        Assert.That(notices, Has.Count.EqualTo(1), "on: told");
+        var (quiet, none) = Drive(0, 5, 0.3, 12, "front", extrasOff: ForkExtra.GoAroundSlowDownWarning);
+        Assert.That(none, Is.Empty, "off: as official, no warning");
+        Assert.That(quiet, Is.EqualTo(told).Within(1e-9), "the warning never steered");
     }
 
     [Test]

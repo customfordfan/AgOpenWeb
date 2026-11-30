@@ -156,6 +156,19 @@ public class ConfigurationServiceMappingTests
     }
 
     [Test]
+    public void ForkExtras_LoadAndSave_NameOnlyTheExtrasSwitchedOff()
+    {
+        // The Fork Extras page (fork): this computer's choice, in AppSettings by key.
+        _settings.ForkExtrasOff = new System.Collections.Generic.List<string> { "kmh", "vt" };
+        _service.LoadAppSettings();
+        Assert.That(_service.Store.ForkExtras.Off, Is.EqualTo(ForkExtra.KmPerHour | ForkExtra.VirtualTerminal), "load");
+
+        _service.Store.ForkExtras.Off = ForkExtra.RateBySectionsOn;
+        _service.SaveAppSettings();
+        Assert.That(_settings.ForkExtrasOff, Is.EqualTo(new[] { "rate" }), "save");
+    }
+
+    [Test]
     public void RoundTrip_Connections_Preserved()
     {
         var c = _service.Store.Connections;

@@ -186,6 +186,9 @@ public static class BackendServices
             sp.GetRequiredService<IUiDispatcher>(),
             sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
 
+        // The Fork Extras page's switches: saved per computer, put in force at the start (fork only).
+        services.AddSingleton<AgOpenWeb.Services.Extras.ForkExtrasService>();
+
         return services;
     }
 }

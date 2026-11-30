@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="/css/map-side.css">
   <link rel="stylesheet" href="/css/cards.css">
   <link rel="stylesheet" href="/css/tool-panels.css">
+  <link rel="stylesheet" href="/css/fork-extras.css">
 </head>
 <body class="fs-no-vt fs-no-webcards fs-no-agshare"><!-- features switched off (FeatureSwitches): cleared by the Hello frame (onHello) for those the host runs -->
   <!-- Contents, top to bottom (each panel's look is in css/, its code in js/):
@@ -97,10 +98,12 @@
         <div class="gc-row"><span class="gc-k">Worked:</span><span class="gc-v" id="fc-worked">—</span></div>
         <div class="gc-row fc-bnd"><span class="gc-k">Remaining:</span><span class="gc-v" id="fc-remain">—</span></div>
         <div class="gc-row fc-bnd"><span class="gc-k">Time left:</span><span class="gc-v" id="fc-time">—</span></div>
-        <div class="gc-row fc-bnd"><span class="gc-k">Pace:</span><span class="gc-v" id="fc-pace">—</span></div>
+        <div class="gc-row fc-bnd fx-fork-row"><span class="gc-k">Pace:</span><span class="gc-v" id="fc-pace">—</span></div>
         <div class="gc-rule"></div>
         <div class="gc-row"><span class="gc-k">Overlap:</span><span class="gc-v" id="fc-overlap">—</span></div>
         <div class="gc-row"><span class="gc-k">Actual:</span><span class="gc-v" id="fc-actual">—</span></div>
+        <!-- The official app's row, shown with "Ground left and time left" switched off (Fork Extras). -->
+        <div class="gc-row fc-bnd fx-official-row"><span class="gc-k">Actual remaining:</span><span class="gc-v" id="fc-actremain">—</span></div>
         <div class="gc-rule"></div>
         <div class="gc-row"><span class="gc-k">Rate:</span><span class="gc-v" id="fc-rate">—</span></div>
         <div class="gc-rule"></div>
@@ -1347,6 +1350,7 @@
       <button class="fo-btn" id="fm-viewsettings">View All Settings</button>
       <button class="fo-btn" id="fm-logviewer">Log Viewer</button>
       <button class="fo-btn" id="fm-hotkeys">Hotkeys</button>
+      <button class="fo-btn" id="fm-forkextras">Fork Extras</button>
     </div>
     <div class="cfg-label" style="margin-top:10px">Simulator</div>
     <div class="fo-grid">
@@ -1723,6 +1727,15 @@
     </div>
     <div class="cfg-label" style="margin-top:10px">App Directories</div>
     <div id="as-dirs" class="as-dirs"></div>
+  </div>
+  <!-- Fork Extras (fork only, js/fork-extras.js): the fork's extras switched on or off on this computer, each with
+       what it does on and the official app's way when off; then what has no switch. -->
+  <div id="forkextras" class="ln-panel sa-panel">
+    <div class="ln-hdr"><button class="ln-x fm-back" title="Back">←</button><span class="ln-hdr-title">Fork Extras</span><button class="ln-x ln-closex" title="Close">✕</button></div>
+    <div class="sa-hint">Each extra switched off works the official way at that point. Kept on this computer.</div>
+    <div id="fx-list"></div>
+    <div class="cfg-label" style="margin-top:10px">Always on</div>
+    <div class="sa-hint fx-always">The safety stops (hard fence, hard obstacle, end of a pass with no U-turn, a module heard on two network links), the bug fixes and the log lines have no switch. With every extra off this is still not the official app: for that, install the official one.</div>
   </div>
   <!-- Language picker. -->
   <div id="language" class="ln-panel fm-panel">
@@ -2321,6 +2334,7 @@
   <script src="/js/fields.js"></script>
   <script src="/js/app-menu.js"></script>
   <script src="/js/hand-tests.js"></script>
+  <script src="/js/fork-extras.js"></script>
   <script src="/js/wizards.js"></script>
   <script src="/js/control.js"></script>
   <script src="/js/projection.js"></script>

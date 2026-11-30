@@ -44,6 +44,8 @@ public class ConfigurationStore : ObservableObject
     public TramConfig Tram { get; } = new();
     public AutoSteerConfig AutoSteer { get; } = new();
     public HotkeyConfig Hotkeys { get; } = new();
+    /// <summary>The fork's extras switched off on this computer (fork only; AppSettings).</summary>
+    public ForkExtrasConfig ForkExtras { get; } = new();
 
     // Profile management — split into vehicle and tool sides per the
     // AgOpenGPS 6.8.2-style vehicle/tool split (#346). The pre-split

@@ -1,0 +1,27 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace AgOpenWeb.Models.Configuration;
+
+/// <summary>
+/// The fork's extras switched off on this computer (<see cref="ForkExtras"/>; fork only). Kept in AppSettings, not in
+/// a vehicle or tool profile: it is how this app works, not a fact about a machine. Written on the host loop by
+/// <c>ForkExtrasService</c>; read anywhere, the GPS cycle's worker too (one 32-bit value, read whole).
+/// </summary>
+public class ForkExtrasConfig : ObservableObject
+{
+    private ForkExtra _off;
+
+    /// <summary>The extras switched off; none by default (every extra on).</summary>
+    public ForkExtra Off
+    {
+        get => _off;
+        set => SetProperty(ref _off, value);
+    }
+
+    /// <summary>Is <paramref name="extra"/> on (not switched off)?</summary>
+    public bool IsOn(ForkExtra extra) => (_off & extra) == 0;
+}

@@ -1,0 +1,86 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace AgOpenWeb.Models;
+
+/// <summary>
+/// The fork's extras that can be switched off from the app menu's *Fork Extras* page (fork only). On is
+/// what the fork does; off is the official app's way at that point. Every extra is on by default, and a
+/// settings file names only the ones switched off (<see cref="AppSettings.ForkExtrasOff"/>), so an extra
+/// added later starts on. The first three are the official <see cref="FeatureSwitches"/> (the same bits).
+/// </summary>
+[Flags]
+public enum ForkExtra : uint
+{
+    None = 0,
+    /// <summary>The ISOBUS virtual terminal (VT cards), with the gateway browsing. Changes at the next start.</summary>
+    VirtualTerminal = 1,
+    /// <summary>Web cards, and with them the card pane (the sprayer and seed drill modules' pages).</summary>
+    WebCards = 2,
+    /// <summary>AgShare upload and download.</summary>
+    AgShare = 4,
+    /// <summary>The field data card opens beside the right-hand buttons; official: under the fix readout, over the map.</summary>
+    FieldCardBesideButtons = 8,
+    /// <summary>The field card's and the Stats line's Rate counts the sections that are on; official: the whole implement.</summary>
+    RateBySectionsOn = 16,
+    /// <summary>
+    /// The ground left to paint and the time left at the job's pace, counted by the host on the coverage map, and the
+    /// Pace row; official: the boundary less the area worked, the time at the speed times the whole implement.
+    /// </summary>
+    FieldLeftAndTimeLeft = 32,
+    /// <summary>The warning to slow down before a bend round a Go around obstacle; official: no such warning.</summary>
+    GoAroundSlowDownWarning = 64,
+    /// <summary>Speeds read "km/h"; official: "kph".</summary>
+    KmPerHour = 128,
+}
+
+/// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
+/// <param name="AtNextStart">A change takes effect only when AgOpenWeb starts again.</param>
+public sealed record ForkExtraInfo(ForkExtra Extra, string Key, string Name, bool AtNextStart = false);
+
+/// <summary>The list of the fork's extras that can be switched off, and their saved form (fork only).</summary>
+public static class ForkExtras
+{
+    /// <summary>Every switchable extra, in the page's order. The page's own list (<c>js/fork-extras.js</c>) has the same keys.</summary>
+    public static IReadOnlyList<ForkExtraInfo> All { get; } = new[]
+    {
+        new ForkExtraInfo(ForkExtra.FieldCardBesideButtons, "fieldCard", "Field card beside the buttons"),
+        new ForkExtraInfo(ForkExtra.RateBySectionsOn, "rate", "Rate counts the sections on"),
+        new ForkExtraInfo(ForkExtra.FieldLeftAndTimeLeft, "fieldLeft", "Ground left and time left"),
+        new ForkExtraInfo(ForkExtra.GoAroundSlowDownWarning, "goAroundSlowDown", "Slow down before a Go around bend"),
+        new ForkExtraInfo(ForkExtra.KmPerHour, "kmh", "Speeds in km/h"),
+        new ForkExtraInfo(ForkExtra.WebCards, "webCards", "Web cards"),
+        new ForkExtraInfo(ForkExtra.AgShare, "agShare", "AgShare"),
+        new ForkExtraInfo(ForkExtra.VirtualTerminal, "vt", "ISOBUS virtual terminal", AtNextStart: true),
+    };
+
+    /// <summary>The extra saved and sent under <paramref name="key"/>, or null for a key no extra has.</summary>
+    public static ForkExtraInfo? Find(string key) => All.FirstOrDefault(x => x.Key == key);
+
+    /// <summary>The extras the saved keys name; a key no extra has (one taken out since) is left out.</summary>
+    public static ForkExtra FromKeys(IEnumerable<string>? keys)
+    {
+        var set = ForkExtra.None;
+        foreach (var k in keys ?? Array.Empty<string>())
+            if (Find(k) is { } x) set |= x.Extra;
+        return set;
+    }
+
+    /// <summary>The keys of the extras in <paramref name="set"/>, in the page's order, to be saved.</summary>
+    public static List<string> ToKeys(ForkExtra set) => All.Where(x => (set & x.Extra) != 0).Select(x => x.Key).ToList();
+
+    /// <summary>The official app's switched features that <paramref name="off"/> switches off.</summary>
+    public static SwitchedFeature FeaturesOff(ForkExtra off) =>
+        (SwitchedFeature)((uint)off & (uint)SwitchedFeature.All);
+
+    /// <summary>One line for the log and the bug report: "all on", or the names of those switched off.</summary>
+    public static string Describe(ForkExtra off) =>
+        off == ForkExtra.None
+            ? "all on"
+            : "off: " + string.Join(", ", All.Where(x => (off & x.Extra) != 0).Select(x => x.Name));
+}

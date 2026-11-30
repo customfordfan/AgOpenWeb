@@ -1,0 +1,104 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Fork Extras page (app menu): the fork's extras switched on or off on this computer (fork only).
+
+// Each extra the host can switch off: its bit and key (ForkExtra and ForkExtras.All in AgOpenWeb.Models, the same
+// ones), what the fork does with it on, and what the app does with it off: the official app's way at that point.
+// The host keeps the choice in AppSettings and sends the extras switched off at the end of the Config frame
+// (config.forkExtrasOff); each extra asks extraOn() at its one door.
+const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEFT: 32, GO_AROUND_SLOW: 64, KMH: 128 };
+const FORK_EXTRAS = [
+  { key: 'fieldCard', bit: FX.FIELD_CARD, name: tr('Field card beside the buttons'),
+    on: tr('The field data card opens beside the buttons on the right, clear of the map ahead of the tractor.'),
+    off: tr('It opens under the fix readout, over the map.') },
+  { key: 'rate', bit: FX.RATE, name: tr('Rate counts the sections on'),
+    on: tr('Rate is the speed times the width of the sections that are on: 0 with every section off.'),
+    off: tr('Rate is the speed times the whole implement.') },
+  { key: 'fieldLeft', bit: FX.FIELD_LEFT, name: tr('Ground left and time left'),
+    on: tr('Remaining is the ground inside the field still to paint, Time left that ground at the job\'s pace, and Pace shows it.'),
+    off: tr('Remaining is the boundary less the area worked, Time left at the speed times the whole implement, and Actual remaining shows.') },
+  { key: 'goAroundSlowDown', bit: FX.GO_AROUND_SLOW, name: tr('Slow down before a Go around bend'),
+    on: tr('A sound and the speed to slow down to, when the tractor is too fast for a bend round a Go around obstacle ahead.'),
+    off: tr('No warning. The bend is steered the same.') },
+  { key: 'kmh', bit: FX.KMH, name: tr('Speeds in km/h'),
+    on: tr('Speeds read km/h.'),
+    off: tr('Speeds read kph.') },
+  { key: 'webCards', bit: FX.WEB_CARDS, name: tr('Web cards'),
+    on: tr('The modules\' own pages (sprayer, seed drill) open in cards, with the card pane.'),
+    off: tr('No web cards.') },
+  { key: 'agShare', bit: FX.AGSHARE, name: tr('AgShare'),
+    on: tr('Fields sent to and fetched from AgShare.'),
+    off: tr('No AgShare.') },
+  { key: 'vt', bit: FX.VT, name: tr('ISOBUS virtual terminal'),
+    on: tr('VT cards, and the search for gateways on the network.'),
+    off: tr('No virtual terminal.'), atNextStart: true },
+];
+
+// Is this extra on? Before the first Config frame, yes: every extra is on by default.
+function extraOn(bit) { return !config || !((config.forkExtrasOff >>> 0) & bit); }
+
+const ForkExtras = (() => {
+  const list = document.getElementById('fx-list');
+  let lastOff = -1;
+
+  // The virtual terminal the host runs is the one it started with (the Hello frame's fs-no-vt), whatever the choice.
+  const vtRuns = () => !document.body.classList.contains('fs-no-vt');
+
+  function render() {
+    list.innerHTML = '';
+    for (const x of FORK_EXTRAS) {
+      const on = extraOn(x.bit);
+      const row = document.createElement('div'); row.className = 'fx-row';
+      if (x.bit === FX.KMH) row.dataset.keepKmh = ''; // its own words keep "km/h" with the switch off (i18n.js)
+      row.innerHTML = '<div class="fx-head"><span class="fx-name"></span><button class="rc-tgl fx-tgl"></button></div>'
+        + '<div class="fx-what fx-on"><b></b> <span></span></div><div class="fx-what fx-off"><b></b> <span></span></div>'
+        + '<div class="fx-wait"></div>';
+      row.querySelector('.fx-name').textContent = x.name;
+      const btn = row.querySelector('.fx-tgl');
+      btn.textContent = on ? tr('On') : tr('Off');
+      btn.classList.toggle('on', on);
+      btn.addEventListener('pointerdown', e => {
+        e.stopPropagation();
+        transport.send('extras.set|' + x.key + '|' + (on ? '0' : '1'));
+      });
+      row.querySelector('.fx-on b').textContent = tr('On:');
+      row.querySelector('.fx-on span').textContent = x.on;
+      row.querySelector('.fx-off b').textContent = tr('Off:');
+      row.querySelector('.fx-off span').textContent = x.off + ' ' + tr('(official)');
+      row.querySelector(on ? '.fx-on' : '.fx-off').classList.add('cur');
+      if (x.atNextStart && on !== vtRuns())
+        row.querySelector('.fx-wait').textContent = on
+          ? tr('On the next time AgOpenWeb starts.') : tr('Off the next time AgOpenWeb starts.');
+      list.appendChild(row);
+    }
+  }
+
+  // Every Config frame: the page's extras put in force when the choice changed.
+  function onConfig(c) {
+    const off = (c && c.forkExtrasOff) >>> 0;
+    if (off !== lastOff) {
+      lastOff = off;
+      for (const x of FORK_EXTRAS) document.body.classList.toggle('fx-off-' + x.key, !!(off & x.bit));
+      // Web cards and AgShare follow the switch at once, as the host's FeatureSwitches do.
+      document.body.classList.toggle('fs-no-webcards', !!(off & FX.WEB_CARDS));
+      document.body.classList.toggle('fs-no-agshare', !!(off & FX.AGSHARE));
+      if (!(off & FX.WEB_CARDS)) WebCards.enable();
+      // km/h or kph: the unit label, and every text on the page that says it (i18n.js).
+      UNIT_DEFS.kmh.metric = off & FX.KMH ? 'kph' : 'km/h';
+      applyUnits();
+      I18n.setKph(!!(off & FX.KMH));
+    }
+    if (document.getElementById('forkextras').classList.contains('open')) render();
+  }
+
+  LN_NAV_PANELS.push('forkextras');
+  document.getElementById('forkextras').addEventListener('pointerdown', e => e.stopPropagation());
+  document.getElementById('fm-forkextras').addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    lnOpen('forkextras', 'ln-filemenu', render);
+  });
+
+  return { onConfig, render };
+})();
