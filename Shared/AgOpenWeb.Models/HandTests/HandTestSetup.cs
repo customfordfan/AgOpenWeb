@@ -75,6 +75,8 @@ public sealed record HandTestSetup(
     {
         var inv = CultureInfo.InvariantCulture;
         if (s.ValueKind != JsonValueKind.Object) return (null, "its setup is not a setup");
+        if (Unknown(s, SetupKeys) is { } key)
+            return (null, $"its setup asks for something this AgOpenWeb does not do ({key}): update it, or leave that out");
 
         var needs = new List<HandTestNeed>();
         if (s.TryGetProperty("needs", out var ns))
@@ -116,6 +118,8 @@ public sealed record HandTestSetup(
                 int k = obstacles.Count + 1;
                 string At(string what) => string.Create(inv, $"obstacle {k} {what}");
                 if (o.ValueKind != JsonValueKind.Object) return (null, At("is not an obstacle"));
+                if (Unknown(o, ObstacleKeys) is { } okey)
+                    return (null, At($"asks for something this AgOpenWeb does not do ({okey})"));
                 if (!Name(o, "name", out var name)) return (null, At("has a name that is not a name"));
                 var level = ObstacleLevel.Hard;
                 if (o.TryGetProperty("level", out var lv))
@@ -162,6 +166,8 @@ public sealed record HandTestSetup(
                 int k = tracks.Count + 1;
                 if (t.ValueKind != JsonValueKind.Object || !Name(t, "name", out var name) || name.Length == 0)
                     return (null, string.Create(inv, $"track {k} has no name"));
+                if (Unknown(t, TrackKeys) is { } tkey)
+                    return (null, $"track {name} asks for something this AgOpenWeb does not do ({tkey})");
                 if (tracks.Any(x => x.Name == name)) return (null, $"two tracks are named {name}");
                 if (!t.TryGetProperty("points", out var ps) || !Points(ps, 2, MaxTrackPoints, out var p))
                     return (null, string.Create(inv, $"track {name} needs 2 to {MaxTrackPoints} points, each [east, north] in metres"));
@@ -172,6 +178,19 @@ public sealed record HandTestSetup(
             return (null, "obstacles and tracks are drawn only in a copy of the field (copy)");
 
         return (new HandTestSetup(needs, vehicle, tool, field, copy, obstacles, tracks, track), null);
+    }
+
+    // Every key a setup, an obstacle and a track may have. A key this app does not know is refused, not left alone:
+    // it would be something a later app prepares, and the steps would say it was done.
+    private static readonly string[] SetupKeys = { "needs", "vehicle", "tool", "field", "copy", "obstacles", "tracks", "track" };
+    private static readonly string[] ObstacleKeys = { "name", "points", "circle", "level", "at" };
+    private static readonly string[] TrackKeys = { "name", "points" };
+
+    private static string? Unknown(JsonElement o, string[] known)
+    {
+        foreach (var p in o.EnumerateObject())
+            if (Array.IndexOf(known, p.Name) < 0) return p.Name.Length > 40 ? p.Name[..40] : p.Name;
+        return null;
     }
 
     // A profile or track name: absent is "", one that is not text or is too long is refused.

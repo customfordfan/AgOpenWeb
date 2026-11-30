@@ -175,7 +175,9 @@ The `setup` (every field may be left out):
 | `tracks` | Up to 10, drawn in the copy only: `name` (one per track; it takes the place of a track of that name copied from the field) and `points` (2 to 2000, `[east, north]` in metres): two points are an AB line, more a smooth curve through them (as a curve drawn by taps). |
 | `track` | The track to choose, by its name: one of `tracks`, or one the field has. |
 
-Obstacles and tracks need a `copy`, a `copy` and a `track` need a `field`. The points are field metres: east and
+Obstacles and tracks need a `copy`, a `copy` and a `track` need a `field`. Unlike the rest of the pack, a key in a
+`setup`, an obstacle or a track that the app does not know is **refused**, not left alone: it would be something a
+later app prepares, and the steps would say it was done. The points are field metres: east and
 north of the field's origin, the numbers the field's own plane uses (a field's `field.geojson` gives its origin; an
 obstacle drawn on the map and read back from the copy shows where a point lands).
 

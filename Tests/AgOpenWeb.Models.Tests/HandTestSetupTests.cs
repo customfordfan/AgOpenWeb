@@ -127,6 +127,16 @@ public class HandTestSetupTests
         Assert.That(refusal, Does.Contain(why));
     }
 
+    [TestCase("""{ "field": "F", "start": [0, 0, 90] }""", "its setup asks for something this AgOpenWeb does not do (start)")]
+    [TestCase("""{ "field": "F", "copy": "F - tests", "obstacles": [ { "circle": [0,0,5], "depth": 2 } ] }""", "obstacle 1 asks for something this AgOpenWeb does not do (depth)")]
+    [TestCase("""{ "field": "F", "copy": "F - tests", "tracks": [ { "name": "L", "points": [[0,0],[1,0]], "closed": true } ] }""", "track L asks for something this AgOpenWeb does not do (closed)")]
+    public void Something_to_prepare_this_app_does_not_know_refuses_the_pack_so_no_step_says_it_was_done(string setup, string why)
+    {
+        var (pack, refusal) = Parse(setup);
+        Assert.That(pack, Is.Null);
+        Assert.That(refusal, Does.Contain(why));
+    }
+
     [Test]
     public void Too_many_obstacles_or_tracks_are_refused()
     {
