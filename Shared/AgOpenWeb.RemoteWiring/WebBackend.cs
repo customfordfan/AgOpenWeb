@@ -131,7 +131,7 @@ public sealed class WebBackend
         // history (rolling buffers of a few hundred points).
         sp.GetRequiredService<IChartDataService>().Start();
         sp.GetRequiredService<RenderPose>().Start(); // the map's pose between fixes, as the view model's start began
-        sp.GetRequiredService<Services.HandTests.HandTestService>().Start(); // reads the hand test pack and results (fork only)
+        sp.GetService<Services.HandTests.HandTestService>()?.Start(); // reads the hand test pack and results (fork only; a rig without it has none)
         vm.Start(sp.GetRequiredService<IUdpCommunicationService>().StartAsync());
     }
 

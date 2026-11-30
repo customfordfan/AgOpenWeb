@@ -320,6 +320,7 @@ public class CodePathContinuityTests
         "TramSystems.json", "TramConfig.json", "HeadlandSegments.json",
         "UTurnSkip.json", // a field's U-turn skip mode and row count, kept after the app is closed
         "window.json", // the desktop window's size, place and maximized state, as AgOpenGPS keeps them (#571)
+        "pack.json", // the guided hand tests' pack, in the data folder's HandTests/ (fork only, Docs/HAND_TESTS.md)
         ".AutoSteer.json", ".tool.xml", ".env.xml",
         // Bug report dump
         "gps_data_log.csv", "logs.txt", "system_info.txt", "ntrip_rtcm.txt",
@@ -327,6 +328,7 @@ public class CodePathContinuityTests
         "contact.txt", // the reporter's email, maintainers only (#407 follow-up)
         "field_background_left_out.txt", // the background image was left out of the report (Bug Report panel box off)
         "device_info.txt", // the device, its networks and USB devices (#922: the dump could not say how the modules were connected)
+        "hand_tests.txt", // the guided hand tests: the pack, the test being done, the last results (fork only, Docs/HAND_TESTS.md)
         "appsettings_error.txt", "configuration_error.txt", "field_error.txt", "job_error.txt",
         "logs_error.txt", "save_error.txt", "screenshot_error.txt", "state_error.txt",
         "turn_path_error.txt", "gps_data_log_error.txt",
