@@ -935,7 +935,7 @@ public sealed class SceneProjector : System.IDisposable
                 t.IsSectionOffWhenOut, t.IsHeadlandSectionControl, t.MinCoverage, t.SlowSpeedCutoff,
                 t.CoverageMargin, t.IsWorkSwitchEnabled, t.IsWorkSwitchActiveLow, t.IsWorkSwitchManualSections,
                 t.IsSteerSwitchEnabled, t.IsSteerSwitchManualSections, _config.ActualToolWidth, (int)t.Picture, t.PictureColor,
-                (int)t.PaintedArea),
+                (int)t.PaintedArea, t.PassesOverLowObstacles),
             new UturnConfigDto(g.UTurnStyle, g.UTurnExtension, g.UTurnSmoothing, g.UTurnRadius, g.UTurnDistanceFromBoundary,
                 g.GoAroundRadius, g.GoAroundMargin, g.UTurnCrossGap, (int)g.LineEntryMode, g.LineEntryStraight,
                 g.UTurnForFrontTool, g.UTurnForTrailedTool, g.UTurnTrailedOpen),
@@ -1042,6 +1042,7 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + (int)t.Picture; // fork only
         h = h * 31 + t.PictureColor; // fork only
         h = h * 31 + (int)t.PaintedArea; // fork only
+        h = h * 31 + (t.PassesOverLowObstacles ? 1 : 0); // fork only
         foreach (var d in new[] { t.WorkingPointFromHitch, t.TrailingHitchLength, t.TankTrailingHitchLength, t.Length,
                                   t.LookAheadOnSetting, t.LookAheadOffSetting, t.TurnOffDelay, t.Offset, t.Overlap,
                                   t.TrailingToolToPivotLength, t.DefaultSectionWidth, t.SlowSpeedCutoff, t.CoverageMargin,

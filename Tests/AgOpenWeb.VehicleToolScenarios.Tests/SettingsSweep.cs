@@ -217,6 +217,7 @@ public static class SettingsSweep
         new("tool.isHeadlandSectionControl", "", "", Probe.None, Effect.Sections, "needs a headland"),
         new("machine.lookAhead", "", "", Probe.None, Effect.Pgn, "hydraulic lift look-ahead: needs a headland"),
         new("tool.length", "", "", Probe.None, Effect.Steer, "hard-boundary U-turn clearance: needs a hard boundary"),
+        new("tool.passesOverLow", "", "", Probe.None, Effect.Status, "the implement over a low obstacle (a ditch): needs one in the field"),
         new("tram.passes", "", "", Probe.None, Effect.Pgn, "needs tram lines"),
         new("tram.display", "", "", Probe.None, Effect.Pgn, "needs tram lines"),
         new("tram.line", "", "", Probe.None, Effect.Pgn, "needs tram lines"),

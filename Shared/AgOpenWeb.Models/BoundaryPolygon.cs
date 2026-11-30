@@ -303,6 +303,13 @@ public class BoundaryPolygon
         set => _isLow = value && _isHard;
     }
 
+    /// <summary>
+    /// Whether the implement must keep out of this boundary: <see cref="IsHard"/>, unless it is low and the implement
+    /// loaded passes over low obstacles (<see cref="Configuration.ToolConfig.MayPassOverLowObstacles"/>). Only the
+    /// implement's checks ask this; the tractor keeps out of a low obstacle as of a hard one. Fork only.
+    /// </summary>
+    public bool IsHardForImplement(bool implementPassesOverLow) => IsHard && !(IsLow && implementPassesOverLow);
+
     /// <summary>Soft, low or hard (<see cref="IsHard"/> and <see cref="IsLow"/> together); fork only.</summary>
     public ObstacleLevel Level
     {

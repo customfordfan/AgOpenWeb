@@ -132,9 +132,11 @@ public class HardObstacleGuardPipelineTests
     // distance and half the boom).
     private static readonly (double E, double N)[] Square = { (-22, -60), (-18, -60), (-18, -56), (-22, -56) };
 
-    private void Open(int pass, bool hard = true, (double E, double N)[]? obstacle = null, ObstacleAction at = ObstacleAction.Turn)
+    private void Open(int pass, bool hard = true, (double E, double N)[]? obstacle = null, ObstacleAction at = ObstacleAction.Turn,
+        bool low = false, bool boomPassesOverLow = false)
     {
         _obstacle = obstacle ?? Square;
+        ConfigurationStore.Instance.Tool.PassesOverLowObstacles = boomPassesOverLow;
         var boundary = new Boundary
         {
             OuterBoundary = new BoundaryPolygon
@@ -146,7 +148,7 @@ public class HardObstacleGuardPipelineTests
         boundary.InnerBoundaries.Add(new BoundaryPolygon
         {
             Points = _obstacle.Select(p => new BoundaryPoint(p.E, p.N, 0)).ToList(),
-            IsHard = hard,
+            Level = low ? ObstacleLevel.Low : hard ? ObstacleLevel.Hard : ObstacleLevel.Soft,
             AtObstacle = at,
         });
         _pipeline.SetBoundary(boundary);
@@ -274,6 +276,112 @@ public class HardObstacleGuardPipelineTests
             Assert.That(d.WorstIn, Is.GreaterThan(0.5), "the boom was over it with AutoSteer on");
             Assert.That(d.Last.DisengageReason, Is.Not.EqualTo(GpsPipelineService.HardObstacleReason(0)));
         });
+    }
+
+    // A low obstacle (a ditch, fork only): hard for the tractor; for the implement too, unless its tool profile
+    // says it passes over low obstacles (a mounted sprayer's boom, high above the ground).
+
+    [Test]
+    public void ALowObstacleTheBoomPassesOver_IsLeftToTheTractorsOwnNet()
+    {
+        // As a soft obstacle for the boom: it goes over the ditch with AutoSteer on.
+        Open(pass: 3, low: true, boomPassesOverLow: true);
+        var d = MoveLeftFromPass3(BesideTheObstacle);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.WorstIn, Is.GreaterThan(0.5), "the boom was over it with AutoSteer on");
+            Assert.That(d.Last.DisengageReason, Is.Not.EqualTo(GpsPipelineService.HardObstacleReason(0)));
+        });
+    }
+
+    [Test]
+    public void ALowObstacle_KeepsTheBoomOutWhenItsProfileDoesNotPassOverIt()
+    {
+        // The drill's profile (or the sprayer's with the mark off): as a hard obstacle.
+        Open(pass: 3, low: true, boomPassesOverLow: false);
+        var d = MoveLeftFromPass3(BesideTheObstacle);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.OffAtN, Is.Not.Null, "AutoSteer went off");
+            Assert.That(d.Last.DisengageReason, Is.EqualTo(GpsPipelineService.HardObstacleReason(0)));
+            Assert.That(d.WorstIn, Is.EqualTo(0));
+        });
+    }
+
+    [Test]
+    public void ALowObstacle_KeepsATrailedImplementOutWhateverItsProfileSays()
+    {
+        // A trailed implement's wheels run on the ground: MayPassOverLowObstacles is never true for it.
+        var tool = ConfigurationStore.Instance.Tool;
+        tool.IsToolFrontFixed = false;
+        tool.IsToolTrailing = true;
+        Open(pass: 3, low: true, boomPassesOverLow: true);
+        Assert.That(tool.MayPassOverLowObstacles, Is.False);
+    }
+
+    [Test]
+    public void ALowObstacleBesideThePass_TheBoomPassesOverItWhenItsProfileSaysSo()
+    {
+        // The strip a ditch along the pass, the boom's end 2 m over it for 40 m: AutoSteer stays on.
+        Open(pass: 3, obstacle: StripBesidePass3(gap: 4), low: true, boomPassesOverLow: true);
+        var d = DriveNorth(-8, -66, 400);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.OffAtN, Is.Null, d.Last.DisengageReason);
+            Assert.That(d.WorstIn, Is.GreaterThan(1.5), "the boom was over it with AutoSteer on");
+        });
+    }
+
+    [Test]
+    public void ALowObstacleAhead_TheTractorStillKeepsOutOfIt()
+    {
+        // On the ditch's pass 1.5 m short of it, inside its turn line (the U-turn distance, 2 m, with no
+        // implement's reach for a boom that passes over): the tractor's own check takes AutoSteer off.
+        Open(pass: 2, low: true, boomPassesOverLow: true);
+        var d = DriveNorth(-20, -61.5, 200);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.OffAtN, Is.Not.Null.And.LessThan(-60.5), "AutoSteer went off within a metre");
+            Assert.That(d.Last.DisengageReason, Does.Contain("Inner 1 ahead and no U-turn before it"));
+        });
+        _audio.Received().Play(SoundEffect.UTurnTooClose);
+    }
+
+    // The U-turn before the obstacle on its own pass (pass 2), driven from far off: how near the
+    // tractor's path comes to the obstacle's south edge (N -60), m.
+    private double TurnBeforeTheObstacleComesTo()
+    {
+        var d = DriveNorth(-20, StartN, 400);
+        var turn = _results.First(r => r.YouTurn is { TurnAtObstacle: true, TurnPath: { Count: > 0 } }).YouTurn!;
+        Assert.That(d.OffAtN, Is.Null, d.Last.DisengageReason);
+        return -60 - turn.TurnPath!.Max(p => p.Northing);
+    }
+
+    [Test]
+    public void TheUTurnBeforeAHardObstacle_KeepsTheBoomsReachFromIt()
+    {
+        Open(pass: 2);
+        Assert.That(TurnBeforeTheObstacleComesTo(), Is.GreaterThan(7.9), "its turn line: the U-turn distance and half the boom");
+    }
+
+    [Test]
+    public void TheUTurnBeforeALowObstacleTheBoomPassesOver_KeepsOnlyTheUTurnDistance()
+    {
+        Open(pass: 2, low: true, boomPassesOverLow: true);
+        double gap = TurnBeforeTheObstacleComesTo();
+        // The smoothed arc's top 1.86 m from it (the smoothing pulls an arc a little in), 8 m and more for a hard one.
+        Assert.That(gap, Is.GreaterThan(1.5).And.LessThan(4), "its turn line: the U-turn distance alone (2 m), the tractor kept out");
+    }
+
+    [Test]
+    public void TheUTurnBeforeALowObstacle_KeepsTheBoomsReachWhenItsProfileDoesNotPassOverIt()
+    {
+        Open(pass: 2, low: true);
+        Assert.That(TurnBeforeTheObstacleComesTo(), Is.GreaterThan(7.9));
     }
 
     [Test]

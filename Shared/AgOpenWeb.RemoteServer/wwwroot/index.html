@@ -558,6 +558,13 @@
           </select>
           <div class="sa-hint" id="tc-painthint"></div>
         </div>
+        <!-- A mounted implement high above the ground (a sprayer's boom) may pass over obstacles marked Low, a
+             ditch; saved with the tool profile, off by definition. Only for a front- or rear-fixed tool (fork only). -->
+        <div class="cfg-label" data-show="rigid">Low obstacles (ditches)</div>
+        <div class="cfg-grid" data-show="rigid">
+          <label>Passes over low obstacles</label><button class="cfg-tgl" data-key="tool.passesOverLow">Off</button>
+        </div>
+        <div class="sa-hint" data-show="rigid" id="tc-lowhint">On: this implement goes over obstacles marked Low in the boundary list, as a sprayer's boom over a ditch. The tractor's wheels always keep out. Hard obstacles stay hard.</div>
       </div>
       <div id="tcs-hitch" class="cfg-body" data-strip="tc-sub" hidden>
         <div class="vc-diagrow">

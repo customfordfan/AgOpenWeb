@@ -1685,7 +1685,7 @@ public sealed class YouTurnStateMachine
             HashCode.Combine(c.ActualToolWidth, c.Tool.Width, c.Tool.Overlap,
                 AgOpenWeb.Models.Tool.RigGeometry.Stamp(c.Vehicle, c.Tool), c.Vehicle.TrackWidth),
             HashCode.Combine(ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance, ctx.IsAlternateSkipMode, g.UTurnForFrontTool,
-                g.UTurnForTrailedTool, g.UTurnTrailedOpen));
+                g.UTurnForTrailedTool, g.UTurnTrailedOpen, c.Tool.MayPassOverLowObstacles));
         return new EndTried(track, guidance.HowManyPathsAway, guidance.IsHeadingSameWay, guidance.NudgeOffset,
             turn.SnakeSequence, fieldStamp, ctx.UTurnSkipRows, turn.NextUTurnDirectionLeftOverride, settings);
     }
@@ -2884,15 +2884,15 @@ public sealed class YouTurnStateMachine
     }
 
     // The outline of the obstacle a turn is made at (before it), and how far its turn line stands
-    // off it (the U-turn distance, and the implement's reach for a hard one); no outline for a
-    // turn at the field's edge.
+    // off it (the U-turn distance, and the implement's reach for one hard for the implement: not a low
+    // one it passes over); no outline for a turn at the field's edge.
     private (IReadOnlyList<Vec3>? Outline, double Reach) ObstacleTurnedAt(Boundary? boundary, YouTurnCreationService.TurnPathResult result)
     {
         if (!result.AtObstacle || boundary == null || result.AtObstacleIndex < 0
             || result.AtObstacleIndex >= boundary.InnerBoundaries.Count) return (null, 0);
         var inner = boundary.InnerBoundaries[result.AtObstacleIndex];
         double reach = Math.Max(0.0, _configStore.Guidance.UTurnDistanceFromBoundary)
-            + (inner.IsHard ? YouTurnCreationService.HardReach(_configStore) : 0);
+            + (inner.IsHardForImplement(_configStore.Tool.MayPassOverLowObstacles) ? YouTurnCreationService.HardReach(_configStore) : 0);
         return (inner.Points.Select(p => new Vec3(p.Easting, p.Northing, 0)).ToList(), reach);
     }
 
