@@ -464,6 +464,8 @@ body.maptap #ck { cursor: crosshair; }
 #ht-setupnote.ht-doing { color: var(--text-muted); }
 #ht-setupnote.ht-failed { color: #e06c5a; }
 #ht-prepared { font: 600 12px/1.35 system-ui, sans-serif; color: #2c9a52; margin-top: 2px; }
+#ht-seen { margin: 2px 0 0; padding-left: 16px; font: 500 12px/1.35 system-ui, sans-serif; color: var(--text-2); }
+#ht-seen li { margin-top: 1px; overflow-wrap: anywhere; }
 #ht-summary { height: 54px; margin-top: 4px; }
 #ht-win .ht-safe { margin-top: 8px; font: 600 12px system-ui, sans-serif; color: #c9870d; }
 #ht-packinfo { margin-top: 6px; }

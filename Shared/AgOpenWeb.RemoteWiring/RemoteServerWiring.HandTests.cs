@@ -14,13 +14,27 @@ namespace AgOpenWeb.RemoteWiring;
 // model is not involved. They need control like every command (an observer sees the test and changes nothing).
 public static partial class RemoteServerWiring
 {
-    /// <summary>The hand test service's state for the page (its snapshot, made on the host loop), and the runner that
+    /// <summary>The hand test service's state for the page (its snapshot, made on the host loop), what the app tells the
+    /// operator noted with the test being done (the operator log's lines, AutoSteer on and off), and the runner that
     /// prepares a test (pack version 2) by the paths a screen uses.</summary>
     internal static HandTestSetupRunner? WireHandTests(AgOpenWeb.RemoteServer.RemoteServerHost server, HandTestService? tests,
-        IServiceProvider services, AgOpenWeb.ViewModels.MainViewModel vm)
+        IServiceProvider services, AgOpenWeb.ViewModels.MainViewModel vm, AgOpenWeb.Services.Logging.OperatorMessageLog operatorLog)
     {
         if (tests is null) return null;
         server.HandTestsProvider = () => { var s = tests.Snapshot; return (s.Version, s.Json); };
+
+        // Told from any thread (a toast from the GPS cycle's results, a sound): noted on the host loop, which owns the test.
+        var ui = services.GetRequiredService<IUiDispatcher>();
+        operatorLog.Told += line => ui.Post(() => tests.Seen(line));
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(vm.IsAutoSteerEngaged)) return;
+            string what = vm.IsAutoSteerEngaged
+                ? "AutoSteer on"
+                : string.Create(CultureInfo.InvariantCulture, $"AutoSteer off at {vm.SpeedKmh:0.0} km/h");
+            ui.Post(() => tests.Seen(what));
+        };
+
         var settings = services.GetRequiredService<ISettingsService>();
         return new HandTestSetupRunner(tests, vm,
             services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
@@ -29,7 +43,8 @@ public static partial class RemoteServerWiring
             () => HandTestSetupRunner.FieldsRoot(settings),
             name => ApplyFieldCommand(vm, "field.openOnly", name),
             server.ShowToast,
-            services.GetRequiredService<IUiTimerFactory>());
+            services.GetRequiredService<IUiTimerFactory>(),
+            services.GetRequiredService<IGpsSimulationService>());
     }
 
     /// <summary>

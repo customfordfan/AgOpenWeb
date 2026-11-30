@@ -28,6 +28,10 @@ public enum HandTestNeed
 public sealed record HandTestObstacle(string Name, IReadOnlyList<(double E, double N)> Points, ObstacleCircle? Circle,
     ObstacleLevel Level, ObstacleAction At);
 
+/// <summary>Where the simulator is put for a test: a point in field metres (east, north of the field's origin) and the
+/// way it faces, degrees from north, clockwise, as the heading the app shows.</summary>
+public readonly record struct HandTestStart(double E, double N, double Heading);
+
 /// <summary>A track drawn in a test's copy of a field: two points are an AB line, more a curve through them.</summary>
 public sealed record HandTestTrack(string Name, IReadOnlyList<(double E, double N)> Points);
 
@@ -39,7 +43,8 @@ public sealed record HandTestTrack(string Name, IReadOnlyList<(double E, double 
 /// <item>loads the vehicle and tool profiles (<see cref="Vehicle"/>, <see cref="Tool"/>), put back when the test ends;</item>
 /// <item>opens a field (<see cref="Field"/>), or a copy of it made for the tests (<see cref="Copy"/>): the copy is made
 /// once, from the field, with the test's obstacles and tracks drawn in it. Nothing is ever drawn in a real field;</item>
-/// <item>chooses a track by its name (<see cref="Track"/>).</item>
+/// <item>chooses a track by its name (<see cref="Track"/>);</item>
+/// <item>puts the simulator at the test's start, standing (<see cref="Start"/>).</item>
 /// </list>
 /// It never turns on AutoSteer, sections, Bench or Free Drive, never switches the simulator, and deletes nothing.
 /// </summary>
@@ -59,11 +64,14 @@ public sealed record HandTestSetup(
     public const int MaxTrackPoints = 2000;
     public const int MaxName = 80;
 
+    /// <summary>Where the simulator is put, standing, once the field is open and the track chosen; null to leave it.</summary>
+    public HandTestStart? Start { get; init; }
+
     /// <summary>The farthest a point may be from the field's origin, metres.</summary>
     public const double MaxReach = 50_000;
 
     /// <summary>Nothing for the app to do but check what the test needs.</summary>
-    public bool OpensNothing => Vehicle.Length == 0 && Tool.Length == 0 && Field.Length == 0 && Track.Length == 0;
+    public bool OpensNothing => Vehicle.Length == 0 && Tool.Length == 0 && Field.Length == 0 && Track.Length == 0 && Start is null;
 
     /// <summary>The field the test runs in: the copy when there is one, else the field itself, or "".</summary>
     public string FieldToOpen => Copy.Length > 0 ? Copy : Field;
@@ -107,6 +115,16 @@ public sealed record HandTestSetup(
         if (copy.Length > 0 && string.Equals(copy, field, StringComparison.OrdinalIgnoreCase))
             return (null, "its copy has the field's own name");
         if (track.Length > 0 && field.Length == 0) return (null, "a track needs a field");
+
+        HandTestStart? start = null;
+        if (s.TryGetProperty("start", out var st) && st.ValueKind != JsonValueKind.Null)
+        {
+            if (!Numbers(st, 3, out var sn) || !Near(sn[0], sn[1]) || sn[2] < 0 || sn[2] > 360)
+                return (null, "its start is not [east, north, heading] with a heading of 0 to 360 degrees");
+            if (field.Length == 0) return (null, "a start needs a field");
+            if (!needs.Contains(HandTestNeed.Simulator)) return (null, "a start is for the simulator: it needs the simulator (needs)");
+            start = new HandTestStart(sn[0], sn[1], sn[2] == 360 ? 0 : sn[2]);
+        }
 
         var obstacles = new List<HandTestObstacle>();
         if (s.TryGetProperty("obstacles", out var os))
@@ -177,12 +195,12 @@ public sealed record HandTestSetup(
         if ((obstacles.Count > 0 || tracks.Count > 0) && copy.Length == 0)
             return (null, "obstacles and tracks are drawn only in a copy of the field (copy)");
 
-        return (new HandTestSetup(needs, vehicle, tool, field, copy, obstacles, tracks, track), null);
+        return (new HandTestSetup(needs, vehicle, tool, field, copy, obstacles, tracks, track) { Start = start }, null);
     }
 
     // Every key a setup, an obstacle and a track may have. A key this app does not know is refused, not left alone:
     // it would be something a later app prepares, and the steps would say it was done.
-    private static readonly string[] SetupKeys = { "needs", "vehicle", "tool", "field", "copy", "obstacles", "tracks", "track" };
+    private static readonly string[] SetupKeys = { "needs", "vehicle", "tool", "field", "copy", "obstacles", "tracks", "track", "start" };
     private static readonly string[] ObstacleKeys = { "name", "points", "circle", "level", "at" };
     private static readonly string[] TrackKeys = { "name", "points" };
 

@@ -36,6 +36,23 @@ public sealed record HandTestRun(int Id, string Title, int Step, IReadOnlyList<H
     public string SetupNote { get; init; } = "";
     public string RestoreVehicle { get; init; } = "";
     public string RestoreTool { get; init; } = "";
+
+    /// <summary>When its steps were first shown (its setup done or left to the operator); null before.</summary>
+    public DateTimeOffset? StepsFrom { get; init; }
+
+    /// <summary>What the app told the operator while the steps were shown (the last <see cref="HandTestService.MaxSeen"/>).</summary>
+    public IReadOnlyList<HandTestSeen> Seen { get; init; } = Array.Empty<HandTestSeen>();
+
+    /// <summary>How many were told in all, those left out of <see cref="Seen"/> too.</summary>
+    public int SeenCount { get; init; }
+}
+
+/// <summary>Something the app told the operator during a test (a toast, an alarm, a dialog, AutoSteer on or off): the
+/// seconds since the steps were shown, the step on the screen (from 0) and the words.</summary>
+public sealed record HandTestSeen(int Seconds, int Step, string What)
+{
+    /// <summary>As written in the result and the bug report: <c>1:05 step 2: Toast: ...</c>.</summary>
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Seconds / 60}:{Seconds % 60:00} step {Step + 1}: {What}");
 }
 
 /// <summary>A hand test done: one line of <c>results.jsonl</c>; <see cref="Setup"/> says how it was set up
@@ -44,6 +61,9 @@ public sealed record HandTestResult(int Id, string Title, HandTestOutcome Outcom
     DateTimeOffset Started, DateTimeOffset Finished, IReadOnlyList<HandTestMark> Marks, string Build)
 {
     public string Setup { get; init; } = "";
+
+    /// <summary>What the app told the operator during the test, each as <see cref="HandTestSeen.ToString"/>.</summary>
+    public IReadOnlyList<string> Seen { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>What the page is sent: a number that changes with every change, and the state as JSON.</summary>
@@ -71,6 +91,10 @@ public sealed class HandTestService
 
     /// <summary>The most a note may be.</summary>
     public const int MaxNote = 2000;
+
+    /// <summary>The most a test keeps of what the app told the operator (the last ones), and the longest each is kept.</summary>
+    public const int MaxSeen = 100;
+    public const int MaxSeenText = 300;
 
     // The tester's words as he wrote them (accents, "+", quotes) in the results file and the frame: both are read as
     // JSON, never put into a page as HTML (the page uses textContent).
@@ -201,6 +225,7 @@ public sealed class HandTestService
         Running = new HandTestRun(test.Id, test.Title, 0, new HandTestMark[test.Steps.Count], "", _now())
         {
             Setup = test.Setup is null ? HandTestSetupStage.None : HandTestSetupStage.Planned,
+            StepsFrom = test.Setup is null ? _now() : null,
         };
         _log?.LogInformation("Test {Id} started: {Title}", test.Id, test.Title);
         if (test.Setup is null) LogStep();
@@ -260,7 +285,7 @@ public sealed class HandTestService
         if (Running is not { Setup: HandTestSetupStage.Preparing } run) return;
         Running = run with
         {
-            Setup = HandTestSetupStage.Ready, SetupNote = done,
+            Setup = HandTestSetupStage.Ready, SetupNote = done, StepsFrom = _now(),
             RestoreVehicle = run.RestoreVehicle.Length > 0 ? run.RestoreVehicle : restoreVehicle,
             RestoreTool = run.RestoreTool.Length > 0 ? run.RestoreTool : restoreTool,
         };
@@ -290,9 +315,28 @@ public sealed class HandTestService
     {
         OwnerThread.Assert(_host, "Hand tests");
         if (Running is not { Setup: HandTestSetupStage.Planned or HandTestSetupStage.Failed or HandTestSetupStage.Preparing } run) return;
-        Running = run with { Setup = HandTestSetupStage.ByHand };
+        Running = run with { Setup = HandTestSetupStage.ByHand, StepsFrom = _now() };
         _log?.LogInformation("Test {Id}: set up by hand", run.Id);
         LogStep();
+        Changed();
+    }
+
+    /// <summary>
+    /// Something the app told the operator (a toast, an alarm, a dialog, AutoSteer on or off), noted with the test being
+    /// done while its steps are shown, so the result says what the app did as well as what the operator saw. Not
+    /// logged again: the log has it already.
+    /// </summary>
+    public void Seen(string what)
+    {
+        OwnerThread.Assert(_host, "Hand tests");
+        if (Running is not { StepsFrom: { } from } run || !StepsShown(run)) return;
+        what = OneLine(what);
+        if (what.Length == 0) return;
+        if (what.Length > MaxSeenText) what = what[..MaxSeenText];
+        int seconds = (int)Math.Clamp((_now() - from).TotalSeconds, 0, int.MaxValue);
+        var seen = run.Seen.Count < MaxSeen ? new List<HandTestSeen>(run.Seen) : run.Seen.Skip(run.Seen.Count - MaxSeen + 1).ToList();
+        seen.Add(new HandTestSeen(seconds, run.Step, what));
+        Running = run with { Seen = seen, SeenCount = run.SeenCount + 1 };
         Changed();
     }
 
@@ -323,6 +367,7 @@ public sealed class HandTestService
         if (Running is not { } run) return null;
         var result = new HandTestResult(run.Id, run.Title, outcome, run.Note, run.Started, _now(), run.Marks, Build)
         {
+            Seen = run.Seen.Select(x => x.ToString()).ToArray(),
             Setup = run.Setup switch
             {
                 HandTestSetupStage.Ready => "app",
@@ -364,6 +409,8 @@ public sealed class HandTestService
                 sb.Append(inv, $"  setup: {run.Setup}{(run.SetupNote.Length > 0 ? ": " + run.SetupNote : "")}\n");
             for (int i = 0; i < run.Marks.Count; i++) sb.Append(inv, $"  step {i + 1}: {Words(run.Marks[i])}\n");
             if (run.Note.Length > 0) sb.Append("  note: ").Append(run.Note).Append('\n');
+            if (run.SeenCount > run.Seen.Count) sb.Append(inv, $"  seen by the app: the last {run.Seen.Count} of {run.SeenCount}\n");
+            foreach (var x in run.Seen) sb.Append("  seen: ").Append(x.ToString()).Append('\n');
         }
         sb.Append(inv, $"Results (last {Math.Min(30, _results.Count)} of {_results.Count} kept):\n");
         foreach (var r in _results.Skip(Math.Max(0, _results.Count - 30)))
@@ -373,6 +420,12 @@ public sealed class HandTestService
             if (r.Setup.Length > 0) sb.Append(" setup: ").Append(r.Setup);
             if (r.Note.Length > 0) sb.Append(" note: ").Append(r.Note);
             sb.Append(inv, $" ({r.Build})\n");
+        }
+        // What the app told the operator during the last test (a failed test's bug report is made just after it).
+        if (_results.Count > 0 && _results[^1] is { Seen.Count: > 0 } lastResult)
+        {
+            sb.Append(inv, $"Seen by the app during test {lastResult.Id}:\n");
+            foreach (var x in lastResult.Seen) sb.Append("  ").Append(x).Append('\n');
         }
         return sb.ToString();
     }
@@ -422,6 +475,7 @@ public sealed class HandTestService
                         vehicle = su.Vehicle, tool = su.Tool, field = su.Field, copy = su.Copy, track = su.Track,
                         obstacles = su.Obstacles.Select(o => new { name = o.Name, level = o.Level.ToName(), at = o.At.ToName(), tree = o.Circle is not null }),
                         tracks = su.Tracks.Select(x => x.Name),
+                        start = su.Start is { } st ? new[] { st.E, st.N, st.Heading } : null,
                     },
                 }),
             },
@@ -429,6 +483,8 @@ public sealed class HandTestService
             {
                 id = Running.Id, title = Running.Title, step = Running.Step,
                 marks = Running.Marks.Select(Short), note = Running.Note,
+                seen = Running.Seen.Skip(Math.Max(0, Running.Seen.Count - 5)).Select(x => new { t = x.Seconds, step = x.Step, what = x.What }),
+                seenCount = Running.SeenCount,
                 started = Running.Started.ToString("o", CultureInfo.InvariantCulture),
                 setup = Running.Setup switch
                 {
@@ -457,6 +513,7 @@ public sealed class HandTestService
         started = r.Started.ToString("o", CultureInfo.InvariantCulture),
         finished = r.Finished.ToString("o", CultureInfo.InvariantCulture),
         steps = r.Marks.Select(Short),
+        seen = r.Seen,
         setup = r.Setup,
         build = r.Build,
     }, Json);
@@ -477,7 +534,15 @@ public sealed class HandTestService
             if (o.TryGetProperty("steps", out var st) && st.ValueKind == JsonValueKind.Array)
                 foreach (var m in st.EnumerateArray())
                     marks.Add(m.ValueKind == JsonValueKind.String ? FromShort(m.GetString()) : HandTestMark.None);
-            return new HandTestResult(n, S("title"), outcome, S("note"), T("started"), T("finished"), marks, S("build")) { Setup = S("setup") };
+            var seenList = new List<string>();
+            if (o.TryGetProperty("seen", out var sn) && sn.ValueKind == JsonValueKind.Array)
+                foreach (var x in sn.EnumerateArray())
+                    if (x.ValueKind == JsonValueKind.String) seenList.Add(x.GetString() ?? "");
+            return new HandTestResult(n, S("title"), outcome, S("note"), T("started"), T("finished"), marks, S("build"))
+            {
+                Setup = S("setup"),
+                Seen = seenList,
+            };
         }
         catch (JsonException) { return null; }
     }

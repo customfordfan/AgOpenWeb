@@ -101,6 +101,7 @@ const HandTests = (() => {
     }
     if (su.copy || su.field) lines.push(tr('Open the field {name}', { name: su.copy || su.field }));
     if (su.track) lines.push(tr('Choose the track {name}', { name: su.track }));
+    if (su.start) lines.push(tr('Put the simulator at the test\'s start, standing, facing {deg}°', { deg: Math.round(su.start[2]) }));
     if (su.vehicle || su.tool) lines.push(tr('Put your profiles back when the test ends'));
     return lines;
   }
@@ -145,8 +146,18 @@ const HandTests = (() => {
     $('ht-end').hidden = !(mark !== '' && (last || mark === 'not'));
     $('ht-next').hidden = last;
     $('ht-endq').textContent = mark === 'not' && !last ? tr('Go on to the next step, or end the test now?') : tr('How did the test go?');
+    renderSeen(run);
     $('ht-notebox').hidden = !noteOpen;
     if (!noteOpen) $('ht-note').value = run.note || '';
+  }
+
+  // What the app told the operator during the test (toasts, alarms, AutoSteer on and off), the last three.
+  const clock = sec => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  function renderSeen(run) {
+    const seen = run.seen || [];
+    $('ht-seenbox').hidden = seen.length === 0;
+    $('ht-seenlbl').textContent = tr('Seen by the app ({n})', { n: run.seenCount || seen.length });
+    $('ht-seen').replaceChildren(...seen.slice(-3).map(x => el('li', null, clock(x.t) + ' · ' + x.what)));
   }
 
   function render() {
@@ -179,7 +190,9 @@ const HandTests = (() => {
     $('br-title').value = 'Hand test ' + t.id + ' failed: ' + t.title;
     $('br-desc').value = 'Hand test ' + t.id + ' (' + t.title + ') failed at step ' + (run.step + 1) + '.\n'
       + (run.note ? 'Note: ' + run.note + '\n' : '') + '\n'
-      + t.steps.map((st, i) => (i + 1) + '. ' + st.do + ' -> ' + said(run.marks[i])).join('\n');
+      + t.steps.map((st, i) => (i + 1) + '. ' + st.do + ' -> ' + said(run.marks[i])).join('\n')
+      + ((run.seen || []).length ? '\n\nSeen by the app (the last ' + run.seen.length + ' of ' + run.seenCount + '):\n'
+        + run.seen.map(x => clock(x.t) + ' step ' + (x.step + 1) + ': ' + x.what).join('\n') : '');
     for (const id of ['br-title', 'br-desc']) $(id).dispatchEvent(new Event('input'));
   }
 

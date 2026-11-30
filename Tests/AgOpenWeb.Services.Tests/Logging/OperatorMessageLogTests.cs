@@ -96,4 +96,32 @@ public class OperatorMessageLogTests
         var log = new OperatorMessageLog(null);
         Assert.DoesNotThrow(() => { log.Toast("x"); log.Sound(SoundEffect.RtkLost); log.Dialog("t", "m"); });
     }
+
+    [Test]
+    public void Each_line_written_is_also_told_with_or_without_a_log_for_the_hand_tests()
+    {
+        var (log, lines, advance) = Make();
+        var told = new List<string>();
+        log.Told += told.Add;
+
+        log.Toast("AutoSteer off: end of the pass and no U-turn here. Turn by hand.");
+        log.Toast("AutoSteer off: end of the pass and no U-turn here. Turn by hand.");
+        log.Sound(SoundEffect.SectionOn);
+        advance(OperatorMessageLog.RepeatWindowMs);
+        log.Toast("AutoSteer off: end of the pass and no U-turn here. Turn by hand.");
+
+        Assert.That(told, Is.EqualTo(new[]
+        {
+            "Toast: AutoSteer off: end of the pass and no U-turn here. Turn by hand.",
+            "Toast: AutoSteer off: end of the pass and no U-turn here. Turn by hand.",
+        }), "as the log has them: a repeat within the window and a routine click left out");
+        Assert.That(lines.Lines, Has.Count.EqualTo(2));
+
+        long now = 0;
+        var noLog = new OperatorMessageLog(null) { NowMs = () => now };
+        var heard = new List<string>();
+        noLog.Told += heard.Add;
+        noLog.Dialog("Exit", "Close the field?");
+        Assert.That(heard, Is.EqualTo(new[] { "Dialog: Exit - Close the field?" }));
+    }
 }

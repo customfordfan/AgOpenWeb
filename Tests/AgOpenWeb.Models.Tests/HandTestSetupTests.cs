@@ -127,10 +127,34 @@ public class HandTestSetupTests
         Assert.That(refusal, Does.Contain(why));
     }
 
-    [TestCase("""{ "field": "F", "start": [0, 0, 90] }""", "its setup asks for something this AgOpenWeb does not do (start)")]
+    [TestCase("""{ "field": "F", "finish": [0, 0, 90] }""", "its setup asks for something this AgOpenWeb does not do (finish)")]
     [TestCase("""{ "field": "F", "copy": "F - tests", "obstacles": [ { "circle": [0,0,5], "depth": 2 } ] }""", "obstacle 1 asks for something this AgOpenWeb does not do (depth)")]
     [TestCase("""{ "field": "F", "copy": "F - tests", "tracks": [ { "name": "L", "points": [[0,0],[1,0]], "closed": true } ] }""", "track L asks for something this AgOpenWeb does not do (closed)")]
     public void Something_to_prepare_this_app_does_not_know_refuses_the_pack_so_no_step_says_it_was_done(string setup, string why)
+    {
+        var (pack, refusal) = Parse(setup);
+        Assert.That(pack, Is.Null);
+        Assert.That(refusal, Does.Contain(why));
+    }
+
+    [Test]
+    public void The_simulator_s_start_is_a_place_in_the_field_and_the_way_it_faces()
+    {
+        var s = Read("""{ "needs": ["simulator"], "field": "F", "start": [-400.5, 120, 360] }""");
+        Assert.That(s.Start, Is.EqualTo(new HandTestStart(-400.5, 120, 0)), "360 is north");
+        Assert.That(s.OpensNothing, Is.False);
+        Assert.That(Read("""{ "needs": ["simulator"], "field": "F", "start": [0, 0, 271.5] }""").Start!.Value.Heading, Is.EqualTo(271.5));
+        Assert.That(Read("""{ "field": "F" }""").Start, Is.Null);
+    }
+
+    [TestCase("""{ "needs": ["simulator"], "field": "F", "start": [0, 0] }""", "its start is not [east, north, heading]")]
+    [TestCase("""{ "needs": ["simulator"], "field": "F", "start": [0, 0, -1] }""", "its start is not [east, north, heading]")]
+    [TestCase("""{ "needs": ["simulator"], "field": "F", "start": [0, 0, 361] }""", "its start is not [east, north, heading]")]
+    [TestCase("""{ "needs": ["simulator"], "field": "F", "start": [0, 60000, 0] }""", "its start is not [east, north, heading]")]
+    [TestCase("""{ "needs": ["simulator"], "start": [0, 0, 0] }""", "a start needs a field")]
+    [TestCase("""{ "field": "F", "start": [0, 0, 0] }""", "a start is for the simulator")]
+    [TestCase("""{ "needs": ["rtk"], "field": "F", "start": [0, 0, 0] }""", "a start is for the simulator")]
+    public void A_start_written_wrong_or_without_the_simulator_refuses_the_pack(string setup, string why)
     {
         var (pack, refusal) = Parse(setup);
         Assert.That(pack, Is.Null);
