@@ -484,7 +484,6 @@ public partial class MainViewModel
         FixQuality = GetFixQualityString(v.FixQuality);
         GpsToPgnLatencyMs = _latestGpsToPgnLatencyMs;
         ExpireNtripNotice();
-        LowObstaclesStatusTick(); // the implement passes over a ditch, or no longer (fork only)
     }
 
     #endregion

@@ -334,7 +334,8 @@ public static partial class RemoteServerWiring
                                     var blc = arg.IndexOf(':');
                                     if (blc > 0 && int.TryParse(arg[..blc], out var bli)
                                         && AgOpenWeb.Models.ObstacleLevelNames.Parse(arg[(blc + 1)..]) is { } bll)
-                                        vm.RemoteSetObstacleLevel(bli, bll);
+                                        vm.RemoteEditObstacle(bli, (b, i) => services
+                                            .GetRequiredService<AgOpenWeb.Services.Fields.LowObstacleService>().SetLevel(b, i, bll));
                                     return;
                                 }
                                 case "boundary.deleteObstacles": // arg = "rows:i,j,k": the obstacles on list

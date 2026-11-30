@@ -13,8 +13,8 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// <summary>
 /// The order the backend starts the services in (the one the view model's constructor had: the
 /// battery reader, AutoSteer, the GPS pipeline, the control loop, chart collection, then the UDP port with the view
-/// model's own start), and that it stops them in reverse. The fork's implement GPS is started after the map's pose
-/// pull and stopped first of the services.
+/// model's own start), and that it stops them in reverse. The fork's two are started after the map's pose pull (the
+/// low obstacles' notice, then the implement's GPS) and stopped first of the services, in reverse.
 /// </summary>
 [TestFixture]
 [NonParallelizable] // ConfigurationStore is a singleton
@@ -27,6 +27,7 @@ public class BackendStartStopTests
     private readonly IUdpCommunicationService _udp = Substitute.For<IUdpCommunicationService>();
     private readonly IChartDataService _charts = Substitute.For<IChartDataService>();
     private readonly IUiTimer _renderTimer = Substitute.For<IUiTimer>();
+    private readonly IUiTimer _lowObstaclesTimer = Substitute.For<IUiTimer>();
     private readonly IUiTimer _implementTimer = Substitute.For<IUiTimer>();
 
     private RenderPose RenderPose()
@@ -36,6 +37,15 @@ public class BackendStartStopTests
         return new RenderPose(Substitute.For<IToolPositionService>(), Substitute.For<IMapService>(),
             new AgOpenWeb.Models.State.ApplicationState(), ConfigurationStore.Instance,
             Substitute.For<IUiDispatcher>(), timers, Substitute.For<IPositionEstimator>());
+    }
+
+    private AgOpenWeb.Services.Fields.LowObstacleService LowObstacles()
+    {
+        var timers = Substitute.For<IUiTimerFactory>();
+        timers.Create().Returns(_lowObstaclesTimer);
+        return new(new AgOpenWeb.Models.State.FieldState(), ConfigurationStore.Instance,
+            new AgOpenWeb.Services.Threading.InlineUiDispatcher(), timers,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AgOpenWeb.Services.Fields.LowObstacleService>.Instance);
     }
 
     // The implement's GPS (fork only), the real service on a timer the test can see. Its port stays closed: the
@@ -55,6 +65,7 @@ public class BackendStartStopTests
     private IServiceProvider Services() => new ServiceCollection()
         .AddSingleton(_battery).AddSingleton(_autoSteer).AddSingleton(_pipeline)
         .AddSingleton(_controlLoop).AddSingleton(_udp).AddSingleton(_charts).AddSingleton(RenderPose())
+        .AddSingleton(LowObstacles())
         .AddSingleton(ImplementGps())
         .BuildServiceProvider();
 
@@ -70,6 +81,7 @@ public class BackendStartStopTests
             _controlLoop.Start();
             _charts.Start();
             _renderTimer.Start(); // the map's pose pull, which the view model's start began with
+            _lowObstaclesTimer.Start(); // what the operator is told about low obstacles (fork only)
             _implementTimer.Start(); // the implement's GPS: its 5 Hz look at its setting (fork only)
             _udp.StartAsync();
         });
@@ -81,6 +93,7 @@ public class BackendStartStopTests
         WebBackend.StopServices(Services(), new MainViewModelBuilder().Build());
         Received.InOrder(() =>
         {
+            _lowObstaclesTimer.Stop();
             _charts.Stop();
             _controlLoop.Stop();
             _pipeline.Stop();
