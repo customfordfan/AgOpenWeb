@@ -6,8 +6,11 @@ using System.Text.Json;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services;
+using AgOpenWeb.Services.Fields;
 using AgOpenWeb.Services.GeoJson;
 using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Threading;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace AgOpenWeb.ViewModels.Tests;
@@ -62,6 +65,15 @@ public class ObstacleLevelTests
 
     private static Boundary OnDisk(string dir) => new FieldService().LoadField(dir).Boundary!;
 
+    // The service the backend registers, on the view model's open field and the store the tests set.
+    private static LowObstacleService LowObstacles(MainViewModel vm) =>
+        new(vm.State.Field, ConfigurationStore.Instance, new InlineUiDispatcher(), Substitute.For<IUiTimerFactory>(),
+            NullLogger<LowObstacleService>.Instance);
+
+    // The boundary list's Hard cell, as the web wiring sends it (boundary.level|row:level).
+    private static void SetLevel(MainViewModel vm, int row, ObstacleLevel level) =>
+        vm.RemoteEditObstacle(row, (b, i) => LowObstacles(vm).SetLevel(b, i, level));
+
     private static List<(bool Hard, bool? Low)> InnerFlagsInFile(string dir)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "field.geojson")));
@@ -84,7 +96,7 @@ public class ObstacleLevelTests
         vm.RefreshBoundaryList();
         Assert.That(vm.BoundaryItems.Skip(1).Select(i => i.HardDisplay), Is.All.EqualTo("Hard"), "a new obstacle is hard");
 
-        vm.RemoteSetObstacleLevel(1, ObstacleLevel.Low); // Inner 1, the ditch
+        SetLevel(vm, 1, ObstacleLevel.Low); // Inner 1, the ditch
 
         Assert.Multiple(() =>
         {
@@ -115,33 +127,35 @@ public class ObstacleLevelTests
         tool.IsToolFrontFixed = true;
         tool.PassesOverLowObstacles = true;
         var vm = _b.Build();
+        var low = LowObstacles(vm);
+        low.Notice += vm.ReportFailure; // as the backend joins them (WebBackend.StartServices)
         var told = new List<string>();
         vm.FailureReported += told.Add;
         await vm.OpenFieldAsync(_dir, "F");
-        vm.LowObstaclesStatusTick();
+        low.Tick();
         Assert.That(told, Is.Empty, "no low obstacle in the field");
 
-        vm.RemoteSetObstacleLevel(1, ObstacleLevel.Low); // the ditch
-        vm.LowObstaclesStatusTick();
-        vm.LowObstaclesStatusTick();
+        SetLevel(vm, 1, ObstacleLevel.Low); // the ditch
+        low.Tick();
+        low.Tick();
         Assert.That(told, Is.EqualTo(new[] { "This implement passes over the low obstacle Inner 1: the tractor keeps out of it" })
             .AsCollection, "once");
 
         tool.PassesOverLowObstacles = false; // the drill's tool profile loaded
-        vm.LowObstaclesStatusTick();
+        low.Tick();
         Assert.That(told[^1], Is.EqualTo("This implement keeps out of the low obstacles"));
 
         tool.PassesOverLowObstacles = true; // a trailed implement whose profile says it passes over
         tool.IsToolFrontFixed = false;
         tool.IsToolTrailing = true;
-        vm.LowObstaclesStatusTick();
+        low.Tick();
         Assert.That(told, Has.Count.EqualTo(2), "a trailed implement keeps out: nothing new to tell");
 
         tool.IsToolTrailing = false;
         tool.IsToolRearFixed = true; // the sprayer's profile again, on the rear links
-        vm.LowObstaclesStatusTick();
+        low.Tick();
         await vm.CloseFieldAsync();
-        vm.LowObstaclesStatusTick();
+        low.Tick();
         Assert.That(told, Has.Count.EqualTo(3), "told again, and nothing when the field closes");
         Assert.That(told[^1], Does.StartWith("This implement passes over the low obstacle Inner 1"));
     }
@@ -156,7 +170,7 @@ public class ObstacleLevelTests
         var seen = new List<string>();
         foreach (var level in new[] { ObstacleLevel.Low, ObstacleLevel.Soft, ObstacleLevel.Hard })
         {
-            vm.RemoteSetObstacleLevel(1, level);
+            SetLevel(vm, 1, level);
             seen.Add(vm.BoundaryItems[1].HardDisplay);
         }
         Assert.That(seen, Is.EqualTo(new[] { "Low", "Soft", "Hard" }).AsCollection);
@@ -170,8 +184,8 @@ public class ObstacleLevelTests
         await vm.OpenFieldAsync(_dir, "F");
         vm.RefreshBoundaryList();
 
-        vm.RemoteSetObstacleLevel(1, ObstacleLevel.Low);
-        vm.RemoteSetObstacleLevel(1, ObstacleLevel.Low); // a double tap sends the next level twice
+        SetLevel(vm, 1, ObstacleLevel.Low);
+        SetLevel(vm, 1, ObstacleLevel.Low); // a double tap sends the next level twice
 
         Assert.That(OnDisk(_dir).InnerBoundaries[0].Level, Is.EqualTo(ObstacleLevel.Low));
     }
@@ -182,7 +196,7 @@ public class ObstacleLevelTests
         var vm = _b.Build();
         await vm.OpenFieldAsync(_dir, "F");
         vm.RefreshBoundaryList();
-        vm.RemoteSetObstacleLevel(1, ObstacleLevel.Low);
+        SetLevel(vm, 1, ObstacleLevel.Low);
 
         vm.SelectedBoundaryIndex = 1;
         vm.ToggleHardCommand!.Execute(null);
@@ -201,7 +215,7 @@ public class ObstacleLevelTests
         vm.SelectedBoundaryIndex = 0;
         vm.ToggleHardCommand!.Execute(null); // the outer boundary hard
 
-        vm.RemoteSetObstacleLevel(0, ObstacleLevel.Low);
+        SetLevel(vm, 0, ObstacleLevel.Low);
 
         var outer = OnDisk(_dir).OuterBoundary!;
         Assert.That(outer.IsHard, Is.True);
