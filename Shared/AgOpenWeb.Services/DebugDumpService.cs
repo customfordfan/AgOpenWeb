@@ -493,6 +493,7 @@ public class DebugDumpService
                 store.Guidance.UTurnForTrailedTool,
                 store.Guidance.UTurnTrailedOpen,
                 store.Guidance.DeadEndWay,
+                store.Guidance.UTurnTeardrop,
                 store.Guidance.UTurnStyle,
                 store.Guidance.UTurnSmoothing,
                 store.Guidance.UTurnCompensation,

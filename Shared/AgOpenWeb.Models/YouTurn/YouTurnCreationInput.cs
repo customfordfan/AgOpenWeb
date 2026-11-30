@@ -229,5 +229,13 @@ namespace AgOpenWeb.Models.YouTurn
         /// shape. Fork only.
         /// </summary>
         public Tool.TrailedOpenTurn.Shape? OpenShape { get; set; }
+
+        /// <summary>
+        /// The turn is the teardrop (<see cref="TeardropTurnGeometry"/>) in place of the style's own
+        /// arc, onto a pass nearer than twice the radius: seated and held to the turn line the same
+        /// way, never on a bend round a Go around obstacle, and where it fits nowhere no turn is made
+        /// (no omega in its place). Fork only.
+        /// </summary>
+        public bool Teardrop { get; set; }
     }
 }

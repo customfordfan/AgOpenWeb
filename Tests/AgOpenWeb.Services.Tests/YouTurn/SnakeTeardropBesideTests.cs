@@ -1,0 +1,195 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Pipeline;
+using AgOpenWeb.Services.Geometry;
+using AgOpenWeb.Services.YouTurn;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using NUnit.Framework;
+
+namespace AgOpenWeb.Services.Tests.YouTurn;
+
+/// <summary>
+/// The snake (skip worked passes) with the teardrop U-turn on (<see cref="GuidanceConfig.UTurnTeardrop"/>):
+/// where an obstacle stops the pass, the pass still to do beside the tractor's, nearer than the order's
+/// and within twice the radius, is looked at too, and its turn (a teardrop into the room on the free
+/// side) is taken when it leaves less of the two passes to do. On a tester's field (Couto da Ribeira,
+/// 27 Nov 2026, two rows skipped) the snake on 28R turned onto 24R, seated back 20 m for Inner 1's
+/// tip, and never looked at 27R beside it. Here the obstacle's face comes towards the tractor on the
+/// order's side, so the turn onto the order's pass, three over, is made early, and goes away from it on
+/// the other side, where the teardrop onto the pass beside loops. Fork only.
+/// </summary>
+[TestFixture]
+[NonParallelizable] // ConfigurationStore is a singleton.
+public class SnakeTeardropBesideTests
+{
+    private const double ToolWidth = 6.0;
+    private const double Radius = 6.0;
+
+    // Pass k is x = 6k + 3.
+    private static double PassX(int k) => 6 * k + 3;
+
+    private YouTurnStateMachine _sm = null!;
+    private Boundary _boundary = null!;
+    private Models.Track.Track _track = null!;
+    private List<Vec3> _turnLine = null!;
+    private List<Vec3> _crop = null!;
+    private ListLogger _log = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        ConfigurationStore.SetInstance(new ConfigurationStore());
+        var c = ConfigurationStore.Instance;
+        c.Vehicle.Wheelbase = 2.5;
+        c.Vehicle.MaxSteerAngle = 35;
+        c.Tool.Overlap = 0;
+        c.NumSections = 1;
+        c.Tool.SetSectionWidth(0, (int)(ToolWidth * 100));
+        c.Tool.IsHeadlandSectionControl = true;
+        c.Guidance.UTurnRadius = Radius;
+        c.Guidance.UTurnDistanceFromBoundary = 1.0;
+        c.Guidance.UTurnStyle = 0;
+        c.Guidance.UTurnTeardrop = true;
+
+        var offset = new PolygonOffsetService();
+        _log = new ListLogger();
+        _sm = new YouTurnStateMachine(
+            new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, offset, c),
+            new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, c), _log, c);
+        _track = Models.Track.Track.FromABLine("AB", new Vec3(0, -200, 0), new Vec3(0, 200, 0));
+
+        // The field's east edge 37 m from pass 0, its headland 20 m wide: passes 1 and 2 are the last
+        // on that side, and the order goes west from pass 0 (0, -3, -6, ...).
+        var outer = new List<Vec2> { new(-100, -150), new(40, -150), new(40, 150), new(-100, 150) };
+        _boundary = new Boundary { OuterBoundary = Ring(outer) };
+        // A U-turn obstacle across the passes: its face square to them at y = 40 at x = 0, going away
+        // at 45° to the east (y = 40 + x) and coming towards the tractor at 45° to the west, to y = 10.
+        var obstacle = Ring(new List<Vec2> { new(-70, 10), new(-30, 10), new(0, 40), new(30, 70), new(30, 120), new(-70, 120) });
+        obstacle.AtObstacle = ObstacleAction.Turn;
+        _boundary.InnerBoundaries.Add(obstacle);
+        _turnLine = offset.CalculatePointHeadings(offset.CreateInwardOffset(outer, 1.0)!);
+        _crop = offset.CalculatePointHeadings(new List<Vec2> { new(-80, -130), new(20, -130), new(20, 130), new(-80, 130) });
+    }
+
+    private static BoundaryPolygon Ring(List<Vec2> points)
+    {
+        var p = new BoundaryPolygon { Points = points.Select(q => new BoundaryPoint(q.Easting, q.Northing, 0)).ToList() };
+        p.UpdateBounds();
+        return p;
+    }
+
+    // Pass 0 heading north, the passes east of it worked: pass -3 is the order's next.
+    private (string? Said, YouTurnWorkingState Turn) Tick()
+    {
+        Func<double, double, bool> covered = (e, n) => e > PassX(0) + ToolWidth / 2;
+        var ctx = new YouTurnStateMachine.TickContext(
+            new Position { Easting = PassX(0), Northing = 0, Heading = 0, Speed = 2.78 },
+            _track, _boundary, _turnLine,
+            UTurnSkipRows: 2, IsSkipWorkedMode: true,
+            HeadlandCalculatedWidth: 20, HeadlandDistance: 20,
+            IsPointCovered: covered, WorkHeadlandLine: _crop, PassEndLine: _crop);
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+        var effects = _sm.Tick(ctx, guidance, turn);
+        string? said = effects.StatusMessage;
+        if (turn.TurnPath == null) effects = _sm.Tick(ctx, guidance, turn);
+        return (effects.StatusMessage ?? said, turn);
+    }
+
+    [Test]
+    public void The_pass_beside_with_a_teardrop_when_it_leaves_less_to_do_than_the_order_s_pass()
+    {
+        var (said, turn) = Tick();
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake") || l.Contains("teardrop"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-1), "the pass beside");
+        Assert.That(turn.TurnPath!.Max(p => p.Easting), Is.GreaterThan(PassX(0) + 2 * Radius - 1),
+            "a teardrop: its loop on the free side, to the east");
+        Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake: turning onto pass -1 beside")), Is.True);
+    }
+
+    [Test]
+    public void With_the_setting_off_the_order_s_pass()
+    {
+        ConfigurationStore.Instance.Guidance.UTurnTeardrop = false;
+        var (said, turn) = Tick();
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-3));
+        Assert.That(turn.TurnPath!.Max(p => p.Easting), Is.LessThan(PassX(0) + 1), "no loop to the east");
+    }
+
+    [Test]
+    public void With_the_order_s_turn_seated_far_back_the_pass_beside()
+    {
+        // A small U-turn obstacle on pass -3 south of the big one: the turn onto pass -3 is seated
+        // back past it.
+        _boundary.InnerBoundaries.Add(Obstacle((-19, 0), (-11, 8)));
+        var (said, turn) = Tick();
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake") || l.Contains("teardrop"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-1), "the pass beside");
+        Assert.That(turn.TurnPath!.Max(p => p.Easting), Is.GreaterThan(PassX(0) + 2 * Radius - 1), "a teardrop");
+        Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake: turning onto pass -1 beside") && l.Contains("rather than pass -3")), Is.True);
+    }
+
+    [Test]
+    public void With_no_turn_onto_the_order_s_pass_the_pass_beside_is_looked_at_with_the_nearest_one()
+    {
+        // A long U-turn obstacle along pass -3: no turn onto it at this end. The nearest pass still to
+        // do on that side is looked for, and the pass beside with it.
+        _boundary.InnerBoundaries.Add(Obstacle((-19, -125), (-11, 8)));
+        var (said, turn) = Tick();
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake") || l.Contains("teardrop"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-1), "the pass beside");
+        Assert.That(turn.TurnPath!.Max(p => p.Easting), Is.GreaterThan(PassX(0) + 2 * Radius - 1), "a teardrop");
+    }
+
+    [Test]
+    public void The_order_s_pass_when_the_teardrop_onto_the_pass_beside_leaves_no_less_to_do()
+    {
+        // The obstacle's face square to the passes all along: the turn onto pass -3 is made at its
+        // turn line, and the teardrop onto pass -1 lands well behind it.
+        var flat = Ring(new List<Vec2> { new(-70, 40), new(30, 40), new(30, 120), new(-70, 120) });
+        flat.AtObstacle = ObstacleAction.Turn;
+        _boundary.InnerBoundaries[0] = flat;
+        var (said, turn) = Tick();
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake") || l.Contains("teardrop"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-3));
+        Assert.That(turn.TurnPath!.Max(p => p.Easting), Is.LessThan(PassX(0) + 1), "no loop to the east");
+    }
+
+    private static BoundaryPolygon Obstacle((double E, double N) southWest, (double E, double N) northEast)
+    {
+        var o = Ring(new List<Vec2>
+        {
+            new(southWest.E, southWest.N), new(northEast.E, southWest.N), new(northEast.E, northEast.N), new(southWest.E, northEast.N),
+        });
+        o.AtObstacle = ObstacleAction.Turn;
+        return o;
+    }
+
+    private sealed class ListLogger : ILogger<YouTurnStateMachine>
+    {
+        public readonly List<string> Lines = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception));
+    }
+}

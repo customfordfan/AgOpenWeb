@@ -462,6 +462,14 @@ namespace AgOpenWeb.Services.YouTurn
             // omega turn (one shape, square to the track) is the fallback (#544). An open turn for
             // a trailed implement (YouTurnCreationInput.OpenShape) is one shape whatever its width.
             var open = input.OpenShape;
+            // The teardrop (fork only) is for a pass nearer than twice the radius; it has no other
+            // shape to fall back on: the planner keeps the turn it had (YouTurnCreationService.Teardrop.cs).
+            bool teardrop = input.Teardrop && open == null;
+            if (teardrop && Math.Abs(turnOffset) >= input.TurnRadius * 2.0)
+            {
+                FailCreate("no teardrop onto a pass twice the radius away or further");
+                return false;
+            }
             if (open == null && Math.Abs(turnOffset) > input.TurnRadius * 2.0)
             {
                 return CreateWideOrOmegaTurn(input, turnOffset);
@@ -508,6 +516,11 @@ namespace AgOpenWeb.Services.YouTurn
                         FailCreate("the open turn for the trailed implement fits nowhere along the pass");
                         return false;
                     }
+                    if (teardrop)
+                    {
+                        FailCreate("the teardrop fits nowhere along the pass");
+                        return false;
+                    }
                     // Nowhere along the pass. The sagitta's lead-in swings to the outside of the turn
                     // first, 4 m at this radius onto a pass one radius over (R(1 - cos 60°)), which a
                     // pass along a fence hasn't got: the fence runs with it, so no start fits. AgOpenGPS's
@@ -536,6 +549,12 @@ namespace AgOpenWeb.Services.YouTurn
                 // the pass, and lands on the next pass at its own (fork only).
                 if (OnGoAroundBend(input, curveIndex, count, out var bendSeat))
                 {
+                    // The teardrop starts on a straight stretch of the pass: further back.
+                    if (teardrop)
+                    {
+                        isOutOfBounds = true;
+                        continue;
+                    }
                     if (open != null)
                     {
                         FailCreate("the open turn for the trailed implement would start on a bend round an obstacle");
@@ -549,8 +568,11 @@ namespace AgOpenWeb.Services.YouTurn
                     break;
                 }
 
+                if (teardrop) _teardropTotalTurn = TeardropTurnGeometry.TotalTurn(input.TurnRadius, Math.Abs(turnOffset));
                 ytList = open != null
                     ? Models.Tool.TrailedOpenTurn.Build(currentPos, head, isTurningRight, open, pointSpacing)
+                    : teardrop
+                    ? TeardropTurnGeometry.Build(currentPos, head, isTurningRight, input.TurnRadius, Math.Abs(turnOffset))
                     : keyhole
                     ? SagittaTurnGeometry.BuildKeyhole(currentPos, head, isTurningRight, input.TurnRadius, Math.Abs(turnOffset))
                     : SagittaTurnGeometry.BuildOffsetArc(currentPos, head, isTurningRight, input.TurnRadius, sagittaPullback, Math.PI);

@@ -328,6 +328,36 @@ public class ToolProfileUTurnTramTests
     }
 
     [Test]
+    public void TeardropUTurn_IsSavedWithTheToolProfile_AndOffInOneSavedBeforeIt()
+    {
+        // Fork only: the teardrop at obstacles is the implement's choice, saved with its profile.
+        var boom = new ConfigurationStore();
+        boom.Guidance.UTurnTeardrop = true;
+        ToolProfileJsonService.Save(_tools, "Boom", boom);
+        ToolProfileJsonService.Save(_tools, "Plough", new ConfigurationStore());
+
+        var d = new ConfigurationStore();
+        Assert.That(ToolProfileJsonService.Load(_tools, "Boom", d), Is.True);
+        Assert.That(d.Guidance.UTurnTeardrop, Is.True, "saved with the profile");
+        Assert.That(ToolProfileJsonService.Load(_tools, "Plough", d), Is.True);
+        Assert.That(d.Guidance.UTurnTeardrop, Is.False, "another implement's profile turns it off");
+
+        // A profile from before the setting: the key is not in the file.
+        string file = Path.Combine(_tools, "Boom.json");
+        string text = File.ReadAllText(file);
+        Assert.That(text, Does.Contain("\"teardrop\": true"));
+        File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(text, "\\s*\"teardrop\": true,?", ""));
+        d.Guidance.UTurnTeardrop = true;
+        Assert.That(ToolProfileJsonService.Load(_tools, "Boom", d), Is.True);
+        Assert.That(d.Guidance.UTurnTeardrop, Is.False, "off unless the profile says on");
+
+        // An AgOpenGPS profile: AgOpenGPS has no teardrop.
+        d.Guidance.UTurnTeardrop = true;
+        AgOpenWeb.Services.Profile.AgOpenGpsSettings.ApplyToStore(new System.Collections.Generic.Dictionary<string, string>(), "Imported", "Imported.xml", d);
+        Assert.That(d.Guidance.UTurnTeardrop, Is.False, "an AgOpenGPS profile has no teardrop");
+    }
+
+    [Test]
     public void UTurnRadiusAndExtension_OutOfRangeOrNoNumberInAFile_AreReadInsideTheirLimits()
     {
         // As the Go around radius above: the settings page holds the radius to 2-100 m and the
