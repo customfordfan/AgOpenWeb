@@ -196,8 +196,8 @@ public class SteerWizardSafetyTests
         vm.OnBrowserControlEnded("browser control ended: client disconnected", involuntary: true);
 
         Assert.That(log.Lines, Has.Some.EqualTo(
-            "[Steer wizard] Closed with the tuning values found and not taken: Minimum To Move 40, Max Limit 120, Proportional Gain 12, " +
-            "left / right balance right 31, Minimum To Move left 6"));
+            "[Steer wizard] Closed with the tuning values found and not taken: Minimum To Move Right 40, Left 46, Max Limit 120, " +
+            "Proportional Gain 12, Slow the Faster Side right 31 %"));
     }
 
     private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<MainViewModel>

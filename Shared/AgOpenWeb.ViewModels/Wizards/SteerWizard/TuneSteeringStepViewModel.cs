@@ -478,8 +478,8 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         Stage = TuneStage.Running;
         _inStopCheck = true;
         LogLines(string.Create(Inv,
-            $"Start: wheels at {angle:F1}°, {_speedKmh:F1} km/h. In use: Minimum To Move {Config.MinPwm}, Max Limit {Config.MaxPwm}, " +
-            $"Proportional Gain {Config.ProportionalGain}{SidesText(Config.SideBalance, Config.SideMinExtra)}. Wheel speed wanted {TargetWheelSpeed:F0}°/s. {StopCheckText(_stopKind)}"));
+            $"Start: wheels at {angle:F1}°, {_speedKmh:F1} km/h. In use: {MinText(Config.MinPwm, Config.SideMinExtra)}, Max Limit {Config.MaxPwm}, " +
+            $"Proportional Gain {Config.ProportionalGain}{BalanceText(Config.SideBalance)}. Wheel speed wanted {TargetWheelSpeed:F0}°/s. {StopCheckText(_stopKind)}"));
         try
         {
             PhaseDescription = "Stop check: getting the module to hold the wheels…";
@@ -652,14 +652,18 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             TuneCompleted = true;
             if (_reactionMs.Count > 0 && SteerTuneMath.Median(_reactionMs) >= 100)
                 notes.Add(string.Create(Inv, $"The steering takes about {SteerTuneMath.Median(_reactionMs) / 1000:F2} s to react."));
-            bool sidesShown = balance != 0 || extra != 0 || _origBalance != 0 || _origExtra != 0;
-            PhaseResult = string.Create(Inv,
-                $"Minimum To Move: {_origMin} → {min}  (first movement at PWM {right} to the right, {left} to the left)\n" +
+            bool minSides = extra != 0 || _origExtra != 0, balanceShown = balance != 0 || _origBalance != 0;
+            // Each side's Minimum To Move as the Gain tab shows it, when a side has one of its own
+            string minLines = minSides
+                ? string.Create(Inv,
+                    $"Minimum To Move Right: {AutoSteerConfig.SideMinPwm(_origMin, _origExtra, right: true)} → {AutoSteerConfig.SideMinPwm(min, extra, right: true)}  (first movement at PWM {right})\n" +
+                    $"Minimum To Move Left: {AutoSteerConfig.SideMinPwm(_origMin, _origExtra, right: false)} → {AutoSteerConfig.SideMinPwm(min, extra, right: false)}  (first movement at PWM {left})\n")
+                : string.Create(Inv, $"Minimum To Move: {_origMin} → {min}  (first movement at PWM {right} to the right, {left} to the left)\n");
+            PhaseResult = minLines + string.Create(Inv,
                 $"Max Limit: {_origMax} → {max}  (the wheels turn about {speed:F0}°/s)\n" +
                 $"Proportional Gain: {_origKp} → {kp}  (an {BigStepDeg:F0}° turn settles in {check.SettleSeconds:F1} s, {check.OvershootDeg:F1}° past the target)\n") +
-                (sidesShown
-                    ? $"Left / right balance: {SteerTuneMath.Side(_origBalance)} → {SteerTuneMath.Side(balance)}\n" +
-                      $"Left / right Minimum To Move: {SteerTuneMath.Side(_origExtra)} → {SteerTuneMath.Side(extra)}"
+                (balanceShown ? $"Slow the Faster Side: {SteerTuneMath.Side(_origBalance)} → {SteerTuneMath.Side(balance)}"
+                    : minSides ? "Slow the Faster Side: 0"
                     : "Left / right: both sides alike") +
                 (notes.Count > 0 ? "\n" + string.Join("\n", notes) : "") +
                 "\nNot in use yet: press Use these values, or Keep the old values." +
@@ -737,14 +741,20 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         a.SideMinExtra = FoundSideMinExtra;
         ConfigService.Store.MarkChanged();
         PhaseResult = string.Create(Inv,
-            $"In use now: Minimum To Move {FoundMinPwm}, Max Limit {FoundMaxPwm}, Proportional Gain {FoundKp}{SidesText(FoundSideBalance, FoundSideMinExtra)}. " +
+            $"In use now: {MinText(FoundMinPwm, FoundSideMinExtra)}, Max Limit {FoundMaxPwm}, Proportional Gain {FoundKp}{BalanceText(FoundSideBalance)}. " +
             $"Finish saves them with the vehicle. Next, on a line with AutoSteer on, set Steer Response on the AutoSteer page.");
         Stage = TuneStage.Accepted;
     }
 
-    /// <summary>The left / right values after the other three, when a side has one: ", left / right balance right 20, Minimum To Move left 6".</summary>
-    internal static string SidesText(int balance, int extra) => balance != 0 || extra != 0
-        ? $", left / right balance {SteerTuneMath.Side(balance)}, Minimum To Move {SteerTuneMath.Side(extra)}"
+    /// <summary>Minimum To Move as the Gain tab shows it: "Minimum To Move 36", or with a side of its own
+    /// "Minimum To Move Right 36, Left 39".</summary>
+    internal static string MinText(int minPwm, int extra) => extra == 0
+        ? string.Create(Inv, $"Minimum To Move {minPwm}")
+        : string.Create(Inv, $"Minimum To Move Right {AutoSteerConfig.SideMinPwm(minPwm, extra, right: true)}, Left {AutoSteerConfig.SideMinPwm(minPwm, extra, right: false)}");
+
+    /// <summary>The balance after the other values, when there is one: ", Slow the Faster Side right 20 %".</summary>
+    internal static string BalanceText(int balance) => balance != 0
+        ? $", Slow the Faster Side {SteerTuneMath.Side(balance)} %"
         : "";
 
     private void Discard()
@@ -752,7 +762,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         if (Stage != TuneStage.Result)
             return;
         PhaseResult = string.Create(Inv,
-            $"The old values stay: Minimum To Move {Config.MinPwm}, Max Limit {Config.MaxPwm}, Proportional Gain {Config.ProportionalGain}{SidesText(Config.SideBalance, Config.SideMinExtra)}.");
+            $"The old values stay: {MinText(Config.MinPwm, Config.SideMinExtra)}, Max Limit {Config.MaxPwm}, Proportional Gain {Config.ProportionalGain}{BalanceText(Config.SideBalance)}.");
         Stage = TuneStage.Idle;
     }
 

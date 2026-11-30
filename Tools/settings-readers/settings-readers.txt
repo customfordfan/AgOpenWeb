@@ -299,7 +299,50 @@ autosteer.minPwm
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MinPwm
   page     SceneProjector.ConfigFingerprint
-  js       minPwm: wizards.js; shown in index.html
+  routing  RemoteServerWiring.ApplyConfigSet  (via AutoSteerConfig.MinPwmRight > AutoSteerConfig.SetSideMinPwm)
+  js       minPwm: used by no script; shown in cfg-controls.js
+  save     AgOpenGpsSettings, ConfigurationService
+
+autosteer.minPwmLeft
+  writes   AutoSteerConfig.MinPwm, AutoSteerConfig.SideMinExtra
+  app      AutoMotorCalibrationStepViewModel.OnEntering
+  app      AutoMotorCalibrationStepViewModel.RunKpRampAsync
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  app      PgnBuilder.BuildSteerSettingsPgn
+  app      SteerSettingsLog.AutoSteerSettings
+  app      TuneSteeringStepViewModel (initializer)
+  app      TuneSteeringStepViewModel.ApplyAsync
+  app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.RunStopCheckAsync
+  app      TuneSteeringStepViewModel.RunTuningAsync
+  page     SceneProjector.BuildAutoSteer -> MinPwm
+  page     SceneProjector.BuildAutoSteer -> SideMinExtra
+  page     SceneProjector.ConfigFingerprint
+  routing  RemoteServerWiring.ApplyConfigSet  (via AutoSteerConfig.MinPwmRight > AutoSteerConfig.SetSideMinPwm)
+  js       minPwm: used by no script; shown in cfg-controls.js
+  js       sideMinExtra: used by no script; shown in cfg-controls.js
+  save     AgOpenGpsSettings, ConfigurationService
+
+autosteer.minPwmRight
+  writes   AutoSteerConfig.MinPwm, AutoSteerConfig.SideMinExtra
+  app      AutoMotorCalibrationStepViewModel.OnEntering
+  app      AutoMotorCalibrationStepViewModel.RunKpRampAsync
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  app      PgnBuilder.BuildSteerSettingsPgn
+  app      SteerSettingsLog.AutoSteerSettings
+  app      TuneSteeringStepViewModel (initializer)
+  app      TuneSteeringStepViewModel.ApplyAsync
+  app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.RunStopCheckAsync
+  app      TuneSteeringStepViewModel.RunTuningAsync
+  page     SceneProjector.BuildAutoSteer -> MinPwm
+  page     SceneProjector.BuildAutoSteer -> SideMinExtra
+  page     SceneProjector.ConfigFingerprint
+  routing  RemoteServerWiring.ApplyConfigSet  (via AutoSteerConfig.MinPwmRight > AutoSteerConfig.SetSideMinPwm)
+  js       minPwm: used by no script; shown in cfg-controls.js
+  js       sideMinExtra: used by no script; shown in cfg-controls.js
   save     AgOpenGpsSettings, ConfigurationService
 
 autosteer.minSteerSpeed
@@ -419,21 +462,6 @@ autosteer.sideHillCompensation
   page     SceneProjector.ConfigFingerprint
   js       sideHillCompensation: wizards.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService
-
-autosteer.sideMinExtra
-  writes   AutoSteerConfig.SideMinExtra
-  app      PgnBuilder (initializer)
-  app      PgnBuilder.BuildSteerConfigPgn
-  app      SteerSettingsLog.AutoSteerSettings
-  app      TuneSteeringStepViewModel (initializer)
-  app      TuneSteeringStepViewModel.ApplyAsync
-  app      TuneSteeringStepViewModel.Discard
-  app      TuneSteeringStepViewModel.RunStopCheckAsync
-  app      TuneSteeringStepViewModel.RunTuningAsync
-  page     SceneProjector.BuildAutoSteer -> SideMinExtra
-  page     SceneProjector.ConfigFingerprint
-  js       sideMinExtra: wizards.js; shown in index.html
-  save     ConfigurationService
 
 autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
