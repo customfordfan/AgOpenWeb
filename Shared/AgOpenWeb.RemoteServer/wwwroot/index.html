@@ -1018,6 +1018,12 @@
       <div class="nio-btnrow">
         <button id="nio-impl-zero" class="cfg-act rn-gated">Zero roll (on level ground)</button>
       </div>
+      <label class="nio-bcrow" title="A sensor on the implement (in work or lifted), wired to the WORK input of the implement's own board, takes the place of the tractor module's work switch.">
+        <input type="checkbox" class="nio-chk" id="nio-impl-work" data-key="conn.implementGpsWorkSwitch">
+        <span class="nio-mod">Its WORK input is the work switch</span>
+      </label>
+      <div class="sa-hint">The sections go on and off with the implement's own sensor, as Tool › Switches › Work switch is set. The tractor module's work switch is then not used. With the board silent it reads as not in work.</div>
+      <div class="nio-warn" id="nio-impl-workwarn" hidden></div>
     </div>
   </div>
   <!-- NTRIP Settings — chain sub-panel of Network IO, opened from its NTRIP line: the connection in

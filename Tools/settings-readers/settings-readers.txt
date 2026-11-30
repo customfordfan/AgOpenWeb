@@ -565,6 +565,7 @@ conn.implementGpsAntennaRight
 conn.implementGpsEnabled
   writes   ConnectionConfig.ImplementGpsEnabled
   app      MainViewModel.SyncImplementGpsListener
+  app      MainViewModel.WorkSwitchIsTheImplements
   save     ConfigurationService
 
 conn.implementGpsRollInvert
@@ -577,6 +578,12 @@ conn.implementGpsRollZero
   writes   ConnectionConfig.ImplementGpsRollZero
   app      MainViewModel.ImplementGpsFittingNow
   app      MainViewModel.PublishImplementGpsView
+  save     ConfigurationService
+
+conn.implementGpsWorkSwitch
+  writes   ConnectionConfig.ImplementGpsWorkSwitch
+  app      MainViewModel.PublishImplementGpsView
+  app      MainViewModel.WorkSwitchIsTheImplements
   save     ConfigurationService
 
 conn.imuConfigured
@@ -1317,6 +1324,8 @@ tool.isSteerSwitchManualSections
 
 tool.isWorkSwitchActiveLow
   writes   ToolConfig.IsWorkSwitchActiveLow
+  app      MainViewModel.ImplementWorkSwitchHigh
+  app      MainViewModel.PublishImplementGpsView
   app      ModuleCommunicationService.IsWorkSwitchActiveLow
   page     SceneProjector.BuildConfig -> IsWorkSwitchActiveLow
   page     SceneProjector.ConfigFingerprint
@@ -1325,6 +1334,8 @@ tool.isWorkSwitchActiveLow
 
 tool.isWorkSwitchEnabled
   writes   ToolConfig.IsWorkSwitchEnabled
+  app      MainViewModel.ImplementWorkSwitchHigh
+  app      MainViewModel.PublishImplementGpsView
   app      MainViewModel.UpdateModuleSwitches
   app      ModuleCommunicationService.IsWorkSwitchEnabled
   page     SceneProjector.BuildConfig -> IsWorkSwitchEnabled

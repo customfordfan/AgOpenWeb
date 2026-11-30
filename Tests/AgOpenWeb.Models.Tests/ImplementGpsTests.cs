@@ -73,6 +73,31 @@ public class ImplementGpsTests
     }
 
     [Test]
+    public void The_boards_WORK_input_is_one_more_field_after_the_yaw_rate()
+    {
+        const string paogi = "PAOGI,101530.40,3907.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,271.35,-1.72,0.40,0";
+        const string panda = "PANDA,101530.40,3907.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,1234,-25,3,0";
+        ImplementWorkInput Work(string body)
+        {
+            Assert.That(ImplementGpsSentence.TryParse(Sentence(body), out var f), Is.True, body);
+            Assert.That(f.FixQuality, Is.EqualTo(4), "the fields before it are read as before: " + body);
+            return f.WorkInput;
+        }
+        Assert.Multiple(() =>
+        {
+            Assert.That(Work(paogi + ",W1"), Is.EqualTo(ImplementWorkInput.Closed), "W1: closed to ground");
+            Assert.That(Work(paogi + ",W0"), Is.EqualTo(ImplementWorkInput.Open), "W0: open");
+            Assert.That(Work(panda + ",W1"), Is.EqualTo(ImplementWorkInput.Closed), "a $PANDA carries it too");
+            // a firmware from before the field, and the longitude's own "W" (west), are not the input
+            Assert.That(Work(paogi), Is.EqualTo(ImplementWorkInput.Unknown), "not sent");
+            Assert.That(Work(paogi + ",W"), Is.EqualTo(ImplementWorkInput.Unknown), "a bare W");
+            Assert.That(Work(paogi + ",W2"), Is.EqualTo(ImplementWorkInput.Unknown), "neither 0 nor 1");
+            Assert.That(Work(paogi + ",X1,W0"), Is.EqualTo(ImplementWorkInput.Open), "named by its letter, not by its place");
+            Assert.That(default(ImplementGpsFix).WorkInput, Is.EqualTo(ImplementWorkInput.Unknown), "no fix at all: not known");
+        });
+    }
+
+    [Test]
     public void Anything_else_is_refused()
     {
         var good = Sentence("PANDA,101530.40,3907.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,1234,-25,3,0");

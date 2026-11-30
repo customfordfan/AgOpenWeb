@@ -12,12 +12,25 @@ namespace AgOpenWeb.Models.GPS;
 // mode"). The app draws where the implement really is beside the model it steers by, and writes both to a file, so the
 // model can be checked against the ground: it steers nothing.
 
+/// <summary>The implement board's WORK input (AmpSeal pin 9), sent with each position by a board whose firmware knows it:
+/// a sensor on the implement closes it to ground, for example with a drill's wheels lifted off the ground, in work.</summary>
+public enum ImplementWorkInput : byte
+{
+    /// <summary>Not sent (a firmware from before the field, or nothing heard).</summary>
+    Unknown = 0,
+    /// <summary>"W0": the input open.</summary>
+    Open = 1,
+    /// <summary>"W1": the input closed to ground (the board's WORK LED on).</summary>
+    Closed = 2,
+}
+
 /// <summary>One position from the implement's GPS: a <c>$PANDA</c> (an F9P / X20P, the IMU's heading and roll in
 /// tenths of a degree) or a <c>$PAOGI</c> (a UM982 or a dual F9P: the antennas' heading and the roll in degrees).</summary>
 /// <param name="TimeCentiseconds">The receiver's time of day (UTC), in hundredths of a second; -1 none.</param>
 /// <param name="Heading">Degrees; NaN with none (an empty field, a $PANDA with no IMU).</param>
 /// <param name="HasDualHeading">The heading is the antennas' ($PAOGI), not an IMU's.</param>
 /// <param name="Roll">Degrees, as the module sends it (no calibration); NaN with none.</param>
+/// <param name="WorkInput">The board's WORK input, one more field after the yaw rate ("W1" / "W0").</param>
 public readonly record struct ImplementGpsFix(
     int TimeCentiseconds,
     double Latitude,
@@ -31,7 +44,8 @@ public readonly record struct ImplementGpsFix(
     double Heading,
     bool HasDualHeading,
     double Roll,
-    bool IsPaogi);
+    bool IsPaogi,
+    ImplementWorkInput WorkInput = ImplementWorkInput.Unknown);
 
 /// <summary>Reads the implement's sentences. Only <c>$PANDA</c> and <c>$PAOGI</c>, with a right checksum.</summary>
 public static class ImplementGpsSentence
@@ -105,8 +119,18 @@ public static class ImplementGpsSentence
                 if (rf.Length > 0 && Utf8Parser.TryParse(rf, out int r, out int ru) && ru == rf.Length) roll = r * 0.1;
             }
         }
+        // after the pitch and the yaw rate, on a firmware that sends it: the board's WORK input, "W1" closed to ground,
+        // "W0" open. Named by its letter, so another field added before it one day does not move it.
+        var work = ImplementWorkInput.Unknown;
+        for (int k = 14; k < n; k++)
+        {
+            var wf = F(k, body, starts, ends);
+            if (wf.Length != 2 || wf[0] != 'W') continue;
+            if (wf[1] == '1') work = ImplementWorkInput.Closed;
+            else if (wf[1] == '0') work = ImplementWorkInput.Open;
+        }
         fix = new ImplementGpsFix(time, lat, lon, fixQ, sats, hdop, alt, age, knots, heading,
-            paogi && !double.IsNaN(heading), roll, paogi);
+            paogi && !double.IsNaN(heading), roll, paogi, work);
         return true;
     }
 

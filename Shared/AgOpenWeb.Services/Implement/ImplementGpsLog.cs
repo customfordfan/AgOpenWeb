@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using AgOpenWeb.Models.GPS;
 
 namespace AgOpenWeb.Services.Implement;
 
@@ -18,7 +19,9 @@ namespace AgOpenWeb.Services.Implement;
 /// are made on the host loop and written on a worker of their own, so a slow disk never holds the loop up; a row that
 /// can't be written is dropped and counted (<see cref="Dropped"/>), and one counts as written only once it is flushed
 /// to the file. A day's file stops at <see cref="DefaultMaxFileBytes"/> (a receiver's own 10 a second make about
-/// 250 MB in 24 h): the app never deletes these files, and a flood must not fill the tablet.
+/// 250 MB in 24 h): the app never deletes these files, and a flood must not fill the tablet. A day's file begun by a
+/// build with other columns is left as it is: the rows go to <c>ImplementGps_yyyy-MM-dd_2.csv</c>, so every file has
+/// one set of columns.
 /// </summary>
 public sealed class ImplementGpsLog : IDisposable
 {
@@ -29,7 +32,9 @@ public sealed class ImplementGpsLog : IDisposable
     /// <summary>The columns. The tractor's are what the app's model used; the implement's are as its GPS sent them, then
     /// solved (<c>ImplementGpsGeometry.Solve</c>). Plane positions in metres, headings in degrees (0 north, clockwise),
     /// across and along in centimetres (+ right of, + ahead of the model's working centre). <c>no_pose</c> says why
-    /// the solved columns are empty; the tractor's are empty with no tractor fix at all.</summary>
+    /// the solved columns are empty; the tractor's are empty with no tractor fix at all. <c>impl_work_input</c> is the
+    /// implement board's WORK input as sent: 1 closed to ground, 0 open, empty when its firmware does not send it.
+    /// New columns go at the end.</summary>
     public const string Header =
         "tablet_utc,tractor_time,implement_time,paired,time_diff_s," +
         "impl_sentence,impl_fix,impl_sats,impl_hdop,impl_age,impl_lat,impl_lon,impl_alt,impl_speed_kmh," +
@@ -37,7 +42,7 @@ public sealed class ImplementGpsLog : IDisposable
         "antenna_e,antenna_n,centre_e,centre_n,impl_heading,work_e,work_n," +
         "model_work_e,model_work_n,model_heading,across_cm,along_cm,heading_diff,receiver_heading_diff," +
         "pin_e,pin_n,pivot_e,pivot_n,tractor_heading,tractor_speed_kmh,tractor_roll,steer_angle,xte_cm,autosteer,pass," +
-        "behind_pin,antenna_height,antenna_right,tractor_fix,tractor_rtk_hold_m,no_pose";
+        "behind_pin,antenna_height,antenna_right,tractor_fix,tractor_rtk_hold_m,no_pose,impl_work_input";
 
     private readonly string _folder;
     private readonly long _maxFileBytes;
@@ -86,7 +91,7 @@ public sealed class ImplementGpsLog : IDisposable
     private async Task WriteLoopAsync()
     {
         StreamWriter? w = null;
-        string? openPath = null;
+        string? openDay = null;
         long size = 0;
         int unflushed = 0;
         bool full = false;
@@ -106,7 +111,7 @@ public sealed class ImplementGpsLog : IDisposable
                 Interlocked.Add(ref _dropped, unflushed);
                 _error = ex.Message;
             }
-            w = null; openPath = null; unflushed = 0;
+            w = null; openDay = null; unflushed = 0;
         }
 
         try
@@ -119,12 +124,12 @@ public sealed class ImplementGpsLog : IDisposable
                     try
                     {
                         // the day the row was made, on the tablet's own calendar: one file per working day
-                        string path = Path.Combine(_folder, "ImplementGps_" +
-                            item.Utc.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".csv");
-                        if (path != openPath)
+                        string day = item.Utc.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        if (day != openDay)
                         {
                             Close();
                             Directory.CreateDirectory(_folder);
+                            string path = FileOfDay(day);
                             var info = new FileInfo(path);
                             size = info.Exists ? info.Length : 0;
                             w = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read),
@@ -134,7 +139,7 @@ public sealed class ImplementGpsLog : IDisposable
                                 w.WriteLine(Header);
                                 size += Header.Length + newLine;
                             }
-                            openPath = path;
+                            openDay = day;
                             _path = path;
                             full = false;
                         }
@@ -157,7 +162,7 @@ public sealed class ImplementGpsLog : IDisposable
                         unflushed = 0;
                         _error = ex.Message;
                         try { w?.Dispose(); } catch (Exception e2) when (e2 is IOException or UnauthorizedAccessException) { }
-                        w = null; openPath = null;
+                        w = null; openDay = null;
                     }
                 }
                 if (_closeAsked)
@@ -180,7 +185,7 @@ public sealed class ImplementGpsLog : IDisposable
                     unflushed = 0;
                     _error = ex.Message;
                     try { w.Dispose(); } catch (Exception e2) when (e2 is IOException or UnauthorizedAccessException) { }
-                    w = null; openPath = null;
+                    w = null; openDay = null;
                 }
             }
         }
@@ -188,6 +193,26 @@ public sealed class ImplementGpsLog : IDisposable
         {
             Close();
         }
+    }
+
+    /// <summary>The day's file: <c>ImplementGps_yyyy-MM-dd.csv</c>, or <c>..._2.csv</c> (up to <c>_9</c>) when the one
+    /// before it was begun with other columns (another build's: a row under the wrong names is worse than a second
+    /// file).</summary>
+    private string FileOfDay(string day)
+    {
+        string path = Path.Combine(_folder, "ImplementGps_" + day + ".csv");
+        for (int k = 2; k <= 9 && HasOtherColumns(path); k++)
+            path = Path.Combine(_folder, string.Create(CultureInfo.InvariantCulture, $"ImplementGps_{day}_{k}.csv"));
+        return path;
+    }
+
+    // a file with rows in it whose first line is not this build's columns
+    private static bool HasOtherColumns(string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length == 0) return false;
+        using var r = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        return r.ReadLine() != Header;
     }
 
     /// <summary>One row for <see cref="Header"/>.</summary>
@@ -233,6 +258,8 @@ public sealed class ImplementGpsLog : IDisposable
         b.Append(','); if (t.FixQuality >= 0) b.Append(t.FixQuality.ToString(inv));
         N(t.RtkHoldM, "0.000");
         b.Append(','); b.Append(NoPoseName(s.NoPose));
+        b.Append(',');
+        if (x.WorkInput != ImplementWorkInput.Unknown) b.Append(x.WorkInput == ImplementWorkInput.Closed ? '1' : '0');
         return b.ToString();
     }
 

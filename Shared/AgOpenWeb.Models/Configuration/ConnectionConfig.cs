@@ -127,6 +127,15 @@ public class ConnectionConfig : ObservableObject
         set => SetProperty(ref _implementGpsRollZero, double.IsFinite(value) ? Math.Clamp(value, -20, 20) : 0);
     }
 
+    // ... its board's WORK input (a sensor: the implement in work or lifted) takes the place of the tractor module's work
+    // switch for Tool > Switches > Work switch, so the sections go on and off with it. Off by default.
+    private bool _implementGpsWorkSwitch;
+    public bool ImplementGpsWorkSwitch
+    {
+        get => _implementGpsWorkSwitch;
+        set => SetProperty(ref _implementGpsWorkSwitch, value);
+    }
+
     // PGN 100, corrected position (Network IO, #337): sent on every fix to the module subnet
     // and to AgIO's loopback port, for seed monitors, rate controllers and GPS_Out. With it,
     // PGN 214 (speed, heading, fix quality) to AgIO's GPS loopback port for GPS_Out (#364).

@@ -146,6 +146,7 @@ namespace AgOpenWeb.Models
         public double ImplementGpsAntennaRight { get; set; } = 0;
         public bool ImplementGpsRollInvert { get; set; } = false;
         public double ImplementGpsRollZero { get; set; } = 0;
+        public bool ImplementGpsWorkSwitch { get; set; } = false;
 
         /// <summary>Send PGN 100 (corrected position) for seed monitors and rate controllers.</summary>
         public bool SendCorrectedPosition { get; set; } = false;
