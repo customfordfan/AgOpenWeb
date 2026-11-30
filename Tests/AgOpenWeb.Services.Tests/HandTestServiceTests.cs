@@ -243,6 +243,108 @@ public class HandTestServiceTests
 #endif
     }
 
+    private const string SetupPack = """
+        { "format": "agopenweb-hand-tests", "version": 2, "name": "Pack",
+          "tests": [
+            { "id": 9, "title": "Ditch", "steps": [ { "do": "Drive" }, { "do": "Look" } ],
+              "setup": { "needs": ["simulator"], "vehicle": "Puma", "field": "Farm", "copy": "Farm - test 9", "track": "Curve",
+                         "obstacles": [ { "name": "Ditch", "circle": [0, 0, 5], "level": "low" } ],
+                         "tracks": [ { "name": "Curve", "points": [[0,0],[5,5],[10,5]] } ] } },
+            { "id": 2, "title": "No setup", "steps": [ { "do": "Look" } ] } ] }
+        """;
+
+    [Test]
+    public void A_test_with_a_setup_shows_it_first_and_its_steps_only_once_it_is_prepared()
+    {
+        var s = New();
+        Assert.That(s.Load(SetupPack), Is.Null);
+        s.Begin(9);
+        Assert.That(s.Running!.Setup, Is.EqualTo(HandTestSetupStage.Planned));
+        Assert.That(Page(s).GetProperty("run").GetProperty("setup").GetString(), Is.EqualTo("planned"));
+
+        s.Mark(0, HandTestMark.AsExpected);
+        s.GoTo(1);
+        Assert.That((s.Running.Step, s.Running.Marks[0]), Is.EqualTo((0, HandTestMark.None)), "no step is said before the setup is done");
+        Assert.That(s.Finish(passed: true), Is.Null, "nor the test passed");
+
+        s.SetupBegun();
+        s.SetupDoing("Opening the field Farm - test 9");
+        Assert.That((s.Running.Setup, s.Running.SetupNote), Is.EqualTo((HandTestSetupStage.Preparing, "Opening the field Farm - test 9")));
+        s.SetupDone("Field Farm - test 9 open; track Curve chosen", "Old tractor", "Old boom");
+        Assert.That(s.Running.Setup, Is.EqualTo(HandTestSetupStage.Ready));
+        var run = Page(s).GetProperty("run");
+        Assert.That((run.GetProperty("setup").GetString(), run.GetProperty("setupNote").GetString(), run.GetProperty("restore").GetBoolean()),
+            Is.EqualTo(("ready", "Field Farm - test 9 open; track Curve chosen", true)));
+
+        s.Mark(0, HandTestMark.AsExpected);
+        Assert.That(s.Running.Step, Is.EqualTo(1));
+        HandTestRun? ended = null;
+        s.Ended += r => ended = r;
+        var result = s.Finish(passed: true)!;
+        Assert.That(result.Setup, Is.EqualTo("app"));
+        Assert.That((ended!.RestoreVehicle, ended.RestoreTool), Is.EqualTo(("Old tractor", "Old boom")), "the profiles to put back go with the end");
+
+        using var line = JsonDocument.Parse(File.ReadAllLines(Path.Combine(_folder, HandTestService.ResultsFile))[0]);
+        Assert.That(line.RootElement.GetProperty("setup").GetString(), Is.EqualTo("app"));
+        Assert.That(New().Report(), Does.Contain("test 9 passed [ok -] setup: app"), "read back with how it was set up");
+    }
+
+    [Test]
+    public void A_setup_that_fails_says_why_can_be_tried_again_or_left_to_the_operator()
+    {
+        var s = New();
+        s.Load(SetupPack);
+        s.Begin(9);
+        s.SetupBegun();
+        s.SetupFailed("This test is done with the simulator: turn it on", "Old tractor", "");
+        Assert.That((s.Running!.Setup, s.Running.SetupNote), Is.EqualTo((HandTestSetupStage.Failed, "This test is done with the simulator: turn it on")));
+        Assert.That(Page(s).GetProperty("run").GetProperty("setup").GetString(), Is.EqualTo("failed"));
+
+        s.SetupBegun();
+        Assert.That((s.Running.Setup, s.Running.SetupNote), Is.EqualTo((HandTestSetupStage.Preparing, "")), "Prepare again");
+        s.SetupFailed("Still off");
+        Assert.That(s.Running.RestoreVehicle, Is.EqualTo("Old tractor"), "a profile loaded by a try before is still put back");
+
+        s.SetupByHand();
+        Assert.That(s.Running.Setup, Is.EqualTo(HandTestSetupStage.ByHand));
+        s.SetupDone("late", "", "");
+        Assert.That(s.Running.Setup, Is.EqualTo(HandTestSetupStage.ByHand), "a setup finishing after the operator took it over changes nothing");
+        s.Mark(0, HandTestMark.NotAsExpected);
+        Assert.That(s.Finish(passed: false)!.Setup, Is.EqualTo("by hand"));
+    }
+
+    [Test]
+    public void A_test_stopped_before_its_setup_is_done_says_so_and_one_with_none_has_no_setup()
+    {
+        var s = New();
+        s.Load(SetupPack);
+        s.Begin(9);
+        Assert.That(s.Stop()!.Setup, Is.EqualTo("not prepared"));
+        s.Begin(2);
+        Assert.That(s.Running!.Setup, Is.EqualTo(HandTestSetupStage.None));
+        s.SetupBegun();
+        Assert.That(s.Running.Setup, Is.EqualTo(HandTestSetupStage.None), "nothing to prepare");
+        Assert.That(s.Finish(passed: true)!.Setup, Is.Empty);
+        Assert.That(Page(s).GetProperty("pack").GetProperty("tests")[1].GetProperty("setup").ValueKind, Is.EqualTo(JsonValueKind.Null));
+    }
+
+    [Test]
+    public void The_page_is_sent_what_the_app_will_do_for_a_test()
+    {
+        var s = New();
+        s.Load(SetupPack);
+        var su = Page(s).GetProperty("pack").GetProperty("tests")[0].GetProperty("setup");
+        Assert.That(su.GetProperty("needs")[0].GetString(), Is.EqualTo("simulator"));
+        Assert.That((su.GetProperty("vehicle").GetString(), su.GetProperty("tool").GetString(), su.GetProperty("field").GetString(),
+                su.GetProperty("copy").GetString(), su.GetProperty("track").GetString()),
+            Is.EqualTo(("Puma", "", "Farm", "Farm - test 9", "Curve")));
+        var ditch = su.GetProperty("obstacles")[0];
+        Assert.That((ditch.GetProperty("name").GetString(), ditch.GetProperty("level").GetString(), ditch.GetProperty("at").GetString(), ditch.GetProperty("tree").GetBoolean()),
+            Is.EqualTo(("Ditch", "low", "turn", true)));
+        Assert.That(su.GetProperty("tracks")[0].GetString(), Is.EqualTo("Curve"));
+        Assert.That(su.TryGetProperty("points", out _), Is.False, "the page is not sent the points: they are drawn in the copy, not on the screen");
+    }
+
     private static JsonElement Page(HandTestService s) => JsonDocument.Parse(s.Snapshot.Json).RootElement;
 
     /// <summary>A host loop the caller is not on.</summary>

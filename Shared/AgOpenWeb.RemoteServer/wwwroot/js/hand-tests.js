@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Guided hand tests (fork only): one window over the map, the pack's tests or the test being done.
+// A test with a setup (pack version 2) first shows what the app will prepare, with Prepare and I'll Set It Up.
 
 // The host's HandTestService keeps the pack, the test being done and the results, and sends them whole in the
 // HandTests frame (onHandTests). This window shows them and sends what the operator says (handtest.*); it changes
@@ -82,10 +83,56 @@ const HandTests = (() => {
       () => transport.send('handtest.start|' + t.id));
   }
 
+  // What the app will prepare for a test (pack version 2), one line each, in the order it does them.
+  function planLines(su) {
+    const lines = [];
+    for (const need of su.needs) lines.push(need === 'simulator' ? tr('Check that the simulator is on (you turn it on)')
+      : need === 'rtk' ? tr('Check that the receiver has RTK fixed') : tr('Check that the real receiver gives positions'));
+    if (su.vehicle) lines.push(tr('Load the vehicle profile {name}', { name: su.vehicle }));
+    if (su.tool) lines.push(tr('Load the tool profile {name}', { name: su.tool }));
+    if (su.copy) {
+      const level = { low: tr('low obstacle'), hard: tr('hard obstacle'), soft: tr('soft obstacle') };
+      const at = { turn: tr('U-turn before it'), goRound: tr('go around it'), driveThrough: tr('drive through it') };
+      const drawn = su.obstacles.map(o => tr('{name} ({kind}, {at})', { name: o.name, kind: o.tree ? tr('tree') : level[o.level], at: at[o.at] }))
+        .concat(su.tracks.map(name => tr('{name} (track)', { name })));
+      lines.push(drawn.length
+        ? tr('Make the field {copy} from {field} (once), with: {drawn}', { copy: su.copy, field: su.field, drawn: drawn.join(', ') })
+        : tr('Make the field {copy} from {field} (once)', { copy: su.copy, field: su.field }));
+    }
+    if (su.copy || su.field) lines.push(tr('Open the field {name}', { name: su.copy || su.field }));
+    if (su.track) lines.push(tr('Choose the track {name}', { name: su.track }));
+    if (su.vehicle || su.tool) lines.push(tr('Put your profiles back when the test ends'));
+    return lines;
+  }
+
+  function renderSetup(t, run) {
+    $('ht-head').textContent = tr('Test {id} · before the steps', { id: t.id });
+    const plan = $('ht-plan');
+    plan.replaceChildren(...planLines(t.setup).map(line => el('li', null, line)));
+    const note = $('ht-setupnote');
+    note.className = run.setup === 'failed' ? 'ht-failed' : run.setup === 'preparing' ? 'ht-doing' : '';
+    note.textContent = run.setup === 'failed' ? '⚠ ' + run.setupNote
+      : run.setup === 'preparing' ? '⏳ ' + (run.setupNote || tr('Preparing…')) : '';
+    $('ht-prepare').hidden = run.setup === 'preparing';
+    $('ht-prepare').textContent = run.setup === 'failed' ? tr('Try Again') : tr('Prepare');
+  }
+
   function renderTest(run) {
     const t = test(run.id), n = t.steps.length, s = Math.min(run.step, n - 1), st = t.steps[s], mark = run.marks[s] || '';
-    $('ht-head').textContent = tr('Test {id} · step {s} of {n}', { id: t.id, s: s + 1, n });
     $('ht-title').textContent = t.title;
+    const before = t.setup && ['planned', 'preparing', 'failed'].includes(run.setup);
+    $('ht-setup').hidden = !before;
+    $('ht-steps').hidden = before;
+    if (before) {
+      renderSetup(t, run);
+      $('ht-notebox').hidden = !noteOpen;
+      if (!noteOpen) $('ht-note').value = run.note || '';
+      return;
+    }
+    $('ht-setupnote').textContent = '';
+    $('ht-prepared').textContent = run.setup === 'ready' ? '✓ ' + tr('Prepared: {what}', { what: run.setupNote })
+      : run.setup === 'byHand' ? tr('Set up by you') : '';
+    $('ht-head').textContent = tr('Test {id} · step {s} of {n}', { id: t.id, s: s + 1, n });
     $('ht-do').textContent = st.do;
     $('ht-should').textContent = st.should || '';
     $('ht-shouldlbl').hidden = !st.should;
@@ -175,6 +222,8 @@ const HandTests = (() => {
     on('ht-not', () => { if (run()) { transport.send('handtest.mark|' + run().step + '|not'); noteOpen = true; render(); } });
     on('ht-notebtn', () => { noteOpen = !noteOpen; render(); if (noteOpen) $('ht-note').focus(); });
     on('ht-notesave', () => { saveNote(); noteOpen = false; render(); });
+    on('ht-prepare', () => { if (run()) transport.send('handtest.prepare'); });
+    on('ht-byhand', () => { if (run()) transport.send('handtest.byHand'); });
     on('ht-passed', () => finish(true));
     on('ht-failed', () => finish(false));
     on('ht-stop', () => {

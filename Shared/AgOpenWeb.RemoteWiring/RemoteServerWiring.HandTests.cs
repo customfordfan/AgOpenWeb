@@ -5,6 +5,8 @@
 using System;
 using System.Globalization;
 using AgOpenWeb.Services.HandTests;
+using AgOpenWeb.Services.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AgOpenWeb.RemoteWiring;
 
@@ -12,20 +14,33 @@ namespace AgOpenWeb.RemoteWiring;
 // model is not involved. They need control like every command (an observer sees the test and changes nothing).
 public static partial class RemoteServerWiring
 {
-    /// <summary>The hand test service's state for the page (its snapshot, made on the host loop).</summary>
-    internal static void WireHandTests(AgOpenWeb.RemoteServer.RemoteServerHost server, HandTestService? tests)
+    /// <summary>The hand test service's state for the page (its snapshot, made on the host loop), and the runner that
+    /// prepares a test (pack version 2) by the paths a screen uses.</summary>
+    internal static HandTestSetupRunner? WireHandTests(AgOpenWeb.RemoteServer.RemoteServerHost server, HandTestService? tests,
+        IServiceProvider services, AgOpenWeb.ViewModels.MainViewModel vm)
     {
-        if (tests is null) return;
+        if (tests is null) return null;
         server.HandTestsProvider = () => { var s = tests.Snapshot; return (s.Version, s.Json); };
+        var settings = services.GetRequiredService<ISettingsService>();
+        return new HandTestSetupRunner(tests, vm,
+            services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
+            services.GetRequiredService<IConfigurationService>(),
+            services.GetRequiredService<AgOpenWeb.Services.IFieldService>(),
+            () => HandTestSetupRunner.FieldsRoot(settings),
+            name => ApplyFieldCommand(vm, "field.openOnly", name),
+            server.ShowToast,
+            services.GetRequiredService<IUiTimerFactory>());
     }
 
     /// <summary>
     /// A <c>handtest.*</c> command, on the host loop:
     /// <c>handtest.load|json</c> (a pack file picked on the page), <c>handtest.start|id</c>, <c>handtest.step|n</c>
     /// (show step n, from 0), <c>handtest.mark|n|ok|not|none</c>, <c>handtest.note|text</c>,
-    /// <c>handtest.finish|passed|failed</c> and <c>handtest.stop</c>. A refusal is a toast.
+    /// <c>handtest.finish|passed|failed</c> and <c>handtest.stop</c>; for a test with a setup, <c>handtest.prepare</c>
+    /// (the app prepares it) and <c>handtest.byHand</c> (the operator does). A refusal is a toast.
     /// </summary>
-    internal static void HandTestCommand(HandTestService tests, AgOpenWeb.RemoteServer.RemoteServerHost server, string cmd, string arg)
+    internal static void HandTestCommand(HandTestService tests, HandTestSetupRunner? setup,
+        AgOpenWeb.RemoteServer.RemoteServerHost server, string cmd, string arg)
     {
         var inv = CultureInfo.InvariantCulture;
         switch (cmd)
@@ -61,6 +76,13 @@ public static partial class RemoteServerWiring
                 return;
             case "handtest.stop":
                 tests.Stop();
+                return;
+            case "handtest.prepare":
+                setup?.Prepare();
+                return;
+            case "handtest.byHand":
+                setup?.Cancel();
+                tests.SetupByHand();
                 return;
         }
     }

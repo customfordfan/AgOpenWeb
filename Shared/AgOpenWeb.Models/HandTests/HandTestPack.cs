@@ -16,9 +16,14 @@ public sealed record HandTestStep(string Do, string Should);
 /// <summary>
 /// A test the operator does by hand (on the tractor, a bench or the simulator), guided step by step: its number
 /// (the tester's own, kept for good on his list of tests), title, the machine or place it is done on (the list's
-/// group), the minutes it takes, a line on where (field, vehicle, implement) and its steps.
+/// group), the minutes it takes, a line on where (field, vehicle, implement) and its steps; from pack version 2, what
+/// the app prepares for it (<see cref="Setup"/>).
 /// </summary>
-public sealed record HandTest(int Id, string Title, string Group, int Minutes, string Where, IReadOnlyList<HandTestStep> Steps);
+public sealed record HandTest(int Id, string Title, string Group, int Minutes, string Where, IReadOnlyList<HandTestStep> Steps)
+{
+    /// <summary>What the app prepares for the test, or null: the operator sets everything himself.</summary>
+    public HandTestSetup? Setup { get; init; }
+}
 
 /// <summary>
 /// A pack of hand tests (fork only): the tester's list of tests still to do, written as a JSON file for the
@@ -26,8 +31,8 @@ public sealed record HandTest(int Id, string Title, string Group, int Minutes, s
 /// file into the data folder (<c>HandTests/pack.json</c>) and never ships with the app.
 /// <para>
 /// Version 1 has words only: the app shows each step and records what the operator says of it; it changes
-/// nothing in the app. A later version adds what the app sets up for a test, and a pack of that version is
-/// refused by an app that cannot do it, so no step tells the operator the app did something it did not.
+/// nothing in the app. Version 2 adds what the app prepares for a test (<see cref="HandTestSetup"/>). A pack of a
+/// version newer than the app's is refused, so no step tells the operator the app did something it did not.
 /// </para>
 /// </summary>
 public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTest> Tests)
@@ -36,7 +41,7 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
     public const string Format = "agopenweb-hand-tests";
 
     /// <summary>The newest pack version this app reads.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>The most a pack may be, in bytes (it travels as one web command, at most 1 MB).</summary>
     public const int MaxBytes = 512 * 1024;
@@ -102,7 +107,7 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
         var ids = new HashSet<int>();
         foreach (var t in tests.EnumerateArray())
         {
-            var (test, refusal) = ReadTest(t, list.Count + 1);
+            var (test, refusal) = ReadTest(t, list.Count + 1, version);
             if (test is null) return (null, refusal);
             if (!ids.Add(test.Id))
                 return (null, string.Create(CultureInfo.InvariantCulture, $"Two tests are number {test.Id}"));
@@ -111,7 +116,7 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
         return (new HandTestPack(Clip(Str(root, "name"), MaxTitle), Clip(Str(root, "made"), MaxTitle), list), null);
     }
 
-    private static (HandTest?, string?) ReadTest(JsonElement t, int position)
+    private static (HandTest?, string?) ReadTest(JsonElement t, int position, int version)
     {
         string At(string what) => string.Create(CultureInfo.InvariantCulture, $"Test {position} in the pack: {what}");
         if (t.ValueKind != JsonValueKind.Object) return (null, At("not a test"));
@@ -143,7 +148,15 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
                 return (null, Of(string.Create(CultureInfo.InvariantCulture, $"step {n}'s result is too long")));
             list.Add(new HandTestStep(todo, should));
         }
-        return (new HandTest(id, title, group.Length == 0 ? OtherGroup : group, minutes, where, list), null);
+        HandTestSetup? setup = null;
+        if (t.TryGetProperty("setup", out var se) && se.ValueKind != JsonValueKind.Null)
+        {
+            if (version < 2) return (null, Of("a setup needs a version 2 pack"));
+            var (read, why) = HandTestSetup.Read(se);
+            if (read is null) return (null, Of(why!));
+            setup = read;
+        }
+        return (new HandTest(id, title, group.Length == 0 ? OtherGroup : group, minutes, where, list) { Setup = setup }, null);
     }
 
     // A text field: absent is "" (refused when required), a value that is not text is refused, as is one past the limit.

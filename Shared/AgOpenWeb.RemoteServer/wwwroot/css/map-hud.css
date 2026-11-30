@@ -458,6 +458,12 @@ body.maptap #ck { cursor: crosshair; }
 #ht-win .ht-stop { background: #245a94; color: #fff; }
 #ht-win .ht-btn.ht-on { outline: 3px solid #f1c40f; }
 #ht-note { height: 64px; margin-top: 8px; }
+#ht-plan { margin: 4px 0 0; padding-left: 18px; font: 500 13px/1.35 system-ui, sans-serif; }
+#ht-plan li { margin-top: 2px; }
+#ht-setupnote { margin-top: 8px; font: 600 13px/1.35 system-ui, sans-serif; white-space: pre-wrap; }
+#ht-setupnote.ht-doing { color: var(--text-muted); }
+#ht-setupnote.ht-failed { color: #e06c5a; }
+#ht-prepared { font: 600 12px/1.35 system-ui, sans-serif; color: #2c9a52; margin-top: 2px; }
 #ht-summary { height: 54px; margin-top: 4px; }
 #ht-win .ht-safe { margin-top: 8px; font: 600 12px system-ui, sans-serif; color: #c9870d; }
 #ht-packinfo { margin-top: 6px; }

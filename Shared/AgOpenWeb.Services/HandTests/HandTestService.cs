@@ -10,6 +10,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using AgOpenWeb.Models;
 using AgOpenWeb.Models.HandTests;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Threading;
@@ -23,12 +24,27 @@ public enum HandTestOutcome { Passed, Failed, Stopped }
 /// <summary>What the operator said of one step: not said yet, as expected, or not as expected.</summary>
 public enum HandTestMark { None, AsExpected, NotAsExpected }
 
-/// <summary>The test being done: its number and title, the step on the screen, what was said of each step, a note.</summary>
-public sealed record HandTestRun(int Id, string Title, int Step, IReadOnlyList<HandTestMark> Marks, string Note, DateTimeOffset Started);
+/// <summary>Where a test's setup is (pack version 2): none, shown and waiting for the operator, being done, done, failed,
+/// or left to the operator.</summary>
+public enum HandTestSetupStage { None, Planned, Preparing, Ready, Failed, ByHand }
 
-/// <summary>A hand test done: one line of <c>results.jsonl</c>.</summary>
+/// <summary>The test being done: its number and title, the step on the screen, what was said of each step, a note, and
+/// its setup: the stage, what was done or why not, and the profiles to put back when it ends ("" for none).</summary>
+public sealed record HandTestRun(int Id, string Title, int Step, IReadOnlyList<HandTestMark> Marks, string Note, DateTimeOffset Started)
+{
+    public HandTestSetupStage Setup { get; init; }
+    public string SetupNote { get; init; } = "";
+    public string RestoreVehicle { get; init; } = "";
+    public string RestoreTool { get; init; } = "";
+}
+
+/// <summary>A hand test done: one line of <c>results.jsonl</c>; <see cref="Setup"/> says how it was set up
+/// (<c>app</c>, <c>by hand</c>, or "" for a test with no setup).</summary>
 public sealed record HandTestResult(int Id, string Title, HandTestOutcome Outcome, string Note,
-    DateTimeOffset Started, DateTimeOffset Finished, IReadOnlyList<HandTestMark> Marks, string Build);
+    DateTimeOffset Started, DateTimeOffset Finished, IReadOnlyList<HandTestMark> Marks, string Build)
+{
+    public string Setup { get; init; } = "";
+}
 
 /// <summary>What the page is sent: a number that changes with every change, and the state as JSON.</summary>
 public sealed record HandTestSnapshot(long Version, string Json);
@@ -88,6 +104,10 @@ public sealed class HandTestService
     public string? PackRefusal { get; private set; }
 
     public HandTestRun? Running { get; private set; }
+
+    /// <summary>A test ended (passed, failed or stopped), on the host loop, after its result is written: the setup
+    /// puts back the profiles it loaded (<see cref="HandTestRun.RestoreVehicle"/>).</summary>
+    public event Action<HandTestRun>? Ended;
 
     /// <summary>The last <see cref="ResultsKept"/> results, oldest first.</summary>
     public IReadOnlyList<HandTestResult> Results => _results;
@@ -178,9 +198,13 @@ public sealed class HandTestService
         OwnerThread.Assert(_host, "Hand tests");
         if (Pack?.Find(id) is not { } test) return string.Create(CultureInfo.InvariantCulture, $"There is no test {id} in the pack");
         if (Running is not null) Stop();
-        Running = new HandTestRun(test.Id, test.Title, 0, new HandTestMark[test.Steps.Count], "", _now());
+        Running = new HandTestRun(test.Id, test.Title, 0, new HandTestMark[test.Steps.Count], "", _now())
+        {
+            Setup = test.Setup is null ? HandTestSetupStage.None : HandTestSetupStage.Planned,
+        };
         _log?.LogInformation("Test {Id} started: {Title}", test.Id, test.Title);
-        LogStep();
+        if (test.Setup is null) LogStep();
+        else _log?.LogInformation("Test {Id}: its setup is shown", test.Id);
         Changed();
         return null;
     }
@@ -189,7 +213,7 @@ public sealed class HandTestService
     public void GoTo(int step)
     {
         OwnerThread.Assert(_host, "Hand tests");
-        if (Running is not { } run || step < 0 || step >= run.Marks.Count || step == run.Step) return;
+        if (Running is not { } run || !StepsShown(run) || step < 0 || step >= run.Marks.Count || step == run.Step) return;
         Running = run with { Step = step };
         LogStep();
         Changed();
@@ -199,13 +223,76 @@ public sealed class HandTestService
     public void Mark(int step, HandTestMark mark)
     {
         OwnerThread.Assert(_host, "Hand tests");
-        if (Running is not { } run || step < 0 || step >= run.Marks.Count) return;
+        if (Running is not { } run || !StepsShown(run) || step < 0 || step >= run.Marks.Count) return;
         var marks = run.Marks.ToArray();
         marks[step] = mark;
         int next = mark == HandTestMark.AsExpected && step + 1 < marks.Length ? step + 1 : step;
         Running = run with { Marks = marks, Step = next };
         _log?.LogInformation("Test {Id} step {Step} of {Steps}: {Mark}", run.Id, step + 1, marks.Length, Words(mark));
         if (next != step) LogStep();
+        Changed();
+    }
+
+    /// <summary>The setup of the test being done has started (the operator said Prepare).</summary>
+    public void SetupBegun()
+    {
+        OwnerThread.Assert(_host, "Hand tests");
+        if (Running is not { Setup: HandTestSetupStage.Planned or HandTestSetupStage.Failed } run) return;
+        Running = run with { Setup = HandTestSetupStage.Preparing, SetupNote = "" };
+        _log?.LogInformation("Test {Id}: preparing", run.Id);
+        Changed();
+    }
+
+    /// <summary>The setup a step further: what is being done now, for the screen.</summary>
+    public void SetupDoing(string what)
+    {
+        OwnerThread.Assert(_host, "Hand tests");
+        if (Running is not { Setup: HandTestSetupStage.Preparing } run || run.SetupNote == what) return;
+        Running = run with { SetupNote = what };
+        _log?.LogInformation("Test {Id}: {What}", run.Id, what);
+        Changed();
+    }
+
+    /// <summary>The setup is done: what was done, and the profiles to put back when the test ends ("" for none).</summary>
+    public void SetupDone(string done, string restoreVehicle, string restoreTool)
+    {
+        OwnerThread.Assert(_host, "Hand tests");
+        if (Running is not { Setup: HandTestSetupStage.Preparing } run) return;
+        Running = run with
+        {
+            Setup = HandTestSetupStage.Ready, SetupNote = done,
+            RestoreVehicle = run.RestoreVehicle.Length > 0 ? run.RestoreVehicle : restoreVehicle,
+            RestoreTool = run.RestoreTool.Length > 0 ? run.RestoreTool : restoreTool,
+        };
+        _log?.LogInformation("Test {Id} prepared: {Done}", run.Id, done);
+        LogStep();
+        Changed();
+    }
+
+    /// <summary>The setup stopped: why (the operator can put it right and Prepare again, or set the test up himself).
+    /// Profiles it loaded before it stopped are still put back at the end.</summary>
+    public void SetupFailed(string why, string restoreVehicle = "", string restoreTool = "")
+    {
+        OwnerThread.Assert(_host, "Hand tests");
+        if (Running is not { Setup: HandTestSetupStage.Preparing } run) return;
+        Running = run with
+        {
+            Setup = HandTestSetupStage.Failed, SetupNote = why,
+            RestoreVehicle = run.RestoreVehicle.Length > 0 ? run.RestoreVehicle : restoreVehicle,
+            RestoreTool = run.RestoreTool.Length > 0 ? run.RestoreTool : restoreTool,
+        };
+        _log?.LogWarning("Test {Id} not prepared: {Why}", run.Id, why);
+        Changed();
+    }
+
+    /// <summary>The operator sets the test up himself (also while the app was preparing it): the steps are shown.</summary>
+    public void SetupByHand()
+    {
+        OwnerThread.Assert(_host, "Hand tests");
+        if (Running is not { Setup: HandTestSetupStage.Planned or HandTestSetupStage.Failed or HandTestSetupStage.Preparing } run) return;
+        Running = run with { Setup = HandTestSetupStage.ByHand };
+        _log?.LogInformation("Test {Id}: set up by hand", run.Id);
+        LogStep();
         Changed();
     }
 
@@ -222,9 +309,10 @@ public sealed class HandTestService
         Changed();
     }
 
-    /// <summary>End the test being done, passed or failed: its result is written. Null when none was being done.</summary>
+    /// <summary>End the test being done, passed or failed: its result is written. Null when none was being done, or
+    /// its steps are not shown yet (its setup not done).</summary>
     public HandTestResult? Finish(bool passed) =>
-        End(passed ? HandTestOutcome.Passed : HandTestOutcome.Failed);
+        Running is { } run && StepsShown(run) ? End(passed ? HandTestOutcome.Passed : HandTestOutcome.Failed) : null;
 
     /// <summary>Stop the test being done without a verdict; written as stopped. Null when none was being done.</summary>
     public HandTestResult? Stop() => End(HandTestOutcome.Stopped);
@@ -233,7 +321,16 @@ public sealed class HandTestService
     {
         OwnerThread.Assert(_host, "Hand tests");
         if (Running is not { } run) return null;
-        var result = new HandTestResult(run.Id, run.Title, outcome, run.Note, run.Started, _now(), run.Marks, Build);
+        var result = new HandTestResult(run.Id, run.Title, outcome, run.Note, run.Started, _now(), run.Marks, Build)
+        {
+            Setup = run.Setup switch
+            {
+                HandTestSetupStage.Ready => "app",
+                HandTestSetupStage.ByHand => "by hand",
+                HandTestSetupStage.None => "",
+                _ => "not prepared",
+            },
+        };
         Running = null;
         Keep(result);
         try
@@ -248,6 +345,7 @@ public sealed class HandTestService
         _log?.LogInformation("Test {Id} {Outcome}{Note}", run.Id, outcome.ToString().ToLowerInvariant(),
             run.Note.Length == 0 ? "" : " (note: " + run.Note + ")");
         Changed();
+        Ended?.Invoke(run);
         return result;
     }
 
@@ -262,6 +360,8 @@ public sealed class HandTestService
         if (Running is { } run)
         {
             sb.Append(inv, $"Being done: test {run.Id} \"{run.Title}\", step {run.Step + 1} of {run.Marks.Count}, since {run.Started:yyyy-MM-dd HH:mm:ss} UTC\n");
+            if (run.Setup != HandTestSetupStage.None)
+                sb.Append(inv, $"  setup: {run.Setup}{(run.SetupNote.Length > 0 ? ": " + run.SetupNote : "")}\n");
             for (int i = 0; i < run.Marks.Count; i++) sb.Append(inv, $"  step {i + 1}: {Words(run.Marks[i])}\n");
             if (run.Note.Length > 0) sb.Append("  note: ").Append(run.Note).Append('\n');
         }
@@ -270,11 +370,16 @@ public sealed class HandTestService
         {
             sb.Append(inv, $"  {r.Finished:yyyy-MM-dd HH:mm} test {r.Id} {r.Outcome.ToString().ToLowerInvariant()}");
             sb.Append(" [").Append(string.Join(' ', r.Marks.Select(m => m == HandTestMark.None ? "-" : Short(m)))).Append(']');
+            if (r.Setup.Length > 0) sb.Append(" setup: ").Append(r.Setup);
             if (r.Note.Length > 0) sb.Append(" note: ").Append(r.Note);
             sb.Append(inv, $" ({r.Build})\n");
         }
         return sb.ToString();
     }
+
+    // The steps are shown once the setup is done or left to the operator (or the test has none).
+    private static bool StepsShown(HandTestRun run) =>
+        run.Setup is HandTestSetupStage.None or HandTestSetupStage.Ready or HandTestSetupStage.ByHand;
 
     private void Keep(HandTestResult r)
     {
@@ -308,6 +413,16 @@ public sealed class HandTestService
                 {
                     id = t.Id, title = t.Title, group = t.Group, minutes = t.Minutes, where = t.Where,
                     steps = t.Steps.Select(s => new { @do = s.Do, should = s.Should }),
+                    setup = t.Setup is not { } su ? null : new
+                    {
+                        needs = su.Needs.Select(n => n switch
+                        {
+                            HandTestNeed.Simulator => "simulator", HandTestNeed.RealGps => "realGps", _ => "rtk",
+                        }),
+                        vehicle = su.Vehicle, tool = su.Tool, field = su.Field, copy = su.Copy, track = su.Track,
+                        obstacles = su.Obstacles.Select(o => new { name = o.Name, level = o.Level.ToName(), at = o.At.ToName(), tree = o.Circle is not null }),
+                        tracks = su.Tracks.Select(x => x.Name),
+                    },
                 }),
             },
             ["run"] = Running is null ? null : new
@@ -315,6 +430,14 @@ public sealed class HandTestService
                 id = Running.Id, title = Running.Title, step = Running.Step,
                 marks = Running.Marks.Select(Short), note = Running.Note,
                 started = Running.Started.ToString("o", CultureInfo.InvariantCulture),
+                setup = Running.Setup switch
+                {
+                    HandTestSetupStage.Planned => "planned", HandTestSetupStage.Preparing => "preparing",
+                    HandTestSetupStage.Ready => "ready", HandTestSetupStage.Failed => "failed",
+                    HandTestSetupStage.ByHand => "byHand", _ => "none",
+                },
+                setupNote = Running.SetupNote,
+                restore = Running.RestoreVehicle.Length + Running.RestoreTool.Length > 0,
             },
             ["results"] = _results.Select(r => new
             {
@@ -334,6 +457,7 @@ public sealed class HandTestService
         started = r.Started.ToString("o", CultureInfo.InvariantCulture),
         finished = r.Finished.ToString("o", CultureInfo.InvariantCulture),
         steps = r.Marks.Select(Short),
+        setup = r.Setup,
         build = r.Build,
     }, Json);
 
@@ -353,7 +477,7 @@ public sealed class HandTestService
             if (o.TryGetProperty("steps", out var st) && st.ValueKind == JsonValueKind.Array)
                 foreach (var m in st.EnumerateArray())
                     marks.Add(m.ValueKind == JsonValueKind.String ? FromShort(m.GetString()) : HandTestMark.None);
-            return new HandTestResult(n, S("title"), outcome, S("note"), T("started"), T("finished"), marks, S("build"));
+            return new HandTestResult(n, S("title"), outcome, S("note"), T("started"), T("finished"), marks, S("build")) { Setup = S("setup") };
         }
         catch (JsonException) { return null; }
     }

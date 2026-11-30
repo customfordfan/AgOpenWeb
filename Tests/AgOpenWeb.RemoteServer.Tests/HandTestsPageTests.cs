@@ -69,6 +69,32 @@ public class HandTestsPageTests
         Assert.That(sent, Has.All.StartsWith("handtest."));
     }
 
+    [Test]
+    public void Every_command_the_window_sends_is_one_the_host_takes()
+    {
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "hand-tests.js"));
+        var wiring = File.ReadAllText(Path.Combine(Shared(), "AgOpenWeb.RemoteWiring", "RemoteServerWiring.HandTests.cs"));
+        var sent = System.Text.RegularExpressions.Regex.Matches(js, @"transport\.send\('([^'|]+)").Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.That(sent, Does.Contain("handtest.prepare").And.Contain("handtest.byHand"));
+        foreach (var cmd in sent)
+            Assert.That(wiring, Does.Contain("case \"" + cmd + "\":"), cmd);
+    }
+
+    [Test]
+    public void The_setup_reads_AutoSteer_and_the_simulator_but_never_switches_them()
+    {
+        // It prepares by the paths a screen uses (profiles, field, track) and stops while AutoSteer steers; the
+        // simulator, AutoSteer, the sections, Bench and Free Drive are the operator's.
+        var runner = string.Join("\n", File.ReadAllLines(Path.Combine(Shared(), "AgOpenWeb.RemoteWiring", "HandTestSetupRunner.cs"))
+            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));   // the code, not what its comments say
+        Assert.That(runner, Does.Contain("_vm.IsAutoSteerEngaged").And.Contain("_vm.IsSimulatorEnabled"));
+        Assert.That(System.Text.RegularExpressions.Regex.IsMatch(runner, @"\.(IsAutoSteerEngaged|IsSimulatorEnabled|IsSimulatorDrivingSteering)\s*=[^=]"), Is.False);
+        foreach (var never in new[] { "ToggleAutoSteer", "EngageAutoSteer", "SetSimulatorEnabled", "FreeDrive", "Bench", "Section", "Delete(", "transport" })
+            Assert.That(runner, Does.Not.Contain(never), never);
+    }
+
+    private static string Shared() => Path.GetDirectoryName(Path.GetDirectoryName(WwwRoot()))!;
+
     private static string WwwRoot()
     {
         var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);

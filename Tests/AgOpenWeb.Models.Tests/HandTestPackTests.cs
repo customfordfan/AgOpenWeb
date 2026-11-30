@@ -68,7 +68,7 @@ public class HandTestPackTests
     [Test]
     public void A_pack_made_for_a_newer_app_is_refused_so_no_step_says_the_app_did_what_it_cannot()
     {
-        var (pack, refusal) = HandTestPack.Parse(Pack("{ \"id\": 1, \"title\": \"t\", " + OneStep + " }", version: 2));
+        var (pack, refusal) = HandTestPack.Parse(Pack("{ \"id\": 1, \"title\": \"t\", " + OneStep + " }", version: HandTestPack.Version + 1));
         Assert.That(pack, Is.Null);
         Assert.That(refusal, Does.Contain("newer AgOpenWeb"));
     }
