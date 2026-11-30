@@ -370,11 +370,19 @@ manual sections) acts on it and nothing else changes; the tractor module's switc
 `ImplementWorkSwitch` (`Services/Implement`, pure): **an input that is not known is never in work**, whatever active low
 or high says: the board silent for 2 s (`SilentMs`), the listener off, or no field in the sentence read as lifted, and
 when that takes the implement out of work the operator is told once (`ReportFailure`). The input is taken as each
-position is heard, not when it is paired with a tractor fix. The Status frame's `ImplementGps` ends with `WorkInput`
-and `WorkUse` (u8 each; `ImplementWorkUse`: what the card says). With the option on, UDP 9990 can switch the sections,
-as the tractor module's PGN 253 can on 9999: one sender at a time still holds. Tests: `ImplementGpsTests`
-(`The_boards_WORK_input_is_one_more_field_after_the_yaw_rate`), `ImplementGpsTrackerTests` (the rule, the column, the
-second file), `ImplementWorkSwitchTests` (ViewModels: the whole chain to the section master).
+sentence is heard, not when it is paired with a tractor fix: it does not go by the fixes' queue, the receiver keeps
+what the sender followed last said (`ImplementGpsReceiver.WorkInputAt`). **A sentence with no position still gives
+it**: the board sends its `$PANDA` / `$PAOGI` with the latitude and longitude empty while its receiver sees no
+satellites (no antenna on a bench, the sky lost), `ImplementGpsSentence.TryParse` refuses those as fixes and its
+`workWithNoPosition` says the input they end with, so the implement's GPS dropping out does not switch the sections
+off (they are placed by the tractor's GPS). Such a sentence keeps its sender followed and never takes the place of
+one that is heard; a sender that gives no positions gives way at once to one that does (`Follows`). The Status
+frame's `ImplementGps` ends with `WorkInput` and `WorkUse` (u8 each; `ImplementWorkUse`: what the card says; the card
+reads "Heard, with no position" from `heard` false with a `WorkInput`). With the option on, UDP 9990 can switch the
+sections, as the tractor module's PGN 253 can on 9999: one sender at a time still holds. Tests: `ImplementGpsTests`
+(`The_boards_WORK_input_is_one_more_field_after_the_yaw_rate`, the sentence with no position),
+`ImplementGpsTrackerTests` (the rule, the column, the second file, the receiver's WORK input and its senders),
+`ImplementWorkSwitchTests` (ViewModels: the whole chain to the section master).
 
 ### The ground left to paint and the time left
 The status bar's Stats page ("Done ... Left ...%") and the field data card's Remaining and Time left come from the

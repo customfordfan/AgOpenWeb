@@ -152,7 +152,7 @@ function renderImplementGps(s) {
   dot.style.background = !on ? '#6b7280' : g.hasPose && g.fixQuality === 4 ? '#22c55e' : g.heard ? '#eab308' : '#ef4444';
   if (!on) return;
   st.textContent = !g.listening ? tr('Port 9990 not open')
-    : !g.heard ? tr('Listening on UDP 9990')
+    : !g.heard ? (g.workInput ? tr('Heard, with no position') : tr('Listening on UDP 9990'))
     : g.hasPose ? tr('Implement {side} of the model', { side: implGpsSide(g.across) })
     : tr('Heard, not drawn');
   const why = document.getElementById('nio-impl-why');
@@ -178,6 +178,10 @@ function renderImplementGps(s) {
       if (Number.isFinite(g.receiverHeadingDiff))
         lines.push(tr('Its own heading against the line to the pin: {deg}°', { deg: num(g.receiverHeadingDiff, 1) }));
     }
+  } else if (g.listening && g.workInput) {
+    // the board's sentences come with no position in them: nothing to draw, and its WORK input is read all the same
+    lines.push(tr('From {ip}: no position yet (its receiver sees no satellites, or has no antenna)', { ip: g.sender || '—' }));
+    lines.push(implGpsWorkLine(g));
   } else if (g.listening) {
     lines.push(implGpsWhy(g.why) || tr('Nothing heard yet'));
     lines.push(tr('The board: Settings › Module role › Implement, on the tractor\'s network cable.'));
@@ -204,8 +208,8 @@ function renderImplementGps(s) {
   ww.hidden = !wwText;
   ww.textContent = wwText;
 }
-// The board's WORK input on the last position heard (0 not known, 1 open, 2 closed to ground), and with the option on
-// what it means for the sections (2 in work, 3 not in work)
+// The board's WORK input on its last sentence heard, with a position or without one (0 not known, 1 open, 2 closed to
+// ground), and with the option on what it means for the sections (2 in work, 3 not in work)
 function implGpsWorkLine(g) {
   const input = g.workInput === 2 ? tr('WORK input closed to ground') : g.workInput === 1 ? tr('WORK input open')
     : tr('WORK input not sent (an older firmware on the board)');

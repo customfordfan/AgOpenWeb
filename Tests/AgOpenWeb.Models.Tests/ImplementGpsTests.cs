@@ -98,6 +98,41 @@ public class ImplementGpsTests
     }
 
     [Test]
+    public void A_sentence_with_no_position_is_refused_as_a_fix_and_still_says_the_WORK_input()
+    {
+        // the board sends its sentences with its receiver seeing no satellites: no antenna on the bench, the sky lost
+        const string panda = "PANDA,,,,,,0,00,99.99,,,,65535,0,0,0";
+        const string paogi = "PAOGI,101530.40,,N,,W,0,0,,,,,,,,0";
+        static ImplementWorkInput? Work(byte[] sentence)
+        {
+            Assert.That(ImplementGpsSentence.TryParse(sentence, out var f, out var work), Is.False);
+            Assert.That(f, Is.EqualTo(default(ImplementGpsFix)), "no fix comes out of it");
+            return work;
+        }
+        var damaged = Sentence(panda + ",W1");
+        damaged[3] ^= 1;
+        Assert.Multiple(() =>
+        {
+            Assert.That(Work(Sentence(panda + ",W1")), Is.EqualTo(ImplementWorkInput.Closed));
+            Assert.That(Work(Sentence(paogi + ",W0")), Is.EqualTo(ImplementWorkInput.Open));
+            Assert.That(Work(Sentence(panda)), Is.EqualTo(ImplementWorkInput.Unknown), "the board's sentence from an older firmware: no input in it");
+            Assert.That(Work(Sentence("PANDA,101530.40,3907.2345678,N,,W,1,5,,,,,65535,0,0,0,W1")), Is.EqualTo(ImplementWorkInput.Closed),
+                "half a position is none");
+            // not the board's sentence: nothing is read from it
+            Assert.That(Work(Sentence("GNGGA,101530.40,,,,,0,00,99.99,,M,,M,,,W1")), Is.Null, "another sentence");
+            Assert.That(Work(damaged), Is.Null, "a damaged sentence");
+            Assert.That(Work(Sentence("PANDA,,,,,,0,W1")), Is.Null, "too short to be the board's");
+        });
+
+        // with a position the fix carries the input, and nothing is said beside it
+        Assert.That(ImplementGpsSentence.TryParse(
+            Sentence("PANDA,101530.40,3907.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,1234,-25,3,0,W1"),
+            out var fix, out var beside), Is.True);
+        Assert.That(beside, Is.Null);
+        Assert.That(fix.WorkInput, Is.EqualTo(ImplementWorkInput.Closed));
+    }
+
+    [Test]
     public void Anything_else_is_refused()
     {
         var good = Sentence("PANDA,101530.40,3907.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,1234,-25,3,0");

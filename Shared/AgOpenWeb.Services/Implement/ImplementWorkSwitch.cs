@@ -25,7 +25,7 @@ public enum ImplementWorkUse : byte
 /// The implement board's WORK input in the place of the tractor module's work switch (fork only; Network IO ›
 /// Implement GPS › <i>Its WORK input is the work switch</i>, off by default). A sensor on the implement, wired to the
 /// implement's own board, says whether it is in work or lifted (a trailed drill: its wheels off the ground or on it),
-/// and the board sends it with each position (<see cref="ImplementWorkInput"/>). With the option on that input feeds
+/// and the board sends it with each sentence (<see cref="ImplementWorkInput"/>). With the option on that input feeds
 /// the same function the tractor module's switch does (<c>ModuleCommunicationService.CheckWorkSwitch</c>, Tool ›
 /// Switches: on or off, active low or high, the Auto or the manual sections), so the sections go on and off with
 /// the implement itself. <b>An input that is not known is never "in work"</b>: with the board silent for
@@ -34,7 +34,8 @@ public enum ImplementWorkUse : byte
 /// </summary>
 public static class ImplementWorkSwitch
 {
-    /// <summary>With no position heard for this long the input is not known.</summary>
+    /// <summary>With nothing heard from the board for this long the input is not known. A sentence with no position
+    /// in it is the board heard: its receiver seeing no satellites does not take the implement out of work.</summary>
     public const long SilentMs = 2000;
 
     /// <summary>The level for <c>IModuleCommunicationService.WorkSwitchHigh</c>, which is "the input is open" (PGN 253's

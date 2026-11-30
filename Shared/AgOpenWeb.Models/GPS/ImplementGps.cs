@@ -12,8 +12,9 @@ namespace AgOpenWeb.Models.GPS;
 // mode"). The app draws where the implement really is beside the model it steers by, and writes both to a file, so the
 // model can be checked against the ground: it steers nothing.
 
-/// <summary>The implement board's WORK input (AmpSeal pin 9), sent with each position by a board whose firmware knows it:
-/// a sensor on the implement closes it to ground, for example with a drill's wheels lifted off the ground, in work.</summary>
+/// <summary>The implement board's WORK input (AmpSeal pin 9), sent with each sentence by a board whose firmware knows it
+/// (also with no position in the sentence): a sensor on the implement closes it to ground, for example with a drill's
+/// wheels lifted off the ground, in work.</summary>
 public enum ImplementWorkInput : byte
 {
     /// <summary>Not sent (a firmware from before the field, or nothing heard).</summary>
@@ -53,9 +54,18 @@ public static class ImplementGpsSentence
     private const int MaxFields = 20;
 
     /// <summary>One sentence (a datagram may end in CR LF). False for anything else.</summary>
-    public static bool TryParse(ReadOnlySpan<byte> data, out ImplementGpsFix fix)
+    public static bool TryParse(ReadOnlySpan<byte> data, out ImplementGpsFix fix) => TryParse(data, out fix, out _);
+
+    /// <summary>One sentence (a datagram may end in CR LF). False for anything else, and
+    /// <paramref name="workWithNoPosition"/> says when what was refused is the board's own sentence with no position
+    /// in it: a right checksum, <c>$PANDA</c> / <c>$PAOGI</c>, its fields there, the latitude or the longitude empty
+    /// (the receiver has no antenna, or no sky yet; the board sends its sentences all the same). The board is there
+    /// and so is its WORK input: the one that sentence ends with (Unknown from a firmware that does not send it);
+    /// null for a sentence with a position and for anything that is not the board's.</summary>
+    public static bool TryParse(ReadOnlySpan<byte> data, out ImplementGpsFix fix, out ImplementWorkInput? workWithNoPosition)
     {
         fix = default;
+        workWithNoPosition = null;
         int end = data.Length;
         while (end > 0 && (data[end - 1] == '\r' || data[end - 1] == '\n' || data[end - 1] == ' ' || data[end - 1] == 0)) end--;
         data = data[..end];
@@ -89,7 +99,11 @@ public static class ImplementGpsSentence
         int time = ParseTime(F(1, body, starts, ends));
         double lat = ParseLatLon(F(2, body, starts, ends));
         double lon = ParseLatLon(F(4, body, starts, ends));
-        if (double.IsNaN(lat) || double.IsNaN(lon)) return false;
+        if (double.IsNaN(lat) || double.IsNaN(lon))
+        {
+            workWithNoPosition = WorkField(body, starts, ends, n);
+            return false;
+        }
         var ns = F(3, body, starts, ends);
         var ew = F(5, body, starts, ends);
         if (ns.Length > 0 && ns[0] == 'S') lat = -lat;
@@ -119,19 +133,24 @@ public static class ImplementGpsSentence
                 if (rf.Length > 0 && Utf8Parser.TryParse(rf, out int r, out int ru) && ru == rf.Length) roll = r * 0.1;
             }
         }
-        // after the pitch and the yaw rate, on a firmware that sends it: the board's WORK input, "W1" closed to ground,
-        // "W0" open. Named by its letter, so another field added before it one day does not move it.
+        fix = new ImplementGpsFix(time, lat, lon, fixQ, sats, hdop, alt, age, knots, heading,
+            paogi && !double.IsNaN(heading), roll, paogi, WorkField(body, starts, ends, n));
+        return true;
+    }
+
+    // after the pitch and the yaw rate, on a firmware that sends it: the board's WORK input, "W1" closed to ground,
+    // "W0" open. Named by its letter, so another field added before it one day does not move it.
+    private static ImplementWorkInput WorkField(ReadOnlySpan<byte> body, ReadOnlySpan<int> starts, ReadOnlySpan<int> ends, int n)
+    {
         var work = ImplementWorkInput.Unknown;
         for (int k = 14; k < n; k++)
         {
-            var wf = F(k, body, starts, ends);
+            var wf = body[starts[k]..ends[k]];
             if (wf.Length != 2 || wf[0] != 'W') continue;
             if (wf[1] == '1') work = ImplementWorkInput.Closed;
             else if (wf[1] == '0') work = ImplementWorkInput.Open;
         }
-        fix = new ImplementGpsFix(time, lat, lon, fixQ, sats, hdop, alt, age, knots, heading,
-            paogi && !double.IsNaN(heading), roll, paogi, work);
-        return true;
+        return work;
     }
 
     // hhmmss.ss -> hundredths of a second of the day; -1 when it does not read

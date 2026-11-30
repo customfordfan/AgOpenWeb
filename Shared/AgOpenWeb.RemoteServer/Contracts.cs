@@ -372,7 +372,7 @@ public record StatusDto(
 /// <param name="LogFile">The day's file inside the data folder (never the whole path: every browser reads this).</param>
 /// <param name="Lost">Fixes heard and not written (too many a second, the app busy, the disk).</param>
 /// <param name="OtherSender">A second address sending positions, not used; "" none.</param>
-/// <param name="WorkInput">The board's WORK input on the last position heard: 0 not known (not sent, nothing heard),
+/// <param name="WorkInput">The board's WORK input on its last sentence heard: 0 not known (not sent, nothing heard),
 /// 1 open, 2 closed to ground (<c>ImplementWorkInput</c>).</param>
 /// <param name="WorkUse">What it does for the sections: 0 the option off, 1 on but Tool › Switches › Work switch off,
 /// 2 in work, 3 not in work, 4 not in work because the input is not known (<c>ImplementWorkUse</c>).</param>

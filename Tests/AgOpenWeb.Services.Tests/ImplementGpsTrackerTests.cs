@@ -35,14 +35,25 @@ public class ImplementGpsTrackerTests
     }
 
     // a $PAOGI of the implement at a time of day (hhmmss.ss) and a latitude's last digits, with its checksum
-    private static string Sentence(string time, string latEnd = "5678")
+    private static string Sentence(string time, string latEnd = "5678", string? work = null)
     {
-        string body = $"PAOGI,{time},3907.234{latEnd},N,00851.6789012,W,4,30,0.5,85.1,0.8,3.9,271.35,-1.72,0.4,0.0";
+        string body = $"PAOGI,{time},3907.234{latEnd},N,00851.6789012,W,4,30,0.5,85.1,0.8,3.9,271.35,-1.72,0.4,0.0"
+            + (work == null ? "" : "," + work);
+        return Checked(body);
+    }
+    private static string Checked(string body)
+    {
         byte sum = 0;
         foreach (char c in body) sum ^= (byte)c;
         return "$" + body + "*" + sum.ToString("X2", CultureInfo.InvariantCulture) + "\r\n";
     }
-    private static byte[] Datagram(string time, string latEnd = "5678") => Encoding.ASCII.GetBytes(Sentence(time, latEnd));
+    private static byte[] Datagram(string time, string latEnd = "5678", string? work = null) =>
+        Encoding.ASCII.GetBytes(Sentence(time, latEnd, work));
+
+    // the board's sentence while its receiver sees no satellites: no position in it, its WORK input at the end
+    // ("W1", "W0", or nothing: an older firmware)
+    private static byte[] NoPosition(string? work) =>
+        Encoding.ASCII.GetBytes(Checked("PAOGI,,,,,,0,00,99.99,,,,,,,0" + (work == null ? "" : "," + work)));
 
     // the implement's antenna 3.3 m behind where the pin is at that time, slideE to the right
     private static ImplementGpsFix Implement(int timeCs, double slideE = 0) =>
@@ -545,6 +556,87 @@ public class ImplementGpsTrackerTests
         r.Take(Datagram("101540.00", "9999"), later, other);
         Assert.That(r.TryTake(out _, out _), Is.True);
         Assert.That(r.Sender, Is.EqualTo("192.168.5.77"));
+    }
+
+    [Test]
+    public void The_WORK_input_is_kept_as_the_board_last_said_it_with_a_position_or_without()
+    {
+        const long silent = ImplementWorkSwitch.SilentMs;
+        using var r = new ImplementGpsReceiver();
+        var board = IPAddress.Parse("192.168.5.130");
+        Assert.That(r.WorkInputAt(0, silent), Is.EqualTo(ImplementWorkInput.Unknown), "nothing heard yet");
+
+        // no antenna on the bench: the board's sentences carry no position
+        r.Take(NoPosition("W1"), 1000, board);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.TryTake(out _, out _), Is.False, "no fix to draw or write");
+            Assert.That(r.Refused, Is.EqualTo(1), "counted as not a position, as before");
+            Assert.That(r.Sender, Is.EqualTo("192.168.5.130"), "the board is the one heard");
+            Assert.That(r.WorkInputAt(1500, silent), Is.EqualTo(ImplementWorkInput.Closed));
+            Assert.That(r.WorkInputAt(1000 + silent, silent), Is.EqualTo(ImplementWorkInput.Closed), "to the end of the 2 s");
+            Assert.That(r.WorkInputAt(1000 + silent + 1, silent), Is.EqualTo(ImplementWorkInput.Unknown), "the board silent: not known");
+        });
+        r.Take(NoPosition("W0"), 1100, board);
+        Assert.That(r.WorkInputAt(1150, silent), Is.EqualTo(ImplementWorkInput.Open));
+        r.Take(NoPosition(null), 1200, board);
+        Assert.That(r.WorkInputAt(1250, silent), Is.EqualTo(ImplementWorkInput.Unknown), "a firmware that does not send it");
+
+        // with a position it is the same input, and the fix carries it too
+        r.Take(Datagram("101530.40", work: "W1"), 1300, board);
+        Assert.That(r.WorkInputAt(1350, silent), Is.EqualTo(ImplementWorkInput.Closed));
+        Assert.That(r.TryTake(out var f, out _), Is.True);
+        Assert.That(f.WorkInput, Is.EqualTo(ImplementWorkInput.Closed));
+        // the same fix by a second link: taken once, its input the same
+        r.Take(Datagram("101530.40", work: "W1"), 1303, board);
+        Assert.That(r.Repeated, Is.EqualTo(1));
+        Assert.That(r.WorkInputAt(1350, silent), Is.EqualTo(ImplementWorkInput.Closed));
+        // the sky lost in the field: the sentences still come, and the input with them
+        r.Take(NoPosition("W1"), 1400, board);
+        r.Take(NoPosition("W0"), 1500, board);
+        Assert.That(r.WorkInputAt(1550, silent), Is.EqualTo(ImplementWorkInput.Open));
+    }
+
+    [Test]
+    public void A_board_with_no_position_never_hides_one_that_has_it_and_never_takes_its_place()
+    {
+        const long silent = ImplementWorkSwitch.SilentMs, hold = ImplementGpsReceiver.SenderHoldMs;
+        using var r = new ImplementGpsReceiver();
+        var bench = IPAddress.Parse("192.168.5.77");    // a second board left in the Implement role, no antenna on it
+        var drill = IPAddress.Parse("192.168.5.130");
+        r.Take(NoPosition("W1"), 0, bench);
+        Assert.That(r.Sender, Is.EqualTo("192.168.5.77"), "alone, it is the one heard");
+        Assert.That(r.WorkInputAt(10, silent), Is.EqualTo(ImplementWorkInput.Closed));
+
+        // the drill's board, with its position: followed at once, not after the other's 5 s
+        r.Take(Datagram("101530.40", work: "W0"), 50, drill);
+        r.Take(NoPosition("W1"), 100, bench);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.TryTake(out _, out _), Is.True, "the implement is drawn");
+            Assert.That(r.Sender, Is.EqualTo("192.168.5.130"));
+            Assert.That(r.WorkInputAt(150, silent), Is.EqualTo(ImplementWorkInput.Open), "the input is the followed board's, not the other's");
+        });
+
+        // the drill's receiver loses the sky for longer than the hold: its sentences keep it followed
+        long t = 200;
+        for (; t <= 200 + hold + 1000; t += 100)
+        {
+            r.Take(NoPosition("W1"), t, drill);
+            r.Take(NoPosition("W0"), t + 5, bench);
+        }
+        Assert.That(r.Sender, Is.EqualTo("192.168.5.130"), "a sentence with no position never takes the place of a board that is heard");
+        Assert.That(r.WorkInputAt(t, silent), Is.EqualTo(ImplementWorkInput.Closed));
+
+        // a second sender WITH positions, while the one followed has given none for the hold: followed, as it always was
+        var other = IPAddress.Parse("192.168.5.88");
+        r.Take(Datagram("101545.00", "9999", "W0"), t, other);
+        Assert.That(r.Sender, Is.EqualTo("192.168.5.88"));
+        Assert.That(r.WorkInputAt(t + 10, silent), Is.EqualTo(ImplementWorkInput.Open));
+        // and while that one gives positions, the first is the second sender: counted, not used
+        r.Take(Datagram("101545.10", work: "W1"), t + 100, drill);
+        Assert.That(r.FromOthers, Is.EqualTo(1));
+        Assert.That(r.WorkInputAt(t + 110, silent), Is.EqualTo(ImplementWorkInput.Open));
     }
 
     [Test]
