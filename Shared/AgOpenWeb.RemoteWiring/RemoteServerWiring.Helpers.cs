@@ -681,7 +681,8 @@ public static partial class RemoteServerWiring
                         ntripSummary: AgOpenWeb.Services.NtripSupportReport.Summary(services.GetService<INtripClientService>()),
                         browsersSummary: browsersSummary?.Invoke(),
                         secondLinks: services.GetService<IUdpCommunicationService>()?.GetSecondLinks(),
-                        dataQualityReport: vm.DataQualityReport());
+                        dataQualityReport: vm.DataQualityReport(),
+                        handTestsReport: services.GetService<AgOpenWeb.Services.HandTests.HandTestService>()?.Report());
                 }
                 catch (Exception ex) { state.BugReportStatus = "Error: " + ex.Message; return; }
                 var job = ActiveJobForDump(services, state);
