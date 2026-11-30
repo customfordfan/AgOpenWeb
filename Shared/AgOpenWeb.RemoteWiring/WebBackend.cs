@@ -139,6 +139,7 @@ public sealed class WebBackend
         // The implement's GPS (fork only): its 5 Hz look at its setting, after the pipeline whose fixes it is put
         // beside and before the view model's own start, as when the view model's status tick did it.
         sp.GetRequiredService<Services.Implement.ImplementGpsService>().Start();
+        sp.GetService<Services.HandTests.HandTestService>()?.Start(); // reads the hand test pack and results (fork only; a rig without it has none)
         vm.Start(sp.GetRequiredService<IUdpCommunicationService>().StartAsync());
     }
 

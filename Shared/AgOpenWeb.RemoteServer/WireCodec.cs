@@ -24,7 +24,8 @@ public static class WireCodec
         ControlState = 6, Hello = 7, Config = 8, Profiles = 9, Wizard = 10, NtripProfiles = 11,
         FieldOps = 12, AgShare = 13, AppInfo = 14, FieldTools = 15, RecordedPath = 16, Boundary = 17,
         Sound = 18, Pong = 19, CoverageEdge = 20, ViewPrefs = 21, Prompt = 22, Toast = 23, DrivePick = 24, HardwareMessage = 25,
-        Vt = 26, VtImage = 27, NtripMountpoints = 28, WebCards = 29;
+        Vt = 26, VtImage = 27, NtripMountpoints = 28, WebCards = 29,
+        HandTests = 100; // fork only: kept clear of the numbers the official frames take next
 
     /// <summary>One-shot alert: tells the client to play sound effect
     /// <paramref name="effectId"/> (the <c>SoundEffect</c> enum value). Pushed
@@ -272,6 +273,17 @@ public static class WireCodec
         return ms.ToArray();
     }
 
+    /// <summary>The guided hand tests (fork only, <c>HandTestService</c>): one JSON object, the pack, the test
+    /// being done and the results, as the service made it. Sent in the seed and again when it changes.</summary>
+    public static byte[] EncodeHandTests(string json)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(HandTests);
+        WriteStr(w, json);
+        return ms.ToArray();
+    }
+
     // The mount points last asked for in the profile editor: [i32 seq] str for, str status,
     // [i32 n][ per mount point: str mount, name, format, systems, country, f32 km (NaN = unknown), u8 needs position ].
 
@@ -504,6 +516,8 @@ public static class WireCodec
         w.Write(a.LineWidth); w.Write(a.NudgeDistance); w.Write(a.NextGuidanceTime); w.Write(a.CmPerPixel);
         DB(a.LightbarEnabled); DB(a.SteerBarEnabled); DB(a.GuidanceBarOn);
         w.Write(a.RefNudgeDistance); // i32 — Ref Nudge panel step, cm
+        // Fork: the left / right balance, i32 each (PGN 251 bytes 10 and 11); the frame's last bytes.
+        w.Write(a.SideBalance); w.Write(a.SideMinExtra);
         return ms.ToArray();
     }
 

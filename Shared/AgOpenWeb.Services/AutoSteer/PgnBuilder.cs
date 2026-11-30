@@ -764,7 +764,9 @@ public static class PgnBuilder
     ///   bit 2: Current Sensor
     ///   bit 3-4: IMU Axis Swap
     /// Byte 9:  Angular velocity
-    /// Byte 10-12: 0
+    /// Byte 10: left / right balance, signed -50..50 (fork: <see cref="AutoSteerConfig.SideBalance"/>; 0 = both sides the same)
+    /// Byte 11: one side's extra Minimum To Move, signed -50..50 (fork: <see cref="AutoSteerConfig.SideMinExtra"/>)
+    /// Byte 12: 0
     /// Byte 13: CRC
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -797,9 +799,11 @@ public static class PgnBuilder
         // Angular velocity (not currently used, set to 0)
         buf[9] = 0;
 
-        // AgOpenGPS pads the frame to 8 data bytes
-        buf[10] = 0;
-        buf[11] = 0;
+        // AgOpenGPS pads the frame to 8 data bytes with zeros. The fork sends the left / right
+        // balance in two of them (the AiO_WEB Teensy firmware reads them; a module that does not
+        // ignores them, as it ignores AgOpenGPS's zeros): both 0 is the frame AgOpenGPS sends.
+        buf[10] = unchecked((byte)(sbyte)Math.Clamp(config.SideBalance, -AutoSteerConfig.SideLimit, AutoSteerConfig.SideLimit));
+        buf[11] = unchecked((byte)(sbyte)Math.Clamp(config.SideMinExtra, -AutoSteerConfig.SideLimit, AutoSteerConfig.SideLimit));
         buf[12] = 0;
 
         return WithCrc(buf);

@@ -1622,6 +1622,26 @@ steering (`FakeSteering`); the tuning stories of the steer wizard harness (`Tune
 tractor 17 Nov 2026 (a load-sensing valve block, standing still): Minimum To Move and the gain looked right; the Max
 Limit rules above came from it.
 
+**Each side its own** (fork only; asked by Renato 30 Nov 2026 after Travis's single-rod cylinder, official #954's
+tester). A single-rod cylinder turns the wheels faster one way at the same PWM (the rod's side holds less oil), and a
+valve can need more PWM to open one way. Two settings of the vehicle profile (`AutoSteerConfig.SideBalance`,
+`SideMinExtra`, -50 to 50, 0 by definition; `autosteer.sideBalance`, `autosteer.sideMinExtra`; the AutoSteer page's Gain
+tab; the Config frame's last two i32) go to the module in PGN 251 bytes 10 and 11, signed, where AgOpenGPS sends 0: +n
+the right side, -n the left. The balance drives that side at (100 - n) % above its Minimum To Move, the extra adds n to
+that side's Minimum To Move; renatorgr/Boards' AiO_WEB (30 Nov 2026, `AutosteerPID.ino` `steerSideMin`,
+`steerSidePct`) reads them, the side being where the wheels go, whatever Invert Motor says; other firmware leaves them
+unread. The step finds both (`SteerTuneMath.Balance`: the median over the Max Limit levels of each side's speed for
+each PWM above that side's first movement, a balance only past 10 %; `SideExtraFor`: the difference of the two first
+movements, from 3 PWM and 5 % of the lower), judges the Max Limit by the slower side, and before using them checks the
+module takes them (`CheckSidesAsync`: a drive each way with the balance, the speeds' ratio must move half the way
+expected; or a hold 0.5° to the side with the extra, its PWM must show it). Not taken: both stay 0 and the result says
+to update the module's firmware (`OldFirmwareText`), and the gain search runs as before. The gain search runs with them
+(`SideGain`, `SideMin`, `ModulePwm`). Leaving the step puts the operator's five values back at once
+(`PutOperatorValuesBack`): Cancel or a lost screen saves the profile before the run's own clean-up runs. Tests:
+`SteerWizardTuneTests` (`A_single_rod_cylinder...`, `A_side_that_starts_later...`, `An_older_firmware...`,
+`Leaving_the_step_puts_the_operators_values_back_at_once`), `SteerSideBalanceTests` (Models),
+`SteerConfigSideBalanceTests`; `FakeSteering` and `EmulatedSteerModule` (`TakesSides`) follow the firmware's rule.
+
 **What the tests found goes to the log** (`SwitchGatedWizardStep.Log` / `LogLines`, wired by
 `MainViewModel.NewSteerWizard`; fork only): the three steps that move the wheels (motor test, maximum steering
 angle, tune steering) write every result or refusal the page shows as `[Steer wizard] <step title>: ...` lines, a
@@ -1739,6 +1759,34 @@ Rules from the first runs on tractors (17 and 18 Nov 2026, 3.3 to 6 km/h; keep t
   with the numbers, so a bug report tells what happened without reading the positions.
 - `LineTuneSim` with the steering a Steer Wizard measured (24 deg/s, 0.19 s late) matches a tractor at 3 to 4 km/h
   and is far too pessimistic at 6: do not read field advice from it.
+
+## Guided hand tests
+App menu › Simulator › *Hand Tests* (fork only; `Docs/HAND_TESTS.md`): the tester's list of tests still to do by hand,
+loaded as a pack file (`HandTestPack`, `Models/HandTests`: JSON, `format` `agopenweb-hand-tests`, version 1 words
+only, version 2 with a test's `setup`; refused whole with the reason when anything in it is wrong, and a later version
+refused by this one). One window over the map (`#ht-win`, `js/hand-tests.js`): the list, then the test
+being done step by step (Do, Should, As Expected / Not as Expected, a note, Passed / Failed / Stop Test), then the list
+again; not a menu panel, so a tap on the map or a menu leaves it; a failed test offers a bug report with the steps
+written in. `HandTestService` (`Services/HandTests`, registered in `BackendServices`, started in
+`WebBackend.StartServices`, owned by the host loop, not the view model) keeps the pack and `results.jsonl` in
+`<data folder>/HandTests/`, writes `[HandTest]` log lines and a bug report's `hand_tests.txt`, and publishes its state
+as one JSON snapshot that `MapBroadcaster` sends as the HandTests frame (type 100, kept clear of the official numbers)
+in the seed and when its version changes. Commands `handtest.*` (`RemoteServerWiring.HandTests.cs`). **It guides and
+records; it changes nothing else**: the window sends only `handtest.*` (`HandTestsPageTests` holds it), never
+AutoSteer, sections, Bench, Free Drive or a setting. Packs are the tester's data (field and machine names): never in
+the repo. **A test's setup** (version 2, `HandTestSetup`): shown first (*before the steps*), done on *Prepare*
+(`handtest.prepare`) by `HandTestSetupRunner` (`RemoteWiring`, host loop, not the view model; by the paths a screen
+uses): it checks what the test needs (simulator, real receiver, RTK: checked, never switched), loads the vehicle and
+tool profiles (`ProfilePicker`; the ones in use put back when the test ends, `HandTestService.Ended`), makes the test's
+copy of a field once (`HandTestFieldCopy`: the field only read, the test's obstacles and tracks drawn in the copy only,
+marked by `handtest.json`, built aside and moved into place; a folder of that name without the marker is never
+written), opens it (`field.openOnly`), chooses the track (`SelectTrackAt`) and puts the simulator at the test's start,
+standing (`start`, `SetSimulatorCoordinates`); nothing while AutoSteer is on or a real tractor moves; the first step that cannot be done stops it with the reason, *Try Again* or *I'll Set It Up*
+(`handtest.byHand`). The steps are refused until it is prepared or set up by hand; the result says which (`setup` in
+`results.jsonl`). **Seen by the app**: while the steps are shown, every `[Screen]` line (`OperatorMessageLog.Told`) and
+AutoSteer on and off are noted with the test (`HandTestService.Seen`, posted to the host loop), shown under the step and
+kept in the result (`seen`), `hand_tests.txt` and a failed test's bug report. Tests: `HandTestPackTests`, `HandTestSetupTests`, `HandTestServiceTests`, `HandTestFieldCopyTests`,
+`HandTestsPageTests`.
 
 ## CI/CD
 

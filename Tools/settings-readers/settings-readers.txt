@@ -91,6 +91,7 @@ autosteer.danfossEnabled
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting1Byte)
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.RampAsync
+  app      TuneSteeringStepViewModel.SideMinTakenAsync
   page     SceneProjector.BuildAutoSteer -> DanfossEnabled
   page     SceneProjector.ConfigFingerprint
   js       danfossEnabled: wizards.js; shown in index.html
@@ -393,6 +394,21 @@ autosteer.refNudgeDistance
   js       refNudgeDistance: tracks.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService
 
+autosteer.sideBalance
+  writes   AutoSteerConfig.SideBalance
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  app      SteerSettingsLog.AutoSteerSettings
+  app      TuneSteeringStepViewModel (initializer)
+  app      TuneSteeringStepViewModel.ApplyAsync
+  app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.RunStopCheckAsync
+  app      TuneSteeringStepViewModel.RunTuningAsync
+  page     SceneProjector.BuildAutoSteer -> SideBalance
+  page     SceneProjector.ConfigFingerprint
+  js       sideBalance: wizards.js; shown in index.html
+  save     ConfigurationService
+
 autosteer.sideHillCompensation
   writes   AutoSteerConfig.SideHillCompensation
   app      ContourStep.ContourParamsFor
@@ -403,6 +419,21 @@ autosteer.sideHillCompensation
   page     SceneProjector.ConfigFingerprint
   js       sideHillCompensation: wizards.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService
+
+autosteer.sideMinExtra
+  writes   AutoSteerConfig.SideMinExtra
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  app      SteerSettingsLog.AutoSteerSettings
+  app      TuneSteeringStepViewModel (initializer)
+  app      TuneSteeringStepViewModel.ApplyAsync
+  app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.RunStopCheckAsync
+  app      TuneSteeringStepViewModel.RunTuningAsync
+  page     SceneProjector.BuildAutoSteer -> SideMinExtra
+  page     SceneProjector.ConfigFingerprint
+  js       sideMinExtra: wizards.js; shown in index.html
+  save     ConfigurationService
 
 autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
@@ -1359,7 +1390,7 @@ tool.length
   app      YouTurnCreationService.CreateTurnPathFor
   page     SceneProjector.BuildConfig -> Length
   page     SceneProjector.ConfigFingerprint
-  js       length: alerts.js, app-menu.js, card-pane.js, core.js, field-builder.js, fields.js, fps-test.js, frame.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, network.js, osk.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in cfg-controls.js, index.html
+  js       length: alerts.js, app-menu.js, card-pane.js, core.js, field-builder.js, fields.js, fps-test.js, frame.js, hand-tests.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, network.js, osk.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in cfg-controls.js, index.html
   save     ToolProfileJsonService
 
 tool.lookAheadOff

@@ -30,6 +30,8 @@ public sealed class SteerSettingsLog
         (nameof(AutoSteerConfig.ProportionalGain), s => s.AutoSteer.ProportionalGain.ToString(Inv)),
         (nameof(AutoSteerConfig.MaxPwm), s => s.AutoSteer.MaxPwm.ToString(Inv)),
         (nameof(AutoSteerConfig.MinPwm), s => s.AutoSteer.MinPwm.ToString(Inv)),
+        (nameof(AutoSteerConfig.SideBalance), s => s.AutoSteer.SideBalance.ToString(Inv)),
+        (nameof(AutoSteerConfig.SideMinExtra), s => s.AutoSteer.SideMinExtra.ToString(Inv)),
         (nameof(AutoSteerConfig.InvertWas), s => OnOff(s.AutoSteer.InvertWas)),
         (nameof(AutoSteerConfig.InvertMotor), s => OnOff(s.AutoSteer.InvertMotor)),
         (nameof(AutoSteerConfig.InvertRelays), s => OnOff(s.AutoSteer.InvertRelays)),

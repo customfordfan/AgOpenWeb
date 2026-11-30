@@ -96,9 +96,17 @@ public static partial class RemoteServerWiring
                     // The AutoSteer card's edits go into the log (fork): with the "[Steer settings]"
                     // line after it, a bug report shows a value changed from a screen and when.
                     var webSettingsLog = services.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("WebSettings");
+                    // Guided hand tests (fork only): their own service, commands and frame.
+                    var handTests = services.GetService<AgOpenWeb.Services.HandTests.HandTestService>();
+                    var handTestSetup = WireHandTests(server, handTests, services, vm, operatorLog);
                     server.CommandHandler = (cmd, arg) =>
                         dispatcher.Post(() =>
                         {
+                            if (cmd.StartsWith("handtest.", StringComparison.Ordinal))
+                            {
+                                if (handTests is not null) HandTestCommand(handTests, handTestSetup, server, cmd, arg);
+                                return;
+                            }
                             // A feature switched off (VT, web cards, AgShare) takes no
                             // commands: its controls are gone, and an old page can't reach it.
                             if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;

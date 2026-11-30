@@ -65,6 +65,10 @@ public sealed class MapBroadcaster : IAsyncDisposable
     private PromptDto _lastPrompt = PromptDto.None;
     // Host-driven Boundary read-frame (menu list + live drive-around recording state).
     public Func<BoundaryDto?>? BoundaryProvider { get; set; }
+    // The guided hand tests (fork only): a version that changes with every change, and the state as JSON,
+    // made on the host loop; read every tick, sent when the version changes.
+    public Func<(long Version, string Json)?>? HandTestsProvider { get; set; }
+    private long _lastHandTestsVersion = long.MinValue;
     private long _lastBoundaryFp = long.MinValue;
     // Host-supplied persisted web-camera view (pitch radians, zoom px/m). Read once
     // per connection and sent in the seed so the client restores its last tilt+zoom.
@@ -118,6 +122,8 @@ public sealed class MapBroadcaster : IAsyncDisposable
         };
         if (VtSeedProvider?.Invoke() is { } vt)
             frames.AddRange(vt);
+        if (HandTestsProvider?.Invoke() is { } ht)
+            frames.Add(WireCodec.EncodeHandTests(ht.Json));
         if (ViewPrefsProvider?.Invoke() is { } vp)
             frames.Add(WireCodec.EncodeViewPrefs(vp.Pitch, vp.Zoom, vp.CameraMode));
         // A screen that comes back (its link dropped) with the wizard on it: the host closed it.
@@ -277,6 +283,13 @@ public sealed class MapBroadcaster : IAsyncDisposable
         {
             _lastWebCardsFp = wfp;
             await _ws.BroadcastAsync(WireCodec.EncodeWebCards(_projector.BuildWebCards()), ct).ConfigureAwait(false);
+        }
+
+        // Guided hand tests (fork only): a test started, a step, a result, a pack loaded.
+        if (HandTestsProvider?.Invoke() is { } hts && hts.Version != _lastHandTestsVersion)
+        {
+            _lastHandTestsVersion = hts.Version;
+            await _ws.BroadcastAsync(WireCodec.EncodeHandTests(hts.Json), ct).ConfigureAwait(false);
         }
 
         // Field Operations read-frame: field/job add / delete / open.

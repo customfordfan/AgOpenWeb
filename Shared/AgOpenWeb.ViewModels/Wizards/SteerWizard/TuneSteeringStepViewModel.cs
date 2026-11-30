@@ -50,11 +50,19 @@ internal enum TuneStopKind { Screen, Switch, Sensor, SwitchOrSensor }
 /// which the wheels first move is read from the module. Right and left: a quick rise, a
 /// slow one, then the PWM just under what was read is held and must leave the wheels still
 /// (a steering that answers late reads high on any rise). The lower side, less a small
-/// margin, is the setting (the firmware has one value for both sides).</item>
+/// margin, is the setting; the other side's extra goes to the module as its own (fork: PGN 251
+/// byte 11, <see cref="AutoSteerConfig.SideMinExtra"/>).</item>
 /// <item><b>Max Limit.</b> The wheels are driven a few degrees at a fixed PWM (the Max Limit
 /// under test, with a gain that saturates it and the set point kept just ahead of the
 /// wheels), then let go; the speed is the slope of the angle. The PWM rises level by level
-/// until the wheels turn as fast as wanted, or more PWM turns them no faster.</item>
+/// until the wheels turn as fast as wanted, or more PWM turns them no faster. Each way is
+/// measured on its own: a side that turns faster for each PWM above its first movement (a
+/// single-rod cylinder) gets the left / right balance (fork: PGN 251 byte 10,
+/// <see cref="AutoSteerConfig.SideBalance"/>), and the Max Limit is then judged by the slower side.</item>
+/// <item><b>Left / right check</b> (fork, only when a side gets a value of its own). With the
+/// values found, a run each way (the balance) or the module's PWM half a degree off (the extra
+/// Minimum To Move) shows that the module takes them; a firmware that does not know them leaves
+/// them at 0, and the result says to update it.</item>
 /// <item><b>Proportional Gain.</b> Small steps of the set point at rising gain; the step
 /// stops the module at once when the wheels swing. Of the gains that leave the wheels about
 /// where they were asked (not past the target, not short of it), the setting is the lowest
@@ -149,6 +157,20 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     /// </summary>
     internal const double KneeShare = 0.9;
 
+    // ------------------------------------------------------------ left / right (fork)
+
+    /// <summary>A side that turns this much faster (for each PWM above its first movement) gets a balance.</summary>
+    internal const double BalanceThreshold = 0.10;
+    /// <summary>The first movements differ by at least this (and <see cref="SideMinShare"/> of the lower) for a side's extra.</summary>
+    internal const int SideMinPwm = 3;
+    internal const double SideMinShare = 0.05;
+    /// <summary>The extra Minimum To Move check: the set point this far off the wheels, to the side with more.</summary>
+    internal const double SideCheckDeg = 0.5;
+    internal const int SideCheckMs = 450;
+    internal const string OldFirmwareText =
+        "The module did not take the left / right values (its firmware does not know them), so they stay at 0. " +
+        "Update the steer module's firmware (AiO_WEB of 30 Nov 2026 or newer), then run this step again.";
+
     // ------------------------------------------------------------ Proportional Gain
 
     internal static readonly int[] GainLadder = { 10, 14, 20, 27, 38, 54, 75, 105, 147, 200 };
@@ -219,6 +241,11 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     private double _anchor;
     private double _speedKmh;
     private int _origKp, _origMax, _origMin;
+    // Fork: the operator's left / right values (put back on every way out), and the ones the gain search runs with.
+    private int _origBalance, _origExtra;
+    private int _runBalance, _runExtra;
+    /// <summary>A run has the settings under test in the store (see <see cref="PutOperatorValuesBack"/>).</summary>
+    private bool _runHoldsSettings;
 
     /// <summary>
     /// The most PWM any part of the run drives: the operator's own Max Limit, never more. The app
@@ -341,6 +368,10 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     public int FoundMinPwm { get; private set; }
     public int FoundMaxPwm { get; private set; }
     public int FoundKp { get; private set; }
+    /// <summary>Fork: the left / right balance found (+ the right side slowed, - the left; 0 both alike).</summary>
+    public int FoundSideBalance { get; private set; }
+    /// <summary>Fork: the extra Minimum To Move found (+ the right side's, - the left's).</summary>
+    public int FoundSideMinExtra { get; private set; }
     /// <summary>Wheel speed at <see cref="FoundMaxPwm"/>, degrees per second.</summary>
     public double FoundWheelSpeed { get; private set; }
     /// <summary>A run went through to its values (they may not be in use: see <see cref="Stage"/>).</summary>
@@ -448,7 +479,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         _inStopCheck = true;
         LogLines(string.Create(Inv,
             $"Start: wheels at {angle:F1}°, {_speedKmh:F1} km/h. In use: Minimum To Move {Config.MinPwm}, Max Limit {Config.MaxPwm}, " +
-            $"Proportional Gain {Config.ProportionalGain}. Wheel speed wanted {TargetWheelSpeed:F0}°/s. {StopCheckText(_stopKind)}"));
+            $"Proportional Gain {Config.ProportionalGain}{SidesText(Config.SideBalance, Config.SideMinExtra)}. Wheel speed wanted {TargetWheelSpeed:F0}°/s. {StopCheckText(_stopKind)}"));
         try
         {
             PhaseDescription = "Stop check: getting the module to hold the wheels…";
@@ -539,6 +570,10 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         _origKp = a.ProportionalGain;
         _origMax = a.MaxPwm;
         _origMin = a.MinPwm;
+        _origBalance = a.SideBalance;
+        _origExtra = a.SideMinExtra;
+        _runBalance = _runExtra = 0;
+        _runHoldsSettings = true;
         SettingsWrites = 0;
         TuneCompleted = false;
         _reactionMs.Clear();
@@ -577,6 +612,31 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
                         $"Max Limit {max} is the lowest that works here (50 at least, and well above Minimum To Move): the wheels turn about {speed:F0}°/s, faster than the {TargetWheelSpeed:F0}°/s wanted."));
             }
 
+            // Fork: each side its own (PGN 251 bytes 10 and 11), when the module shows it takes them.
+            int extra = SideExtraFor(right, left);
+            var (balance, ratio) = SteerTuneMath.Balance(_maxSides, right, left, BalanceThreshold);
+            bool sidesTaken = true;
+            if (balance != 0 || extra != 0)
+            {
+                sidesTaken = await CheckSidesAsync(min, max, balance, extra, token);
+                if (!sidesTaken)
+                {
+                    notes.Add(OldFirmwareText);
+                    balance = extra = 0;
+                }
+            }
+            _runBalance = balance;
+            _runExtra = extra;
+            if (Math.Abs(right - left) > Math.Max(6, lower / 4) || extra != 0)
+                notes.Add(extra != 0
+                    ? string.Create(Inv,
+                        $"The two sides differ ({right} right, {left} left): the {(extra > 0 ? "right" : "left")} side gets its own Minimum To Move, {Math.Abs(extra)} more.")
+                    : string.Create(Inv,
+                        $"The two sides differ ({right} right, {left} left): the module has one Minimum To Move, set from the lower side, so the {(right > left ? "right" : "left")} side answers small corrections later."));
+            if (balance != 0)
+                notes.Add(string.Create(Inv,
+                    $"The {(balance > 0 ? "right" : "left")} side turns {(balance > 0 ? ratio : 1 / ratio):F2} times as fast as the other for the same PWM: it is driven at {100 - Math.Abs(balance)} % above its Minimum To Move, so both sides answer alike."));
+
             var (kp, check, gainNote) = await FindGainAsync(min, max, token);
             if (gainNote.Length > 0) notes.Add(gainNote);
             await CentreAsync(token);
@@ -586,14 +646,21 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             FoundMinPwm = min;
             FoundMaxPwm = max;
             FoundKp = kp;
+            FoundSideBalance = balance;
+            FoundSideMinExtra = extra;
             FoundWheelSpeed = speed;
             TuneCompleted = true;
             if (_reactionMs.Count > 0 && SteerTuneMath.Median(_reactionMs) >= 100)
                 notes.Add(string.Create(Inv, $"The steering takes about {SteerTuneMath.Median(_reactionMs) / 1000:F2} s to react."));
+            bool sidesShown = balance != 0 || extra != 0 || _origBalance != 0 || _origExtra != 0;
             PhaseResult = string.Create(Inv,
                 $"Minimum To Move: {_origMin} → {min}  (first movement at PWM {right} to the right, {left} to the left)\n" +
                 $"Max Limit: {_origMax} → {max}  (the wheels turn about {speed:F0}°/s)\n" +
-                $"Proportional Gain: {_origKp} → {kp}  (an {BigStepDeg:F0}° turn settles in {check.SettleSeconds:F1} s, {check.OvershootDeg:F1}° past the target)") +
+                $"Proportional Gain: {_origKp} → {kp}  (an {BigStepDeg:F0}° turn settles in {check.SettleSeconds:F1} s, {check.OvershootDeg:F1}° past the target)\n") +
+                (sidesShown
+                    ? $"Left / right balance: {SteerTuneMath.Side(_origBalance)} → {SteerTuneMath.Side(balance)}\n" +
+                      $"Left / right Minimum To Move: {SteerTuneMath.Side(_origExtra)} → {SteerTuneMath.Side(extra)}"
+                    : "Left / right: both sides alike") +
                 (notes.Count > 0 ? "\n" + string.Join("\n", notes) : "") +
                 "\nNot in use yet: press Use these values, or Keep the old values." +
                 MeasuredHeader + string.Join("\n", _measured);
@@ -621,12 +688,31 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             // The module off first (nothing drives while the settings change), then the
             // operator's own values back.
             Disarm();
-            a.ProportionalGain = _origKp;
-            a.MaxPwm = _origMax;
-            a.MinPwm = _origMin;
+            PutOperatorValuesBack();
             PhaseDescription = "";
             Stage = next;
         }
+    }
+
+    /// <summary>
+    /// The operator's own values back in the settings, once per run: the run's finally does it,
+    /// and leaving the step does it at once. A wizard closed in the middle of a run (Cancel, the
+    /// screen in control gone) leaves the step and saves the profile straight away
+    /// (MainViewModel.EndRemoteSteerWizard), while the run's finally only runs on the host loop's
+    /// next turn: the values under test (gain 20, Minimum To Move 1) were saved with the vehicle,
+    /// as the motor test's were (official #881).
+    /// </summary>
+    private void PutOperatorValuesBack()
+    {
+        if (!_runHoldsSettings)
+            return;
+        _runHoldsSettings = false;
+        var a = Config;
+        a.ProportionalGain = _origKp;
+        a.MaxPwm = _origMax;
+        a.MinPwm = _origMin;
+        a.SideBalance = _origBalance;
+        a.SideMinExtra = _origExtra;
     }
 
     /// <summary>
@@ -647,19 +733,26 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         a.MinPwm = FoundMinPwm;
         a.MaxPwm = FoundMaxPwm;
         a.ProportionalGain = FoundKp;
+        a.SideBalance = FoundSideBalance;
+        a.SideMinExtra = FoundSideMinExtra;
         ConfigService.Store.MarkChanged();
         PhaseResult = string.Create(Inv,
-            $"In use now: Minimum To Move {FoundMinPwm}, Max Limit {FoundMaxPwm}, Proportional Gain {FoundKp}. " +
+            $"In use now: Minimum To Move {FoundMinPwm}, Max Limit {FoundMaxPwm}, Proportional Gain {FoundKp}{SidesText(FoundSideBalance, FoundSideMinExtra)}. " +
             $"Finish saves them with the vehicle. Next, on a line with AutoSteer on, set Steer Response on the AutoSteer page.");
         Stage = TuneStage.Accepted;
     }
+
+    /// <summary>The left / right values after the other three, when a side has one: ", left / right balance right 20, Minimum To Move left 6".</summary>
+    internal static string SidesText(int balance, int extra) => balance != 0 || extra != 0
+        ? $", left / right balance {SteerTuneMath.Side(balance)}, Minimum To Move {SteerTuneMath.Side(extra)}"
+        : "";
 
     private void Discard()
     {
         if (Stage != TuneStage.Result)
             return;
         PhaseResult = string.Create(Inv,
-            $"The old values stay: Minimum To Move {Config.MinPwm}, Max Limit {Config.MaxPwm}, Proportional Gain {Config.ProportionalGain}.");
+            $"The old values stay: Minimum To Move {Config.MinPwm}, Max Limit {Config.MaxPwm}, Proportional Gain {Config.ProportionalGain}{SidesText(Config.SideBalance, Config.SideMinExtra)}.");
         Stage = TuneStage.Idle;
     }
 
@@ -727,9 +820,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
 
         int r = sides[+1], l = sides[-1];
         int lower = Math.Min(r, l);
-        if (Math.Abs(r - l) > Math.Max(6, lower / 4))
-            notes.Add(string.Create(Inv,
-                $"The two sides differ ({r} right, {l} left): the module has one Minimum To Move, set from the lower side, so the {(r > l ? "right" : "left")} side answers small corrections later."));
+        // (Sides that differ are said with the run's result: whether each gets its own depends on the module.)
         if (lower > 120)
             notes.Add(string.Create(Inv,
                 $"A first movement at PWM {lower} is high: were the wheels free to turn (rolling, engine at working speed)?"));
@@ -872,6 +963,18 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
 
     /// <summary>The PWM levels the last Max Limit measurement ran, with the wheel speed at each.</summary>
     private List<(int Pwm, double Speed)> _maxLevels = new();
+    /// <summary>The same levels, each way on its own (fork: the left / right balance).</summary>
+    private List<(int Pwm, double Right, double Left)> _maxSides = new();
+
+    /// <summary>
+    /// The speed a level counts for: the mean of the two ways, or, when one side turns faster enough
+    /// to get a balance (it is then slowed to the other), the slower way.
+    /// </summary>
+    private List<(int Pwm, double Speed)> LevelSpeeds()
+    {
+        bool balanced = SteerTuneMath.Balance(_maxSides, _rightPwm, _leftPwm, BalanceThreshold).Balance != 0;
+        return _maxSides.Select(x => (x.Pwm, balanced ? Math.Min(x.Right, x.Left) : (x.Right + x.Left) / 2)).ToList();
+    }
 
     /// <summary>
     /// Max Limit: the wheels' speed at rising PWM levels, never above the operator's Max Limit. The
@@ -883,6 +986,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     {
         double wanted = TargetWheelSpeed;
         var levels = _maxLevels = new List<(int Pwm, double Speed)>();
+        _maxSides = new List<(int Pwm, double Right, double Left)>();
         int cap = PwmCap;
         int pwm = Math.Min(cap, Math.Clamp((int)Math.Round(startsMovingPwm * 1.6), 50, 255));
         while (true)
@@ -902,9 +1006,10 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             }
             double s1 = await DriveAsync(first, token);
             double s2 = await DriveAsync(-first, token);
-            double speed = (s1 + s2) / 2;
-            levels.Add((pwm, speed));
-            _measured.Add(string.Create(Inv, $"PWM {pwm}: {s1:F1} and {s2:F1} deg/s"));
+            _maxSides.Add((pwm, first > 0 ? s1 : s2, first > 0 ? s2 : s1));
+            levels = _maxLevels = LevelSpeeds();
+            double speed = levels[^1].Speed;
+            _measured.Add(string.Create(Inv, $"PWM {pwm}: {s1:F1} and {s2:F1} deg/s ({(first > 0 ? "right first" : "left first")})"));
             PhaseDescription = string.Create(Inv, $"Max Limit: PWM {pwm} turns the wheels {speed:F0}°/s");
 
             if (speed >= wanted)
@@ -1021,6 +1126,96 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         }
     }
 
+    // ============================================================ the left / right check (fork)
+
+    /// <summary>
+    /// The extra Minimum To Move of the side that needs more to start (+ the right, - the left):
+    /// the difference of the first movements, when it is at least <see cref="SideMinPwm"/> and
+    /// <see cref="SideMinShare"/> of the lower (less is within what the search reads), at most
+    /// <see cref="AutoSteerConfig.SideLimit"/>.
+    /// </summary>
+    internal static int SideExtraFor(int right, int left)
+    {
+        int lower = Math.Min(right, left), diff = Math.Abs(right - left);
+        if (diff < Math.Max(SideMinPwm, (int)Math.Ceiling(lower * SideMinShare)))
+            return 0;
+        int extra = Math.Min(AutoSteerConfig.SideLimit, diff);
+        return right > left ? extra : -extra;
+    }
+
+    /// <summary>
+    /// Does the module take the left / right values? A firmware that does not know PGN 251 bytes
+    /// 10 and 11 drives as if they were 0, and a gain search that counted on them would read the
+    /// stiff side as held. With a balance: a run each way at the Max Limit found, the two speeds
+    /// against the levels measured (the faster side must have come at least half the way down);
+    /// with only an extra Minimum To Move: the module's PWM half a degree off to that side.
+    /// </summary>
+    private async Task<bool> CheckSidesAsync(int min, int max, int balance, int extra, CancellationToken token)
+    {
+        PhaseDescription = "Left / right: does the module take each side's values?…";
+        if (balance == 0)
+            return await SideMinTakenAsync(min, extra, token);
+
+        int kp = Math.Clamp((int)Math.Ceiling((max - 1) / SaturationDeg), 1, 200);
+        await ApplyAsync(kp, max, min, token, balance, extra);
+        int first = CurrentWasAngle > _anchor ? -1 : +1;
+        if (Math.Abs(CurrentWasAngle - _anchor) < DriveShortStartDeg)
+        {
+            await DriveAsync(first, token);
+            first = -first;
+        }
+        double s1 = await DriveAsync(first, token);
+        double s2 = await DriveAsync(-first, token);
+        double right = first > 0 ? s1 : s2, left = first > 0 ? s2 : s1;
+        double wasRight = SteerTuneMath.SpeedAtPwm(_maxSides.Select(x => (x.Pwm, x.Right)).ToList(), max, _rightPwm);
+        double wasLeft = SteerTuneMath.SpeedAtPwm(_maxSides.Select(x => (x.Pwm, x.Left)).ToList(), max, _leftPwm);
+        // How the right / left ratio should change: the faster side's share above its Minimum To Move.
+        double expected = Math.Log(SteerTuneMath.SidePct(balance, true) / (double)SteerTuneMath.SidePct(balance, false));
+        bool taken = right > 0.5 && left > 0.5 && wasRight > 0.5 && wasLeft > 0.5
+            && Math.Log(right / left / (wasRight / wasLeft)) * Math.Sign(expected) >= Math.Abs(expected) / 2;
+        _measured.Add(string.Create(Inv,
+            $"left / right check at PWM {max}, balance {SteerTuneMath.Side(balance)}: {right:F1} deg/s right, {left:F1} left (without it {wasRight:F1} and {wasLeft:F1}){(taken ? "" : ": not taken")}"));
+        return taken;
+    }
+
+    /// <summary>
+    /// The extra Minimum To Move only: the set point kept <see cref="SideCheckDeg"/> off the wheels
+    /// to that side (gain <see cref="ProbeKp"/>), the module's PWM read; a module that takes the
+    /// extra asks for it on top.
+    /// </summary>
+    private async Task<bool> SideMinTakenAsync(int min, int extra, CancellationToken token)
+    {
+        int dir = extra > 0 ? +1 : -1;
+        await ApplyAsync(ProbeKp, PwmCap, min, token, 0, extra);
+        await ArmAsync(token);
+        double start = await RestAsync(token);
+        var recent = new Queue<double>();
+        recent.Enqueue(start);
+        var pwms = new List<int>();
+        bool danfoss = Config.DanfossEnabled;
+        double t0 = NowMs();
+        while (NowMs() - t0 < SideCheckMs)
+        {
+            AutoSteerService?.SetFreeDriveAngle(recent.Average() + dir * SideCheckDeg);
+            var s = await SampleAsync(token);
+            recent.Enqueue(s.Angle);
+            if (recent.Count > 4) recent.Dequeue();
+            if ((s.Angle - start) * dir <= -WrongWayDeg)
+                throw new TuneAbort(WrongWayText);
+            // (A Danfoss valve's display is its valve position: 128 + PWM / 4.)
+            if (NowMs() - t0 >= 150)
+                pwms.Add(danfoss ? Math.Abs(s.Pwm - 128) * 4 : s.Pwm);
+        }
+        await RestAsync(token);
+        Disarm();
+        int seen = SteerTuneMath.Median(pwms);
+        int without = (int)Math.Floor(ProbeKp * SideCheckDeg) + min;
+        bool taken = seen >= without + Math.Abs(extra) / 2.0;
+        _measured.Add(string.Create(Inv,
+            $"left / right check, Minimum To Move {SteerTuneMath.Side(extra)} more: the module asked PWM {seen} {SideCheckDeg:F1} deg off ({without} without it, {without + Math.Abs(extra)} with it){(taken ? "" : ": not taken")}"));
+        return taken;
+    }
+
     // ============================================================ part 3: Proportional Gain
 
     private async Task<(int Kp, LevelResult Check, string Note)> FindGainAsync(int min, int max, CancellationToken token)
@@ -1099,10 +1294,15 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             note = string.Create(Inv,
                 $"The wheels still go past the target on an {BigStepDeg:F0}° turn at Proportional Gain {pick}. Check for play in the steering before using these values.");
         else if (check.ShortDeg > ShortNoteDeg && note.Length == 0)
-            note = string.Create(Inv,
-                $"On one side the wheels stop about {check.ShortDeg:F1}° short of a turn: that side needs more PWM to move than the Minimum To Move, which is set from the other side.");
+            note = _runExtra != 0
+                ? string.Create(Inv, $"On one side the wheels stop about {check.ShortDeg:F1}° short of a turn.")
+                : string.Create(Inv,
+                    $"On one side the wheels stop about {check.ShortDeg:F1}° short of a turn: that side needs more PWM to move than the Minimum To Move, which is set from the other side.");
         return (pick, check, note);
     }
+
+    /// <summary>The PWM a degree of error adds on one side: the gain, cut to that side's share by the balance.</summary>
+    private double SideGain(int kp, bool toRight) => kp * SteerTuneMath.SidePct(_runBalance, toRight) / 100.0;
 
     private static string Describe(LevelResult r, double stepDeg) => string.Create(Inv,
         $"gain {r.Kp}, {stepDeg:F0} deg turns: {(r.Bad ? "swings or too far past" : "calm")}, {r.OvershootDeg:F2} past, {r.ShortDeg:F2} short, settles in {r.SettleSeconds:F2} s");
@@ -1121,17 +1321,18 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     /// </summary>
     private async Task<LevelResult> RunLevelAsync(int kp, int max, int min, double stepDeg, double overshootLimit, CancellationToken token)
     {
-        await ApplyAsync(kp, max, min, token);
+        await ApplyAsync(kp, max, min, token, _runBalance, _runExtra);
         if (!_armed)
             await ArmAsync(token);
         double half = stepDeg / 2;
         double hard = Math.Max(2.0, stepDeg / 2);
 
-        // By the firmware's rule each side stops (its PWM - Minimum To Move) / gain short of the
-        // target. A turn longer than that has to move the wheels, and wheels at rest further
-        // from the target than that are held: a hand on the wheel.
-        double shortRight = Math.Max(0, _rightPwm - min) / (double)kp;
-        double shortLeft = Math.Max(0, _leftPwm - min) / (double)kp;
+        // By the firmware's rule each side stops (its PWM - its Minimum To Move) / its gain short
+        // of the target (the gain cut to the side's share by a balance). A turn longer than that
+        // has to move the wheels, and wheels at rest further from the target than that are
+        // held: a hand on the wheel.
+        double shortRight = Math.Max(0, _rightPwm - SteerTuneMath.SideMin(min, _runExtra, true)) / SideGain(kp, true);
+        double shortLeft = Math.Max(0, _leftPwm - SteerTuneMath.SideMin(min, _runExtra, false)) / SideGain(kp, false);
 
         var law = (kp, min, max);
         var (pre, preCut) = await StepAsync(_anchor - half, hard, law, shortRight, shortLeft, token, measured: false);
@@ -1172,8 +1373,9 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         }
         int dir = target > start ? 1 : -1;
         double canStopShort = dir > 0 ? shortRightDeg : shortLeftDeg;
-        double mustMove = canStopShort + Math.Max(MustMoveDeg, MustMovePwm / kp);
-        double held = canStopShort + Math.Max(HeldShortDeg, HeldShortPwm / kp);
+        double kpSide = SideGain(kp, dir > 0);
+        double mustMove = canStopShort + Math.Max(MustMoveDeg, MustMovePwm / kpSide);
+        double held = canStopShort + Math.Max(HeldShortDeg, HeldShortPwm / kpSide);
         double startBy = StepStartBySeconds();
         double startedAt = double.NaN;
         double t0 = NowMs();
@@ -1189,7 +1391,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             // longer than they take to start: held. This clock runs on from turn to turn, so a
             // hand that stops the wheels near the end of one turn is not pushed for the next.
             double errNow = target - s.Angle;
-            bool pushing = SteerTuneMath.ModulePwm(errNow, law.Kp, law.Min, law.Max, WidestLowHighDeg)
+            bool pushing = SteerTuneMath.ModulePwm(errNow, law.Kp, law.Min, law.Max, WidestLowHighDeg, _runBalance, _runExtra)
                            >= (errNow > 0 ? _rightPwm : _leftPwm) + HeldShortPwm;
             if (!pushing || double.IsNaN(_pushSinceMs) || Math.Abs(s.Angle - _pushAngle) > 0.35)
             {
@@ -1322,15 +1524,21 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             ReleaseFreeDrive();
     }
 
-    /// <summary>The three settings of the module's loop, then the time they take to reach it.</summary>
-    private async Task ApplyAsync(int kp, int maxPwm, int minPwm, CancellationToken token)
+    /// <summary>
+    /// The three settings of the module's loop and the left / right values (0: both sides alike,
+    /// as every measurement runs), then the time they take to reach it.
+    /// </summary>
+    private async Task ApplyAsync(int kp, int maxPwm, int minPwm, CancellationToken token, int balance = 0, int extra = 0)
     {
         token.ThrowIfCancellationRequested();
         var a = Config;
-        bool changed = a.ProportionalGain != kp || a.MaxPwm != maxPwm || a.MinPwm != minPwm;
+        bool changed = a.ProportionalGain != kp || a.MaxPwm != maxPwm || a.MinPwm != minPwm
+            || a.SideBalance != balance || a.SideMinExtra != extra;
         a.ProportionalGain = kp;
         a.MaxPwm = maxPwm;
         a.MinPwm = minPwm;
+        a.SideBalance = balance;
+        a.SideMinExtra = extra;
         if (!changed)
             return;
         SettingsWrites++;
@@ -1374,6 +1582,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         // Cancel a running part and make sure Free Drive is off; its own clean-up puts the
         // operator's values back. Values found and not taken are dropped.
         StopFreeDriveTest();
+        PutOperatorValuesBack();
         UnsubscribeFromSwitchGate();
         if (AutoSteerService != null)
             AutoSteerService.StateUpdated -= OnStateUpdated;

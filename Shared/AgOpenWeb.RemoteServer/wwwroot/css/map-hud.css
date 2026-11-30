@@ -432,3 +432,48 @@ body.maptap #ck { cursor: crosshair; }
   cursor: pointer; font: 600 13px system-ui, sans-serif; text-align: left; }
 .bn-row:hover { background: rgba(var(--ov),0.16); }
 .bn-rowic { width: 20px; height: 20px; object-fit: contain; }
+
+/* Hand Tests (fork only, js/hand-tests.js): one window over the map at the right, under the menu panels and
+   dialogs, the list or the test being done; folded it is its top line only. Big buttons: it is used with a
+   finger on a moving tractor. */
+#ht-win { position: fixed; top: calc(var(--bar-bottom) + 70px); right: calc(var(--sar) + 81px); width: 380px;
+  max-height: calc(100 * var(--vh) - var(--bar-bottom) - 170px - var(--sab)); overflow-y: auto; z-index: 12;
+  background: var(--panel); color: var(--text); border: 2px solid #3498DB; border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.5); }
+#ht-win[hidden], #ht-win [hidden] { display: none; }
+#ht-win .ht-top { display: flex; align-items: center; gap: 8px; color: #3498DB; font: 700 14px system-ui, sans-serif; }
+#ht-win .ht-top span { flex: 1; }
+#ht-win.ht-folded #ht-body { display: none; }
+#ht-title { font: 700 15px system-ui, sans-serif; margin: 6px 0 4px; }
+#ht-win .ht-lbl { color: var(--text-muted); font: 700 12px system-ui, sans-serif; margin-top: 8px; text-transform: uppercase; }
+#ht-do, #ht-should { font: 500 14px/1.35 system-ui, sans-serif; white-space: pre-wrap; margin-top: 2px; }
+#ht-should { color: var(--text-2); }
+#ht-marked { font: 600 12px system-ui, sans-serif; margin-top: 6px; color: var(--text-muted); }
+#ht-win .ht-row { display: flex; gap: 6px; margin-top: 8px; }
+#ht-win .ht-btn { flex: 1; min-height: 44px; border: 0; border-radius: 8px; padding: 6px 4px; cursor: pointer;
+  background: rgba(var(--ov),0.10); color: var(--text); font: 700 13px system-ui, sans-serif; }
+#ht-win .ht-btn:disabled { opacity: 0.4; cursor: default; }
+#ht-win .ht-good { background: #2c6e3f; color: #fff; }
+#ht-win .ht-bad { background: #8a2f2f; color: #fff; }
+#ht-win .ht-stop { background: #245a94; color: #fff; }
+#ht-win .ht-btn.ht-on { outline: 3px solid #f1c40f; }
+#ht-note { height: 64px; margin-top: 8px; }
+#ht-plan { margin: 4px 0 0; padding-left: 18px; font: 500 13px/1.35 system-ui, sans-serif; }
+#ht-plan li { margin-top: 2px; }
+#ht-setupnote { margin-top: 8px; font: 600 13px/1.35 system-ui, sans-serif; white-space: pre-wrap; }
+#ht-setupnote.ht-doing { color: var(--text-muted); }
+#ht-setupnote.ht-failed { color: #e06c5a; }
+#ht-prepared { font: 600 12px/1.35 system-ui, sans-serif; color: #2c9a52; margin-top: 2px; }
+#ht-seen { margin: 2px 0 0; padding-left: 16px; font: 500 12px/1.35 system-ui, sans-serif; color: var(--text-2); }
+#ht-seen li { margin-top: 1px; overflow-wrap: anywhere; }
+#ht-summary { height: 54px; margin-top: 4px; }
+#ht-win .ht-safe { margin-top: 8px; font: 600 12px system-ui, sans-serif; color: #c9870d; }
+#ht-packinfo { margin-top: 6px; }
+#ht-win .ht-group { color: var(--text-muted); font: 600 12px system-ui, sans-serif; margin: 10px 0 4px; }
+#ht-win .ht-test { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-bottom: 5px;
+  padding: 8px 10px; background: var(--bg-sunken); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  cursor: pointer; }
+#ht-win .ht-test .ht-n { font: 700 15px ui-monospace, monospace; min-width: 30px; }
+#ht-win .ht-test .ht-t { flex: 1; font: 600 13px system-ui, sans-serif; }
+#ht-win .ht-test .ht-m { display: block; font: 500 12px system-ui, sans-serif; color: var(--text-muted); margin-top: 2px; }
+#ht-win .ht-test .ht-r { font: 700 12px system-ui, sans-serif; white-space: nowrap; }

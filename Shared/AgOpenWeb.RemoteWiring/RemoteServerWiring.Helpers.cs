@@ -315,6 +315,9 @@ public static partial class RemoteServerWiring
             case "autosteer.proportionalGain": if (I(out var a13)) { ast.ProportionalGain = a13; store.MarkChanged(); } return;
             case "autosteer.maxPwm": if (I(out var a14)) { ast.MaxPwm = a14; store.MarkChanged(); } return;
             case "autosteer.minPwm": if (I(out var a15)) { ast.MinPwm = a15; store.MarkChanged(); } return;
+            // Fork: the left / right balance (PGN 251 bytes 10 and 11; the steer wizard's Tune the Wheel Response finds them)
+            case "autosteer.sideBalance": if (I(out var aSb)) { ast.SideBalance = aSb; store.MarkChanged(); } return;
+            case "autosteer.sideMinExtra": if (I(out var aSm)) { ast.SideMinExtra = aSm; store.MarkChanged(); } return;
             // Tab 5 — Turn Sensors
             case "autosteer.turnSensorEnabled": ast.TurnSensorEnabled = B(); store.MarkChanged(); return;
             case "autosteer.pressureSensorEnabled": ast.PressureSensorEnabled = B(); store.MarkChanged(); return;
@@ -681,7 +684,8 @@ public static partial class RemoteServerWiring
                         ntripSummary: AgOpenWeb.Services.NtripSupportReport.Summary(services.GetService<INtripClientService>()),
                         browsersSummary: browsersSummary?.Invoke(),
                         secondLinks: services.GetService<IUdpCommunicationService>()?.GetSecondLinks(),
-                        dataQualityReport: vm.DataQualityReport());
+                        dataQualityReport: vm.DataQualityReport(),
+                        handTestsReport: services.GetService<AgOpenWeb.Services.HandTests.HandTestService>()?.Report());
                 }
                 catch (Exception ex) { state.BugReportStatus = "Error: " + ex.Message; return; }
                 var job = ActiveJobForDump(services, state);

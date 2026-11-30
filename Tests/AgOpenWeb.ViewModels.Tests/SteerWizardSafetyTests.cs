@@ -173,6 +173,33 @@ public class SteerWizardSafetyTests
         Assert.That(vm.IsSteerWizardOpen, Is.False);
     }
 
+    [Test]
+    public void Browser_lost_with_left_right_values_not_taken_puts_them_in_the_log_too()
+    {
+        // Fork: a side's own values found by the run are lost with the wizard as the other three.
+        var log = new ListLogger();
+        var b = new MainViewModelBuilder { ConfigurationService = Config(), Logger = log };
+        var vm = b.Build();
+        vm.StartRemoteSteerWizard();
+        var w = vm.SteerWizardViewModel!;
+        var tune = w.Steps.OfType<TuneSteeringStepViewModel>().Single();
+        w.GoToStep(w.Steps.IndexOf(tune));
+        void Set(string property, object value) => typeof(TuneSteeringStepViewModel).GetProperty(property)!.SetValue(tune, value);
+        Set(nameof(TuneSteeringStepViewModel.FoundMinPwm), 40);
+        Set(nameof(TuneSteeringStepViewModel.FoundMaxPwm), 120);
+        Set(nameof(TuneSteeringStepViewModel.FoundKp), 12);
+        Set(nameof(TuneSteeringStepViewModel.FoundSideBalance), 31);
+        Set(nameof(TuneSteeringStepViewModel.FoundSideMinExtra), -6);
+        Set(nameof(TuneSteeringStepViewModel.TuneCompleted), true);
+        Set(nameof(TuneSteeringStepViewModel.Stage), TuneStage.Result);
+
+        vm.OnBrowserControlEnded("browser control ended: client disconnected", involuntary: true);
+
+        Assert.That(log.Lines, Has.Some.EqualTo(
+            "[Steer wizard] Closed with the tuning values found and not taken: Minimum To Move 40, Max Limit 120, Proportional Gain 12, " +
+            "left / right balance right 31, Minimum To Move left 6"));
+    }
+
     private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<MainViewModel>
     {
         public List<string> Lines { get; } = new();

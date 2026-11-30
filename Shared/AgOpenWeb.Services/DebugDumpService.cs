@@ -55,7 +55,8 @@ public class DebugDumpService
         string? ntripSummary = null,
         string? browsersSummary = null,
         IReadOnlyList<AgOpenWeb.Models.State.SecondLink>? secondLinks = null,
-        string? dataQualityReport = null)
+        string? dataQualityReport = null,
+        string? handTestsReport = null)
     {
         string? profileName = null;
         try { profileName = configStore.ActiveVehicleProfileName; } catch { }
@@ -66,6 +67,10 @@ public class DebugDumpService
         double? quality = null;
         try { quality = configStore.Display.DisplayResolutionMultiplier; } catch { }
         entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary, browsersSummary, quality, secondLinks, dataQualityReport)));
+
+        // The guided hand tests (fork only): the pack, the test being done and the last results.
+        if (handTestsReport is not null)
+            entries.Add(("hand_tests.txt", handTestsReport));
 
         // 2. App settings
         try

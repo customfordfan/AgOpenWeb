@@ -196,7 +196,10 @@ function buildWizardContent(w) {
         '<div class="wz-rows" data-stage="0 2 3 4">' +
         wzNum(tr('Minimum To Move'), null, 'autosteer.minPwm', '1', '') +
         wzNum(tr('Max Limit'), null, 'autosteer.maxPwm', '1', '') +
-        wzNum(tr('Proportional Gain'), null, 'autosteer.proportionalGain', '1', '') + '</div>';
+        wzNum(tr('Proportional Gain'), null, 'autosteer.proportionalGain', '1', '') +
+        // fork: the left / right balance the step finds (PGN 251 bytes 10, 11)
+        wzNum(tr('Slow the Faster Side (%)'), tr('+ the right side, - the left'), 'autosteer.sideBalance', '1', '') +
+        wzNum(tr('More Minimum To Move, One Side'), tr('+ the right side, - the left'), 'autosteer.sideMinExtra', '1', '') + '</div>';
     }
     case 'gains':
       return head + '<div class="wz-rows">' + wzTgl(tr('Guidance algorithm (Stanley)'), tr('Pure Pursuit default; Stanley more responsive at low speed'), 'autosteer.isStanleyMode') +
