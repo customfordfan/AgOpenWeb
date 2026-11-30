@@ -131,6 +131,11 @@ public sealed class WebBackend
         // history (rolling buffers of a few hundred points).
         sp.GetRequiredService<IChartDataService>().Start();
         sp.GetRequiredService<RenderPose>().Start(); // the map's pose between fixes, as the view model's start began
+        if (sp.GetService<Services.Fields.LowObstacleService>() is { } lowObstacles)
+        {   // what the operator is told about low obstacles (a ditch; fork only), as a toast like the view model's
+            lowObstacles.Notice += vm.ReportFailure;
+            lowObstacles.Start();
+        }
         vm.Start(sp.GetRequiredService<IUdpCommunicationService>().StartAsync());
     }
 
@@ -144,6 +149,7 @@ public sealed class WebBackend
     public static void StopServices(IServiceProvider sp, MainViewModel vm)
     {
         vm.StopBackgroundLoops();
+        sp.GetService<Services.Fields.LowObstacleService>()?.Stop();
         sp.GetRequiredService<IChartDataService>().Stop();
         sp.GetService<ISteerMachineLoopService>()?.Stop();
         sp.GetRequiredService<IGpsPipelineService>().Stop();
