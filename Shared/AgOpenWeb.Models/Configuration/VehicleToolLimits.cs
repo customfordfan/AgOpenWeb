@@ -95,6 +95,7 @@ public static class VehicleToolLimits
         ["autosteer.maxPwm"] = new(50, 255, Unit.None, "Max PWM"),
         ["autosteer.minPwm"] = new(1, 200, Unit.None, "Min PWM"),
         ["autosteer.sideBalance"] = new(-50, 50, Unit.None, "Left / right balance"),
+        ["autosteer.wheelSpeed"] = new(0, AutoSteerConfig.MaxWheelSpeedDegS, Unit.None, "Wheel speed"),
         ["autosteer.minPwmRight"] = new(1, 200, Unit.None, "Min PWM right"),
         ["autosteer.minPwmLeft"] = new(1, 200, Unit.None, "Min PWM left"),
         ["autosteer.turnSensorCounts"] = new(0, 255, Unit.None, "Turn sensor counts"),

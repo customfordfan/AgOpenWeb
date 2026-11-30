@@ -372,7 +372,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     public int FoundSideBalance { get; private set; }
     /// <summary>Fork: the extra Minimum To Move found (+ the right side's, - the left's).</summary>
     public int FoundSideMinExtra { get; private set; }
-    /// <summary>Wheel speed at <see cref="FoundMaxPwm"/>, degrees per second.</summary>
+    /// <summary>Wheel speed at <see cref="FoundMaxPwm"/>, degrees per second; saved as <see cref="AutoSteerConfig.WheelSpeedDegS"/> by Use these values (fork).</summary>
     public double FoundWheelSpeed { get; private set; }
     /// <summary>A run went through to its values (they may not be in use: see <see cref="Stage"/>).</summary>
     public bool TuneCompleted { get; private set; }
@@ -739,9 +739,11 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         a.ProportionalGain = FoundKp;
         a.SideBalance = FoundSideBalance;
         a.SideMinExtra = FoundSideMinExtra;
+        // Fork: the wheel speed at that Max Limit, for the warning to slow down before a U-turn (UTurnSpeedWarning).
+        if (FoundWheelSpeed > 0) a.WheelSpeedDegS = FoundWheelSpeed;
         ConfigService.Store.MarkChanged();
         PhaseResult = string.Create(Inv,
-            $"In use now: {MinText(FoundMinPwm, FoundSideMinExtra)}, Max Limit {FoundMaxPwm}, Proportional Gain {FoundKp}{BalanceText(FoundSideBalance)}. " +
+            $"In use now: {MinText(FoundMinPwm, FoundSideMinExtra)}, Max Limit {FoundMaxPwm}, Proportional Gain {FoundKp}{BalanceText(FoundSideBalance)}, wheel speed {a.WheelSpeedDegS:F0}°/s. " +
             $"Finish saves them with the vehicle. Next, on a line with AutoSteer on, set Steer Response on the AutoSteer page.");
         Stage = TuneStage.Accepted;
     }

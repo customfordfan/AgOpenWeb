@@ -518,6 +518,8 @@ public static class WireCodec
         w.Write(a.RefNudgeDistance); // i32 — Ref Nudge panel step, cm
         // Fork: the left / right balance, i32 each (PGN 251 bytes 10 and 11).
         w.Write(a.SideBalance); w.Write(a.SideMinExtra);
+        // Fork: how fast the steering turns the wheels, °/s (f64; 0 = not measured).
+        w.Write(a.WheelSpeedDegS);
         // Fork: the extras switched off on the Fork Extras page (ForkExtra bits, i32); the frame's last bytes.
         w.Write((int)c.ForkExtrasOff);
         return ms.ToArray();

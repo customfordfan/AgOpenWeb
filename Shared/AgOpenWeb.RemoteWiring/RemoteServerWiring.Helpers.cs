@@ -318,6 +318,7 @@ public static partial class RemoteServerWiring
             // Fork: the left / right balance (PGN 251 bytes 10 and 11; the steer wizard's Tune the Wheel Response
             // finds them): each side's Minimum To Move sets MinPwm (the lower) and SideMinExtra (the difference)
             case "autosteer.sideBalance": if (I(out var aSb)) { ast.SideBalance = aSb; store.MarkChanged(); } return;
+            case "autosteer.wheelSpeed": if (D(out var aWs)) { ast.WheelSpeedDegS = aWs; store.MarkChanged(); } return; // °/s, 0 = not measured (fork)
             case "autosteer.minPwmRight": if (I(out var aMr)) { ast.SetSideMinPwm(right: true, aMr); store.MarkChanged(); } return;
             case "autosteer.minPwmLeft": if (I(out var aMl)) { ast.SetSideMinPwm(right: false, aMl); store.MarkChanged(); } return;
             // Tab 5 — Turn Sensors

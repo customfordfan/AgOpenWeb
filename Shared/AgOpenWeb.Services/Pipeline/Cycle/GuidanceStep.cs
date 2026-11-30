@@ -116,9 +116,11 @@ internal sealed class GuidanceStep
     private bool _shownBendWholeLap;
     private string? _blockedNoticeKey;
     private string? _obstacleNotice;
-    // The warning to slow down before a Go around bend, and what it said this cycle.
+    // The warnings to slow down before a Go around bend and before a U-turn, and what they said this cycle.
     private readonly GoAroundSpeedWarning _goAroundSpeed = new();
-    private string? _goAroundSpeedNotice;
+    private readonly UTurnSpeedWarning _uTurnSpeed = new();
+    private Func<double, double, double>? _uTurnLookAhead;
+    private string? _slowDownNotice;
     // The pivot's distance from the line last cycle: the line steered with AutoSteer on, else the line shown.
     private double _lastLineXte;
 
@@ -129,8 +131,8 @@ internal sealed class GuidanceStep
     /// <summary>The operator's note of a Go around obstacle with no room on this pass, once. Fork only.</summary>
     public string? TakeObstacleNotice() => Interlocked.Exchange(ref _obstacleNotice, null);
 
-    /// <summary>The warning to slow down before a Go around bend, once. Fork only.</summary>
-    public string? TakeGoAroundSpeedNotice() => Interlocked.Exchange(ref _goAroundSpeedNotice, null);
+    /// <summary>The warning to slow down before a Go around bend or a U-turn, once. Fork only.</summary>
+    public string? TakeSlowDownNotice() => Interlocked.Exchange(ref _slowDownNotice, null);
 
     // ── A line tuning run's gains (fork only) ───────────────────────────
     // A tuning run's gains (Steer Response, Stanley); null = the settings'. One reference,
@@ -563,6 +565,15 @@ internal sealed class GuidanceStep
                 _autoSteerService.UpdateGuidanceResults(steerAngle, crossTrackError);
                 _lastCrossTrackError = crossTrackError;
             }
+
+            // An automatic U-turn planned ahead and the tractor too fast to drive it well: the speed
+            // to slow down to, with a sound (only a warning: nothing steers or slows). A manual turn
+            // starts at once. Fork only; switched off on the Fork Extras page, as official.
+            if (youTurnEnabled && !isYouTurnTriggered && youTurnPath is { Count: > 2 } && !isReverse
+                && _configStore.ForkExtras.IsOn(Models.ForkExtra.UTurnSlowDownWarning))
+                CheckUTurnSpeed(track!, passNumber, youTurnPath, Math.Abs(pos.Speed) * 3.6, driftedEasting, driftedNorthing, headingRad);
+            else
+                _uTurnSpeed.Reset();
             // Stanley has no look-ahead target, so no goal marker (#99).
             hasGoal = hasGuidance && !_configStore.Guidance.IsStanley;
         }
@@ -977,7 +988,7 @@ internal sealed class GuidanceStep
             if (_goAroundSpeed.Check(track, distAway, bend, currentTrack.Points, driftedEasting, driftedNorthing, headingRad,
                     speedKmh, follower, _goAround.SafetyMargin) is { } slow)
             {
-                _goAroundSpeedNotice = slow.Notice;
+                _slowDownNotice = slow.Notice;
                 _audioService.Play(SoundEffect.GoAroundSlowDown);
                 _logger.LogInformation("[Go around] {Line}", slow.LogLine);
             }
@@ -1424,6 +1435,26 @@ internal sealed class GuidanceStep
         }
         way = null;
         return false;
+    }
+
+    // The U-turn planned ahead driven in a model at the tractor's speed (UTurnSpeedWarning): too fast,
+    // the operator is told the speed to slow down to. The steering as the U-turn's own
+    // (CalculateYouTurnGuidance): the operator's look-ahead and gains, not a tuning run's. Fork only.
+    private void CheckUTurnSpeed(Models.Track.Track track, int pass, List<Vec3> path, double kmh,
+        double e, double n, double headingRad)
+    {
+        var c = _configStore;
+        var tractor = new UTurnSpeed.Tractor(c.Vehicle.Wheelbase, c.Vehicle.MaxSteerAngle, c.AutoSteer.WheelSpeedDegS,
+            c.Guidance.IsStanley, c.Guidance.StanleyHeadingErrorGain, c.Guidance.StanleyDistanceErrorGain,
+            c.Guidance.UTurnCompensation, c.Guidance.UTurnStyle);
+        _uTurnLookAhead ??= (speedKmh, lastXte) => GoalLookAheadDistance.For(_configStore, speedKmh, lastXte);
+        if (_uTurnSpeed.Check(track, pass, _guidanceWorking.IsHeadingSameWay, path, e, n, headingRad, kmh, tractor,
+                c.Guidance.UTurnDistanceFromBoundary, _uTurnLookAhead) is { } slow)
+        {
+            _slowDownNotice = slow.Notice;
+            _audioService.Play(SoundEffect.GoAroundSlowDown);
+            _logger.LogInformation("[U-turn] {Line}", slow.LogLine);
+        }
     }
 
     private (double steerAngle, double xte, double goalE, double goalN, bool turnComplete,
