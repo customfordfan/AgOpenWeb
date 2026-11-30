@@ -168,6 +168,9 @@ public static class BackendServices
         services.AddSingleton<ControlTick>();
         // The map's pose between fixes, on the host loop (started by WebBackend.StartServices).
         services.AddSingleton<RenderPose>();
+        // A GPS on a trailed implement, UDP 9990 (fork only; started and stopped by WebBackend, the port only opened
+        // with its setting on).
+        services.AddSingleton<AgOpenWeb.Services.Implement.ImplementGpsService>();
         services.AddSingleton<IGpsPipelineService, GpsPipelineService>();
 
         // No native map control in the web build — the browser/CanvasKit client renders the map.

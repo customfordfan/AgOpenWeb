@@ -51,6 +51,9 @@ public class MainViewModelBuilder
     public IPositionEstimator? PositionEstimator { get; set; }
     /// <summary>Every timer the view model makes; none fires until a test calls <c>Fire</c>.</summary>
     public List<AgOpenWeb.Services.Threading.ManualUiTimer> Timers { get; } = new();
+    /// <summary>The implement's GPS (fork only), the real service, made by <see cref="Build"/>: its port stays closed
+    /// until a test turns its setting on and calls its <c>StatusTick</c>.</summary>
+    public AgOpenWeb.Services.Implement.ImplementGpsService ImplementGps { get; private set; } = null!;
 
     public MainViewModelBuilder()
     {
@@ -75,6 +78,8 @@ public class MainViewModelBuilder
         // view model's own was.
         var renderPose = new AgOpenWeb.ViewModels.RenderPose(ToolPositionService, MapService, appState,
             ConfigurationStore.Instance, dispatcher, timers, PositionEstimator);
+        ImplementGps = new AgOpenWeb.Services.Implement.ImplementGpsService(ConfigurationStore.Instance,
+            dispatcher, timers, NullLogger<AgOpenWeb.Services.Implement.ImplementGpsService>.Instance);
         var vm = new MainViewModel(
             udpService: UdpService,
             gpsService: GpsService,
@@ -119,7 +124,8 @@ public class MainViewModelBuilder
             persistentStateService: Substitute.For<IPersistentStateService>(),
             batteryService: battery,
             uiDispatcher: dispatcher,
-            uiTimerFactory: timers);
+            uiTimerFactory: timers,
+            implementGps: ImplementGps);
 
         // The starts, as WebBackend.StartServices makes them after building the view model (no
         // control loop here).
@@ -127,6 +133,7 @@ public class MainViewModelBuilder
         AutoSteerService.Start();
         GpsPipelineService.Start();
         renderPose.Start();
+        ImplementGps.Start();
         vm.Start(UdpService.StartAsync());
         return vm;
     }

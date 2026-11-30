@@ -324,11 +324,11 @@ fork only). The app models a trailed implement: it follows the tractor's pin and
 slides downhill, and the model cannot know. A second AiO board on the implement, set to its *Implement* role
 (renatorgr/Boards, firmware README "Implement mode"), sends its `$PANDA` / `$PAOGI` to **UDP 9990** and nothing to the
 modules' 9999, so the steering never hears it. `ImplementGpsReceiver` (`Services/Implement`) listens there only while the
-setting is on (`MainViewModel.SyncImplementGpsListener`, at the 5 Hz status tick; a port that could not be opened is
+setting is on (`ImplementGpsService.SyncListener`, on the service's own 5 Hz timer; a port that could not be opened is
 tried again every 5 s) and queues the fixes (`ImplementGpsSentence.TryParse`, `Models/GPS/ImplementGps.cs`). The
 sentences carry no signature (nothing in this protocol does), so what it keeps out is counted and shown: **one sender
 at a time** (the first heard, until silent 5 s; a second board in the role would be one implement jumping between two
-places), the same fix a second time, and more than 50 fixes a second. On the host loop (`MainViewModel.ImplementGps.cs`)
+places), the same fix a second time, and more than 50 fixes a second. On the host loop (`ImplementGpsService`, below)
 each is put beside the **tractor's fix of the same receiver time** (`ImplementGpsTracker`: the tractor's last 40 fixes
 kept, an implement fix waits up to 0.5 s for its own, else the nearest one, marked unpaired;
 `GpsCycleResult.FixTimeCentiseconds`, and `DriftEasting/Northing` so the Offset Fix moves it as the tractor; the RTK
@@ -365,7 +365,7 @@ empty; a day's file begun with other columns is left alone and the rows go to `.
 Network IO › Implement GPS › *Its WORK input is the work switch* (`Connections.ImplementGpsWorkSwitch`,
 `conn.implementGpsWorkSwitch`, AppSettings, **off by default**) puts it in the place of the tractor module's work switch:
 `MainViewModel.UpdateModuleSwitches` gives `ModuleCommunicationService.WorkSwitchHigh` the implement's level
-(`ImplementWorkSwitchHigh`) instead of PGN 253's bit, so Tool › Switches › Work switch (on, active low or high, Auto or
+(`ImplementGpsService.WorkSwitchHigh`) instead of PGN 253's bit, so Tool › Switches › Work switch (on, active low or high, Auto or
 manual sections) acts on it and nothing else changes; the tractor module's switch is then not used. The rule is
 `ImplementWorkSwitch` (`Services/Implement`, pure): **an input that is not known is never in work**, whatever active low
 or high says: the board silent for 2 s (`SilentMs`), the listener off, or no field in the sentence read as lifted, and
@@ -383,6 +383,22 @@ sections, as the tractor module's PGN 253 can on 9999: one sender at a time stil
 (`The_boards_WORK_input_is_one_more_field_after_the_yaw_rate`, the sentence with no position),
 `ImplementGpsTrackerTests` (the rule, the column, the second file, the receiver's WORK input and its senders),
 `ImplementWorkSwitchTests` (ViewModels: the whole chain to the section master).
+
+**A service of its own** (30 Nov 2026, the rules of *MainViewModel is the control brain* below): all of it is
+`ImplementGpsService` (`Services/Implement`), which was the view model's part `MainViewModel.ImplementGps.cs` (17 fields,
+295 lines). It takes `ConfigurationStore`, the host loop and its timers by injection, and not `ApplicationState` (a
+service takes none, `ThreadingModelTests`): the one field fact it needs, the plane, is pushed by the view model when it
+changes (`SetLocalPlane`, beside the pipeline's push). It is registered in `BackendServices` (and in each scenario rig's
+own list, beside `RenderPose`), started by `WebBackend.StartServices` after the map's pose pull and stopped by
+`StopServices` first of the services (its port and its day's file closed from the stopping thread, never opened again by
+that backend). Its class comment states its thread: the host loop owns its state (`StatusTick` on its own 5 Hz timer,
+`SetLocalPlane`, `OnCycle`, `WorkSwitchHigh`, each checked with `OwnerThread`), the receiver's task only queues, the
+file's worker only writes, and `View` (one object replaced whole) is what the web server's threads read
+(`RemoteServerWiring` takes the service from the container, not from the view model). The view model keeps one field and
+four lines: the plane pushed, each cycle's tractor fix forwarded (`_implementGps.OnCycle(result)` in `ApplyResults`), the
+work switch's level asked in `UpdateModuleSwitches`, and the service's `FailureReported` shown as a toast. A new part of
+this feature goes in the service, not in the view model. Tests: `ImplementGpsServiceTests` (the timer, the setting, the
+stop, the plane, the thread check), `BackendStartStopTests` (its place in the order).
 
 ### The ground left to paint and the time left
 The status bar's Stats page ("Done ... Left ...%") and the field data card's Remaining and Time left come from the
@@ -495,7 +511,6 @@ It is a partial class split by domain:
 | `MainViewModel.FieldSession.cs` | The field session: its number, its data, the open and close steps in order |
 | `MainViewModel.FieldSteps.cs` | Each domain's open step beside its close step |
 | `MainViewModel.Threads.cs` | The control-path glue and the thread each handler is raised on |
-| `MainViewModel.ImplementGps.cs` | Fork only: a GPS on a trailed implement (UDP 9990), shown and recorded, never steered by |
 | `MainViewModel.*.Remote.cs` | Web-client-only flows (field builder edits, headland, KML, tram) |
 
 **Since the official refactor** (#977, merged 27 Nov 2026, `Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md`): the services are

@@ -19,8 +19,9 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// The WORK input of the implement's own GPS board in the place of the tractor module's work switch (fork only;
 /// Network IO › Implement GPS › <i>Its WORK input is the work switch</i>, off by default). A tester's trailed drill:
 /// a sensor on it closes the input with the wheels off the ground, in work, and the sections go on and off with it,
-/// as Tool › Switches › Work switch is set. The board's sentences are given to the app's own receiver, and the
-/// switches are looked at as each tractor fix does (<c>UpdateModuleSwitches</c>).
+/// as Tool › Switches › Work switch is set. The board's sentences are given to the app's own service
+/// (<see cref="ImplementGpsService"/>, the one the view model is built with), and the switches are looked at as each
+/// tractor fix does (<c>UpdateModuleSwitches</c>).
 /// </summary>
 [TestFixture, NonParallelizable] // ConfigurationStore singleton, the data folder, UDP 9990.
 public class ImplementWorkSwitchTests
@@ -66,8 +67,8 @@ public class ImplementWorkSwitchTests
     private void Call(string method) =>
         typeof(MainViewModel).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(_vm, null);
 
-    // the 5 Hz status tick: the listener opened or closed with the setting, what was heard taken
-    private void StatusTick() => Call("ImplementGpsStatusTick");
+    // the service's 5 Hz tick: the listener opened or closed with the setting, what was heard taken
+    private void StatusTick() => _b.ImplementGps.StatusTick();
 
     // each tractor fix looks at the switches
     private void Switches() => Call("UpdateModuleSwitches");
@@ -88,9 +89,7 @@ public class ImplementWorkSwitchTests
             : "PAOGI,,,,,,0,00,99.99,,,,,,,0") + (work == null ? "" : "," + work);
         byte sum = 0;
         foreach (char ch in body) sum ^= (byte)ch;
-        var receiver = (ImplementGpsReceiver)typeof(MainViewModel)
-            .GetField("_implReceiver", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_vm)!;
-        receiver.Take(Encoding.ASCII.GetBytes("$" + body + "*" + sum.ToString("X2", CultureInfo.InvariantCulture) + "\r\n"),
+        _b.ImplementGps.Hear(Encoding.ASCII.GetBytes("$" + body + "*" + sum.ToString("X2", CultureInfo.InvariantCulture) + "\r\n"),
             Environment.TickCount64 - agoMs);
         StatusTick();
         Switches();
@@ -104,15 +103,15 @@ public class ImplementWorkSwitchTests
 
         Heard("W1");   // the drill goes into the ground
         Assert.That(_vm.IsSectionMasterOn, Is.True, "in work: the Auto sections on");
-        Assert.That(_vm.ImplementGps.WorkInput, Is.EqualTo(ImplementWorkInput.Closed));
-        Assert.That(_vm.ImplementGps.WorkUse, Is.EqualTo(ImplementWorkUse.InWork));
+        Assert.That(_b.ImplementGps.View.WorkInput, Is.EqualTo(ImplementWorkInput.Closed));
+        Assert.That(_b.ImplementGps.View.WorkUse, Is.EqualTo(ImplementWorkUse.InWork));
 
         Heard("W1");
         Assert.That(_vm.IsSectionMasterOn, Is.True, "it acts on a change only: still on");
 
         Heard("W0");   // lifted at the headland
         Assert.That(_vm.IsSectionMasterOn, Is.False, "lifted: off");
-        Assert.That(_vm.ImplementGps.WorkUse, Is.EqualTo(ImplementWorkUse.NotInWork));
+        Assert.That(_b.ImplementGps.View.WorkUse, Is.EqualTo(ImplementWorkUse.NotInWork));
     }
 
     [Test]
@@ -141,8 +140,8 @@ public class ImplementWorkSwitchTests
         Heard("W0");
         Heard("W1");
         Assert.That(_vm.IsSectionMasterOn, Is.False, "the implement's input is shown and written, and switches nothing");
-        Assert.That(_vm.ImplementGps.WorkInput, Is.EqualTo(ImplementWorkInput.Closed));
-        Assert.That(_vm.ImplementGps.WorkUse, Is.EqualTo(ImplementWorkUse.Off));
+        Assert.That(_b.ImplementGps.View.WorkInput, Is.EqualTo(ImplementWorkInput.Closed));
+        Assert.That(_b.ImplementGps.View.WorkUse, Is.EqualTo(ImplementWorkUse.Off));
 
         TractorSwitch(closed: true);
         Switches();
@@ -172,7 +171,7 @@ public class ImplementWorkSwitchTests
         // its last position is 3 s old (its power or its cable gone)
         Heard("W1", agoMs: ImplementWorkSwitch.SilentMs + 1000);
         Assert.That(_vm.IsSectionMasterOn, Is.False, "not known is never in work: the sections go off");
-        Assert.That(_vm.ImplementGps.WorkUse, Is.EqualTo(ImplementWorkUse.NotKnown));
+        Assert.That(_b.ImplementGps.View.WorkUse, Is.EqualTo(ImplementWorkUse.NotKnown));
         Assert.That(told, Has.Count.EqualTo(1));
         Assert.That(told[0], Does.StartWith("Implement GPS: its WORK input is no longer heard and reads as not in work"));
 
@@ -189,11 +188,11 @@ public class ImplementWorkSwitchTests
     {
         // no antenna on the bench: the board's sentences come with no position in them
         Heard("W0", position: false);
-        Assert.That(_vm.ImplementGps.Heard, Is.False, "no position: nothing to draw");
-        Assert.That(_vm.ImplementGps.WorkInput, Is.EqualTo(ImplementWorkInput.Open), "and the input is read all the same");
+        Assert.That(_b.ImplementGps.View.Heard, Is.False, "no position: nothing to draw");
+        Assert.That(_b.ImplementGps.View.WorkInput, Is.EqualTo(ImplementWorkInput.Open), "and the input is read all the same");
         Heard("W1", position: false);
         Assert.That(_vm.IsSectionMasterOn, Is.True, "in work");
-        Assert.That(_vm.ImplementGps.WorkUse, Is.EqualTo(ImplementWorkUse.InWork));
+        Assert.That(_b.ImplementGps.View.WorkUse, Is.EqualTo(ImplementWorkUse.InWork));
         Heard("W0", position: false);
         Assert.That(_vm.IsSectionMasterOn, Is.False, "lifted");
 
@@ -216,7 +215,7 @@ public class ImplementWorkSwitchTests
         Heard("W0");
         Heard(null);
         Assert.That(_vm.IsSectionMasterOn, Is.False);
-        Assert.That(_vm.ImplementGps.WorkUse, Is.EqualTo(ImplementWorkUse.NotKnown));
+        Assert.That(_b.ImplementGps.View.WorkUse, Is.EqualTo(ImplementWorkUse.NotKnown));
 
         // Active high (open): an input that is not known must not read as "open = in work"
         ConfigurationStore.Instance.Tool.IsWorkSwitchActiveLow = false;
@@ -235,6 +234,6 @@ public class ImplementWorkSwitchTests
         Heard("W0");
         Heard("W1");
         Assert.That(_vm.IsSectionMasterOn, Is.False);
-        Assert.That(_vm.ImplementGps.WorkUse, Is.EqualTo(ImplementWorkUse.ToolSwitchOff));
+        Assert.That(_b.ImplementGps.View.WorkUse, Is.EqualTo(ImplementWorkUse.ToolSwitchOff));
     }
 }

@@ -531,7 +531,7 @@ function toolFootprintSk(canvas) {
     path.delete();
   }
 }
-// The real implement, from a GPS on it (fork only; UDP 9990, MainViewModel.ImplementGps.cs): the Tick says where its
+// The real implement, from a GPS on it (fork only; UDP 9990, ImplementGpsService): the Tick says where its
 // working centre and antenna are against the model's implement (across / along its heading, its heading less the
 // model's), so it is drawn from the model's implement as drawn and moves with it. A dashed magenta line where it
 // really works, as wide as the tool, its centre line to the tractor's pin, and the antenna. Paler when the fix was not

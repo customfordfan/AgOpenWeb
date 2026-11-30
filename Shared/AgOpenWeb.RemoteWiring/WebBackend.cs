@@ -131,12 +131,16 @@ public sealed class WebBackend
         // history (rolling buffers of a few hundred points).
         sp.GetRequiredService<IChartDataService>().Start();
         sp.GetRequiredService<RenderPose>().Start(); // the map's pose between fixes, as the view model's start began
+        // The implement's GPS (fork only): its 5 Hz look at its setting, after the pipeline whose fixes it is put
+        // beside and before the view model's own start, as when the view model's status tick did it.
+        sp.GetRequiredService<Services.Implement.ImplementGpsService>().Start();
         vm.Start(sp.GetRequiredService<IUdpCommunicationService>().StartAsync());
     }
 
     /// <summary>
     /// The backend's stop, when its web server stops: the reverse of <see cref="StartServices"/>.
-    /// The view model's background loops end first (the module checks), then chart collection, the control loop
+    /// The view model's background loops end first (the module checks), then the implement's GPS (fork only: its
+    /// port and its day's file closed), chart collection, the control loop
     /// (it waits up to 1 s for its last tick), the GPS pipeline, AutoSteer and the battery
     /// reader. The UDP port is closed when the provider is disposed, as before; the control loop
     /// and the battery reader are disposed then too, a second stop that does nothing.
@@ -144,6 +148,7 @@ public sealed class WebBackend
     public static void StopServices(IServiceProvider sp, MainViewModel vm)
     {
         vm.StopBackgroundLoops();
+        sp.GetRequiredService<Services.Implement.ImplementGpsService>().Stop();
         sp.GetRequiredService<IChartDataService>().Stop();
         sp.GetService<ISteerMachineLoopService>()?.Stop();
         sp.GetRequiredService<IGpsPipelineService>().Stop();

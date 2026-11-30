@@ -302,6 +302,7 @@ public sealed class ReplayRig : IAsyncDisposable
         services.AddSingleton<ISteerMachineLoopService>(sp => sp.GetRequiredService<ManualSteerMachineLoop>());
         services.AddSingleton<AgOpenWeb.Services.Pipeline.ControlTick>();
         services.AddSingleton<AgOpenWeb.ViewModels.RenderPose>();
+        services.AddSingleton<AgOpenWeb.Services.Implement.ImplementGpsService>(); // the implement's GPS (fork only): its port opens only with its setting on
         services.AddSingleton<IGpsPipelineService, GpsPipelineService>();
         services.AddSingleton<IMapService, NullMapService>();
     }

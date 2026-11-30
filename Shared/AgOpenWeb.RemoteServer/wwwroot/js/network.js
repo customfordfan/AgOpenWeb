@@ -108,7 +108,7 @@ function renderNetworkIo() {
 
 // ---- A GPS on a trailed implement (fork only): an AiO board in its Implement role sends its positions to UDP 9990.
 // The host puts each beside the tractor's fix of the same instant and works out where the implement really is
-// (MainViewModel.ImplementGps.cs); here its numbers and its own measures. The map draws it (implementGpsSk). ----
+// (ImplementGpsService); here its numbers and its own measures. The map draws it (implementGpsSk). ----
 const nioImplH = document.getElementById('nio-impl-h'), nioImplR = document.getElementById('nio-impl-r');
 for (const [el, key] of [[nioImplH, 'conn.implementGpsAntennaHeight'], [nioImplR, 'conn.implementGpsAntennaRight']])
   el.addEventListener('change', () => { const v = parseFloat(el.value); if (Number.isFinite(v)) cfgSend(key, String(v)); });

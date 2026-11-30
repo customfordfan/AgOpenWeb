@@ -13,7 +13,8 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// <summary>
 /// The order the backend starts the services in (the one the view model's constructor had: the
 /// battery reader, AutoSteer, the GPS pipeline, the control loop, chart collection, then the UDP port with the view
-/// model's own start), and that it stops them in reverse.
+/// model's own start), and that it stops them in reverse. The fork's implement GPS is started after the map's pose
+/// pull and stopped first of the services.
 /// </summary>
 [TestFixture]
 [NonParallelizable] // ConfigurationStore is a singleton
@@ -26,6 +27,7 @@ public class BackendStartStopTests
     private readonly IUdpCommunicationService _udp = Substitute.For<IUdpCommunicationService>();
     private readonly IChartDataService _charts = Substitute.For<IChartDataService>();
     private readonly IUiTimer _renderTimer = Substitute.For<IUiTimer>();
+    private readonly IUiTimer _implementTimer = Substitute.For<IUiTimer>();
 
     private RenderPose RenderPose()
     {
@@ -36,12 +38,24 @@ public class BackendStartStopTests
             Substitute.For<IUiDispatcher>(), timers, Substitute.For<IPositionEstimator>());
     }
 
+    // The implement's GPS (fork only), the real service on a timer the test can see. Its port stays closed: the
+    // setting is off, and nothing fires the timer.
+    private AgOpenWeb.Services.Implement.ImplementGpsService ImplementGps()
+    {
+        var timers = Substitute.For<IUiTimerFactory>();
+        timers.Create().Returns(_implementTimer);
+        return new AgOpenWeb.Services.Implement.ImplementGpsService(ConfigurationStore.Instance,
+            Substitute.For<IUiDispatcher>(), timers,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AgOpenWeb.Services.Implement.ImplementGpsService>.Instance);
+    }
+
     [SetUp] public void SetUp() => ConfigurationStore.SetInstance(new ConfigurationStore());
     [TearDown] public void TearDown() => ConfigurationStore.SetInstance(new ConfigurationStore());
 
     private IServiceProvider Services() => new ServiceCollection()
         .AddSingleton(_battery).AddSingleton(_autoSteer).AddSingleton(_pipeline)
         .AddSingleton(_controlLoop).AddSingleton(_udp).AddSingleton(_charts).AddSingleton(RenderPose())
+        .AddSingleton(ImplementGps())
         .BuildServiceProvider();
 
     [Test]
@@ -56,6 +70,7 @@ public class BackendStartStopTests
             _controlLoop.Start();
             _charts.Start();
             _renderTimer.Start(); // the map's pose pull, which the view model's start began with
+            _implementTimer.Start(); // the implement's GPS: its 5 Hz look at its setting (fork only)
             _udp.StartAsync();
         });
     }
