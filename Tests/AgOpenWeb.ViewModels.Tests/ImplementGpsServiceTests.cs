@@ -1,0 +1,215 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.State;
+using AgOpenWeb.Services;
+using AgOpenWeb.Services.Implement;
+using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Threading;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+
+namespace AgOpenWeb.ViewModels.Tests;
+
+/// <summary>
+/// The implement's GPS as a service of its own (fork only): it takes its settings and state by injection, the
+/// backend starts and stops it, and its state is the host loop's. What it does with the board's sentences is in
+/// <c>ImplementGpsTrackerTests</c> (Services) and <see cref="ImplementWorkSwitchTests"/>.
+/// </summary>
+[TestFixture, NonParallelizable] // UDP 9990, the data folder
+public class ImplementGpsServiceTests
+{
+    private ConfigurationStore _config = null!;
+    private List<ManualUiTimer> _timers = null!;
+    private ImplementGpsService _service = null!;
+    private string _dataRoot = null!;
+    private string? _dataRootBefore;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _dataRootBefore = Environment.GetEnvironmentVariable(AppDataRoot.EnvVar);
+        _dataRoot = Path.Combine(Path.GetTempPath(), "aow-implsvc-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_dataRoot);
+        Environment.SetEnvironmentVariable(AppDataRoot.EnvVar, _dataRoot);   // the day's file: not in the developer's own folder
+        _config = new ConfigurationStore();   // its own: nothing here reads the static one
+        _timers = new List<ManualUiTimer>();
+        _service = new ImplementGpsService(_config, new InlineUiDispatcher(),
+            new RecordingTimerFactory(_timers), NullLogger<ImplementGpsService>.Instance);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _service.Dispose();
+        Environment.SetEnvironmentVariable(AppDataRoot.EnvVar, _dataRootBefore);
+        try { Directory.Delete(_dataRoot, true); } catch (IOException) { }
+    }
+
+    // nobody else holds the port
+    private static bool PortIsFree()
+    {
+        try
+        {
+            using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            s.Bind(new IPEndPoint(IPAddress.Any, ImplementGpsReceiver.Port));
+            return true;
+        }
+        catch (SocketException) { return false; }
+    }
+
+    [Test]
+    public void It_looks_at_its_setting_five_times_a_second_on_a_timer_the_backend_starts()
+    {
+        Assert.That(_timers, Has.Count.EqualTo(1));
+        Assert.That(_timers[0].Interval, Is.EqualTo(TimeSpan.FromMilliseconds(200)));
+        Assert.That(_timers[0].IsEnabled, Is.False, "made, not started: the backend starts the services");
+
+        _service.Start();
+        Assert.That(_timers[0].IsEnabled, Is.True);
+
+        _config.Connections.ImplementGpsEnabled = true;
+        _timers[0].Fire();
+        Assert.That(_service.View.Enabled, Is.True);
+        Assert.That(_service.View.Listening, Is.True, _service.View.Error);
+    }
+
+    [Test]
+    public void With_the_setting_off_nothing_is_opened_and_the_work_switch_is_not_its_own()
+    {
+        _config.Connections.ImplementGpsWorkSwitch = true;   // the option alone, Implement GPS off: not in force
+        _service.StatusTick();
+        _service.OnCycle(new GpsCycleResult());
+
+        Assert.That(_service.View, Is.SameAs(ImplementGpsView.Off));
+        Assert.That(_service.OwnsWorkSwitch, Is.False);
+        Assert.That(PortIsFree(), Is.True);
+    }
+
+    [Test]
+    public void The_port_follows_the_setting()
+    {
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assert.That(_service.View.Listening, Is.True, _service.View.Error);
+        Assert.That(PortIsFree(), Is.False);
+
+        _config.Connections.ImplementGpsEnabled = false;
+        _service.StatusTick();
+        Assert.That(_service.View, Is.SameAs(ImplementGpsView.Off));
+        Assert.That(PortIsFree(), Is.True);
+    }
+
+    [Test]
+    public void The_backend_stopping_closes_the_port_at_once_and_it_is_not_opened_again()
+    {
+        _service.Start();
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+
+        _service.Stop();
+        Assert.That(PortIsFree(), Is.True, "closed by the stop itself, whatever thread it came from: no host-loop turn waited for");
+
+        _service.StatusTick();   // a look the host loop still had queued, the setting still on
+        Assert.That(_service.View, Is.SameAs(ImplementGpsView.Off));
+        Assert.That(_timers[0].IsEnabled, Is.False, "and its timer stopped, on the host loop");
+        _service.StatusTick();
+        Assert.That(PortIsFree(), Is.True, "not opened again: this backend is gone");
+
+        Assert.DoesNotThrow(() => _service.Stop(), "a second stop (the container disposing it) does nothing more");
+    }
+
+    // where the board's sentences below say its antenna is: the planes of the tests start there
+    private static LocalPlane PlaneAtTheAntenna() =>
+        new(new Wgs84(39.0 + 7.2345678 / 60, -(8.0 + 51.6789012 / 60)), new SharedFieldProperties());
+
+    // the tractor's fix of 10:15:00 + tenths, as a GPS cycle gives it: its pin 3 m north of the antenna, heading north
+    private static GpsCycleResult TractorFix(int tenths) => new()
+    {
+        GpsValid = true, IsToolPositionReady = true, FixTimeCentiseconds = (10 * 3600 + 15 * 60) * 100 + tenths * 10,
+        HitchEasting = 0, HitchNorthing = 3, ToolEasting = 0, ToolNorthing = 0, ToolHeadingRadians = 0,
+        Easting = 0, Northing = 5, Heading = 0, Speed = 2, FixQuality = 4,
+    };
+
+    // the board's fix of the same instant, heard agoMs ago
+    private void BoardFix(int tenths, long agoMs = 0)
+    {
+        string body = string.Create(CultureInfo.InvariantCulture,
+            $"PAOGI,1015{tenths / 10:00}.{tenths % 10}0,3907.2345678,N,00851.6789012,W,4,30,0.5,85.1,0.8,3.9,271.35,-1.72,0.4,0,W1");
+        byte sum = 0;
+        foreach (char ch in body) sum ^= (byte)ch;
+        _service.Hear(Encoding.ASCII.GetBytes("$" + body + "*" + sum.ToString("X2", CultureInfo.InvariantCulture) + "\r\n"),
+            Environment.TickCount64 - agoMs);
+    }
+
+    [Test]
+    public void It_solves_on_the_plane_the_view_model_pushes_and_another_plane_forgets_the_tractors_fixes()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+
+        // no plane pushed yet (no field, no first fix): heard, with nothing to draw
+        _service.OnCycle(TractorFix(0));
+        BoardFix(0);
+        _service.StatusTick();
+        Assert.That(_service.View.Heard, Is.True);
+        Assert.That(_service.View.HasPose, Is.False);
+        Assert.That(_service.View.Why, Is.EqualTo("no_plane"));
+
+        // the view model pushes the field's plane: the next pair of fixes is solved on it
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+        _service.OnCycle(TractorFix(1));
+        BoardFix(1);
+        _service.StatusTick();
+        Assert.That(_service.View.HasPose, Is.True, _service.View.Why);
+        Assert.That(_service.View.Paired, Is.True, "beside the tractor's fix of the same receiver time");
+        Assert.That(_service.View.AntennaAcrossM, Is.EqualTo(0).Within(0.01), "the antenna is on the model's centre line here");
+
+        // another field: its plane is another one, and the tractor's fixes kept are in the old one's metres
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+        BoardFix(2, agoMs: ImplementGpsTracker.HoldMs + 100);   // it has waited for its tractor fix long enough
+        _service.StatusTick();
+        Assert.That(_service.View.HasPose, Is.False, "not put beside a tractor fix of the old plane");
+        Assert.That(_service.View.Why, Is.EqualTo("no_tractor_fix"));
+
+        // the same plane pushed again (a property raised twice) forgets nothing
+        var plane = PlaneAtTheAntenna();
+        _service.SetLocalPlane(plane);
+        _service.OnCycle(TractorFix(3));
+        _service.SetLocalPlane(plane);
+        BoardFix(3);
+        _service.StatusTick();
+        Assert.That(_service.View.HasPose, Is.True, _service.View.Why);
+    }
+
+#if DEBUG
+    [Test]
+    public void A_call_from_another_thread_than_the_host_loop_fails_in_debug_builds()
+    {
+        var offLoop = Substitute.For<IUiDispatcher>();
+        offLoop.CheckAccess().Returns(false);
+        using var service = new ImplementGpsService(_config, offLoop,
+            new ManualUiTimerFactory(), NullLogger<ImplementGpsService>.Instance);
+
+        Assert.Throws<InvalidOperationException>(() => service.StatusTick());
+        Assert.Throws<InvalidOperationException>(() => service.SetLocalPlane(null));
+        Assert.Throws<InvalidOperationException>(() => service.OnCycle(new GpsCycleResult()));
+        Assert.Throws<InvalidOperationException>(() => service.WorkSwitchHigh(_config.Tool));
+        Assert.DoesNotThrow(() => { _ = service.View; }, "the view is read from any thread");
+        Assert.DoesNotThrow(() => service.Stop(), "and the stop may come from any thread");
+    }
+#endif
+}

@@ -331,7 +331,7 @@ public partial class MainViewModel
         }
 
         // A GPS on a trailed implement, UDP 9990: this fix kept for its fixes of the same instant (fork only)
-        OnImplementGpsCycle(result);
+        _implementGps.OnCycle(result);
 
         // Section states
         if (result.SectionStates != null)

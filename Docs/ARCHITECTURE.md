@@ -463,7 +463,8 @@ info, the network watcher and network info, the VT service). Every service is a 
    events it shows. It starts nothing.
 3. **Start.** `WebBackend.StartServices` starts them in a stated order: battery, AutoSteer, the GPS
    pipeline, the 100 Hz control loop, chart data, `RenderPose`, the fork's `LowObstacleService` (what the
-   operator is told about a ditch, its notice joined to the view model's toast), then the view model's own start
+   operator is told about a ditch, its notice joined to the view model's toast) and `ImplementGpsService` (the
+   GPS on a trailed implement: its 5 Hz look at its setting), then the view model's own start
    once the UDP port is open. A service started before the view model subscribed would send its
    first events to nobody.
 4. **Stop.** `WebBackend.StopServices`, when the web server stops: the reverse order.

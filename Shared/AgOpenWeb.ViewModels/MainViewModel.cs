@@ -75,6 +75,7 @@ public partial class MainViewModel : ObservableObject
     private readonly ApplicationState _appState;
     private readonly ConfigurationStore _configStore;
     private readonly IUiTimerFactory _timerFactory;
+    private readonly Services.Implement.ImplementGpsService _implementGps; // a GPS on a trailed implement, UDP 9990 (fork only)
     private readonly IUiTimer _simulatorTimer;
     // PERF-05 Phase 2c #2: unified 5 Hz status-display tick, decoupled from
     // every data source (GPS 10 Hz, control loop 100 Hz, AutoSteer 100 Hz).
@@ -193,9 +194,12 @@ public partial class MainViewModel : ObservableObject
         IBatteryService batteryService,
         IUiDispatcher uiDispatcher,
         IUiTimerFactory uiTimerFactory,
+        Services.Implement.ImplementGpsService implementGps,
         IIsobusTaskControllerService? isobus = null)
     {
         _isobus = isobus;
+        _implementGps = implementGps;
+        _implementGps.FailureReported += ReportFailure; // the implement's WORK input lost while in work (fork only)
         _logger = logger;
         _configStore = configStore;
         _persistentStateService = persistentStateService;
@@ -423,6 +427,7 @@ public partial class MainViewModel : ObservableObject
                 // it; every writer (field open, the cycle's own commits above, field close)
                 // lands here, so this is the one push.
                 _gpsPipelineService.SetLocalPlane(State.Field.LocalPlane);
+                _implementGps.SetLocalPlane(State.Field.LocalPlane); // the implement's GPS solves on it too (fork only)
             }
             else if (e.PropertyName is nameof(State.Field.CurrentBoundary) or nameof(State.Field.HeadlandLine)
                      or nameof(State.Field.ActiveField))
@@ -1144,8 +1149,8 @@ public partial class MainViewModel : ObservableObject
         var sd = _autoSteerService.LastSteerData;
         // Raw PGN 253 byte 11, as AgOpenGPS reads it: bit 0 work switch, bit 1 steer switch.
         // (The parser stores bit 0 inverted as WorkSwitchActive.) Fork only: the work switch from the WORK input of
-        // the implement's own GPS board instead, when Network IO > Implement GPS is set so (MainViewModel.ImplementGps.cs).
-        mc.WorkSwitchHigh = WorkSwitchIsTheImplements ? ImplementWorkSwitchHigh(tool) : !sd.WorkSwitchActive;
+        // the implement's own GPS board instead, when Network IO > Implement GPS is set so (ImplementGpsService).
+        mc.WorkSwitchHigh = _implementGps.OwnsWorkSwitch ? _implementGps.WorkSwitchHigh(tool) : !sd.WorkSwitchActive;
         mc.SteerSwitchHigh = sd.SteerSwitchActive;
         mc.CheckSwitches(new ModuleSwitchState
         {

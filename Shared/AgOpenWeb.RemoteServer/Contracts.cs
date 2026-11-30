@@ -214,7 +214,7 @@ public record TickDto(
     // The real implement from its own GPS, against the model's (fork only, UDP 9990); null with none. Last.
     ImplementPoseDto? ImplementPose = null);
 
-/// <summary>Where a trailed implement really is, from a GPS on it (fork only, <c>MainViewModel.ImplementGps.cs</c>), against
+/// <summary>Where a trailed implement really is, from a GPS on it (fork only, <c>ImplementGpsService</c>), against
 /// the model's working centre and heading: the client draws it from the model's implement as drawn, so it moves with it.</summary>
 /// <param name="Ready">1 from the tractor's fix of the same instant, 2 from the nearest one (the times did not match).</param>
 /// <param name="AcrossM">Its working centre, + right of the model's (m).</param>

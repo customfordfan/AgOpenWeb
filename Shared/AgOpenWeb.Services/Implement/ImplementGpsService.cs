@@ -1,0 +1,364 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.GPS;
+using AgOpenWeb.Models.State;   // GpsCycleResult
+using AgOpenWeb.Models.Tool;
+using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Threading;
+using Microsoft.Extensions.Logging;
+
+namespace AgOpenWeb.Services.Implement;
+
+/// <summary>What the implement's GPS says, for the screens (read off the host loop: one object, replaced whole).</summary>
+/// <param name="Listening">UDP 9990 is open.</param>
+/// <param name="Error">Why it is not, or why the file is not written.</param>
+/// <param name="Heard">A fix came in the last 2 s.</param>
+/// <param name="TimeDiffS">The implement's fix time less the tractor's; NaN when one of them carries no time (the simulator).</param>
+/// <param name="Why">Why no implement is drawn, as a short name the page puts into words (<c>ImplementGpsLog.NoPoseName</c>,
+/// or "nothing_yet", "silent", "wait_tractor"); null when one is.</param>
+/// <param name="AntennaAcrossM">The antenna against the model's working centre, as <c>AcrossM</c>.</param>
+/// <param name="SampleMs">When the last pose was made (<see cref="Environment.TickCount64"/>); 0 none.</param>
+/// <param name="LogName">The day's file inside the data folder (not the tablet's whole path: every browser reads this).</param>
+/// <param name="Lost">Fixes that reached the port and are not in the file: too many a second, the app busy, the disk.</param>
+/// <param name="Repeated">Fixes that came twice and were taken once.</param>
+/// <param name="OtherSender">A second address sending positions while the first is heard; its fixes are not used.</param>
+/// <param name="WorkInput">The board's WORK input as it last said it, with a position or without one; Unknown when the
+/// board is not heard or its firmware does not send it.</param>
+/// <param name="WorkUse">What that input does for the sections (<see cref="ImplementWorkSwitch"/>).</param>
+public sealed record ImplementGpsView(
+    bool Enabled, bool Listening, string? Error, string? Sender, string? Sentence, bool Heard, double RateHz,
+    int FixQuality, int Satellites, double AgeS, bool Paired, double TimeDiffS, double ReceiverHeadingDeg,
+    double RollRawDeg, double RollUsedDeg, bool HasPose, double AcrossM, double AlongM, double HeadingDiffDeg,
+    double ReceiverHeadingDiffDeg, double AntennaAcrossM, double AntennaAlongM, string? Why, long SampleMs,
+    long Refused, string? LogName, long LogRows, double AntennaHeight, double AntennaRight, bool RollInvert,
+    double RollZero, double BehindPin, bool Trailed, long Lost = 0, long Repeated = 0, string? OtherSender = null,
+    long FromOthers = 0, ImplementWorkInput WorkInput = ImplementWorkInput.Unknown,
+    ImplementWorkUse WorkUse = ImplementWorkUse.Off)
+{
+    public static readonly ImplementGpsView Off = new(false, false, null, null, null, false, 0, 0, 0, double.NaN, false,
+        0, double.NaN, double.NaN, double.NaN, false, 0, 0, 0, double.NaN, 0, 0, null, 0, 0, null, 0, 0, 0, false, 0, 0, false);
+}
+
+/// <summary>
+/// A GPS on a trailed implement (fork only; Network IO › Implement GPS, off by default). An AiO board on the
+/// implement, in its "Implement" role (renatorgr/Boards), sends its fixes to UDP 9990; each is put beside the
+/// tractor's fix of the same instant (<see cref="ImplementGpsTracker"/>), solved for where the implement really is
+/// (<see cref="ImplementGpsGeometry"/>: its heading from the antenna to the tractor's pin, the antenna's height through
+/// the roll and its side offset taken out, the working centre the model's distance behind the pin), drawn beside the
+/// model (the Tick's implement part) and written to a file of the day (<see cref="ImplementGpsLog"/>). It steers
+/// nothing and changes nothing the model does: it shows how far the model's implement is from the real one (a trailed
+/// drill on a slope slides downhill; the model follows the pin) and records it to decide what to do about it.
+/// One thing it can do for the model's work, when asked (off by default): the board's WORK input, a sensor that says
+/// the implement is in work or lifted, in the place of the tractor module's work switch
+/// (<see cref="WorkSwitchHigh"/>, <see cref="ImplementWorkSwitch"/>).
+///
+/// <para>A service of its own (it was a part of the view model until the rules of the MainViewModel refactor came to
+/// the fork): registered in <c>BackendServices</c>, started and stopped by <c>WebBackend</c>. The view model keeps three
+/// forwards, the field's plane when it changes (<see cref="SetLocalPlane"/>, pushed as the pipeline's is: a service
+/// does not take the application's state), the tractor's fix of each GPS cycle (<see cref="OnCycle"/>) and the work
+/// switch's level (<see cref="WorkSwitchHigh"/>), and shows what <see cref="FailureReported"/> says.</para>
+///
+/// <para><b>Thread.</b> The host loop owns all of its state: its 5 Hz timer fires there, the view model calls
+/// <see cref="SetLocalPlane"/>, <see cref="OnCycle"/> and <see cref="WorkSwitchHigh"/> there, and debug and test builds fail a call from another
+/// thread (<see cref="OwnerThread"/>). Three things cross to other threads. The port is read on
+/// <see cref="ImplementGpsReceiver"/>'s own task, which only queues the fixes and keeps the WORK input in one atomic
+/// value; the host loop takes them from there. The file is written on <see cref="ImplementGpsLog"/>'s worker, which
+/// the host loop only hands rows to, never waiting for the disk. <see cref="View"/> is one object, replaced whole
+/// (volatile), read by the web server's threads for the Status and Tick frames. <see cref="Stop"/> may come from any
+/// thread: it sets a flag the host loop reads and closes the port and the file, and touches nothing else.</para>
+/// </summary>
+public sealed class ImplementGpsService : IDisposable
+{
+    private const long BindRetryMs = 5000;
+    private static readonly TimeSpan StatusInterval = TimeSpan.FromMilliseconds(200);
+
+    private readonly ConfigurationStore _configStore;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ILogger<ImplementGpsService> _logger;
+    private readonly IUiTimer _statusTimer;
+    private readonly ImplementGpsTracker _tracker = new();
+    private readonly List<ImplementGpsSample> _samples = new();
+
+    // set by the host loop, read by Stop from any thread
+    private volatile ImplementGpsReceiver? _receiver;
+    private volatile ImplementGpsLog? _log;
+    private volatile bool _stopping;
+    private volatile ImplementGpsView _view = ImplementGpsView.Off;
+
+    private LocalPlane? _plane;                 // the field's, as the view model last pushed it
+    private ImplementGpsSample? _last;
+    private long _lastFixMs, _lastPoseMs;
+    private int _rateCount;
+    private long _rateFromMs;
+    private double _rateHz;
+    private string? _why;
+    private long _bindTriedMs;
+    private string? _bindError;
+    private bool _workWasInWork;                // the work switch was "in work" by it at the last look
+
+    public ImplementGpsService(
+        ConfigurationStore configStore,
+        IUiDispatcher uiDispatcher,
+        IUiTimerFactory uiTimerFactory,
+        ILogger<ImplementGpsService> logger)
+    {
+        _configStore = configStore;
+        _dispatcher = uiDispatcher;
+        _logger = logger;
+        _statusTimer = uiTimerFactory.Create();
+        _statusTimer.Interval = StatusInterval;
+        _statusTimer.Tick += (_, _) => StatusTick();
+    }
+
+    /// <summary>The implement GPS as the screens show it.</summary>
+    public ImplementGpsView View => _view;
+
+    /// <summary>Something the operator must be told (a toast), on the host loop. The view model shows it.</summary>
+    public event Action<string>? FailureReported;
+
+    /// <summary>Starts the 5 Hz look at the setting and at what was heard. Called once, on the host loop, by the
+    /// backend (<c>WebBackend.StartServices</c>); the port is only opened with the setting on.</summary>
+    public void Start() => _statusTimer.Start();
+
+    /// <summary>The backend going (Android and iOS outlive it): the port and the file closed, from any thread, and
+    /// never opened again by this service. Called by <c>WebBackend.StopServices</c>; a second call does nothing more.</summary>
+    public void Stop()
+    {
+        _stopping = true;
+        _receiver?.Dispose();
+        _log?.Dispose();
+    }
+
+    public void Dispose() => Stop();
+
+    /// <summary>A datagram given to the listener as if it came in on its port at <paramref name="arrivedMs"/>; nothing
+    /// with the listener off. For tests.</summary>
+    public void Hear(ReadOnlySpan<byte> datagram, long arrivedMs) => _receiver?.Take(datagram, arrivedMs);
+
+    /// <summary>Opens or closes UDP 9990 with the setting (looked at 5 times a second, so the setting's order of
+    /// loading doesn't matter). A port that could not be opened (another program on it) is tried again every
+    /// <see cref="BindRetryMs"/>, so it comes by itself once the port is free.</summary>
+    private void SyncListener()
+    {
+        bool want = _configStore.Connections.ImplementGpsEnabled && !_stopping;
+        long now = Environment.TickCount64;
+        if (want && _receiver is { Error: not null } failed && now - _bindTriedMs >= BindRetryMs)
+        {
+            failed.Dispose();
+            _receiver = null;
+        }
+        if (want && _receiver == null)
+        {
+            var r = new ImplementGpsReceiver();
+            bool open = r.Start();
+            _receiver = r;
+            _bindTriedMs = now;
+            _log ??= new ImplementGpsLog(AppDataRoot.Documents);
+            // a new session: nothing of the last one is "heard" or drawn
+            _tracker.Clear();
+            _last = null;
+            _why = null;
+            _lastFixMs = 0; _lastPoseMs = 0;
+            _rateFromMs = now; _rateCount = 0; _rateHz = 0;
+            if (open) _logger.LogInformation("[ImplementGps] Listening on UDP {Port}", ImplementGpsReceiver.Port);
+            else if (r.Error != _bindError) _logger.LogWarning("[ImplementGps] {Error}", r.Error);   // once, not every 5 s
+            _bindError = r.Error;
+            if (_stopping) Stop();   // the backend went while the port was being opened: closed again
+        }
+        else if (!want && _receiver != null)
+        {
+            StopListening();
+            _logger.LogInformation("[ImplementGps] Stopped");
+        }
+    }
+
+    /// <summary>Switched off: the port closed, what was already heard written (each beside the nearest tractor fix,
+    /// none waited for), the file closed without waiting for the disk.</summary>
+    private void StopListening()
+    {
+        _receiver?.Dispose();          // no more datagrams; the queue is still there to empty
+        Drain(flush: true);
+        _receiver = null;
+        _bindError = null;
+        _log?.CloseFile();
+        _tracker.Clear();
+        _last = null;
+        _why = null;
+        _lastFixMs = 0; _lastPoseMs = 0;
+        _view = ImplementGpsView.Off;
+    }
+
+    /// <summary>The board's WORK input now: what its last sentence said, with a position or without one (a board whose
+    /// receiver sees no satellites still says whether the implement is in work), and not known once nothing was heard
+    /// from it for <see cref="ImplementWorkSwitch.SilentMs"/> (the board off, its cable out) or with the listener off.
+    /// Read from the receiver as it is heard: the work switch does not wait for the tractor's fix.</summary>
+    private ImplementWorkInput WorkInputNow(long now) =>
+        _receiver?.WorkInputAt(now, ImplementWorkSwitch.SilentMs) ?? ImplementWorkInput.Unknown;
+
+    /// <summary>The work switch comes from the implement's board, not the tractor's module: Implement GPS on and its
+    /// <i>Its WORK input is the work switch</i> on.</summary>
+    public bool OwnsWorkSwitch =>
+        _configStore.Connections.ImplementGpsEnabled && _configStore.Connections.ImplementGpsWorkSwitch;
+
+    /// <summary>The work switch's level from the implement board's WORK input, for the view model's look at the
+    /// module's switches (each tractor fix). An input that is not known reads as not in work; when that takes the
+    /// implement out of work (the board went silent with the sections on by it) the operator is told once, since the
+    /// sections go off and stay off until the board is heard in work again or they are turned on by hand.</summary>
+    public bool WorkSwitchHigh(ToolConfig tool)
+    {
+        OwnerThread.Assert(_dispatcher, "The implement GPS's work switch");
+        var input = WorkInputNow(Environment.TickCount64);
+        bool high = ImplementWorkSwitch.High(input, tool.IsWorkSwitchActiveLow);
+        bool inWork = ImplementWorkSwitch.InWork(input, tool.IsWorkSwitchActiveLow);
+        if (_workWasInWork && !inWork && input == ImplementWorkInput.Unknown && tool.IsWorkSwitchEnabled)
+        {
+            _logger.LogWarning("[ImplementGps] WORK input lost while in work: read as not in work");
+            FailureReported?.Invoke("Implement GPS: its WORK input is no longer heard and reads as not in work, so the sections are switched off. Turn them on by hand to go on.");
+        }
+        _workWasInWork = inWork;
+        return high;
+    }
+
+    private ImplementGpsFitting FittingNow()
+    {
+        var c = _configStore.Connections;
+        var tool = _configStore.Tool;
+        return new ImplementGpsFitting(RigGeometry.ToolBehindPivot(tool), c.ImplementGpsAntennaHeight,
+            c.ImplementGpsAntennaRight, c.ImplementGpsRollInvert, c.ImplementGpsRollZero,
+            RigGeometry.Mount(tool) == ToolMount.Trailing);
+    }
+
+    /// <summary>The field's plane (null: none), pushed by the view model whenever it changes (a field opened or
+    /// closed, the first fix making one), as the pipeline gets it. The tractor's fixes kept are in the old plane's
+    /// metres, so another plane forgets them.</summary>
+    public void SetLocalPlane(LocalPlane? plane)
+    {
+        OwnerThread.Assert(_dispatcher, "The implement GPS's plane");
+        if (ReferenceEquals(plane, _plane)) return;
+        _plane = plane;
+        _tracker.ClearTractor();
+    }
+
+    /// <summary>Each tractor fix: kept for the implement's fixes of the same instant, then those solved. Nothing with
+    /// the listener off.</summary>
+    public void OnCycle(GpsCycleResult result)
+    {
+        OwnerThread.Assert(_dispatcher, "The implement GPS's tractor fixes");
+        if (_receiver == null) return;
+        if (result.GpsValid && result.IsToolPositionReady)
+        {
+            var g = result.Guidance;
+            _tracker.AddTractor(new TractorEpoch(
+                result.FixTimeCentiseconds,
+                result.HitchEasting, result.HitchNorthing,
+                result.ToolEasting, result.ToolNorthing, result.ToolHeadingRadians,
+                result.Easting, result.Northing, result.Heading * Math.PI / 180.0,
+                result.Speed * 3.6, result.RollDegrees, g?.SteerAngle ?? double.NaN,
+                g is { IsGuidanceActive: true } ? g.CrossTrackError : double.NaN,
+                result.IsAutoSteerEngaged, g is { IsGuidanceActive: true } ? g.CurrentLineLabel : "",
+                result.DriftEasting, result.DriftNorthing, result.FixQuality, result.RtkHoldM),
+                Environment.TickCount64);
+        }
+        Drain();
+    }
+
+    /// <param name="flush">The listener is stopping: nothing waits for a tractor fix still to come.</param>
+    private void Drain(bool flush = false)
+    {
+        var r = _receiver;
+        if (r == null) return;
+        long now = Environment.TickCount64;
+        while (r.TryTake(out var fix, out long arrived))
+        {
+            _tracker.AddImplement(fix, arrived);
+            _lastFixMs = arrived;
+            _rateCount++;
+        }
+        _samples.Clear();
+        var plane = _plane;
+        var fitting = FittingNow();
+        _tracker.Drain(flush ? now + ImplementGpsTracker.HoldMs + 1 : now, fitting, (lat, lon) =>
+        {
+            if (plane == null) return null;
+            var g = plane.ConvertWgs84ToGeoCoord(new Wgs84(lat, lon));
+            return (g.Easting, g.Northing);
+        }, _samples);
+        if (_samples.Count == 0) return;
+
+        var utc = DateTime.UtcNow;
+        var log = _log;
+        foreach (var s in _samples)
+        {
+            log?.Add(utc, ImplementGpsLog.Row(utc, s, fitting));
+            _last = s;
+            if (s.Pose != null) _lastPoseMs = now;
+        }
+        var last = _samples[^1];
+        _why = last.Pose != null ? null : ImplementGpsLog.NoPoseName(last.NoPose);
+        if (!flush) PublishView(now);
+    }
+
+    /// <summary>5 Hz, on the host loop: the listener opened or closed with the setting, fixes waited out, the rate,
+    /// the view (also with the tractor's GPS silent). The timer's tick; public for tests.</summary>
+    public void StatusTick()
+    {
+        OwnerThread.Assert(_dispatcher, "The implement GPS");
+        SyncListener();
+        if (_stopping) _statusTimer.Stop();   // the backend went: what was heard is written, nothing more to look at
+        var r = _receiver;
+        if (r == null) return;
+        Drain();
+        long now = Environment.TickCount64;
+        if (now - _rateFromMs >= 1000)
+        {
+            _rateHz = _rateCount * 1000.0 / (now - _rateFromMs);
+            _rateCount = 0;
+            _rateFromMs = now;
+        }
+        PublishView(now);
+    }
+
+    private void PublishView(long now)
+    {
+        var r = _receiver;
+        if (r == null) { _view = ImplementGpsView.Off; return; }
+        var c = _configStore.Connections;
+        var fitting = FittingNow();
+        bool heard = _lastFixMs != 0 && now - _lastFixMs < 2000;
+        var s = _last;
+        var fix = s?.Fix ?? default;
+        var pose = s?.Pose;
+        bool fresh = pose != null && now - _lastPoseMs < 2000;
+        double antAcross = 0, antAlong = 0;
+        if (s is { } sv && pose != null)
+        {
+            double de = sv.AntennaE - sv.Tractor.ModelWorkE, dn = sv.AntennaN - sv.Tractor.ModelWorkN, h = sv.Tractor.ModelHeadingRad;
+            antAcross = de * Math.Cos(h) - dn * Math.Sin(h);
+            antAlong = de * Math.Sin(h) + dn * Math.Cos(h);
+        }
+        string? why = !heard ? (_lastFixMs == 0 ? "nothing_yet" : "silent")
+            : s == null ? "wait_tractor" : _why;
+        var log = _log;
+        string? error = r.Error ?? log?.Error;
+        var tool = _configStore.Tool;
+        var workInput = WorkInputNow(now);
+        _view = new ImplementGpsView(
+            true, r.Error == null, error, r.Sender, r.LastType, heard, heard ? _rateHz : 0,
+            fix.FixQuality, fix.Satellites, fix.Age, s?.Paired ?? false,
+            s is { } t && t.Fix.TimeCentiseconds >= 0 && t.Tractor.TimeCentiseconds >= 0 ? t.TimeDiffCentiseconds / 100.0 : double.NaN,
+            fix.Heading, fix.Roll, s?.RollUsed ?? double.NaN,
+            fresh, pose?.AcrossM ?? 0, pose?.AlongM ?? 0, pose?.HeadingDiffDeg ?? 0, pose?.ReceiverHeadingDiffDeg ?? double.NaN,
+            antAcross, antAlong, why, fresh ? _lastPoseMs : 0,
+            r.Refused, log?.CurrentName, log?.Written ?? 0,
+            c.ImplementGpsAntennaHeight, c.ImplementGpsAntennaRight, c.ImplementGpsRollInvert, c.ImplementGpsRollZero,
+            fitting.BehindPin, fitting.Trailed,
+            r.Lost + _tracker.Lost + (log?.Dropped ?? 0), r.Repeated, r.OtherSenderAt(now), r.FromOthers,
+            workInput, ImplementWorkSwitch.Use(c.ImplementGpsWorkSwitch, tool.IsWorkSwitchEnabled, workInput, tool.IsWorkSwitchActiveLow));
+    }
+}

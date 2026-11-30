@@ -583,38 +583,38 @@ conn.gpsConfigured
 
 conn.implementGpsAntennaHeight
   writes   ConnectionConfig.ImplementGpsAntennaHeight
-  app      MainViewModel.ImplementGpsFittingNow
-  app      MainViewModel.PublishImplementGpsView
+  app      ImplementGpsService.FittingNow
+  app      ImplementGpsService.PublishView
   save     ConfigurationService
 
 conn.implementGpsAntennaRight
   writes   ConnectionConfig.ImplementGpsAntennaRight
-  app      MainViewModel.ImplementGpsFittingNow
-  app      MainViewModel.PublishImplementGpsView
+  app      ImplementGpsService.FittingNow
+  app      ImplementGpsService.PublishView
   save     ConfigurationService
 
 conn.implementGpsEnabled
   writes   ConnectionConfig.ImplementGpsEnabled
-  app      MainViewModel.SyncImplementGpsListener
-  app      MainViewModel.WorkSwitchIsTheImplements
+  app      ImplementGpsService.OwnsWorkSwitch
+  app      ImplementGpsService.SyncListener
   save     ConfigurationService
 
 conn.implementGpsRollInvert
   writes   ConnectionConfig.ImplementGpsRollInvert
-  app      MainViewModel.ImplementGpsFittingNow
-  app      MainViewModel.PublishImplementGpsView
+  app      ImplementGpsService.FittingNow
+  app      ImplementGpsService.PublishView
   save     ConfigurationService
 
 conn.implementGpsRollZero
   writes   ConnectionConfig.ImplementGpsRollZero
-  app      MainViewModel.ImplementGpsFittingNow
-  app      MainViewModel.PublishImplementGpsView
+  app      ImplementGpsService.FittingNow
+  app      ImplementGpsService.PublishView
   save     ConfigurationService
 
 conn.implementGpsWorkSwitch
   writes   ConnectionConfig.ImplementGpsWorkSwitch
-  app      MainViewModel.PublishImplementGpsView
-  app      MainViewModel.WorkSwitchIsTheImplements
+  app      ImplementGpsService.OwnsWorkSwitch
+  app      ImplementGpsService.PublishView
   save     ConfigurationService
 
 conn.imuConfigured
@@ -1355,8 +1355,8 @@ tool.isSteerSwitchManualSections
 
 tool.isWorkSwitchActiveLow
   writes   ToolConfig.IsWorkSwitchActiveLow
-  app      MainViewModel.ImplementWorkSwitchHigh
-  app      MainViewModel.PublishImplementGpsView
+  app      ImplementGpsService.PublishView
+  app      ImplementGpsService.WorkSwitchHigh
   app      ModuleCommunicationService.IsWorkSwitchActiveLow
   page     SceneProjector.BuildConfig -> IsWorkSwitchActiveLow
   page     SceneProjector.ConfigFingerprint
@@ -1365,8 +1365,8 @@ tool.isWorkSwitchActiveLow
 
 tool.isWorkSwitchEnabled
   writes   ToolConfig.IsWorkSwitchEnabled
-  app      MainViewModel.ImplementWorkSwitchHigh
-  app      MainViewModel.PublishImplementGpsView
+  app      ImplementGpsService.PublishView
+  app      ImplementGpsService.WorkSwitchHigh
   app      MainViewModel.UpdateModuleSwitches
   app      ModuleCommunicationService.IsWorkSwitchEnabled
   page     SceneProjector.BuildConfig -> IsWorkSwitchEnabled
