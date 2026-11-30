@@ -1451,7 +1451,9 @@ to go around Inner N on this lap: steer round by hand". Tests: `ClosedLapGoAroun
 ## Low obstacles (a ditch)
 An obstacle has a level (`BoundaryPolygon.Level`, `ObstacleLevel`; fork only): soft, low or hard, set in the boundary
 list's Hard cell (a tap gives the next: hard, low, soft; `boundary.level|row:soft|low|hard`,
-`MainViewModel.RemoteSetObstacleLevel`). The outer boundary stays hard or soft (`boundary.hard`). Low is a ditch or a
+`LowObstacleService.SetLevel` in `Services/Fields`, the view model only loading and saving the field for it,
+`MainViewModel.RemoteEditObstacle`: by the refactor's rule the feature holds nothing in the view model). The outer
+boundary stays hard or soft (`boundary.hard`). Low is a ditch or a
 drain: a fact about the ground, set once, never per field job. A low obstacle is hard (`IsHard` true, `IsLow` true
 only with it: a soft obstacle is never low, and the hard toggle never makes one low), so every check that reads
 `IsHard` keeps the tractor and the implement out of it as before; in the file `isHard` stays true and `isLow` says
@@ -1475,7 +1477,8 @@ exit's; the hard obstacle guard in the pipeline), and the tractor's own checks a
 by the U-turn distance, a Go around obstacle's room in a turn, the obstacle ahead without a turn). A turn planned and
 not yet driven is planned again when the choice changes (`_youTurnPassesOverLow`, `EndKey`, and `ObstacleStamp` holds
 each obstacle's level). The operator is told when the implement loaded passes over the low obstacles of the open
-field, and when it no longer does (`LowObstaclesStatusTick`, at the 5 Hz status tick: a field opened, another profile,
+field, and when it no longer does (`LowObstacleService.Tick`, on its own 5 Hz timer started and stopped by the
+backend, its `Notice` joined to the view model's toast in `WebBackend.StartServices`: a field opened, another profile,
 an obstacle made low). On the tester's front boom (8 m wide, 4.5 m ahead) the U-turn before a low obstacle comes to
 the U-turn distance from it, where a hard one keeps 8 m. **Round a low Go around obstacle** such an implement passes
 over, the pass keeps the tractor's room alone (`GoAroundPasses.LowKeepOut`, `ObstacleDetour.TractorKeepOutFor`: half the

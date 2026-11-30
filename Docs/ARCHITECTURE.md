@@ -462,7 +462,8 @@ info, the network watcher and network info, the VT service). Every service is a 
 2. **Subscribe.** The view model is made on the host loop; its constructor only subscribes to the
    events it shows. It starts nothing.
 3. **Start.** `WebBackend.StartServices` starts them in a stated order: battery, AutoSteer, the GPS
-   pipeline, the 100 Hz control loop, chart data, `RenderPose`, then the view model's own start
+   pipeline, the 100 Hz control loop, chart data, `RenderPose`, the fork's `LowObstacleService` (what the
+   operator is told about a ditch, its notice joined to the view model's toast), then the view model's own start
    once the UDP port is open. A service started before the view model subscribed would send its
    first events to nobody.
 4. **Stop.** `WebBackend.StopServices`, when the web server stops: the reverse order.
