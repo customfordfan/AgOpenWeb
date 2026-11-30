@@ -321,6 +321,7 @@ public class CodePathContinuityTests
         "UTurnSkip.json", // a field's U-turn skip mode and row count, kept after the app is closed
         "window.json", // the desktop window's size, place and maximized state, as AgOpenGPS keeps them (#571)
         "pack.json", // the guided hand tests' pack, in the data folder's HandTests/ (fork only, Docs/HAND_TESTS.md)
+        "handtest.json", // marks a field folder as a hand test's copy, made by the app, so a field of the operator's is never written (fork only, Docs/HAND_TESTS.md)
         ".AutoSteer.json", ".tool.xml", ".env.xml",
         // Bug report dump
         "gps_data_log.csv", "logs.txt", "system_info.txt", "ntrip_rtcm.txt",

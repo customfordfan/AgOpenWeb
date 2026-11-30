@@ -1724,9 +1724,9 @@ Rules from the first runs on tractors (17 and 18 Nov 2026, 3.3 to 6 km/h; keep t
 
 ## Guided hand tests
 App menu › Simulator › *Hand Tests* (fork only; `Docs/HAND_TESTS.md`): the tester's list of tests still to do by hand,
-loaded as a pack file (`HandTestPack`, `Models/HandTests`: JSON, `format` `agopenweb-hand-tests`, version 1, words
-only, refused whole with the reason when anything in it is wrong; a later version, which will say what the app sets up
-for a test, is refused by this one). One window over the map (`#ht-win`, `js/hand-tests.js`): the list, then the test
+loaded as a pack file (`HandTestPack`, `Models/HandTests`: JSON, `format` `agopenweb-hand-tests`, version 1 words
+only, version 2 with a test's `setup`; refused whole with the reason when anything in it is wrong, and a later version
+refused by this one). One window over the map (`#ht-win`, `js/hand-tests.js`): the list, then the test
 being done step by step (Do, Should, As Expected / Not as Expected, a note, Passed / Failed / Stop Test), then the list
 again; not a menu panel, so a tap on the map or a menu leaves it; a failed test offers a bug report with the steps
 written in. `HandTestService` (`Services/HandTests`, registered in `BackendServices`, started in
@@ -1736,7 +1736,17 @@ as one JSON snapshot that `MapBroadcaster` sends as the HandTests frame (type 10
 in the seed and when its version changes. Commands `handtest.*` (`RemoteServerWiring.HandTests.cs`). **It guides and
 records; it changes nothing else**: the window sends only `handtest.*` (`HandTestsPageTests` holds it), never
 AutoSteer, sections, Bench, Free Drive or a setting. Packs are the tester's data (field and machine names): never in
-the repo. Tests: `HandTestPackTests`, `HandTestServiceTests`, `HandTestsPageTests`.
+the repo. **A test's setup** (version 2, `HandTestSetup`): shown first (*before the steps*), done on *Prepare*
+(`handtest.prepare`) by `HandTestSetupRunner` (`RemoteWiring`, host loop, not the view model; by the paths a screen
+uses): it checks what the test needs (simulator, real receiver, RTK: checked, never switched), loads the vehicle and
+tool profiles (`ProfilePicker`; the ones in use put back when the test ends, `HandTestService.Ended`), makes the test's
+copy of a field once (`HandTestFieldCopy`: the field only read, the test's obstacles and tracks drawn in the copy only,
+marked by `handtest.json`, built aside and moved into place; a folder of that name without the marker is never
+written), opens it (`field.openOnly`) and chooses the track (`SelectTrackAt`); nothing while AutoSteer is on or a real
+tractor moves; the first step that cannot be done stops it with the reason, *Try Again* or *I'll Set It Up*
+(`handtest.byHand`). The steps are refused until it is prepared or set up by hand; the result says which (`setup` in
+`results.jsonl`). Tests: `HandTestPackTests`, `HandTestSetupTests`, `HandTestServiceTests`, `HandTestFieldCopyTests`,
+`HandTestsPageTests`.
 
 ## CI/CD
 

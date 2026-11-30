@@ -4,9 +4,12 @@ A tester keeps a list of tests still to do by hand: on the tractor, on a bench, 
 guide him through them: he loads his list as a **pack** file, picks a test, and one window over the map shows
 each step (what to do, what should happen); he says how each step went, and the test's result is kept.
 
-Version 1 of the pack is **words only**: the window shows the steps and records what the operator says. It
-changes nothing else in the app. It never turns on AutoSteer, sections, Bench or Free Drive and never changes a
-setting; the operator drives and does every step himself.
+Version 1 of the pack is **words only**: the window shows the steps and records what the operator says. Version 2
+adds, for a test that asks for it, a **setup**: what the app prepares before the steps (the profiles, a field or a
+copy of it with the test's ditch, trees and lines drawn in it, the track), shown first and done when the operator
+says so ([What the app prepares](#what-the-app-prepares-version-2)). Either way the app never turns on AutoSteer,
+sections, Bench or Free Drive, never switches the simulator and never changes a steering setting; the operator
+drives and does every step himself.
 
 ## Using it
 
@@ -28,6 +31,44 @@ setting; the operator drives and does every step himself.
 
 Only the screen in control can start, mark or end a test, as for every command; an observer sees the window.
 
+## What the app prepares (version 2)
+
+A test with a `setup` starts with a page of its own, *Test N · before the steps*: the list of what the app will
+do, and **Prepare** and **I'll Set It Up**. The steps are shown once it is prepared, or once the operator says he
+sets it up himself.
+
+**Prepare** does, in order, each told on the screen as it is done:
+
+1. **Checks** what the test needs (`needs`): the simulator on, or the real receiver (the simulator off and
+   positions arriving), or RTK fixed. The operator switches these; the app only says what is missing ("This test
+   needs the real receiver: turn the simulator off, then Prepare again").
+2. **Loads the profiles** (`vehicle`, `tool`), the ones in use saved first, as the profile picker does. The ones
+   that were in use are **put back when the test ends** (passed, failed or stopped), with a toast; not while
+   AutoSteer is on, when the toast says to load them by hand.
+3. **Makes the copy** (`copy`) of the field (`field`) the first time: a new field folder, made from the field's
+   boundary, headland and lines (not its flags, jobs or coverage), with the test's obstacles and tracks drawn in
+   it. Then it is used as it is, so what the operator did in it is kept; to start it afresh, delete the copy in
+   Field Operations. **Nothing is ever drawn in a real field**, and the field the copy is made from is only read.
+4. **Opens the field** (the copy, or `field` when there is no copy), as Field Operations › Open does, and waits
+   for it: a field not open within 20 s (the screen asking something first) stops the setup, which says to answer
+   it and Prepare again.
+5. **Chooses the track** (`track`) by its name, as the tracks list does.
+
+The first step that cannot be done stops it and says why (*⚠ The field Farm - test 9 did not open...*), with what
+was done before it; **Try Again** prepares again from the start, and steps already done are not done twice (the copy
+is there, the field is open). Nothing is changed while **AutoSteer is on**, nor with the real receiver while the
+tractor moves faster than 1 km/h.
+
+The copy is marked as made for the tests by a file in its folder, `handtest.json` (the test, the field it was made
+from, when, the obstacles and tracks drawn). A folder of the copy's name without it, or one whose name differs only
+in letter case, is a field of the operator's: it is left alone and the setup stops. The copy is built in a folder
+of its own (`<name>.handtest-building`) and moved into place whole, so a copy cut short is never taken for a
+finished one; a building folder left by one cut short is made again.
+
+Obstacles are kept to the field as an obstacle drawn on the map is: a ditch drawn past the fence keeps the part
+inside. One wholly outside the field, or a tree (a circle) not wholly inside it, stops the setup and no copy is
+made.
+
 ## Where things are kept
 
 In the data folder, `HandTests/`:
@@ -36,11 +77,12 @@ In the data folder, `HandTests/`:
 - `results.jsonl`: one line per test ended, never rewritten:
 
 ```json
-{"test":73,"title":"U-turn before a low obstacle","outcome":"failed","note":"The U-turn was 6 m from the ditch","started":"2026-11-30T14:45:58.0000000+00:00","finished":"2026-11-30T14:52:10.0000000+00:00","steps":["ok","not","ok"],"build":"1.0.0+740dc3f"}
+{"test":73,"title":"U-turn before a low obstacle","outcome":"failed","note":"The U-turn was 6 m from the ditch","started":"2026-11-30T14:45:58.0000000+00:00","finished":"2026-11-30T14:52:10.0000000+00:00","steps":["ok","not","ok"],"setup":"app","build":"1.0.0+740dc3f"}
 ```
 
 `outcome` is `passed`, `failed` or `stopped` (Stop Test, another test started, or the test left out of a new
-pack); `steps` holds what was said of each step: `ok`, `not`, or `""` for a step not said. A line that does not
+pack); `steps` holds what was said of each step: `ok`, `not`, or `""` for a step not said; `setup` how the test
+was set up: `app` (prepared by the app), `by hand`, `not prepared` (stopped before), or `""` for a test with none. A line that does not
 read (a power cut while writing) is left out. The window lists the last 500.
 
 The log has a `[HandTest]` line for each test started, step shown, step said, note, and the end. A bug report has
@@ -57,7 +99,7 @@ know are left alone.
 ```json
 {
   "format": "agopenweb-hand-tests",
-  "version": 1,
+  "version": 2,
   "name": "Example pack",
   "made": "2026-11-30",
   "tests": [
@@ -67,6 +109,18 @@ know are left alone.
       "group": "Simulator (tablet or PC)",
       "minutes": 10,
       "where": "A field with a ditch drawn as an obstacle",
+      "setup": {
+        "needs": ["simulator"],
+        "tool": "Front boom 8 m",
+        "field": "Farm",
+        "copy": "Farm - test 1",
+        "obstacles": [
+          { "name": "Ditch", "points": [[-420, 200], [-380, 200], [-380, 204], [-420, 204]], "level": "low", "at": "turn" },
+          { "name": "Tree", "circle": [-400, 320, 6], "at": "goRound" }
+        ],
+        "tracks": [ { "name": "Towards the ditch", "points": [[-400, 100], [-400, 300]] } ],
+        "track": "Towards the ditch"
+      },
       "steps": [
         { "do": "In the Boundary menu, tap the ditch's Hard cell until it says Low.",
           "should": "The ditch is drawn with a dark brown dashed line over it." },
@@ -96,7 +150,7 @@ know are left alone.
 | Field | | |
 |---|---|---|
 | `format` | required | `agopenweb-hand-tests` |
-| `version` | required | `1`. A pack of a later version is refused ("made for a newer AgOpenWeb"): a later version will say what the app sets up for a test, and an app that cannot do it must not show a step that says it did. |
+| `version` | required | `1` (words only) or `2` (a test may have a `setup`). A pack of a later version is refused ("made for a newer AgOpenWeb"): an app that cannot do what a later version asks must not show a step that says it did. A `setup` in a version 1 pack is refused. |
 | `name`, `made` | | Shown above the list (up to 200 characters). |
 | `tests` | required | 1 to 200 tests. |
 | `tests[].id` | required | The tester's own number for the test, 1 to 99999, one per test. Results are kept by it, so keep a test's number when the pack is rewritten. |
@@ -107,6 +161,23 @@ know are left alone.
 | `tests[].steps` | required | 1 to 30 steps. |
 | `steps[].do` | required | What the operator does, up to 2000 characters. |
 | `steps[].should` | | What should happen, up to 2000 characters. |
+| `tests[].setup` | | Version 2: what the app prepares, below. |
+
+The `setup` (every field may be left out):
+
+| Field | |
+|---|---|
+| `needs` | A list of `simulator`, `realGps`, `rtk` (RTK fixed). Checked, never switched. The simulator and a real receiver together are refused. |
+| `vehicle`, `tool` | Profile names, up to 80 characters, loaded for the test and put back when it ends. |
+| `field` | The field to open, or the field the copy is made from. A name the app could make a folder of. |
+| `copy` | The test's copy of `field`, made once (see above). Not the field's own name. |
+| `obstacles` | Up to 20, drawn in the copy only: `name` (for the operator), `points` (3 to 500 corners, `[east, north]` in metres from the field's origin, as `field.geojson`'s plane) or `circle` (`[east, north, diameter]`, 0.5 to 100 m: a tree), `level` (`soft`, `low` or `hard`; hard when left out), `at` (`turn`, `goRound` or `driveThrough`; `turn` when left out). |
+| `tracks` | Up to 10, drawn in the copy only: `name` (one per track; it takes the place of a track of that name copied from the field) and `points` (2 to 2000, `[east, north]` in metres): two points are an AB line, more a smooth curve through them (as a curve drawn by taps). |
+| `track` | The track to choose, by its name: one of `tracks`, or one the field has. |
+
+Obstacles and tracks need a `copy`, a `copy` and a `track` need a `field`. The points are field metres: east and
+north of the field's origin, the numbers the field's own plane uses (a field's `field.geojson` gives its origin; an
+obstacle drawn on the map and read back from the copy shows where a point lands).
 
 A pack with anything wrong in it is refused whole, and the toast says what and where (*Test 73: step 2 says
 nothing to do, or too much*), so a pack is used as written or not at all. A refused pack leaves the one in use.
@@ -116,9 +187,13 @@ nothing to do, or too much*), so a pack is used as written or not at all. A refu
 | Where | What |
 |---|---|
 | `Models/HandTests/HandTestPack.cs` | The pack and its reading (`HandTestPack.Parse`) |
+| `Models/HandTests/HandTestSetup.cs` | A test's setup (version 2) and its reading |
+| `Services/HandTests/HandTestFieldCopy.cs` | The test's copy of a field: made once, marked, built aside and moved into place |
+| `RemoteWiring/HandTestSetupRunner.cs` | Prepare: the checks, the profiles, the copy, the field opened, the track chosen; the profiles put back when the test ends. Host loop, by the paths a screen uses (`ProfilePicker`, `field.openOnly`, `SelectTrackAt`) |
 | `Services/HandTests/HandTestService.cs` | The pack in use, the test being done, the results file, the log lines, `hand_tests.txt`; owned by the host loop, its `Snapshot` read by the broadcaster |
-| `RemoteWiring/RemoteServerWiring.HandTests.cs` | The `handtest.*` commands: `load`, `start`, `step`, `mark`, `note`, `finish`, `stop` |
+| `RemoteWiring/RemoteServerWiring.HandTests.cs` | The `handtest.*` commands: `load`, `start`, `step`, `mark`, `note`, `finish`, `stop`, `prepare`, `byHand` |
 | `WireCodec.EncodeHandTests`, `MapBroadcaster.HandTestsProvider` | The HandTests frame (type 100, fork only): the service's state as one JSON object, in the seed and again when it changes |
 | `wwwroot/js/hand-tests.js`, `#ht-win` in `index.html`, `map-hud.css` | The window |
 
-Tests: `HandTestPackTests` (Models), `HandTestServiceTests` (Services), `HandTestsPageTests` (RemoteServer).
+Tests: `HandTestPackTests`, `HandTestSetupTests` (Models), `HandTestServiceTests`, `HandTestFieldCopyTests` (Services),
+`HandTestsPageTests` (RemoteServer: also that the setup reads AutoSteer and the simulator and never switches them).

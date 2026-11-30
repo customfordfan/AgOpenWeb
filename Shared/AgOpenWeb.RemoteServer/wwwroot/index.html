@@ -2075,22 +2075,35 @@
       </div>
       <div id="ht-testview" hidden>
         <div id="ht-title"></div>
-        <div class="ht-lbl">Do</div>
-        <div id="ht-do"></div>
-        <div class="ht-lbl" id="ht-shouldlbl">Should</div>
-        <div id="ht-should"></div>
-        <div id="ht-marked"></div>
-        <div class="ht-row">
-          <button class="ht-btn" id="ht-back">◀ Back</button>
-          <button class="ht-btn ht-good" id="ht-ok">As Expected</button>
-          <button class="ht-btn ht-bad" id="ht-not">Not as Expected</button>
-        </div>
-        <div id="ht-end" hidden>
-          <div class="ht-lbl" id="ht-endq">How did the test go?</div>
+        <!-- A test with a setup (pack version 2): what the app will prepare, before the steps. -->
+        <div id="ht-setup" hidden>
+          <div class="ht-lbl">Before the steps, the app will</div>
+          <ul id="ht-plan"></ul>
+          <div id="ht-setupnote"></div>
           <div class="ht-row">
-            <button class="ht-btn" id="ht-next">Next Step ▶</button>
-            <button class="ht-btn ht-good" id="ht-passed">Passed</button>
-            <button class="ht-btn ht-bad" id="ht-failed">Failed</button>
+            <button class="ht-btn ht-good" id="ht-prepare">Prepare</button>
+            <button class="ht-btn" id="ht-byhand">I'll Set It Up</button>
+          </div>
+        </div>
+        <div id="ht-steps">
+          <div id="ht-prepared"></div>
+          <div class="ht-lbl">Do</div>
+          <div id="ht-do"></div>
+          <div class="ht-lbl" id="ht-shouldlbl">Should</div>
+          <div id="ht-should"></div>
+          <div id="ht-marked"></div>
+          <div class="ht-row">
+            <button class="ht-btn" id="ht-back">◀ Back</button>
+            <button class="ht-btn ht-good" id="ht-ok">As Expected</button>
+            <button class="ht-btn ht-bad" id="ht-not">Not as Expected</button>
+          </div>
+          <div id="ht-end" hidden>
+            <div class="ht-lbl" id="ht-endq">How did the test go?</div>
+            <div class="ht-row">
+              <button class="ht-btn" id="ht-next">Next Step ▶</button>
+              <button class="ht-btn ht-good" id="ht-passed">Passed</button>
+              <button class="ht-btn ht-bad" id="ht-failed">Failed</button>
+            </div>
           </div>
         </div>
         <div id="ht-notebox" hidden>
