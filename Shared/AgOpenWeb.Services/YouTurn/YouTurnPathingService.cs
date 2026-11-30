@@ -1551,7 +1551,7 @@ public sealed class YouTurnPathingService
         if (blocked != null)
         {
             double grow = Math.Max(0, _configStore.Guidance.UTurnDistanceFromBoundary)
-                + (blocked.IsHard ? YouTurnCreationService.HardReach(_configStore) : 0);
+                + (blocked.IsHardForImplement(_configStore.Tool.MayPassOverLowObstacles) ? YouTurnCreationService.HardReach(_configStore) : 0);
             var cut = new List<(BoundaryPolygon, double, double, double, double, double)> { CutOf(blocked, grow) };
             while (points.Count > 0 && InTurnObstacleCut(points[^1].E, points[^1].N, cut))
             {
@@ -1797,7 +1797,7 @@ public sealed class YouTurnPathingService
 
     /// <summary>
     /// The U-turn obstacles (<see cref="ObstacleAction.Turn"/>), each with how far out from it a pass
-    /// is turned (its turn line: the distance from boundary, and the implement's reach for a hard one,
+    /// is turned (its turn line: the distance from boundary, and the implement's reach for one hard for the implement,
     /// as <see cref="YouTurnCreationService"/> builds it). A pass is cut there as at the headland line,
     /// so the snake's tests of the end of a pass judge the piece on this side of the obstacle. Judged
     /// through the obstacle, a pass whose piece between an obstacle and the headland was worked still
@@ -1812,10 +1812,11 @@ public sealed class YouTurnPathingService
         if (boundary?.InnerBoundaries is not { Count: > 0 } inners) return cuts;
         double distance = _configStore.Guidance.UTurnDistanceFromBoundary;
         double hardReach = YouTurnCreationService.HardReach(_configStore);
+        bool passesOverLow = _configStore.Tool.MayPassOverLowObstacles;
         foreach (var inner in inners)
         {
             if (inner.AtObstacle != ObstacleAction.Turn || !inner.IsValid) continue;
-            cuts.Add(CutOf(inner, Math.Max(0, distance) + (inner.IsHard ? hardReach : 0)));
+            cuts.Add(CutOf(inner, Math.Max(0, distance) + (inner.IsHardForImplement(passesOverLow) ? hardReach : 0)));
         }
         return cuts;
     }

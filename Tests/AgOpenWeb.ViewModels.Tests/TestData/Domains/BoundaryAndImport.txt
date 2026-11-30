@@ -32,7 +32,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Circle = null
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsDriveThrough = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsHard = False
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsLow = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsValid = True
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Level = Soft
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].OutlineStamp = 2208066781813784463
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points = count 4 #92298511
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points[0].Easting = 20
@@ -55,7 +57,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Circle = null
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsDriveThrough = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsHard = False
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsLow = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsValid = True
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Level = Soft
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].OutlineStamp = -2470865420374730985
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points = count 4 #92298511
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points[0].Easting = -70
@@ -81,7 +85,9 @@
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Circle = null
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsDriveThrough = False
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsHard = False
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.IsLow = False
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsValid = True
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.Level = Soft
   vm.State.Field.ActiveField.Boundary.OuterBoundary.OutlineStamp = -4233208190479059952
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points = count 17 #7af406f5
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[0].Easting = -100
@@ -295,7 +301,7 @@
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[9].Heading = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[9].Northing = (gone)
   vm.StatusMessage = Inner 1 drive-through: On
-  files: field.geojson#0778d832
+  files: field.geojson#9b40f452
 == select the second island
   vm.SelectedBoundaryIndex = 2
 == delete it
@@ -312,7 +318,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Circle = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsDriveThrough = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsHard = (gone)
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsLow = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsValid = (gone)
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Level = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].OutlineStamp = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points[0].Easting = (gone)
@@ -330,7 +338,7 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].UnknownProperties = (gone)
   vm.State.Field.ActiveField.TotalArea = 3.977
   vm.StatusMessage = Boundary deleted
-  files: field.geojson#125b344a
+  files: field.geojson#4c465589
 == close the field
   vm.ActiveField = null
   vm.ActiveFieldName = null
@@ -358,7 +366,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Circle = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsDriveThrough = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsHard = (gone)
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsLow = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsValid = (gone)
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Level = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].OutlineStamp = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points[0].Easting = (gone)
@@ -384,7 +394,9 @@
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Circle = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsDriveThrough = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsHard = (gone)
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.IsLow = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsValid = (gone)
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.Level = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.OutlineStamp = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[0].Easting = (gone)
@@ -488,7 +500,7 @@
   vm.State.Field.Tracks[2].WorkedPaths = (gone)
   vm.State.UI.BusyMessage = Saving field...
   vm.StatusStripRotatingLine = No field
-  files: TramConfig.json#cc8c5326 field.geojson#243b9dd5
+  files: TramConfig.json#cc8c5326 field.geojson#92e47ad4
 == open it again
   vm.ActiveField = same as vm.State.Field.ActiveField
   vm.ActiveFieldName = <field>
@@ -515,7 +527,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Circle = null
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsDriveThrough = True
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsHard = False
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsLow = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsValid = True
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Level = Soft
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].OutlineStamp = 2208066781813784463
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points = count 4 #92298511
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points[0].Easting = 20
@@ -541,7 +555,9 @@
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Circle = null
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsDriveThrough = False
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsHard = False
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.IsLow = False
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsValid = True
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.Level = Soft
   vm.State.Field.ActiveField.Boundary.OuterBoundary.OutlineStamp = -4233208190479059952
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points = count 17 #7af406f5
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[0].Easting = -100
@@ -710,7 +726,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Circle = null
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsDriveThrough = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsHard = True
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsLow = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsValid = True
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Level = Hard
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].OutlineStamp = -7211356428939930642
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points = count 4 #92298511
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points[0].Easting = 4765.467
@@ -784,7 +802,7 @@
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[9].Northing = (gone)
   vm.State.Field.ActiveField.TotalArea = 4.687
   vm.StatusMessage = KML boundary imported + 1 inner
-  files: TramConfig.json#cc8c5326 field.geojson#4a37d72a
+  files: TramConfig.json#cc8c5326 field.geojson#69cad968
 == close the field
   vm.ActiveField = null
   vm.ActiveFieldName = null
@@ -812,7 +830,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Circle = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsDriveThrough = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsHard = (gone)
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsLow = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsValid = (gone)
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Level = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].OutlineStamp = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points[0].Easting = (gone)
@@ -835,7 +855,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Circle = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsDriveThrough = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsHard = (gone)
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsLow = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsValid = (gone)
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Level = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].OutlineStamp = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points = (gone)
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points[0].Easting = (gone)
@@ -861,7 +883,9 @@
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Circle = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsDriveThrough = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsHard = (gone)
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.IsLow = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsValid = (gone)
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.Level = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.OutlineStamp = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points = (gone)
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[0].Easting = (gone)
@@ -991,7 +1015,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Circle = null
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsDriveThrough = True
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsHard = False
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsLow = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].IsValid = True
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Level = Soft
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].OutlineStamp = 2208066781813784463
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points = count 4 #92298511
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[0].Points[0].Easting = 20
@@ -1014,7 +1040,9 @@
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Circle = null
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsDriveThrough = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsHard = True
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsLow = False
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].IsValid = True
+  vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Level = Hard
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].OutlineStamp = -7211356428939930642
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points = count 4 #92298511
   vm.State.Field.ActiveField.Boundary.InnerBoundaries[1].Points[0].Easting = 4765.467
@@ -1040,7 +1068,9 @@
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Circle = null
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsDriveThrough = False
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsHard = False
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.IsLow = False
   vm.State.Field.ActiveField.Boundary.OuterBoundary.IsValid = True
+  vm.State.Field.ActiveField.Boundary.OuterBoundary.Level = Soft
   vm.State.Field.ActiveField.Boundary.OuterBoundary.OutlineStamp = -866522732414944108
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points = count 18 #ce13e691
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[0].Easting = 4689.895
@@ -1260,6 +1290,6 @@
   vm.State.Field.ActiveField.Boundary.OuterBoundary.Points[9].Northing = (gone)
   vm.State.Field.ActiveField.TotalArea = -0.123
   vm.StatusMessage = KML boundary imported
-  files: TramConfig.json#cc8c5326 field.geojson#567a2d6f
+  files: TramConfig.json#cc8c5326 field.geojson#43dfb1ad
 == import a KML that is not there
   vm.StatusMessage = KML file not found: missing.kml

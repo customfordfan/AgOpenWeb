@@ -3582,6 +3582,7 @@ public partial class MainViewModel : ObservableObject
                     AreaHectares = inner.AreaHectares,
                     IsDriveThrough = inner.IsDriveThrough,
                     IsHard = inner.IsHard,
+                    IsLow = inner.IsLow,
                     IsInner = true,
                     AtObstacle = inner.AtObstacle,
                     SizeMeters = inner.Circle?.Diameter ?? inner.LongestSpan(),
@@ -4339,6 +4340,8 @@ public class BoundaryListItem
     public double AreaHectares { get; set; }
     public bool IsDriveThrough { get; set; }
     public bool IsHard { get; set; }
+    /// <summary>A low obstacle (a ditch): hard, and <see cref="ObstacleLevel.Low"/> (fork only).</summary>
+    public bool IsLow { get; set; }
     /// <summary>An inner boundary (an obstacle), which has an <see cref="AtObstacle"/> choice.</summary>
     public bool IsInner { get; set; }
     public ObstacleAction AtObstacle { get; set; }
@@ -4347,7 +4350,7 @@ public class BoundaryListItem
     /// <summary>A round obstacle's diameter, metres; 0 for a drawn shape.</summary>
     public double CircleDiameter { get; set; }
     public string DriveThruDisplay => IsDriveThrough ? "Yes" : "--";
-    public string HardDisplay => IsHard ? "Hard" : "Soft";
+    public string HardDisplay => IsLow ? "Low" : IsHard ? "Hard" : "Soft";
 }
 
 /// <summary>

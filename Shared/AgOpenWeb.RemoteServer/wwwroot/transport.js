@@ -90,8 +90,13 @@ window.RemoteTransport = {
           const version = i64(), originLat = f64(), originLon = f64();
           const hasField = !!u8(), fieldName = str();
           // boundaryKind: 0 = outer, else an obstacle, 1 + its choice (1 U-turn, 2 go around, 3 drive through).
+          // boundaryLow: a low obstacle (a ditch), the kind's 0x10 bit (SceneProjector.LowObstacleBit; fork only).
           const bc = i32(); const boundaries = new Array(bc); const boundaryInner = new Array(bc); const boundaryKind = new Array(bc);
-          for (let k = 0; k < bc; k++) { boundaryKind[k] = u8(); boundaryInner[k] = boundaryKind[k] > 0; boundaries[k] = pts(); }
+          const boundaryLow = new Array(bc);
+          for (let k = 0; k < bc; k++) {
+            const kind = u8(); boundaryKind[k] = kind & 0x0F; boundaryLow[k] = (kind & 0x10) !== 0;
+            boundaryInner[k] = boundaryKind[k] > 0; boundaries[k] = pts();
+          }
           const tc = i32(); const tracks = new Array(tc);
           for (let k = 0; k < tc; k++) {
             const id = str(), name = str(), type = i32(), points = pts();
@@ -133,7 +138,7 @@ window.RemoteTransport = {
           // The area selected on the map to see what is left to paint in it (fork only).
           const areaSelection = optPts();
           handlers.onScene && handlers.onScene({
-            version, originLat, originLon, fieldName, hasField, boundaries, boundaryInner, boundaryKind, tracks,
+            version, originLat, originLon, fieldName, hasField, boundaries, boundaryInner, boundaryKind, boundaryLow, tracks,
             headland, guidanceLine, toolSections, uTurnPath, nextTrack, flags, imagery, trackList,
             headlandSegs, tramSystems, tramLines, recordedPaths, contourStrips, contourRef, contourLocked,
             guideLines, toolPass, headlandCanUndo, entryPath, entryOffer, areaSelection,
@@ -429,7 +434,13 @@ window.RemoteTransport = {
         }
         case TYPE.BOUNDARY: {
           const ic = i32(); const items = new Array(ic);
-          for (let k = 0; k < ic; k++) items[k] = { index: i32(), boundaryType: str(), areaHa: f64(), driveThru: !!u8(), hard: !!u8(), isInner: !!u8(), atObstacle: u8(), sizeM: f32(), circleD: f32() };
+          // The Hard byte: 0 soft, 1 hard, 2 low (a ditch), which is hard too (fork only).
+          for (let k = 0; k < ic; k++) {
+            const it = { index: i32(), boundaryType: str(), areaHa: f64(), driveThru: !!u8() };
+            const level = u8(); it.hard = level > 0; it.low = level === 2;
+            it.isInner = !!u8(); it.atObstacle = u8(); it.sizeM = f32(); it.circleD = f32();
+            items[k] = it;
+          }
           const selectedIndex = i32(), playerVisible = !!u8(), isRecording = !!u8(), isPaused = !!u8();
           const pointCount = i32(), areaHa = f64(), offsetCm = f64();
           const drawRightSide = !!u8(), drawAtPivot = !!u8(), sectionControlOn = !!u8();
@@ -475,6 +486,7 @@ window.RemoteTransport = {
             picture: i32(), // the implement's picture on the map: 0 none, then one value per picture (fork only)
             pictureColor: i32(), // its colour 0xRRGGBB (fork only)
             paintedArea: i32(), // how the painted area looks with it: 0 the work's texture, 1 the colour with its pattern, 2 plain (fork only)
+            passesOverLow: !!u8(), // the implement passes over low obstacles, a ditch (fork only)
           };
           const uturn = { style: i32(), extension: f64(), smoothing: i32(), radius: f64(), distanceFromBoundary: f64(),
             goAroundRadius: f64(), goAroundMargin: f64(), crossGap: f64(), entryMode: i32(), entryStraight: f64(),

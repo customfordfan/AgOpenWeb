@@ -21,7 +21,10 @@ function renderSkia(canvas, rp) {
     for (let bi = 0; bi < scene.boundaries.length; bi++) {
       if (ticked && ticked.has(bi)) strokeFixedPtsSk(canvas, scene.boundaries[bi], true, SKP.boundaryTicked);
       if (bi === selRing) strokeFixedPtsSk(canvas, scene.boundaries[bi], true, SKP.boundarySel);
-      strokeFixedPtsSk(canvas, scene.boundaries[bi], true, outOfBounds ? SKP.boundaryOut : boundaryRingPaint(bi));
+      // A low obstacle (a ditch): dark dashes over its colour, so it is told from a hard one (fork only).
+      const low = !outOfBounds && scene.boundaryLow && scene.boundaryLow[bi];
+      strokeFixedPtsSk(canvas, scene.boundaries[bi], true,
+        outOfBounds ? SKP.boundaryOut : low ? [boundaryRingPaint(bi), SKP.boundaryLow] : boundaryRingPaint(bi));
     }
     // Headland line shows only when the headland is ON (the bottom-nav headland button).
     if (scene.headland && tick && tick.tools && tick.tools.headlandOn)

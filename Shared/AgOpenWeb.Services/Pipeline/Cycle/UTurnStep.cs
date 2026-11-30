@@ -64,6 +64,7 @@ internal sealed class UTurnStep
     private double _youTurnToolReach;        // the implement's reach to the side then (YouTurnCreationService.HardReach)
     private double _youTurnFrontReach;       // what turns were planned for then: a front implement's reach, 0 the pivot (FrontToolPlanFor)
     private int _youTurnTrailedSwing;        // and whether their exit was swung wide for a trailed implement, and for which (TrailedSwingStamp)
+    private bool _youTurnPassesOverLow;      // and whether the implement passed over low obstacles (ToolConfig.MayPassOverLowObstacles)
     // Cycle-thread copy of the toggle from the previous cycle, to clear a turn
     // only on the on→off edge.
     private bool _youTurnWasEnabled;
@@ -105,6 +106,7 @@ internal sealed class UTurnStep
         double toolReach = YouTurnCreationService.HardReach(_configStore);
         double frontReach = YouTurnCreationService.FrontToolPlanFor(_configStore).Reach;
         int trailedSwing = YouTurnCreationService.TrailedSwingStamp(_configStore);
+        bool passesOverLow = _configStore.Tool.MayPassOverLowObstacles;
         if (!ReferenceEquals(track, _youTurnTrack))
         {
             _youTurnTrack = track;
@@ -113,6 +115,7 @@ internal sealed class UTurnStep
             _youTurnToolReach = toolReach;
             _youTurnFrontReach = frontReach;
             _youTurnTrailedSwing = trailedSwing;
+            _youTurnPassesOverLow = passesOverLow;
             _youTurnStateMachine.ForgetTrack(_youTurn);
         }
         else if (track != null
@@ -130,10 +133,11 @@ internal sealed class UTurnStep
             _youTurnToolReach = toolReach;
             _youTurnFrontReach = frontReach;
             _youTurnTrailedSwing = trailedSwing;
+            _youTurnPassesOverLow = passesOverLow;
             _youTurnStateMachine.ForgetPassStatus(_youTurn);
         }
         else if (track != null && (Math.Abs(toolReach - _youTurnToolReach) > 1e-6 || Math.Abs(frontReach - _youTurnFrontReach) > 1e-6
-            || trailedSwing != _youTurnTrailedSwing))
+            || trailedSwing != _youTurnTrailedSwing || passesOverLow != _youTurnPassesOverLow))
         {
             // The passes are where they were (the same spacing), but the implement reaches
             // further to one side or less far: its offset changed, or its width and the overlap
@@ -142,10 +146,12 @@ internal sealed class UTurnStep
             // what was found about each pass still hold. The same when turns are planned for
             // another point of the rig: the pivot, or a front implement's centre (its reach ahead
             // changed, or the operator's choice), and when their exit is swung wide for a trailed
-            // implement or no longer, or for one of other lengths. Fork only.
+            // implement or no longer, or for one of other lengths. And when the implement passes over
+            // low obstacles (a ditch) or no longer: the turn kept it off them, or did not. Fork only.
             _youTurnToolReach = toolReach;
             _youTurnFrontReach = frontReach;
             _youTurnTrailedSwing = trailedSwing;
+            _youTurnPassesOverLow = passesOverLow;
             if (!_youTurn.IsExecuting) YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
         }
     }

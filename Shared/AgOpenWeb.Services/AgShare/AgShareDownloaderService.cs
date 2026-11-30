@@ -190,7 +190,7 @@ namespace AgOpenWeb.Services.AgShare
                         if (SameHole(polygon, holesBefore) is { } was)
                         {
                             polygon.AtObstacle = was.AtObstacle;
-                            polygon.IsHard = was.IsHard;
+                            polygon.Level = was.Level;
                         }
                     }
                 }

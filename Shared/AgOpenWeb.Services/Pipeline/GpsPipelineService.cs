@@ -1185,10 +1185,13 @@ public sealed class GpsPipelineService : IGpsPipelineService
             double reach = toolWidth / 2 + Math.Abs(config.Tool.Offset);
             double curvature = HardFenceGuard.Curvature(steerNow, config.Vehicle.Wheelbase, config.Vehicle.MaxSteerAngle);
             var pivotNow = new Vec3(driftedEasting, driftedNorthing, headingRad);
+            // A low obstacle (a ditch) the implement passes over is not the implement's to keep out of; the
+            // tractor's own checks still keep its wheels out (fork only).
+            bool implementOverLow = config.Tool.MayPassOverLowObstacles;
             for (int i = 0; i < boundary.InnerBoundaries.Count; i++)
             {
                 var inner = boundary.InnerBoundaries[i];
-                if (!inner.IsHard || inner.IsDriveThrough || !inner.IsValid) continue;
+                if (!inner.IsHardForImplement(implementOverLow) || inner.IsDriveThrough || !inner.IsValid) continue;
                 bool turnedAt = inner.AtObstacle == ObstacleAction.Turn || noRoom.Contains(i);
                 bool inIt = HardFenceGuard.In(inner, toolPos, toolHeading, reach) > HardFenceGuard.ObstacleMargin;
                 if (!inIt && !offLine && !turnedAt) continue;

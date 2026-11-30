@@ -44,7 +44,7 @@ public record SceneDto(
     string FieldName,
     bool HasField,
     IReadOnlyList<IReadOnlyList<Vec2Dto>> Boundaries, // outer ring first, then inner holes
-    IReadOnlyList<byte> BoundaryKind, // parallel to Boundaries: 0 = outer, else an obstacle: 1 + its ObstacleAction (1 turn, 2 go round, 3 drive through)
+    IReadOnlyList<byte> BoundaryKind, // parallel to Boundaries: 0 = outer, else an obstacle: 1 + its ObstacleAction (1 turn, 2 go round, 3 drive through), with SceneProjector.LowObstacleBit (0x10) for a low one (a ditch; fork only)
     IReadOnlyList<TrackDto> Tracks,
     IReadOnlyList<Vec2Dto>? Headland, // inner headland ring (green line), if any
     IReadOnlyList<Vec2Dto>? GuidanceLine, // the followed offset line (magenta), if guiding
@@ -563,7 +563,10 @@ public record ToolConfigDto(
     // The implement's picture on the map (ToolPicture: 0 none, then one value per picture) and its colour (0xRRGGBB,
     // red by default: ToolConfig.DefaultPictureColor), and how the painted area looks with it (PaintedAreaLook: 0 the
     // work's texture, 1 the coverage colour with the work's pattern, 2 the plain colour); fork only.
-    int Picture = 0, int PictureColor = 0xC8322B, int PaintedArea = 0);
+    int Picture = 0, int PictureColor = 0xC8322B, int PaintedArea = 0,
+    // The implement passes over low obstacles, a ditch (ToolConfig.PassesOverLowObstacles; only a front- or
+    // rear-fixed tool does); fork only.
+    bool PassesOverLow = false);
 
 /// <summary>U-Turn tab (ConfigStore.Guidance). Style: 0 Omega, 1 Sagitta.</summary>
 /// <param name="GoAroundRadius">The tightest a pass bends round a Go around obstacle, m.</param>
@@ -801,8 +804,9 @@ public record RecordedPathDto(
 /// a fingerprint change. Draw-on-map point drawing is Phase MT and not here.</summary>
 // IsInner: an obstacle, with AtObstacle (ObstacleAction: 0 turn, 1 go round, 2 drive through)
 // and SizeM, its longest distance across; CircleD, a round obstacle's diameter (0: a drawn shape).
+// Low: a low obstacle (a ditch), Hard too (ObstacleLevel.Low; fork only).
 public record BoundaryItemDto(int Index, string BoundaryType, double AreaHa, bool DriveThru, bool Hard,
-    bool IsInner = false, int AtObstacle = 0, double SizeM = 0, double CircleD = 0);
+    bool IsInner = false, int AtObstacle = 0, double SizeM = 0, double CircleD = 0, bool Low = false);
 
 public record BoundaryDto(
     IReadOnlyList<BoundaryItemDto> Items,

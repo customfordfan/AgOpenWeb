@@ -109,6 +109,47 @@ public sealed class GoAroundPasses
     }
 
     /// <summary>
+    /// How far the pass keeps from a low Go around obstacle (a ditch) the implement loaded passes over
+    /// (<see cref="Models.Configuration.ToolConfig.MayPassOverLowObstacles"/>), with the safety margin
+    /// <paramref name="margin"/>: the tractor's room alone (<see cref="ObstacleDetour.TractorKeepOutFor"/>), never more
+    /// than what any other obstacle keeps. NaN when the implement keeps out of low obstacles: they keep
+    /// <see cref="KeepOut"/>. Fork only.
+    /// </summary>
+    public double LowKeepOutFor(double margin)
+    {
+        var c = _config;
+        if (!c.Tool.MayPassOverLowObstacles) return double.NaN;
+        return Math.Min(ObstacleDetour.KeepOutFor(c.ActualToolWidth, c.Tool.Offset, c.Vehicle.TrackWidth, margin),
+            ObstacleDetour.TractorKeepOutFor(c.Vehicle.TrackWidth, TractorOffLineOnBend, margin));
+    }
+
+    /// <summary>What a low Go around obstacle the implement passes over keeps, with the margin in force.</summary>
+    public double LowKeepOut => LowKeepOutFor(Margin);
+
+    /// <summary>
+    /// How far the tractor's wheels leave the line steered on a bend of <see cref="Radius"/>, metres. With a front
+    /// implement h ahead the line is the implement's, and the pivot runs inside it by R − √(R² − h²)
+    /// (<see cref="FrontToolLine"/>; the front wheels less); otherwise the line is the pivot's and the front wheels run
+    /// outside it by √(R² + wheelbase²) − R. Kept off a low obstacle the implement passes over, only the tractor
+    /// is held off it, and a bend can turn either way beside it. Fork only.
+    /// </summary>
+    public double TractorOffLineOnBend
+    {
+        get
+        {
+            double r = Radius;
+            if (Models.Tool.RigGeometry.Mount(_config.Tool) == Models.Tool.ToolMount.FrontFixed)
+            {
+                double h = Math.Abs(Models.Tool.RigGeometry.AttachX(_config.Vehicle, _config.Tool));
+                if (double.IsFinite(h)) return h < r ? r - Math.Sqrt(r * r - h * h) : r;
+            }
+            double wb = _config.Vehicle.Wheelbase;
+            if (!double.IsFinite(wb) || wb <= 0) return 0;
+            return Math.Sqrt(r * r + wb * wb) - r;
+        }
+    }
+
+    /// <summary>
     /// The least safety margin, metres: the room the follower needs on a bend. On the scenario
     /// field the tractor holds a bent line to about 0.25 m, so a margin of nothing puts the
     /// implement into a hard obstacle by that much on every bend.
@@ -190,7 +231,8 @@ public sealed class GoAroundPasses
         _field = boundary;
         if (_pins.Count > 0) DropPinsOfOtherObstacles(boundary!);
         var pins = !ReferenceEquals(track, _pinsTrack) ? null : IsPassDriven(distAway) ? _pinSides : _otherPassPinSides;
-        return _detour.For(track, distAway, pass, boundary, KeepOut, Radius, Margin, pins, track.IsClosed && lap == Lap.Whole);
+        return _detour.For(track, distAway, pass, boundary, KeepOut, Radius, Margin, pins, track.IsClosed && lap == Lap.Whole,
+            LowKeepOut);
     }
 
     // A pin is kept by its obstacle's place in the field's list, and the side it holds is given to

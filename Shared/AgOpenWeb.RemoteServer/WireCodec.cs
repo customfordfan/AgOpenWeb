@@ -134,7 +134,7 @@ public static class WireCodec
             WriteStr(w, it.BoundaryType);
             w.Write(it.AreaHa);            // f64 (hectares; the client formats ha/ac)
             w.Write((byte)(it.DriveThru ? 1 : 0));
-            w.Write((byte)(it.Hard ? 1 : 0));
+            w.Write((byte)(it.Hard && it.Low ? 2 : it.Hard ? 1 : 0)); // 0 soft, 1 hard, 2 low: hard too (fork only)
             w.Write((byte)(it.IsInner ? 1 : 0));
             w.Write((byte)it.AtObstacle);  // ObstacleAction
             w.Write((float)it.SizeM);      // f32, metres
@@ -429,6 +429,7 @@ public static class WireCodec
         w.Write(t.Picture);            // i32, the implement's picture on the map (fork only)
         w.Write(t.PictureColor);       // i32, its colour 0xRRGGBB (fork only)
         w.Write(t.PaintedArea);        // i32, how the painted area looks with it (PaintedAreaLook; fork only)
+        w.Write((byte)(t.PassesOverLow ? 1 : 0)); // u8, passes over low obstacles, a ditch (fork only)
         // U-Turn tab.
         var u = c.Uturn;
         w.Write(u.Style);              // i32

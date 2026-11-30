@@ -161,6 +161,7 @@ public static class ToolProfileJsonService
                 Picture = (int)store.Tool.Picture,
                 PictureColor = store.Tool.PictureColor,
                 PaintedArea = (int)store.Tool.PaintedArea,
+                PassesOverLowObstacles = store.Tool.PassesOverLowObstacles,
             },
             Sections = new SectionsDto
             {
@@ -265,6 +266,8 @@ public static class ToolProfileJsonService
         // How the painted area looks with a picture (fork only); missing or unknown = the work's texture.
         store.Tool.PaintedArea = dto.Tool?.PaintedArea is int look && Enum.IsDefined(typeof(PaintedAreaLook), look)
             ? (PaintedAreaLook)look : PaintedAreaLook.WorkTexture;
+        // Passes over low obstacles, a ditch (fork only); missing = off, as every implement before it.
+        store.Tool.PassesOverLowObstacles = dto.Tool?.PassesOverLowObstacles ?? false;
         // Overlay saved colors onto the full MaxSections-length array so older
         // 16-color profiles keep palette defaults for sections 17–64.
         if (dto.Tool?.SectionColors != null && dto.Tool.SectionColors.Length > 0)
@@ -406,6 +409,8 @@ public static class ToolProfileJsonService
         public int? PictureColor { get; set; }
         /// <summary>How the painted area looks with a picture (<see cref="PaintedAreaLook"/>); fork only.</summary>
         public int? PaintedArea { get; set; }
+        /// <summary>The implement passes over low obstacles (a ditch); fork only, off when missing.</summary>
+        public bool? PassesOverLowObstacles { get; set; }
     }
 
     internal class SectionsDto

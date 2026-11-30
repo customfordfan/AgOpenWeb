@@ -32,6 +32,8 @@ public partial class YouTurnCreationService
     /// <param name="TurnLine">The turn line, with headings (the generator walks it).</param>
     /// <param name="Area">Inside the turn line: no part of a turn may be there.</param>
     /// <param name="Fence">The obstacle itself, for the hard-boundary clearance.</param>
+    /// <param name="IsHard">Hard for the implement loaded (<see cref="BoundaryPolygon.IsHardForImplement"/>): a low
+    /// obstacle, a ditch, the implement passes over is not (fork only).</param>
     /// <param name="Tight">Inside the turn line less <see cref="ArcTolerance"/>: what the turn made
     /// at this obstacle is held to, since the generator lays its arc along the turn line and the
     /// smoothing moves it a few centimetres either way.</param>
@@ -50,8 +52,9 @@ public partial class YouTurnCreationService
     /// implement's reach beyond the pivot's line, half its width and its offset. The pass itself then
     /// keeps the implement, not only the tractor, the U-turn distance from a wall or a ditch; with a
     /// turn line laid for the tractor alone, a pass beside a ditch ran an 8 m boom a metre into it
-    /// with no turn and no alarm. An obstacle the implement may pass over (soft) keeps the tractor's
-    /// distance alone, as the field's edge does. The width is the sections' total
+    /// with no turn and no alarm. An obstacle the implement may pass over (soft, or low with an implement
+    /// whose tool profile passes over low obstacles: <see cref="BoundaryPolygon.IsHardForImplement"/>) keeps the
+    /// tractor's distance alone, as the field's edge does. The width is the sections' total
     /// (<see cref="ConfigurationStore.ActualToolWidth"/>), the implement the passes are laid for and
     /// the clearance checks sweep: <c>Tool.Width</c> is a stored fallback, often the 6 m default, and
     /// with it an 8 m sprayer's turn line stood a metre short and the pass ran its boom within half a
@@ -79,7 +82,8 @@ public partial class YouTurnCreationService
     {
         if (grownBy == 0) notGrown = null;
         if (boundary.InnerBoundaries.Count == 0) return EmptyObstacles;
-        long key = ObstacleStamp(boundary);
+        bool passesOverLow = _configStore.Tool.MayPassOverLowObstacles;
+        long key = ObstacleStamp(boundary) * 2 + (passesOverLow ? 1 : 0);
         long promotedKey = 0;
         if (promoted != null) foreach (int p in promoted) promotedKey = promotedKey * 31 + p + 1;
         // The obstacles left as they are, compared one by one: two such sets on the same boundary and
@@ -99,7 +103,9 @@ public partial class YouTurnCreationService
 
             var fence = inner.Points.Select(p => new Vec2(p.Easting, p.Northing)).ToList();
             // > 0: the turn stays that far from the obstacle; < 0: it may reach that far into it.
-            double off = distance + (inner.IsHard ? hardExtra : 0) + (notGrown != null && notGrown.Contains(i) ? 0 : grownBy);
+            // A low obstacle (a ditch) the implement passes over keeps the tractor's distance alone, as a soft one (fork only).
+            bool hardForImplement = inner.IsHardForImplement(passesOverLow);
+            double off = distance + (hardForImplement ? hardExtra : 0) + (notGrown != null && notGrown.Contains(i) ? 0 : grownBy);
             List<Vec2>? line = off > 0.1 ? _polygonOffsetService.CreateOutwardOffset(fence, off)
                 : off < -0.1 ? _polygonOffsetService.CreateInwardOffset(fence, -off)
                 : fence;
@@ -123,7 +129,7 @@ public partial class YouTurnCreationService
                 : fence;
             var tight = (tightLine != null && tightLine.Count >= 3
                 ? PolygonSlabIndex.Build(_polygonOffsetService.CalculatePointHeadings(tightLine)) : null) ?? area;
-            list.Add(new TurnObstacle(i, withHeadings, area, fence, inner.IsHard, tight));
+            list.Add(new TurnObstacle(i, withHeadings, area, fence, hardForImplement, tight));
         }
 
         _turnObstacles = (boundary, distance, hardExtra, key, promotedKey, grown, grownBy, list);
@@ -131,7 +137,8 @@ public partial class YouTurnCreationService
     }
 
     /// <summary>A Go around obstacle a turn must keep out of: the tractor outside the obstacle grown
-    /// by half its track and the margin (<see cref="Clear"/>), the implement off a hard one.</summary>
+    /// by half its track and the margin (<see cref="Clear"/>), the implement off a hard one (<c>IsHard</c>: hard for
+    /// the implement loaded, so not a low one it passes over).</summary>
     private sealed record RoundObstacle(int InnerIndex, List<Vec2> Fence, bool IsHard, PolygonSlabIndex Clear);
 
     private (Boundary? Boundary, double Grow, long Key, List<RoundObstacle> List) _roundObstacles = (null, 0, 0, new());
@@ -139,7 +146,8 @@ public partial class YouTurnCreationService
     private List<RoundObstacle> RoundObstacles(Boundary boundary, double grow)
     {
         if (boundary.InnerBoundaries.Count == 0) return EmptyRound;
-        long key = ObstacleStamp(boundary);
+        bool passesOverLow = _configStore.Tool.MayPassOverLowObstacles;
+        long key = ObstacleStamp(boundary) * 2 + (passesOverLow ? 1 : 0);
         var cached = _roundObstacles;
         if (ReferenceEquals(cached.Boundary, boundary) && cached.Grow == grow && cached.Key == key) return cached.List;
         var list = new List<RoundObstacle>();
@@ -152,7 +160,7 @@ public partial class YouTurnCreationService
             if (grown == null || grown.Count < 3) continue;
             var area = PolygonSlabIndex.Build(_polygonOffsetService.CalculatePointHeadings(grown));
             if (area == null) continue;
-            list.Add(new RoundObstacle(i, fence, inner.IsHard, area));
+            list.Add(new RoundObstacle(i, fence, inner.IsHardForImplement(passesOverLow), area));
         }
         _roundObstacles = (boundary, grow, key, list);
         return list;
@@ -164,7 +172,7 @@ public partial class YouTurnCreationService
 
     /// <summary>
     /// A fingerprint of the field's obstacles as a turn sees them: how many there are, each one's
-    /// choice, Hard and whole outline (every corner, <see cref="BoundaryPolygon.OutlineStamp"/>).
+    /// choice, level (soft, low or hard) and whole outline (every corner, <see cref="BoundaryPolygon.OutlineStamp"/>).
     /// A planned turn is planned again when it changes, and the obstacle turn lines are built
     /// again. Every cycle while a turn is planned, so it reads one number per obstacle, worked out
     /// with the obstacle's index when its points change. Two of its points were read before: a
@@ -175,7 +183,7 @@ public partial class YouTurnCreationService
         if (boundary == null) return 0;
         long h = boundary.InnerBoundaries.Count;
         foreach (var inner in boundary.InnerBoundaries)
-            h = ((h * 31 + inner.OutlineStamp) * 31 + (int)inner.AtObstacle) * 31 + (inner.IsHard ? 1 : 0);
+            h = ((h * 31 + inner.OutlineStamp) * 31 + (int)inner.AtObstacle) * 31 + (int)inner.Level; // soft, low or hard
         return h;
     }
 
@@ -427,12 +435,14 @@ public partial class YouTurnCreationService
     /// implement and its offset, or half the track if wider (<see cref="AgOpenWeb.Services.Track.ObstacleDetour.KeepOutFor"/>
     /// with no margin). A leg bent round an obstacle keeps that and the margin (0.3 m at least), so it
     /// is clear of it by construction. Obstacles with no room on this pass (<paramref name="promoted"/>)
-    /// are U-turn obstacles, tested with the whole path. Fork only.
+    /// are U-turn obstacles, tested with the whole path. A low obstacle (a ditch) the implement passes over keeps
+    /// the tractor's room alone, as its bend does (<see cref="Track.GoAroundPasses.LowKeepOutFor"/>). Fork only.
     /// </summary>
     private int EntryLegRunsInto(IReadOnlyList<Vec3> path, int arcFrom, Boundary boundary, IReadOnlyList<int>? promoted)
     {
         var c = _configStore;
         double grow = AgOpenWeb.Services.Track.ObstacleDetour.KeepOutFor(c.ActualToolWidth, c.Tool.Offset, c.Vehicle.TrackWidth, 0);
+        double lowGrow = _goAround.LowKeepOutFor(0);
         var leg = Densified(path.Take(Math.Min(arcFrom, path.Count - 1) + 1).ToList(), 0.5).ToList();
         for (int i = 0; i < boundary.InnerBoundaries.Count; i++)
         {
@@ -441,7 +451,8 @@ public partial class YouTurnCreationService
             if (promoted != null && promoted.Contains(i)) continue;
             var outline = obstacle.Points.Select(p => new Vec2(p.Easting, p.Northing)).ToList();
             // An outline that can't be grown is held to itself, not left out.
-            var ring = _polygonOffsetService.CreateOutwardOffset(outline, grow);
+            var ring = _polygonOffsetService.CreateOutwardOffset(outline,
+                obstacle.IsLow && double.IsFinite(lowGrow) && lowGrow > 0 ? Math.Min(lowGrow, grow) : grow);
             if (ring == null || ring.Count < 3) ring = outline;
             if (leg.Exists(p => GeometryMath.IsPointInPolygon(ring, p.Easting, p.Northing))) return i;
         }

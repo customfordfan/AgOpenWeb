@@ -92,7 +92,8 @@ public sealed class ObstacleDetour
     public ObstacleDetour(IPolygonOffsetService offset) => _offset = offset;
 
     private readonly record struct Entry(object Track, object Points, double DistAway, Boundary Boundary, long Key,
-        double KeepOut, double Radius, double Margin, long Pins, int PassCount, Vec3 PassStart, Vec3 PassEnd, bool Loop, Bend? Result);
+        double KeepOut, double Radius, double Margin, long Pins, int PassCount, Vec3 PassStart, Vec3 PassEnd, bool Loop,
+        double LowKeepOut, Bend? Result);
 
     // The last few passes asked for: the line steered and the line shown can be two passes for
     // a moment, and each would otherwise throw the other's bend away.
@@ -105,9 +106,11 @@ public sealed class ObstacleDetour
     /// none: the same result while the inputs are the same, so a cycle costs a comparison.
     /// <paramref name="pinnedSides"/> holds the side (+1 left, -1 right) each pinned obstacle keeps.
     /// <paramref name="loop"/>: the pass is a whole lap of a closed track (<see cref="Compute"/>).
+    /// <paramref name="lowKeepOut"/>: what a low obstacle keeps instead (<see cref="Compute"/>).
     /// </summary>
     public Bend? For(Models.Track.Track track, double distAway, IReadOnlyList<Vec3> pass, Boundary? boundary,
-        double keepOut, double radius, double margin, IReadOnlyDictionary<int, int>? pinnedSides = null, bool loop = false)
+        double keepOut, double radius, double margin, IReadOnlyDictionary<int, int>? pinnedSides = null, bool loop = false,
+        double lowKeepOut = double.NaN)
     {
         if (boundary == null || boundary.InnerBoundaries.Count == 0) return null;
         if (pass.Count < 2) return null;
@@ -124,12 +127,12 @@ public sealed class ObstacleDetour
                 && c.DistAway == distAway && ReferenceEquals(c.Boundary, boundary) && c.Key == key
                 && c.KeepOut == keepOut && c.Radius == radius && c.Margin == margin && c.Pins == pins
                 && c.PassCount == pass.Count && SamePlace(c.PassStart, start) && SamePlace(c.PassEnd, end)
-                && c.Loop == loop)
+                && c.Loop == loop && c.LowKeepOut.Equals(lowKeepOut))
                 return c.Result;
 
-        var result = Compute(pass, boundary, keepOut, radius, margin, pinnedSides, loop);
+        var result = Compute(pass, boundary, keepOut, radius, margin, pinnedSides, loop, lowKeepOut);
         _cache[_next] = new Entry(track, track.Points, distAway, boundary, key, keepOut, radius, margin, pins,
-            pass.Count, start, end, loop, result);
+            pass.Count, start, end, loop, lowKeepOut, result);
         _next = (_next + 1) % _cache.Length;
         return result;
     }
@@ -210,6 +213,14 @@ public sealed class ObstacleDetour
     public static double KeepOutFor(double toolWidth, double toolOffset, double trackWidth, double margin) =>
         Math.Max(toolWidth / 2 + Math.Abs(toolOffset), trackWidth / 2 + 0.3) + Math.Max(0, margin);
 
+    /// <summary>
+    /// How far the line keeps from a low Go around obstacle (a ditch) the implement passes over: the tractor's own
+    /// room, half its track and 0.3 m (as <see cref="KeepOutFor"/>), and how far its wheels leave the line on a bend
+    /// (<paramref name="offLineOnBend"/>), plus the safety margin. Fork only.
+    /// </summary>
+    public static double TractorKeepOutFor(double trackWidth, double offLineOnBend, double margin) =>
+        Math.Max(0, trackWidth) / 2 + 0.3 + Math.Max(0, offLineOnBend) + Math.Max(0, margin);
+
     /// <summary>The bend, computed (no cache). Null when the pass runs into no Go around obstacle.</summary>
     /// <param name="keepOut">How far the line keeps from a Go around obstacle: half the implement and the margin.</param>
     /// <param name="radius">The tightest the line may bend.</param>
@@ -222,8 +233,12 @@ public sealed class ObstacleDetour
     /// so a bend never runs across its seam, and the bent lap comes back as a loop starting there,
     /// its first point not repeated at the end. A bend that would still reach the seam (a lap too
     /// short for its bends) is not made: those obstacles are blocked.</param>
+    /// <param name="lowKeepOut">How far the line keeps from a low obstacle (a ditch, <see cref="BoundaryPolygon.IsLow"/>)
+    /// the implement passes over: the tractor's room alone (<see cref="TractorKeepOutFor"/>). NaN, the default: the
+    /// implement keeps out of low obstacles, and they take <paramref name="keepOut"/> as every other one. The field's
+    /// edge and the U-turn obstacles beside a bend keep what they did. Fork only.</param>
     public Bend? Compute(IReadOnlyList<Vec3> pass, Boundary boundary, double keepOut, double radius, double margin = 1.0,
-        IReadOnlyDictionary<int, int>? pinnedSides = null, bool loop = false)
+        IReadOnlyDictionary<int, int>? pinnedSides = null, bool loop = false, double lowKeepOut = double.NaN)
     {
         if (pass.Count < 2 || keepOut <= 0) return null;
         loop = loop && pass.Count >= 3;
@@ -241,7 +256,9 @@ public sealed class ObstacleDetour
             var outline = inner.Points.Select(p => new Vec2(p.Easting, p.Northing)).ToList();
             if (inner.AtObstacle == ObstacleAction.Turn) { others.Add(new Fence(i, outline)); continue; }
             if (inner.AtObstacle != ObstacleAction.GoRound) continue;
-            var grown = _offset.CreateOutwardOffset(outline, keepOut);
+            // A low obstacle the implement passes over keeps the tractor's room alone (fork only).
+            double grow = inner.IsLow && double.IsFinite(lowKeepOut) && lowKeepOut > 0 ? Math.Min(lowKeepOut, keepOut) : keepOut;
+            var grown = _offset.CreateOutwardOffset(outline, grow);
             if (grown == null || grown.Count < 3)
             {
                 // No grown outline, no bend. Across the pass it is told as one with no room (a

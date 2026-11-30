@@ -1420,6 +1420,49 @@ either side on a lap is a blocked obstacle: AutoSteer goes off 10 m plus 2 s bef
 to go around Inner N on this lap: steer round by hand". Tests: `ClosedLapGoAroundTests`, `ObstacleDetourTests`
 (`A_lap_is_bent_as_a_loop...`), `GoAroundPassesTests`.
 
+## Low obstacles (a ditch)
+An obstacle has a level (`BoundaryPolygon.Level`, `ObstacleLevel`; fork only): soft, low or hard, set in the boundary
+list's Hard cell (a tap gives the next: hard, low, soft; `boundary.level|row:soft|low|hard`,
+`MainViewModel.RemoteSetObstacleLevel`). The outer boundary stays hard or soft (`boundary.hard`). Low is a ditch or a
+drain: a fact about the ground, set once, never per field job. A low obstacle is hard (`IsHard` true, `IsLow` true
+only with it: a soft obstacle is never low, and the hard toggle never makes one low), so every check that reads
+`IsHard` keeps the tractor and the implement out of it as before; in the file `isHard` stays true and `isLow` says
+low (`Docs/FIELD_FILE_FORMATS.md`), so a reader without it keeps everything out. The map draws a low obstacle's ring
+in its choice's colour with dark brown dashes over it (`SceneProjector.LowObstacleBit` in its ring's kind,
+`scene.boundaryLow`, `SKP.boundaryLow`); the Boundary frame's hard byte is 0 soft, 1 hard, 2 low. An AgShare
+re-download keeps the level of a hole that is still there. Asked by a tester (28 Nov 2026): a hard ditch kept a
+sprayer's whole boom out though the boom passes over it, high above the ground.
+
+**An implement that passes over them** (Tool › Type › *Passes over low obstacles*, `ToolConfig.PassesOverLowObstacles`,
+`tool.passesOverLow`, saved with the tool profile as `passesOverLowObstacles`, the Config frame's byte after the painted
+area; **off by definition**: a new profile, one saved without it and an AgOpenGPS profile read in; asked first when
+switched on, `cfgAskFirst`). The tester's rule: the choice is the implement's, in its profile, so a change of job is a
+change of profile and nothing is switched in the field to be forgotten. Only a front- or rear-fixed tool does
+(`ToolConfig.MayPassOverLowObstacles`; the setting is shown for those only): a trailed or TBT tool's wheels run on the
+ground, whatever its profile says. For such an implement a low obstacle is soft and every other one as it was
+(`BoundaryPolygon.IsHardForImplement`): every read of an obstacle's hardness that is about the implement asks that
+(the implement's reach added to a U-turn obstacle's turn line, `HardReach`, in `TurnObstacles`, `ObstacleTurnedAt`,
+`TurnObstacleCuts`, the piece ahead of a turn; the implement's clearance in a turn, `ClearsTurnObstacles`; the swung
+exit's; the hard obstacle guard in the pipeline), and the tractor's own checks are left as they were (the turn lines
+by the U-turn distance, a Go around obstacle's room in a turn, the obstacle ahead without a turn). A turn planned and
+not yet driven is planned again when the choice changes (`_youTurnPassesOverLow`, `EndKey`, and `ObstacleStamp` holds
+each obstacle's level). The operator is told when the implement loaded passes over the low obstacles of the open
+field, and when it no longer does (`LowObstaclesStatusTick`, at the 5 Hz status tick: a field opened, another profile,
+an obstacle made low). On the tester's front boom (8 m wide, 4.5 m ahead) the U-turn before a low obstacle comes to
+the U-turn distance from it, where a hard one keeps 8 m. **Round a low Go around obstacle** such an implement passes
+over, the pass keeps the tractor's room alone (`GoAroundPasses.LowKeepOut`, `ObstacleDetour.TractorKeepOutFor`: half the
+track, 0.3 m, how far the tractor's wheels leave the line on a bend of the Go around radius, `TractorOffLineOnBend`, and
+the margin; never more than the usual keep-out), where any other obstacle keeps half the implement and the margin
+(`ObstacleDetour.Compute`'s `lowKeepOut`, NaN when the implement keeps out of low obstacles; the bend's cache holds it).
+The wheels' allowance: with a front implement h ahead the line is the implement's and the pivot runs inside a bend of R
+by R − √(R² − h²) (2 m with h 4.5 m and R 6 m); otherwise the line is the pivot's and the front wheels run outside it
+by √(R² + wheelbase²) − R. A turn's entry leg bent round it is held to the same (`EntryLegRunsInto`). The field's edge
+and a U-turn obstacle beside the bend keep what they did. A front boom 12 m wide beside a ditch 5 m from the pass: the
+pass is no longer bent and the boom goes 1 m over it; a ditch across the pass is gone round 6.2 m off it, not 9 m.
+Tests: `ObstacleLevelTests` (Models, ViewModels), `LowObstacleOnScreenTests`, `AgShareDownloadTests`,
+`LowObstacleToolProfileTests`, `LowObstacleGoAroundTests`, `HardObstacleGuardPipelineTests` (`ALowObstacle...`,
+`TheUTurnBeforeALowObstacle...`, `BesideALowGoAroundObstacle...`, `AGoAroundObstacleAcrossThePass...`).
+
 ## A closed track's pass across a neck
 On a closed track (a boundary curve) the offset leaves out the points too near the reference and joins what
 is left, so where the field is narrower than twice a pass's offset the pass runs across the gap along the

@@ -504,6 +504,27 @@ public class ToolConfig : ObservableObject
         set => SetProperty(ref _paintedArea, Enum.IsDefined(value) ? value : PaintedAreaLook.WorkTexture);
     }
 
+    private bool _passesOverLowObstacles;
+    /// <summary>
+    /// The implement passes over low obstacles (a ditch, a drain: <see cref="ObstacleLevel.Low"/>), as a mounted
+    /// sprayer's boom high above the ground, saved with the tool profile; off by definition (a new profile, one saved
+    /// without it, an AgOpenGPS import). The choice is the implement's, never the field's or the job's: a change of
+    /// job is a change of tool profile, and nothing is switched in the field to be forgotten (a tester, 28 Nov 2026).
+    /// What the app does is <see cref="MayPassOverLowObstacles"/>. Fork only.
+    /// </summary>
+    public bool PassesOverLowObstacles
+    {
+        get => _passesOverLowObstacles;
+        set => SetProperty(ref _passesOverLowObstacles, value);
+    }
+
+    /// <summary>
+    /// Whether the implement loaded may go over a low obstacle: <see cref="PassesOverLowObstacles"/> on a front-fixed or
+    /// rear-fixed tool. A trailed or TBT tool never does, whatever its profile says: its wheels run on the ground
+    /// behind the tractor. The tractor's own wheels always keep out of a low obstacle. Fork only.
+    /// </summary>
+    public bool MayPassOverLowObstacles => _passesOverLowObstacles && (IsToolFrontFixed || IsToolRearFixed);
+
     /// <summary>
     /// Gets the current tool type as a string for display
     /// </summary>

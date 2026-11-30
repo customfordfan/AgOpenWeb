@@ -70,7 +70,7 @@ Their points are `[longitude, latitude, heading]`: drop the third value, which i
 | --- | --- | --- | --- |
 | `metadata` | Point at the origin | Exactly 1, first | `formatVersion`, `name`, `originLatitude`, `originLongitude`, `convergence`, `areaHectares`, `createdDate`, `lastModifiedDate` |
 | `outer-boundary` | Polygon, 1 ring, closed, with headings | 0 or 1 | `isDriveThrough`, `isHard`, `areaHectares` |
-| `inner-boundary` | Polygon, as above | 0 or more | `atObstacle`, `isDriveThrough`, `isHard`, `areaHectares`, `circleCenter`, `circleDiameter` |
+| `inner-boundary` | Polygon, as above | 0 or more | `atObstacle`, `isDriveThrough`, `isHard`, `isLow`, `areaHectares`, `circleCenter`, `circleDiameter` |
 | `headland` | Polygon, as above | 0 or 1 | `isDriveThrough`, `isHard`, `areaHectares` (only geometry is read) |
 | `track` | LineString with headings, ≥ 2 points | 0 or more | `name`, `trackType`, `isClosed`, `noPassOffset`, `nudgeDistance`, `isVisible` |
 | `flag` | Point `[lon, lat]` | 0 or more | `name`, `color`, `id`, `notes` (optional) |
@@ -84,6 +84,7 @@ Property details:
 - **Dates:** ISO 8601 round-trip format with offset, e.g. `2026-09-22T13:27:47.7408110-05:00`.
 - **`areaHectares`:** informational, written by AgOpenWeb, ignored on read.
 - **`isHard`:** hard boundary (autosteer stops at it). **`isDriveThrough`:** an inner boundary the tractor may drive through.
+- **`isLow`** (inner boundaries only; fork only): a low obstacle, a ditch or a drain. Written for every inner boundary, true only with `isHard` true: a low obstacle is hard for the tractor, whose wheels always keep out of it, and so a reader that does not know `isLow` keeps everything out of it. Only an implement whose tool profile passes over low obstacles may go over it. Read as low only with `isHard` true: an obstacle another program made soft is soft. Set in the boundary list (Hard, Low, Soft).
 - **`atObstacle`** (inner boundaries only): `"turn"` (a U-turn before it, the default, as AgOpenGPS's Drive thru = No), `"goRound"` (the tractor goes round it, tractor and implement outside it) or `"driveThrough"` (no turn, as `isDriveThrough: true`). Chosen in the boundary list. `isDriveThrough` is still written, true exactly for `driveThrough`; a file without `atObstacle` is read from `isDriveThrough` (true = `driveThrough`, else `turn`).
 - **`circleCenter`**, **`circleDiameter`** (inner boundaries only, together or not at all): a round obstacle, such as a tree. `circleCenter` is `[lon, lat]`, `circleDiameter` metres (0.5 to 100). The geometry is still written: a regular 24-sided polygon round the centre whose sides touch the circle, so all of the circle is inside it. A reader that does not know circles uses the polygon. On reading, the circle is kept only while the polygon is still that circle's (24 corners in turn round it, either way, each within 5 cm of where the circle puts one); a polygon edited in another program keeps its shape and loses the circle.
 - **`trackType`:** integer. `2` AB line (2 points, infinite extension), `4` curve, `8` boundary outer, `16` boundary inner, `32` boundary curve, `64` water pivot, `128` recorded path, `256` contour. Unknown values read as `2`. AgShare's AB and curve lines map to `2` and `4`.

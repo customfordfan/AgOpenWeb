@@ -17,6 +17,10 @@ namespace AgOpenWeb.RemoteServer;
 
 public sealed class SceneProjector : System.IDisposable
 {
+    /// <summary>Set in a ring's <see cref="SceneDto.BoundaryKind"/> for a low obstacle (a ditch), drawn
+    /// differently on the map (fork only).</summary>
+    public const byte LowObstacleBit = 0x10;
+
     private readonly ApplicationState _state;
     private readonly ISectionControlService _sections;
     private readonly IToolPositionService _tool;
@@ -132,7 +136,8 @@ public sealed class SceneProjector : System.IDisposable
             if (AddRing(boundaries, bnd.OuterBoundary)) boundaryKind.Add(0);
             if (bnd.InnerBoundaries != null)
                 foreach (var inner in bnd.InnerBoundaries.ToArray())
-                    if (AddRing(boundaries, inner)) boundaryKind.Add((byte)(1 + (int)inner.AtObstacle));
+                    if (AddRing(boundaries, inner))
+                        boundaryKind.Add((byte)((1 + (int)inner.AtObstacle) | (inner.IsLow ? LowObstacleBit : 0)));
         }
 
         // Map render list: ONLY the active track, mirroring native SkiaMapControl
@@ -934,7 +939,7 @@ public sealed class SceneProjector : System.IDisposable
                 t.IsSectionOffWhenOut, t.IsHeadlandSectionControl, t.MinCoverage, t.SlowSpeedCutoff,
                 t.CoverageMargin, t.IsWorkSwitchEnabled, t.IsWorkSwitchActiveLow, t.IsWorkSwitchManualSections,
                 t.IsSteerSwitchEnabled, t.IsSteerSwitchManualSections, _config.ActualToolWidth, (int)t.Picture, t.PictureColor,
-                (int)t.PaintedArea),
+                (int)t.PaintedArea, t.PassesOverLowObstacles),
             new UturnConfigDto(g.UTurnStyle, g.UTurnExtension, g.UTurnSmoothing, g.UTurnRadius, g.UTurnDistanceFromBoundary,
                 g.GoAroundRadius, g.GoAroundMargin, g.UTurnCrossGap, (int)g.LineEntryMode, g.LineEntryStraight,
                 g.UTurnForFrontTool, g.UTurnForTrailedTool, g.UTurnTrailedOpen),
@@ -1041,6 +1046,7 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + (int)t.Picture; // fork only
         h = h * 31 + t.PictureColor; // fork only
         h = h * 31 + (int)t.PaintedArea; // fork only
+        h = h * 31 + (t.PassesOverLowObstacles ? 1 : 0); // fork only
         foreach (var d in new[] { t.WorkingPointFromHitch, t.TrailingHitchLength, t.TankTrailingHitchLength, t.Length,
                                   t.LookAheadOnSetting, t.LookAheadOffSetting, t.TurnOffDelay, t.Offset, t.Overlap,
                                   t.TrailingToolToPivotLength, t.DefaultSectionWidth, t.SlowSpeedCutoff, t.CoverageMargin,
@@ -1107,7 +1113,8 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + (bnd?.OuterBoundary?.Points.Count ?? 0);
         if (bnd?.InnerBoundaries != null)
             foreach (var inner in bnd.InnerBoundaries.ToArray()) // a circle resized or moved keeps its point count
-                h = ((h * 31 + inner.Points.Count) * 31 + (int)inner.AtObstacle) * 31 + (inner.Circle?.GetHashCode() ?? 0);
+                h = (((h * 31 + inner.Points.Count) * 31 + (int)inner.AtObstacle) * 31 + (inner.Circle?.GetHashCode() ?? 0)) * 31
+                    + (inner.IsLow ? 1 : 0); // fork only
         h = h * 31 + (f.HeadlandLine?.Count ?? 0);
         h = h * 31 + (_state.FieldTools.ShowRecordedPaths ? 1 : 0); // #110
         // Contour reference strip (a new list per change) + lock.

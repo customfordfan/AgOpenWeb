@@ -204,6 +204,8 @@ function buildSkPaints() {
     // through grey and dashed; the one selected in the boundary menu is outlined white, the
     // ones ticked there for deleting red.
     boundaryGoRound: mk('rgb(77,208,245)', 5), boundaryDriveThru: mk('rgb(176,176,176)', 5, [6, 5]),
+    // A low obstacle (a ditch; fork only): its choice's colour with dark brown dashes over it.
+    boundaryLow: mk('rgb(74,46,22)', 5, [5, 5]),
     boundarySel: mk('rgb(255,255,255)', 9), boundaryTicked: mk('rgb(229,57,53)', 11),
     // Out of bounds (#494, AgOpenGPS CFence / OpenGL.Designer): every boundary thick and red,
     // and an orange frame round the map.

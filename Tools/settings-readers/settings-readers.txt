@@ -1091,6 +1091,8 @@ tool.defaultSectionWidth
   app      GoAroundPasses.IsPassDriven  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GoAroundPasses.LowKeepOutFor  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanLineEntry  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1393,6 +1395,8 @@ tool.numSections
   app      GoAroundPasses.IsPassDriven  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GoAroundPasses.LowKeepOutFor  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      GoAroundPasses.LowKeepOutFor  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanLineEntry  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1537,6 +1541,7 @@ tool.offset
   app      ContourStep.ContourParamsFor
   app      ContourStep.ProcessContour
   app      GoAroundPasses.KeepOut
+  app      GoAroundPasses.LowKeepOutFor
   app      GpsPipelineService.EntryPassLine
   app      GpsPipelineService.PlanSideStep
   app      GpsPipelineService.RunCycle
@@ -1575,6 +1580,7 @@ tool.offsetSide
   app      ContourStep.ContourParamsFor
   app      ContourStep.ProcessContour
   app      GoAroundPasses.KeepOut
+  app      GoAroundPasses.LowKeepOutFor
   app      GpsPipelineService.EntryPassLine
   app      GpsPipelineService.PlanSideStep
   app      GpsPipelineService.RunCycle
@@ -1721,6 +1727,26 @@ tool.paintedArea
   js       paintedArea: fps-test.js, map-layers.js; shown in config-panels.js, index.html
   save     ToolProfileJsonService
 
+tool.passesOverLow
+  writes   ToolConfig.PassesOverLowObstacles
+  app      BoundaryPolygon (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      GoAroundPasses (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      GoAroundPasses.LowKeepOutFor  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.RunCycle  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel (initializer)  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      UTurnStep.OnTrack  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.RoundObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.TurnObstacles  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.TurnObstacleCuts  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.EndKey  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.ObstacleTurnedAt  (via ToolConfig._passesOverLowObstacles > ToolConfig.MayPassOverLowObstacles)
+  page     SceneProjector.BuildConfig -> PassesOverLow
+  page     SceneProjector.ConfigFingerprint
+  js       passesOverLow: used by no script; shown in cfg-controls.js, index.html
+  save     ToolProfileJsonService
+
 tool.picture
   writes   ToolConfig.Picture
   page     SceneProjector.BuildConfig -> Picture
@@ -1766,6 +1792,7 @@ tool.sectionWidth
   app      ContourStep.ProcessContour  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.IsPassDriven  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GoAroundPasses.KeepOut  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.EntryPassLine  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanLineEntry  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GpsPipelineService.PlanSideStep  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1922,13 +1949,26 @@ tool.turnOffDelay
 
 tool.type
   writes   ToolConfig.IsToolFrontFixed, ToolConfig.IsToolRearFixed, ToolConfig.IsToolTBT, ToolConfig.IsToolTrailing
+  app      BoundaryPolygon (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      GoAroundPasses (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.RunCycle  (via ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
   app      ProfilePicker.Apply
   app      RemoteServerWiring.ApplyCheckedConfigSet
   app      RigGeometry.Mount
   app      RigGeometry.TrailedToolCentre
+  app      UTurnStep.OnTrack  (via ToolConfig.MayPassOverLowObstacles)
   app      YouTurnCreationService.ClearsTurnObstacles
+  app      YouTurnCreationService.RoundObstacles  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.TurnObstacles  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.TurnObstacleCuts  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.EndKey  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.ObstacleTurnedAt  (via ToolConfig.MayPassOverLowObstacles)
   report   DebugDumpService.BuildConfigSnapshot
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService
 
@@ -2346,6 +2386,7 @@ vehicle.trackWidth
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      GoAroundPasses.GrownForAhead
   app      GoAroundPasses.KeepOut
+  app      GoAroundPasses.LowKeepOutFor
   app      PassEnds.RigSides
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      TramLineService.DetectTramWheels
@@ -2367,15 +2408,28 @@ vehicle.trackWidth
 
 vehicle.type
   writes   ToolConfig.IsToolFrontFixed, ToolConfig.IsToolRearFixed, ToolConfig.IsToolTBT, ToolConfig.IsToolTrailing, VehicleConfig.Type
+  app      BoundaryPolygon (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      GoAroundPasses (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      GoAroundPasses.LowKeepOutFor  (via ToolConfig.MayPassOverLowObstacles)
+  app      GpsPipelineService.RunCycle  (via ToolConfig.MayPassOverLowObstacles)
   app      JobRig.From
+  app      MainViewModel (initializer)  (via ToolConfig.MayPassOverLowObstacles)
+  app      MainViewModel.LowObstaclesStatusTick  (via ToolConfig.MayPassOverLowObstacles)
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
   app      ProfilePicker.Apply
   app      RemoteServerWiring.ApplyCheckedConfigSet
   app      RigGeometry.Mount
   app      RigGeometry.TrailedToolCentre
+  app      UTurnStep.OnTrack  (via ToolConfig.MayPassOverLowObstacles)
   app      VehicleTypeStepViewModel.OnEntering
   app      YouTurnCreationService.ClearsTurnObstacles
+  app      YouTurnCreationService.RoundObstacles  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnCreationService.TurnObstacles  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.PieceAheadOfTurn  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnPathingService.TurnObstacleCuts  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.EndKey  (via ToolConfig.MayPassOverLowObstacles)
+  app      YouTurnStateMachine.ObstacleTurnedAt  (via ToolConfig.MayPassOverLowObstacles)
   page     SceneProjector.BuildConfig -> Type
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -2390,6 +2444,7 @@ vehicle.wheelbase
   app      ContourStep.ProcessContour
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      GoAroundPasses.Radius  (via VehicleConfig.MinTurningRadius)
+  app      GoAroundPasses.TractorOffLineOnBend
   app      GpsPipelineService.PlanSideStep  (via VehicleConfig.MinTurningRadius)
   app      GpsPipelineService.RunCycle
   app      GuidanceStep.CalculateDisplayGuidance
