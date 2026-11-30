@@ -1032,6 +1032,9 @@ public static class WireCodec
             w.Write((int)Math.Min(ig.Repeated, int.MaxValue));
             WriteStr(w, ig.OtherSender);
             w.Write((int)Math.Min(ig.FromOthers, int.MaxValue));
+            // the board's WORK input and what it does for the sections (ImplementWorkInput, ImplementWorkUse)
+            w.Write((byte)ig.WorkInput);
+            w.Write((byte)ig.WorkUse);
         }
         return ms.ToArray();
     }

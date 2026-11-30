@@ -330,6 +330,9 @@ window.RemoteTransport = {
               why: str(), refused: i32(), logFile: str(), logRows: i32(),
               antennaHeight: f32(), antennaRight: f32(), rollInvert: !!u8(), rollZero: f32(), behindPin: f32(), trailed: !!u8(),
               lost: i32(), repeated: i32(), otherSender: str(), fromOthers: i32(),
+              // the board's WORK input (0 not known, 1 open, 2 closed) and its use (0 off, 1 Tool's work switch off,
+              // 2 in work, 3 not in work, 4 not in work: not known)
+              workInput: u8(), workUse: u8(),
             };
           }
           handlers.onStatusBar && handlers.onStatusBar({

@@ -371,6 +371,10 @@ public record StatusDto(
 /// <param name="LogFile">The day's file inside the data folder (never the whole path: every browser reads this).</param>
 /// <param name="Lost">Fixes heard and not written (too many a second, the app busy, the disk).</param>
 /// <param name="OtherSender">A second address sending positions, not used; "" none.</param>
+/// <param name="WorkInput">The board's WORK input on the last position heard: 0 not known (not sent, nothing heard),
+/// 1 open, 2 closed to ground (<c>ImplementWorkInput</c>).</param>
+/// <param name="WorkUse">What it does for the sections: 0 the option off, 1 on but Tool › Switches › Work switch off,
+/// 2 in work, 3 not in work, 4 not in work because the input is not known (<c>ImplementWorkUse</c>).</param>
 public record ImplementGpsDto(
     bool Listening, string Error, string Sender, string Sentence, bool Heard, double RateHz,
     int FixQuality, int Satellites, double AgeS, bool Paired, double TimeDiffS,
@@ -378,7 +382,8 @@ public record ImplementGpsDto(
     bool HasPose, double AcrossM, double AlongM, double HeadingDiffDeg, double ReceiverHeadingDiffDeg,
     string Why, long Refused, string LogFile, long LogRows,
     double AntennaHeight, double AntennaRight, bool RollInvert, double RollZero, double BehindPin, bool Trailed,
-    long Lost = 0, long Repeated = 0, string OtherSender = "", long FromOthers = 0);
+    long Lost = 0, long Repeated = 0, string OtherSender = "", long FromOthers = 0,
+    int WorkInput = 0, int WorkUse = 0);
 
 /// <summary>Tuning on the line: <c>LineTuneStage</c> (0 Idle, 1 Waiting, 2 Measuring, 3 Result,
 /// 4 Accepted, 5 Stopped, 6 Failed), whether it tunes the Stanley gains (else Steer Response),

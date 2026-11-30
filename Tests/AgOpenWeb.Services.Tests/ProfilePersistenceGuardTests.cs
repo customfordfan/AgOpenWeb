@@ -52,6 +52,7 @@ public class ProfilePersistenceGuardTests
         ["Connections.ImplementGpsAntennaRight"] = "AppSettings",
         ["Connections.ImplementGpsRollInvert"] = "AppSettings",
         ["Connections.ImplementGpsRollZero"] = "AppSettings",
+        ["Connections.ImplementGpsWorkSwitch"] = "AppSettings",
         ["Connections.SendCorrectedPosition"] = "AppSettings",
         ["Connections.NtripEnabled"] = "AppSettings",
         ["Connections.NtripProfilePerField"] = "AppSettings",

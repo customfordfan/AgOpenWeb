@@ -1339,8 +1339,9 @@ public partial class MainViewModel : ObservableObject
 
         var sd = _autoSteerService.LastSteerData;
         // Raw PGN 253 byte 11, as AgOpenGPS reads it: bit 0 work switch, bit 1 steer switch.
-        // (The parser stores bit 0 inverted as WorkSwitchActive.)
-        mc.WorkSwitchHigh = !sd.WorkSwitchActive;
+        // (The parser stores bit 0 inverted as WorkSwitchActive.) Fork only: the work switch from the WORK input of
+        // the implement's own GPS board instead, when Network IO > Implement GPS is set so (MainViewModel.ImplementGps.cs).
+        mc.WorkSwitchHigh = WorkSwitchIsTheImplements ? ImplementWorkSwitchHigh(tool) : !sd.WorkSwitchActive;
         mc.SteerSwitchHigh = sd.SteerSwitchActive;
         mc.CheckSwitches(new ModuleSwitchState
         {

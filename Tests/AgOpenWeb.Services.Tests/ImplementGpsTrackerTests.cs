@@ -303,7 +303,14 @@ public class ImplementGpsTrackerTests
                 Assert.That(V("tractor_fix"), Is.EqualTo("4"));
                 Assert.That(V("tractor_rtk_hold_m"), Is.EqualTo("0.000"));
                 Assert.That(V("no_pose"), Is.Empty);
+                Assert.That(V("impl_work_input"), Is.Empty, "a firmware that does not send its WORK input: an empty cell");
             });
+            // the board's WORK input as sent: 1 closed to ground, 0 open
+            string Work(ImplementWorkInput w) =>
+                ImplementGpsLog.Row(DateTime.UtcNow, s with { Fix = s.Fix with { WorkInput = w } }, Fitting).Split(',')[Array.IndexOf(cols, "impl_work_input")];
+            Assert.That(Work(ImplementWorkInput.Closed), Is.EqualTo("1"));
+            Assert.That(Work(ImplementWorkInput.Open), Is.EqualTo("0"));
+            Assert.That(cols[^1], Is.EqualTo("impl_work_input"), "a new column goes at the end: the ones before keep their place");
 
             // no pose: the same columns, the solved ones empty
             var none = ImplementGpsTracker.Solve(Implement(1000), Tractor(1000), false, 0, Fitting with { Trailed = false }, Plane);
@@ -314,6 +321,60 @@ public class ImplementGpsTrackerTests
             Assert.That(nv[Array.IndexOf(cols, "no_pose")], Is.EqualTo("not_trailing"));
         }
         finally { CultureInfo.CurrentCulture = before; }
+    }
+
+    [Test]
+    public void The_boards_WORK_input_is_work_as_the_tools_switch_is_set_and_never_when_it_is_not_known()
+    {
+        // WorkSwitchHigh is "the input is open", as the steer module's PGN 253 gives it; in work = it differs from Active low
+        Assert.Multiple(() =>
+        {
+            // Active low (closed): closed to ground is work
+            Assert.That(ImplementWorkSwitch.InWork(ImplementWorkInput.Closed, activeLow: true), Is.True);
+            Assert.That(ImplementWorkSwitch.InWork(ImplementWorkInput.Open, activeLow: true), Is.False);
+            Assert.That(ImplementWorkSwitch.High(ImplementWorkInput.Closed, activeLow: true), Is.False);
+            Assert.That(ImplementWorkSwitch.High(ImplementWorkInput.Open, activeLow: true), Is.True);
+            // Active high (open): open is work
+            Assert.That(ImplementWorkSwitch.InWork(ImplementWorkInput.Open, activeLow: false), Is.True);
+            Assert.That(ImplementWorkSwitch.InWork(ImplementWorkInput.Closed, activeLow: false), Is.False);
+            // not known (the board silent, an older firmware): not work either way
+            Assert.That(ImplementWorkSwitch.InWork(ImplementWorkInput.Unknown, activeLow: true), Is.False);
+            Assert.That(ImplementWorkSwitch.InWork(ImplementWorkInput.Unknown, activeLow: false), Is.False);
+
+            Assert.That(ImplementWorkSwitch.Use(false, true, ImplementWorkInput.Closed, true), Is.EqualTo(ImplementWorkUse.Off));
+            Assert.That(ImplementWorkSwitch.Use(true, false, ImplementWorkInput.Closed, true), Is.EqualTo(ImplementWorkUse.ToolSwitchOff));
+            Assert.That(ImplementWorkSwitch.Use(true, true, ImplementWorkInput.Closed, true), Is.EqualTo(ImplementWorkUse.InWork));
+            Assert.That(ImplementWorkSwitch.Use(true, true, ImplementWorkInput.Open, true), Is.EqualTo(ImplementWorkUse.NotInWork));
+            Assert.That(ImplementWorkSwitch.Use(true, true, ImplementWorkInput.Unknown, false), Is.EqualTo(ImplementWorkUse.NotKnown));
+        });
+    }
+
+    [Test]
+    public void A_days_file_begun_with_other_columns_is_left_alone_and_the_rows_go_to_a_second_one()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "aow-implgps-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // a file of today from a build before the last column
+            var day = new DateTime(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
+            string folder = Path.Combine(root, ImplementGpsLog.FolderName);
+            Directory.CreateDirectory(folder);
+            string name = "ImplementGps_" + day.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string old = Path.Combine(folder, name + ".csv");
+            string[] oldLines = { ImplementGpsLog.Header[..ImplementGpsLog.Header.LastIndexOf(',')], "old,1" };
+            File.WriteAllLines(old, oldLines);
+
+            var log = new ImplementGpsLog(root);
+            log.Add(day, "a,1");
+            log.Dispose();   // written and closed
+            Assert.That(log.CurrentName, Is.EqualTo(ImplementGpsLog.FolderName + "/" + name + "_2.csv"), "the page is told the file written to");
+            using (var again = new ImplementGpsLog(root)) again.Add(day.AddSeconds(1), "b,2");   // the app started again: the same second file
+
+            Assert.That(File.ReadAllLines(old), Is.EqualTo(oldLines), "the older build's file is as it was: no row under the wrong names");
+            Assert.That(File.ReadAllLines(Path.Combine(folder, name + "_2.csv")), Is.EqualTo(new[] { ImplementGpsLog.Header, "a,1", "b,2" }));
+            Assert.That(Directory.GetFiles(folder), Has.Length.EqualTo(2));
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
     }
 
     [Test]

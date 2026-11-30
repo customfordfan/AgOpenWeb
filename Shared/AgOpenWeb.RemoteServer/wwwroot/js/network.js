@@ -171,6 +171,7 @@ function renderImplementGps(s) {
       : !Number.isFinite(g.timeDiffS) ? tr('The tractor\'s fix carries no time (the simulator): its latest one is used')
       : tr('Not the same instant as the tractor\'s fix ({s} s apart): the nearest one is used', { s: num(g.timeDiffS, 2) }));
     lines.push(tr('Roll {raw}° as sent, {used}° used. Its own heading {h}°', { raw: num(g.rollRaw, 1), used: num(g.rollUsed, 1), h: num(g.receiverHeading, 1) }));
+    lines.push(implGpsWorkLine(g));
     if (g.hasPose) {
       lines.push(tr('Working centre {side}, {along} cm ahead, {deg}° off the model\'s heading', {
         side: implGpsSide(g.across), along: Math.round(g.along * 100), deg: num(g.headingDiff, 1) }));
@@ -193,6 +194,22 @@ function renderImplementGps(s) {
   const inv = document.getElementById('nio-impl-inv');
   if (document.activeElement !== inv) inv.checked = !!g.rollInvert;
   document.getElementById('nio-impl-zero').textContent = tr('Zero roll (on level ground)') + (Math.abs(g.rollZero) > 0.005 ? ' · ' + num(g.rollZero, 1) + '°' : '');
+  const work = document.getElementById('nio-impl-work');
+  if (document.activeElement !== work) work.checked = g.workUse !== 0;
+  const ww = document.getElementById('nio-impl-workwarn');
+  const wwText = g.workUse === 1 ? tr('Work switch is Off in Tool › Switches: nothing follows the input yet.')
+    : g.workUse === 4 ? (g.heard ? tr('This board\'s firmware does not send its WORK input: read as not in work. Update the board.')
+      : tr('The board is not heard: its WORK input reads as not in work.'))
+    : '';
+  ww.hidden = !wwText;
+  ww.textContent = wwText;
+}
+// The board's WORK input on the last position heard (0 not known, 1 open, 2 closed to ground), and with the option on
+// what it means for the sections (2 in work, 3 not in work)
+function implGpsWorkLine(g) {
+  const input = g.workInput === 2 ? tr('WORK input closed to ground') : g.workInput === 1 ? tr('WORK input open')
+    : tr('WORK input not sent (an older firmware on the board)');
+  return g.workUse === 2 ? tr('{input}: in work', { input }) : g.workUse === 3 ? tr('{input}: not in work', { input }) : input;
 }
 
 // The NTRIP session (NTRIP plan, Phase 4): a plain headline and what to do about it, the

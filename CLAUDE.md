@@ -355,6 +355,26 @@ measure how far a tester's no-till drill is from the model on his slopes before 
 and coverage by the real drill, then a slow shift of the line; direct implement steering last). At a sync keep the
 fork's Tick and Status endings. Docs/GPS_RECEIVERS.md. Tests: `ImplementGpsTests` (Models), `ImplementGpsTrackerTests`.
 
+**The implement board's WORK input** (30 Nov 2026): a trailed drill moves differently in work (wheels off the ground)
+and lifted (on its wheels), so a sensor on the drill is wired to the WORK input of its own board, which sends it with
+each position as one more field after the yaw rate, `W1` closed to ground or `W0` open
+(`ImplementGpsFix.WorkInput`, `ImplementWorkInput`: Unknown from a firmware that does not send it; read by its letter in
+any field from the 15th on). It is shown in Network IO and written to the file's last column (`impl_work_input`: 1, 0 or
+empty; a day's file begun with other columns is left alone and the rows go to `..._2.csv`, `ImplementGpsLog.FileOfDay`).
+Network IO › Implement GPS › *Its WORK input is the work switch* (`Connections.ImplementGpsWorkSwitch`,
+`conn.implementGpsWorkSwitch`, AppSettings, **off by default**) puts it in the place of the tractor module's work switch:
+`MainViewModel.UpdateModuleSwitches` gives `ModuleCommunicationService.WorkSwitchHigh` the implement's level
+(`ImplementWorkSwitchHigh`) instead of PGN 253's bit, so Tool › Switches › Work switch (on, active low or high, Auto or
+manual sections) acts on it and nothing else changes; the tractor module's switch is then not used. The rule is
+`ImplementWorkSwitch` (`Services/Implement`, pure): **an input that is not known is never in work**, whatever active low
+or high says: the board silent for 2 s (`SilentMs`), the listener off, or no field in the sentence read as lifted, and
+when that takes the implement out of work the operator is told once (`ReportFailure`). The input is taken as each
+position is heard, not when it is paired with a tractor fix. The Status frame's `ImplementGps` ends with `WorkInput`
+and `WorkUse` (u8 each; `ImplementWorkUse`: what the card says). With the option on, UDP 9990 can switch the sections,
+as the tractor module's PGN 253 can on 9999: one sender at a time still holds. Tests: `ImplementGpsTests`
+(`The_boards_WORK_input_is_one_more_field_after_the_yaw_rate`), `ImplementGpsTrackerTests` (the rule, the column, the
+second file), `ImplementWorkSwitchTests` (ViewModels: the whole chain to the section master).
+
 ### The ground left to paint and the time left
 The status bar's Stats page ("Done ... Left ...%") and the field data card's Remaining and Time left come from the
 host (fork only). `CoverageMapService.MeasureCoverage` counts the coverage map's 0.1 m cells inside the field's
