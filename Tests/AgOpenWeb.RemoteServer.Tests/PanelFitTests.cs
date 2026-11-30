@@ -36,7 +36,7 @@ public class PanelFitTests
     /// taller ones (Steering Sensor, Deadzone / Timing) scrolled, and their scroll bar took its width
     /// from the panes, so their sliders and + buttons ended a scroll bar short of the Pure Pursuit and
     /// Gain tabs' (a tester, 27 Nov 2026; 12 of 32 screen, UI size and Half/Full cases measured). The
-    /// body keeps the scroll bar's room whether a tab scrolls or not. Fork only.
+    /// body keeps the scroll bar's room whether a tab scrolls or not.
     /// </summary>
     [Test]
     public void Every_AutoSteer_tab_keeps_the_scroll_bars_room()
