@@ -78,12 +78,14 @@ public class ImplementWorkSwitchTests
             ActualSteerAngle: 0, ImuHeading: 0, ImuRoll: 0, WorkSwitchActive: closed,
             SteerSwitchActive: true, RemoteButtonPressed: false, VwasFusionActive: false, PwmDisplay: 0));
 
-    // one position from the implement's board, ending with its WORK input ("W1", "W0", or nothing: an older firmware),
-    // heard agoMs ago
-    private void Heard(string? work, long agoMs = 0)
+    // one sentence from the implement's board, ending with its WORK input ("W1", "W0", or nothing: an older firmware),
+    // heard agoMs ago; position false: its receiver sees no satellites, the sentence has no position in it
+    private void Heard(string? work, long agoMs = 0, bool position = true)
     {
-        string body = string.Create(CultureInfo.InvariantCulture,
-            $"PAOGI,{_time++}.00,3907.2345678,N,00851.6789012,W,4,30,0.5,85.1,0.8,3.9,271.35,-1.72,0.4,0") + (work == null ? "" : "," + work);
+        string body = (position
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"PAOGI,{_time++}.00,3907.2345678,N,00851.6789012,W,4,30,0.5,85.1,0.8,3.9,271.35,-1.72,0.4,0")
+            : "PAOGI,,,,,,0,00,99.99,,,,,,,0") + (work == null ? "" : "," + work);
         byte sum = 0;
         foreach (char ch in body) sum ^= (byte)ch;
         var receiver = (ImplementGpsReceiver)typeof(MainViewModel)
@@ -180,6 +182,32 @@ public class ImplementWorkSwitchTests
 
         Heard("W1");   // heard again, in work
         Assert.That(_vm.IsSectionMasterOn, Is.True, "back in work by itself");
+    }
+
+    [Test]
+    public void A_board_whose_receiver_has_no_position_still_switches_the_sections()
+    {
+        // no antenna on the bench: the board's sentences come with no position in them
+        Heard("W0", position: false);
+        Assert.That(_vm.ImplementGps.Heard, Is.False, "no position: nothing to draw");
+        Assert.That(_vm.ImplementGps.WorkInput, Is.EqualTo(ImplementWorkInput.Open), "and the input is read all the same");
+        Heard("W1", position: false);
+        Assert.That(_vm.IsSectionMasterOn, Is.True, "in work");
+        Assert.That(_vm.ImplementGps.WorkUse, Is.EqualTo(ImplementWorkUse.InWork));
+        Heard("W0", position: false);
+        Assert.That(_vm.IsSectionMasterOn, Is.False, "lifted");
+
+        // in the field: in work with a position, then the implement's receiver loses the sky
+        var told = new List<string>();
+        _vm.FailureReported += told.Add;
+        Heard("W1");
+        Assume.That(_vm.IsSectionMasterOn, Is.True);
+        Heard("W1", position: false);
+        Heard("W1", position: false);
+        Assert.That(_vm.IsSectionMasterOn, Is.True, "the sections are placed by the tractor's GPS: they stay with the input");
+        Assert.That(told, Is.Empty, "the board is heard: nothing to tell");
+        Heard("W0", position: false);
+        Assert.That(_vm.IsSectionMasterOn, Is.False, "lifted at the headland, still with no position");
     }
 
     [Test]

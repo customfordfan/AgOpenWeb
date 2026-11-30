@@ -167,7 +167,9 @@ wheels off the ground, the discs holding it sideways) and lifted (rolling on its
 wired to the WORK input of the implement's own board (AmpSeal pin 9; an NPN, normally open proximity sensor or a switch
 to ground: the firmware README has the wiring), tells which, and the board sends it with each position as one more
 field at the end of the sentence: `W1` closed to ground, `W0` open. Network IO shows it and the file has it
-(`impl_work_input`: 1, 0, or empty from a board whose firmware does not send it).
+(`impl_work_input`: 1, 0, or empty from a board whose firmware does not send it). The board sends its sentences with
+no position in them too (no antenna on a bench, the sky lost under trees): nothing is drawn or written then, and the
+WORK input is read all the same, so Network IO says *Heard, with no position* with the input under it.
 
 *Its WORK input is the work switch* (Network IO › Implement GPS, off by default) puts that input in the place of the
 tractor module's work switch: **Tool › Switches › Work switch** then acts on it (on or off, *Active low (closed)* or
@@ -176,8 +178,10 @@ when it is lifted. While it is on, the tractor module's own work switch is not u
 acts when the input **changes**: the section buttons stay the operator's in between. An input that is not known is
 never "in work": with the board silent for 2 s (its power, its cable) or a firmware that does not send the input, it
 reads as lifted, the sections go off, and the operator is told once; they come back on when the board is heard in work
-again, or by hand. Like the tractor module's switch, it is taken from the network as it comes: with the option on,
-whatever sends positions to UDP 9990 first can switch the sections.
+again, or by hand. The implement's receiver losing its position is not the board silent: its sentences still come,
+and the sections stay with the input (they are placed by the tractor's GPS, not the implement's). Like the tractor
+module's switch, it is taken from the network as it comes: with the option on, whatever sends its sentences to UDP
+9990 first can switch the sections.
 
 A day's file begun by a build with other columns is left as it is: the rows go to `ImplementGps_yyyy-MM-dd_2.csv`.
 

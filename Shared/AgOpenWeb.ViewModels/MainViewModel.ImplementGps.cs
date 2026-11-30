@@ -28,8 +28,8 @@ namespace AgOpenWeb.ViewModels;
 /// <param name="Lost">Fixes that reached the port and are not in the file: too many a second, the app busy, the disk.</param>
 /// <param name="Repeated">Fixes that came twice and were taken once.</param>
 /// <param name="OtherSender">A second address sending positions while the first is heard; its fixes are not used.</param>
-/// <param name="WorkInput">The board's WORK input on the last position heard; Unknown when none is heard or its firmware
-/// does not send it.</param>
+/// <param name="WorkInput">The board's WORK input as it last said it, with a position or without one; Unknown when the
+/// board is not heard or its firmware does not send it.</param>
 /// <param name="WorkUse">What that input does for the sections (<see cref="ImplementWorkSwitch"/>).</param>
 public sealed record ImplementGpsView(
     bool Enabled, bool Listening, string? Error, string? Sender, string? Sentence, bool Heard, double RateHz,
@@ -76,7 +76,6 @@ public partial class MainViewModel
     private long _implBindTriedMs;
     private string? _implBindError;
     private const long ImplBindRetryMs = 5000;
-    private ImplementWorkInput _implWorkInput;      // on the last position heard
     private bool _implWorkWasInWork;                // the work switch was "in work" by it at the last look
 
     /// <summary>The implement GPS as the screens show it.</summary>
@@ -112,7 +111,6 @@ public partial class MainViewModel
             _implLast = null;
             _implWhy = null;
             _implLastFixMs = 0; _implLastPoseMs = 0;
-            _implWorkInput = ImplementWorkInput.Unknown;
             _implRateFromMs = now; _implRateCount = 0; _implRateHz = 0;
             if (open) _logger.LogInformation("[ImplementGps] Listening on UDP {Port}", ImplementGpsReceiver.Port);
             else if (r.Error != _implBindError) _logger.LogWarning("[ImplementGps] {Error}", r.Error);   // once, not every 5 s
@@ -138,15 +136,15 @@ public partial class MainViewModel
         _implLast = null;
         _implWhy = null;
         _implLastFixMs = 0; _implLastPoseMs = 0;
-        _implWorkInput = ImplementWorkInput.Unknown;
         _implementGpsView = ImplementGpsView.Off;
     }
 
-    /// <summary>The board's WORK input now: what the last position heard said, and not known once nothing was heard
-    /// for <see cref="ImplementWorkSwitch.SilentMs"/> (the board off, its cable out) or with the listener off.</summary>
+    /// <summary>The board's WORK input now: what its last sentence said, with a position or without one (a board whose
+    /// receiver sees no satellites still says whether the implement is in work), and not known once nothing was heard
+    /// from it for <see cref="ImplementWorkSwitch.SilentMs"/> (the board off, its cable out) or with the listener off.
+    /// Read from the receiver as it is heard: the work switch does not wait for the tractor's fix.</summary>
     private ImplementWorkInput ImplementWorkInputNow(long now) =>
-        _implReceiver != null && _implLastFixMs != 0 && now - _implLastFixMs <= ImplementWorkSwitch.SilentMs
-            ? _implWorkInput : ImplementWorkInput.Unknown;
+        _implReceiver?.WorkInputAt(now, ImplementWorkSwitch.SilentMs) ?? ImplementWorkInput.Unknown;
 
     /// <summary>The work switch comes from the implement's board, not the tractor's module: Implement GPS on and its
     /// <i>Its WORK input is the work switch</i> on.</summary>
@@ -216,7 +214,6 @@ public partial class MainViewModel
         {
             _implTracker.AddImplement(fix, arrived);
             _implLastFixMs = arrived;
-            _implWorkInput = fix.WorkInput;   // as it is heard: the work switch does not wait for the tractor's fix
             _implRateCount++;
         }
         _implSamples.Clear();
