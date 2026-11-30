@@ -31,6 +31,13 @@ drives and does every step himself.
 
 Only the screen in control can start, mark or end a test, as for every command; an observer sees the window.
 
+**Seen by the app.** While a test's steps are shown, what the app tells the operator is noted with the test: every
+toast, alarm sound, module message and dialog (the `[Screen]` lines of the log, the same line again within 30 s
+once), and AutoSteer going on and off (with the speed when it goes off). The window shows the last three under the
+step (*0:28 · Toast: AutoSteer off: ...*, the time since the steps were shown); the result keeps the last 100, and
+a failed test's bug report has them in its description and in `hand_tests.txt`. So a result says what the app did
+as well as what the operator saw.
+
 ## What the app prepares (version 2)
 
 A test with a `setup` starts with a page of its own, *Test N · before the steps*: the list of what the app will
@@ -53,6 +60,8 @@ sets it up himself.
    for it: a field not open within 20 s (the screen asking something first) stops the setup, which says to answer
    it and Prepare again.
 5. **Chooses the track** (`track`) by its name, as the tracks list does.
+6. **Puts the simulator at the test's start** (`start`), standing, the wheels straight, facing the way given, as
+   the simulator's GPS dialog places it. The operator then drives: the guide never speeds it up or steers.
 
 The first step that cannot be done stops it and says why (*⚠ The field Farm - test 9 did not open...*), with what
 was done before it; **Try Again** prepares again from the start, and steps already done are not done twice (the copy
@@ -77,12 +86,13 @@ In the data folder, `HandTests/`:
 - `results.jsonl`: one line per test ended, never rewritten:
 
 ```json
-{"test":73,"title":"U-turn before a low obstacle","outcome":"failed","note":"The U-turn was 6 m from the ditch","started":"2026-11-30T14:45:58.0000000+00:00","finished":"2026-11-30T14:52:10.0000000+00:00","steps":["ok","not","ok"],"setup":"app","build":"1.0.0+740dc3f"}
+{"test":73,"title":"U-turn before a low obstacle","outcome":"failed","note":"The U-turn was 6 m from the ditch","started":"2026-11-30T14:45:58.0000000+00:00","finished":"2026-11-30T14:52:10.0000000+00:00","steps":["ok","not","ok"],"seen":["0:28 step 2: Toast: AutoSteer off: end of the pass and no U-turn here. Turn by hand."],"setup":"app","build":"1.0.0+740dc3f"}
 ```
 
 `outcome` is `passed`, `failed` or `stopped` (Stop Test, another test started, or the test left out of a new
 pack); `steps` holds what was said of each step: `ok`, `not`, or `""` for a step not said; `setup` how the test
-was set up: `app` (prepared by the app), `by hand`, `not prepared` (stopped before), or `""` for a test with none. A line that does not
+was set up: `app` (prepared by the app), `by hand`, `not prepared` (stopped before), or `""` for a test with none;
+`seen` what the app told the operator (above), each as *minutes:seconds step N: what*. A line that does not
 read (a power cut while writing) is left out. The window lists the last 500.
 
 The log has a `[HandTest]` line for each test started, step shown, step said, note, and the end. A bug report has
@@ -119,7 +129,8 @@ know are left alone.
           { "name": "Tree", "circle": [-400, 320, 6], "at": "goRound" }
         ],
         "tracks": [ { "name": "Towards the ditch", "points": [[-400, 100], [-400, 300]] } ],
-        "track": "Towards the ditch"
+        "track": "Towards the ditch",
+        "start": [-400, 100, 0]
       },
       "steps": [
         { "do": "In the Boundary menu, tap the ditch's Hard cell until it says Low.",
@@ -174,6 +185,7 @@ The `setup` (every field may be left out):
 | `obstacles` | Up to 20, drawn in the copy only: `name` (for the operator), `points` (3 to 500 corners, `[east, north]` in metres from the field's origin, as `field.geojson`'s plane) or `circle` (`[east, north, diameter]`, 0.5 to 100 m: a tree), `level` (`soft`, `low` or `hard`; hard when left out), `at` (`turn`, `goRound` or `driveThrough`; `turn` when left out). |
 | `tracks` | Up to 10, drawn in the copy only: `name` (one per track; it takes the place of a track of that name copied from the field) and `points` (2 to 2000, `[east, north]` in metres): two points are an AB line, more a smooth curve through them (as a curve drawn by taps). |
 | `track` | The track to choose, by its name: one of `tracks`, or one the field has. |
+| `start` | `[east, north, heading]`: where the simulator is put, in field metres, and the way it faces, degrees from north clockwise (0 to 360, as the heading on the screen). Needs `simulator` in `needs` and a `field`. |
 
 Obstacles and tracks need a `copy`, a `copy` and a `track` need a `field`. Unlike the rest of the pack, a key in a
 `setup`, an obstacle or a track that the app does not know is **refused**, not left alone: it would be something a
@@ -191,11 +203,13 @@ nothing to do, or too much*), so a pack is used as written or not at all. A refu
 | `Models/HandTests/HandTestPack.cs` | The pack and its reading (`HandTestPack.Parse`) |
 | `Models/HandTests/HandTestSetup.cs` | A test's setup (version 2) and its reading |
 | `Services/HandTests/HandTestFieldCopy.cs` | The test's copy of a field: made once, marked, built aside and moved into place |
-| `RemoteWiring/HandTestSetupRunner.cs` | Prepare: the checks, the profiles, the copy, the field opened, the track chosen; the profiles put back when the test ends. Host loop, by the paths a screen uses (`ProfilePicker`, `field.openOnly`, `SelectTrackAt`) |
+| `RemoteWiring/HandTestSetupRunner.cs` | Prepare: the checks, the profiles, the copy, the field opened, the track chosen, the simulator put at the start; the profiles put back when the test ends. Host loop, by the paths a screen uses (`ProfilePicker`, `field.openOnly`, `SelectTrackAt`, `SetSimulatorCoordinates`) |
+| `Services/Logging/OperatorMessageLog.cs` (`Told`), `RemoteServerWiring.WireHandTests` | Seen by the app: each `[Screen]` line and AutoSteer on and off, posted to the host loop and noted with the test (`HandTestService.Seen`) |
 | `Services/HandTests/HandTestService.cs` | The pack in use, the test being done, the results file, the log lines, `hand_tests.txt`; owned by the host loop, its `Snapshot` read by the broadcaster |
 | `RemoteWiring/RemoteServerWiring.HandTests.cs` | The `handtest.*` commands: `load`, `start`, `step`, `mark`, `note`, `finish`, `stop`, `prepare`, `byHand` |
 | `WireCodec.EncodeHandTests`, `MapBroadcaster.HandTestsProvider` | The HandTests frame (type 100, fork only): the service's state as one JSON object, in the seed and again when it changes |
 | `wwwroot/js/hand-tests.js`, `#ht-win` in `index.html`, `map-hud.css` | The window |
 
 Tests: `HandTestPackTests`, `HandTestSetupTests` (Models), `HandTestServiceTests`, `HandTestFieldCopyTests` (Services),
-`HandTestsPageTests` (RemoteServer: also that the setup reads AutoSteer and the simulator and never switches them).
+`HandTestsPageTests` (RemoteServer: also that the setup reads AutoSteer and the simulator and never switches them),
+`OperatorMessageLogTests` (its `Told` event).

@@ -98,7 +98,7 @@ public static partial class RemoteServerWiring
                     var webSettingsLog = services.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("WebSettings");
                     // Guided hand tests (fork only): their own service, commands and frame.
                     var handTests = services.GetService<AgOpenWeb.Services.HandTests.HandTestService>();
-                    var handTestSetup = WireHandTests(server, handTests, services, vm);
+                    var handTestSetup = WireHandTests(server, handTests, services, vm, operatorLog);
                     server.CommandHandler = (cmd, arg) =>
                         dispatcher.Post(() =>
                         {

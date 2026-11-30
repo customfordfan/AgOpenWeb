@@ -345,6 +345,70 @@ public class HandTestServiceTests
         Assert.That(su.TryGetProperty("points", out _), Is.False, "the page is not sent the points: they are drawn in the copy, not on the screen");
     }
 
+    [Test]
+    public void What_the_app_tells_the_operator_is_noted_with_the_test_only_while_its_steps_are_shown()
+    {
+        var s = New();
+        s.Load(SetupPack);
+        s.Seen("Toast: before any test");
+        s.Begin(9);
+        s.Seen("Toast: field opened");                        // the setup's own: not the test's
+        s.SetupBegun();
+        s.SetupDone("done", "", "");
+        _now = _now.AddSeconds(65);
+        s.Seen("Toast: AutoSteer off: end of the pass and no U-turn here.\nTurn by hand.");
+        s.Mark(0, HandTestMark.AsExpected);
+        _now = _now.AddSeconds(10);
+        s.Seen("AutoSteer off at 7.2 km/h");
+        s.Seen("   ");
+
+        var run = s.Running!;
+        Assert.That(run.Seen.Select(x => x.ToString()), Is.EqualTo(new[]
+        {
+            "1:05 step 1: Toast: AutoSteer off: end of the pass and no U-turn here. Turn by hand.",
+            "1:15 step 2: AutoSteer off at 7.2 km/h",
+        }), "since the steps were shown, the step on the screen, one line");
+        var page = Page(s).GetProperty("run");
+        Assert.That(page.GetProperty("seenCount").GetInt32(), Is.EqualTo(2));
+        Assert.That(page.GetProperty("seen")[1].GetProperty("what").GetString(), Is.EqualTo("AutoSteer off at 7.2 km/h"));
+        Assert.That(page.GetProperty("seen")[1].GetProperty("t").GetInt32(), Is.EqualTo(75));
+        Assert.That(s.Report(), Does.Contain("  seen: 1:15 step 2: AutoSteer off at 7.2 km/h"));
+
+        var result = s.Finish(passed: false)!;
+        Assert.That(result.Seen, Has.Count.EqualTo(2));
+        using var line = JsonDocument.Parse(File.ReadAllLines(Path.Combine(_folder, HandTestService.ResultsFile))[0]);
+        Assert.That(line.RootElement.GetProperty("seen")[1].GetString(), Is.EqualTo("1:15 step 2: AutoSteer off at 7.2 km/h"));
+        var again = New();
+        Assert.That(again.Report(), Does.Contain("Seen by the app during test 9:\n  1:05 step 1: Toast: AutoSteer off"),
+            "read back, and in the bug report made just after a failed test");
+        s.Seen("Toast: after the test");
+        Assert.That(s.Running, Is.Null);
+    }
+
+    [Test]
+    public void A_test_keeps_the_last_of_what_it_was_told_and_counts_them_all()
+    {
+        var s = New();
+        s.Load(Pack);
+        s.Begin(60);
+        for (int i = 1; i <= HandTestService.MaxSeen + 5; i++) s.Seen("Toast: " + i + " " + new string('x', HandTestService.MaxSeenText));
+        var run = s.Running!;
+        Assert.That((run.Seen.Count, run.SeenCount), Is.EqualTo((HandTestService.MaxSeen, HandTestService.MaxSeen + 5)));
+        Assert.That(run.Seen[0].What, Does.StartWith("Toast: 6 "));
+        Assert.That(run.Seen[^1].What, Has.Length.EqualTo(HandTestService.MaxSeenText));
+        Assert.That(s.Report(), Does.Contain("seen by the app: the last 100 of 105"));
+    }
+
+    [Test]
+    public void The_page_is_sent_where_the_simulator_is_put()
+    {
+        var s = New();
+        s.Load(SetupPack.Replace("\"track\": \"Curve\",", "\"track\": \"Curve\", \"start\": [-400, 120.5, 90],"));
+        var start = Page(s).GetProperty("pack").GetProperty("tests")[0].GetProperty("setup").GetProperty("start");
+        Assert.That(start.EnumerateArray().Select(x => x.GetDouble()), Is.EqualTo(new[] { -400, 120.5, 90 }));
+        Assert.That(Page(s).GetProperty("pack").GetProperty("tests")[1].ValueKind, Is.EqualTo(JsonValueKind.Object));
+    }
+
     private static JsonElement Page(HandTestService s) => JsonDocument.Parse(s.Snapshot.Json).RootElement;
 
     /// <summary>A host loop the caller is not on.</summary>

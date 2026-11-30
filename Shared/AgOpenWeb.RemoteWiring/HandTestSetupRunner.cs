@@ -5,7 +5,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
+using AgOpenWeb.Models;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.HandTests;
 using AgOpenWeb.Models.State;
@@ -21,7 +23,9 @@ namespace AgOpenWeb.RemoteWiring;
 /// the paths a screen uses: it checks what the test needs (the simulator, the real receiver, RTK; switched by the
 /// operator, never by the app), loads the vehicle and tool profiles (<c>ProfilePicker</c>, as the profile picker),
 /// makes the test's copy of the field (<see cref="HandTestFieldCopy"/>), opens the field (<c>field.openOnly</c>, as
-/// Field Operations) and chooses the track (<see cref="MainViewModel.SelectTrackAt"/>, as the tracks list). Each is
+/// Field Operations), chooses the track (<see cref="MainViewModel.SelectTrackAt"/>, as the tracks list) and puts the
+/// simulator at the test's start, standing (<see cref="MainViewModel.SetSimulatorCoordinates"/>, as the simulator's
+/// GPS dialog, then its heading, as the field move puts it back). Each is
 /// told on the screen as it is done; the first that cannot be done stops it, and says why. When the test ends, the
 /// profiles it loaded are put back.
 /// <para>
@@ -49,6 +53,7 @@ internal sealed class HandTestSetupRunner
     private readonly Action<string> _openField;
     private readonly Action<string> _toast;
     private readonly IUiTimer _wait;
+    private readonly IGpsSimulationService _sim;
 
     private HandTestSetup? _setup;
     private int _testId;
@@ -57,8 +62,10 @@ internal sealed class HandTestSetupRunner
     private DateTimeOffset _openBy;
 
     public HandTestSetupRunner(HandTestService tests, MainViewModel vm, ConfigurationStore store, IConfigurationService config,
-        IFieldService fields, Func<string> fieldsRoot, Action<string> openField, Action<string> toast, IUiTimerFactory timers)
+        IFieldService fields, Func<string> fieldsRoot, Action<string> openField, Action<string> toast, IUiTimerFactory timers,
+        IGpsSimulationService sim)
     {
+        _sim = sim;
         _tests = tests;
         _vm = vm;
         _state = vm.State;
@@ -165,6 +172,16 @@ internal sealed class HandTestSetupRunner
                 if (_vm.SelectedTrack?.Name != setup.Track) { Fail($"The track {setup.Track} could not be chosen (is it hidden?)"); return; }
             }
             Did($"track {setup.Track} chosen");
+        }
+        if (setup.Start is { } start)
+        {
+            if (!_vm.IsSimulatorEnabled) { Fail("This test is done with the simulator: turn it on (app menu › Simulator), then Prepare again"); return; }
+            // The field's own plane, as the field's points are kept (field.geojson) and the map's box is worked out.
+            var plane = new LocalPlane(new Wgs84(_state.Field.OriginLatitude, _state.Field.OriginLongitude), new SharedFieldProperties());
+            var at = plane.ConvertGeoCoordToWgs84(new GeoCoord(start.N, start.E));
+            _vm.SetSimulatorCoordinates(at.Latitude, at.Longitude); // standing, the wheels straight
+            _sim.SetHeading(start.Heading * Math.PI / 180.0);
+            Did(string.Create(CultureInfo.InvariantCulture, $"simulator at the start, facing {start.Heading:0}°"));
         }
         _setup = null;
         _tests.SetupDone(_done.Length > 0 ? Capital(_done) : "Everything was already as the test needs it", _restoreVehicle, _restoreTool);

@@ -29,6 +29,13 @@ public sealed class OperatorMessageLog
 
     public OperatorMessageLog(ILogger? logger) => _logger = logger;
 
+    /// <summary>
+    /// Each line as it is written (the same line again within the window is not), with or without a log: the guided
+    /// hand tests note what the operator was told during a test (fork only). Raised on the thread that told the
+    /// operator; a handler posts to its own thread.
+    /// </summary>
+    public event Action<string>? Told;
+
     /// <summary>The clock for the repeat window; tests set it.</summary>
     internal Func<long> NowMs { get; set; } = () => Environment.TickCount64;
 
@@ -73,7 +80,7 @@ public sealed class OperatorMessageLog
 
     private void Write(string line)
     {
-        if (_logger is null) return;
+        if (_logger is null && Told is null) return;
         long now = NowMs();
         lock (_gate)
         {
@@ -81,7 +88,8 @@ public sealed class OperatorMessageLog
             _lastWritten[line] = now;
             if (_lastWritten.Count > 200) Forget(now);
         }
-        _logger.LogInformation("[Screen] {Line}", line);
+        _logger?.LogInformation("[Screen] {Line}", line);
+        Told?.Invoke(line);
     }
 
     /// <summary>Lets go of lines older than the window, so the table stays small.</summary>

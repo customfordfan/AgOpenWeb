@@ -1745,10 +1745,12 @@ uses): it checks what the test needs (simulator, real receiver, RTK: checked, ne
 tool profiles (`ProfilePicker`; the ones in use put back when the test ends, `HandTestService.Ended`), makes the test's
 copy of a field once (`HandTestFieldCopy`: the field only read, the test's obstacles and tracks drawn in the copy only,
 marked by `handtest.json`, built aside and moved into place; a folder of that name without the marker is never
-written), opens it (`field.openOnly`) and chooses the track (`SelectTrackAt`); nothing while AutoSteer is on or a real
-tractor moves; the first step that cannot be done stops it with the reason, *Try Again* or *I'll Set It Up*
+written), opens it (`field.openOnly`), chooses the track (`SelectTrackAt`) and puts the simulator at the test's start,
+standing (`start`, `SetSimulatorCoordinates`); nothing while AutoSteer is on or a real tractor moves; the first step that cannot be done stops it with the reason, *Try Again* or *I'll Set It Up*
 (`handtest.byHand`). The steps are refused until it is prepared or set up by hand; the result says which (`setup` in
-`results.jsonl`). Tests: `HandTestPackTests`, `HandTestSetupTests`, `HandTestServiceTests`, `HandTestFieldCopyTests`,
+`results.jsonl`). **Seen by the app**: while the steps are shown, every `[Screen]` line (`OperatorMessageLog.Told`) and
+AutoSteer on and off are noted with the test (`HandTestService.Seen`, posted to the host loop), shown under the step and
+kept in the result (`seen`), `hand_tests.txt` and a failed test's bug report. Tests: `HandTestPackTests`, `HandTestSetupTests`, `HandTestServiceTests`, `HandTestFieldCopyTests`,
 `HandTestsPageTests`.
 
 ## CI/CD
