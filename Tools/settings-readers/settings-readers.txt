@@ -284,6 +284,7 @@ autosteer.maxSteerAngle
   app      SteerSettingsLog.VehicleSettings
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
+  page     SceneProjector.SimulatorWheels
   report   DebugDumpService.BuildConfigSnapshot
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
