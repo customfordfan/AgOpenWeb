@@ -65,6 +65,25 @@ public class VehicleConfig : ObservableObject
         set => SetProperty(ref _dualWheels, value is >= 0 and <= 2 ? value : 0);
     }
 
+    private string _frontTyre = "", _rearTyre = "";
+    /// <summary>
+    /// A tractor's front tyres as written on them (Vehicle > Wheels, "440/65R28"), saved with the vehicle profile:
+    /// the map draws them that wide and tall. "" (the default) draws the picture's own. Anything that is not a
+    /// tyre size (<see cref="TyreSize.Normalise"/>) is "". Drawing only (fork only).
+    /// </summary>
+    public string FrontTyre
+    {
+        get => _frontTyre;
+        set => SetProperty(ref _frontTyre, TyreSize.Normalise(value) ?? "");
+    }
+
+    /// <summary>A tractor's rear tyres as written on them ("540/65R38"), as <see cref="FrontTyre"/>.</summary>
+    public string RearTyre
+    {
+        get => _rearTyre;
+        set => SetProperty(ref _rearTyre, TyreSize.Normalise(value) ?? "");
+    }
+
     // Physical dimensions
     private double _wheelbase = 2.5;
     public double Wheelbase

@@ -141,6 +141,19 @@ function vcWheelOptions(type) {
   else add('1', tr('Dual wheels'));
 }
 vcWheelSel.addEventListener('change', () => { cfgSend('vehicle.dualWheels', vcWheelSel.value); vcWheelSel.blur(); });
+// A tractor's tyres as written on them (vehicle.frontTyre, vehicle.rearTyre: "540/65R38", empty for the picture's own;
+// fork only): the map draws them that wide and tall (tractorTyres in map-draw.js). The host keeps a size only: what is
+// not one is refused with a message and the box shows the size kept again. Drawing only.
+const vcTyres = [['vc-fronttyre', 'vehicle.frontTyre', 'frontTyre'], ['vc-reartyre', 'vehicle.rearTyre', 'rearTyre']]
+  .map(([id, key, field]) => ({ el: document.getElementById(id), key, field }));
+for (const t of vcTyres) {
+  const send = () => {
+    const v = t.el.value.trim();
+    if (v !== ((config && config.vehicle && config.vehicle[t.field]) || '')) cfgSend(t.key, v);
+  };
+  t.el.addEventListener('change', send);
+  t.el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') t.el.blur(); }); // no hotkeys while typing
+}
 // Zero Now captures the current roll as the offset, like AgOpenGPS Zero Roll and
 // Tools › Roll Correction; it used to clear the offset (that's Remove Offset, #111).
 document.getElementById('vc-rollzero').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); transport.send('roll.zeroCalibrate'); });
@@ -176,6 +189,8 @@ function populateVehicleCfg(force) {
   vcWheelOptions(ty);
   const dw = Math.max(0, Math.min(ty === 0 ? 2 : 1, cfgGet('vehicle.dualWheels') | 0));
   if (document.activeElement !== vcWheelSel) vcWheelSel.value = String(dw);
+  for (const el of vcPanel.querySelectorAll('[data-vshow="tractor"]')) el.hidden = ty !== 0;
+  for (const t of vcTyres) if (force || document.activeElement !== t.el) t.el.value = config.vehicle[t.field] || '';
   // The front 3-point hitch is asked for only with a front-mounted tool (type 0).
   const front = cfgGet('tool.type') === 0;
   for (const el of vcPanel.querySelectorAll('[data-vshow="front"]')) el.hidden = !front;

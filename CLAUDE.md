@@ -706,6 +706,20 @@ always drawn without their outer tyres (`ART_SINGLE`, the columns kept) and get 
 The list offers what each type carries (tractor: rear, front and rear; combine: front; articulated: dual). Drawing only:
 the track width stays as set. A tester asked for it (25 Nov 2026). Tests: `VehicleWheelsProfileTests`.
 
+**A tractor's tyres at their size** (Vehicle › Wheels › *Tyres, as written on them*, Front and Rear: `VehicleConfig.FrontTyre`,
+`RearTyre`, `vehicle.frontTyre` / `vehicle.rearTyre`, saved with the vehicle profile, the Config frame's two strings after
+the dual wheels; "" by default; fork only): the tractor picture drew its tyres the size the picture gives them whatever
+the tractor (on a 1.81 m track and a 2.7 m wheelbase the rear ones 0.69 m wide and 2.05 m tall, the front ones 0.34 by
+0.89 m, where the tester's 540/65R38 and 440/65R28 are 0.54 by 1.67 and 0.44 by 1.28: the rear too wide, the front too
+small beside them, 1 Dec 2026). A size is read as it is written on the tyre (`TyreSize` in `Models/Configuration`: width
+mm / side % R rim inches; a prefix such as IF and the load and speed after the rim are left out, a space may stand for
+the slash) and kept as `540/65R38`; anything else is refused with a message (`VehicleToolLimits.Check`) and the setting
+keeps what it had. The map (`tractorTyres`, `sizedRearTyresSk` in `js/map-draw.js`) draws each rear tyre that wide and
+that tall, centred half the track out on the rear axle, as the rolling tyres are drawn (the picture without its own),
+still while *Rolling Wheels* is off, and a dual tyre a `DUAL_GAP` beside it; the front wheel's picture is stretched so its
+tyre is that size. Empty, the picture's own, as before. A tractor only (the box is hidden for the other types); AgOpenGPS,
+an older profile and a new one have none. Drawing only. Tests: `TyreSizeTests` (Models), `VehicleWheelsProfileTests`.
+
 **Rolling wheels on the map** (Screen & Alerts › *Rolling Wheels*, `DisplayConfig.RollingWheels`, `display.rollingWheels`,
 in AppSettings, on by default; the Display part of the Config frame ends with it; fork only): the tyres' tread moves as
 the wheels roll (`js/map-draw.js`). Each tyre is drawn under its picture as a cylinder seen from above
