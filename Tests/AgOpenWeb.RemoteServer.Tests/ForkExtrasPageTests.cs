@@ -203,13 +203,21 @@ public class ForkExtrasPageTests
         var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
         var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "fork-extras.css"));
         var bar = File.ReadAllText(Path.Combine(WwwRoot(), "js", "sim-bar.js"));
+        var core = File.ReadAllText(Path.Combine(WwwRoot(), "js", "core.js"));
+        var menu = File.ReadAllText(Path.Combine(WwwRoot(), "js", "app-menu.js"));
+        var apply = bar[bar.IndexOf("function applySimBarVisible()", StringComparison.Ordinal)..];
+        apply = apply[..(apply.IndexOf("\n}", StringComparison.Ordinal) + 2)];
+        var onStatus = Regex.Match(core, @"onStatusBar\(s\) \{[^\n]*").Value;
         Assert.Multiple(() =>
         {
             Assert.That(css, Does.Contain("body:not(.fx-off-simButton) #sim-launch:not(.sim-on) { display: none !important; }"));
-            Assert.That(bar, Does.Contain("SIM.launch.classList.toggle('sim-on', !!(statusBar && statusBar.simEnabled));"),
-                "marked on every Status frame");
-            Assert.That(bar, Does.Contain("SIM.launch.classList.toggle('show', !open);"), "shown as official while the bar is closed");
-            Assert.That(html, Does.Contain("<button class=\"fo-btn\" id=\"fm-simulator\">Simulator</button>"), "the menu still opens the bar");
+            Assert.That(apply, Does.Contain("SIM.launch.classList.toggle('sim-on', !!(statusBar && statusBar.simEnabled));"),
+                "marked where the chip is shown");
+            Assert.That(apply, Does.Contain("SIM.launch.classList.toggle('show', !open);"), "shown as official while the bar is closed");
+            Assert.That(onStatus, Does.Contain("applySimBarVisible();"), "on every Status frame");
+            Assert.That(html, Does.Contain("<button class=\"fo-btn\" id=\"fm-simulator\">Simulator</button>"), "the menu has Simulator");
+            Assert.That(menu, Does.Contain("document.getElementById('fm-simulator').addEventListener('pointerdown', e => { e.stopPropagation(); transport.send('sim.togglePanel');"),
+                "the menu's Simulator opens the bar");
             Assert.That(ForkExtras.Find("simButton")!.Extra, Is.EqualTo(ForkExtra.SimButtonOnlyWhileSimulatorOn));
         });
     }
