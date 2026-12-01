@@ -32,6 +32,43 @@ public sealed record HandTestObstacle(string Name, IReadOnlyList<(double E, doub
 /// way it faces, degrees from north, clockwise, as the heading the app shows.</summary>
 public readonly record struct HandTestStart(double E, double N, double Heading);
 
+/// <summary>The U-turn skip mode, as the skip mode button cycles it (<c>MainViewModel.UTurnSkipMode</c>'s numbers).</summary>
+public enum HandTestSkipMode
+{
+    /// <summary>Normal: the next pass is the rows count over.</summary>
+    Normal = 0,
+    /// <summary>Alternative: the skips alternate, out and back.</summary>
+    Alternative = 1,
+    /// <summary>Ignore worked tracks: the snake, passes painted are passed over.</summary>
+    IgnoreWorked = 2,
+}
+
+/// <summary>The U-turn skip a test sets in its copy of a field: the mode and the rows (0 to 9; the two skip modes skip
+/// at least one row, as the skip button gives them).</summary>
+public readonly record struct HandTestSkip(HandTestSkipMode Mode, int Rows)
+{
+    public const int MaxRows = 9;
+
+    /// <summary>The mode as the skip mode button names it.</summary>
+    public string ModeText => Mode switch
+    {
+        HandTestSkipMode.Alternative => "Alternative",
+        HandTestSkipMode.IgnoreWorked => "Ignore worked tracks",
+        _ => "Normal",
+    };
+
+    /// <summary>How the operator reads it: the mode and the rows.</summary>
+    public string Text => string.Create(CultureInfo.InvariantCulture, $"{ModeText} with {Rows} {(Rows == 1 ? "row" : "rows")}");
+
+    /// <summary>The name a pack gives the mode.</summary>
+    public string ModeName => Mode switch
+    {
+        HandTestSkipMode.Alternative => "alternative",
+        HandTestSkipMode.IgnoreWorked => "ignoreWorked",
+        _ => "normal",
+    };
+}
+
 /// <summary>A track drawn in a test's copy of a field: two points are an AB line, more a curve through them.</summary>
 public sealed record HandTestTrack(string Name, IReadOnlyList<(double E, double N)> Points);
 
@@ -44,6 +81,8 @@ public sealed record HandTestTrack(string Name, IReadOnlyList<(double E, double 
 /// <item>opens a field (<see cref="Field"/>), or a copy of it made for the tests (<see cref="Copy"/>): the copy is made
 /// once, from the field, with the test's obstacles and tracks drawn in it. Nothing is ever drawn in a real field;</item>
 /// <item>chooses a track by its name (<see cref="Track"/>);</item>
+/// <item>starts a new job in the copy, so nothing is painted (<see cref="NewJob"/>), and sets the U-turn skip in it
+/// (<see cref="Skip"/>): only in a copy, so a real field's jobs and skip are never written;</item>
 /// <item>puts the simulator at the test's start, standing (<see cref="Start"/>).</item>
 /// </list>
 /// It never turns on AutoSteer, sections, Bench or Free Drive, never switches the simulator, and deletes nothing.
@@ -66,6 +105,13 @@ public sealed record HandTestSetup(
 
     /// <summary>Where the simulator is put, standing, once the field is open and the track chosen; null to leave it.</summary>
     public HandTestStart? Start { get; init; }
+
+    /// <summary>The copy is opened with a new job at every Prepare, so the test starts with nothing painted (the jobs
+    /// before it are kept). Only with a <see cref="Copy"/>.</summary>
+    public bool NewJob { get; init; }
+
+    /// <summary>The U-turn skip set in the copy once it is open; null to leave it. Only with a <see cref="Copy"/>.</summary>
+    public HandTestSkip? Skip { get; init; }
 
     /// <summary>The farthest a point may be from the field's origin, metres.</summary>
     public const double MaxReach = 50_000;
@@ -195,12 +241,47 @@ public sealed record HandTestSetup(
         if ((obstacles.Count > 0 || tracks.Count > 0) && copy.Length == 0)
             return (null, "obstacles and tracks are drawn only in a copy of the field (copy)");
 
-        return (new HandTestSetup(needs, vehicle, tool, field, copy, obstacles, tracks, track) { Start = start }, null);
+        bool newJob = false;
+        if (s.TryGetProperty("job", out var jb) && jb.ValueKind != JsonValueKind.Null)
+        {
+            if (jb.ValueKind != JsonValueKind.String || jb.GetString() != "new") return (null, "its job is not \"new\"");
+            if (copy.Length == 0) return (null, "a new job is started only in a copy of the field (copy)");
+            newJob = true;
+        }
+
+        HandTestSkip? skip = null;
+        if (s.TryGetProperty("skip", out var sk) && sk.ValueKind != JsonValueKind.Null)
+        {
+            const string NotASkip = "its skip is not {mode, rows}: normal, alternative or ignoreWorked, with 0 to 9 rows";
+            if (sk.ValueKind != JsonValueKind.Object) return (null, NotASkip);
+            if (Unknown(sk, SkipKeys) is { } skey) return (null, $"its skip asks for something this AgOpenWeb does not do ({skey})");
+            HandTestSkipMode? mode = sk.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() switch
+            {
+                "normal" => HandTestSkipMode.Normal,
+                "alternative" => HandTestSkipMode.Alternative,
+                "ignoreWorked" => HandTestSkipMode.IgnoreWorked,
+                _ => null,
+            } : null;
+            if (mode is null || !sk.TryGetProperty("rows", out var r) || r.ValueKind != JsonValueKind.Number
+                || !r.TryGetInt32(out var rows) || rows < 0 || rows > HandTestSkip.MaxRows)
+                return (null, NotASkip);
+            if (mode != HandTestSkipMode.Normal && rows == 0)
+                return (null, "its skip mode skips at least 1 row, as the skip button gives it");
+            if (copy.Length == 0) return (null, "the U-turn skip is set only in a copy of the field (copy)");
+            skip = new HandTestSkip(mode.Value, rows);
+        }
+
+        return (new HandTestSetup(needs, vehicle, tool, field, copy, obstacles, tracks, track)
+        {
+            Start = start, NewJob = newJob, Skip = skip,
+        }, null);
     }
 
     // Every key a setup, an obstacle and a track may have. A key this app does not know is refused, not left alone:
     // it would be something a later app prepares, and the steps would say it was done.
-    private static readonly string[] SetupKeys = { "needs", "vehicle", "tool", "field", "copy", "obstacles", "tracks", "track", "start" };
+    private static readonly string[] SetupKeys =
+        { "needs", "vehicle", "tool", "field", "copy", "obstacles", "tracks", "track", "start", "job", "skip" };
+    private static readonly string[] SkipKeys = { "mode", "rows" };
     private static readonly string[] ObstacleKeys = { "name", "points", "circle", "level", "at" };
     private static readonly string[] TrackKeys = { "name", "points" };
 

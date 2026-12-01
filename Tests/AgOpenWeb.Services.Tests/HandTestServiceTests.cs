@@ -249,7 +249,8 @@ public class HandTestServiceTests
             { "id": 9, "title": "Ditch", "steps": [ { "do": "Drive" }, { "do": "Look" } ],
               "setup": { "needs": ["simulator"], "vehicle": "Puma", "field": "Farm", "copy": "Farm - test 9", "track": "Curve",
                          "obstacles": [ { "name": "Ditch", "circle": [0, 0, 5], "level": "low" } ],
-                         "tracks": [ { "name": "Curve", "points": [[0,0],[5,5],[10,5]] } ] } },
+                         "tracks": [ { "name": "Curve", "points": [[0,0],[5,5],[10,5]] } ],
+                         "job": "new", "skip": { "mode": "ignoreWorked", "rows": 2 } } },
             { "id": 2, "title": "No setup", "steps": [ { "do": "Look" } ] } ] }
         """;
 
@@ -343,6 +344,8 @@ public class HandTestServiceTests
             Is.EqualTo(("Ditch", "low", "turn", true)));
         Assert.That(su.GetProperty("tracks")[0].GetString(), Is.EqualTo("Curve"));
         Assert.That(su.TryGetProperty("points", out _), Is.False, "the page is not sent the points: they are drawn in the copy, not on the screen");
+        Assert.That((su.GetProperty("job").GetString(), su.GetProperty("skip").GetProperty("mode").GetString(), su.GetProperty("skip").GetProperty("rows").GetInt32()),
+            Is.EqualTo(("new", "ignoreWorked", 2)), "the new job and the U-turn skip, so the page lists them before Prepare");
     }
 
     [Test]
