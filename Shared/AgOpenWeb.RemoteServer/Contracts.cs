@@ -661,7 +661,9 @@ public record VehicleConfigDto(
     double ImuHeight,
     double ImuOffset,
     int Color = 0xFFFFFF,          // the vehicle's colour on the map, 0xRRGGBB (fork only)
-    int DualWheels = 0);           // dual wheels on the map: 0 single, 1 drive axle, 2 both (fork only)
+    int DualWheels = 0,            // dual wheels on the map: 0 single, 1 drive axle, 2 both (fork only)
+    string FrontTyre = "",         // a tractor's tyres as written on them ("540/65R38"), "" the picture's (fork only)
+    string RearTyre = "");
 
 /// <summary>Data Sources → GPS tab (ConfigStore.Connections).</summary>
 public record GpsConfigDto(

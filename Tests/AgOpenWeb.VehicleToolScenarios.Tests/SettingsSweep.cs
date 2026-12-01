@@ -233,6 +233,8 @@ public static class SettingsSweep
         new("tool.paintedArea", "", "", Probe.None, Effect.None, "the painted area's texture on the map: drawing only"),
         new("vehicle.color", "", "", Probe.None, Effect.None, "the vehicle's colour on the map: drawing only"),
         new("vehicle.dualWheels", "", "", Probe.None, Effect.None, "dual wheels on the map: drawing only"),
+        new("vehicle.frontTyre", "", "", Probe.None, Effect.None, "a tractor's tyre sizes on the map: drawing only"),
+        new("vehicle.rearTyre", "", "", Probe.None, Effect.None, "a tractor's tyre sizes on the map: drawing only"),
     };
 
     /// <summary>Settings of the device, the screen, the network and the units: not guidance or

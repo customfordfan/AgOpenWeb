@@ -384,6 +384,8 @@ public static class WireCodec
         w.Write(v.ImuOffset);
         w.Write(v.Color);              // i32, 0xRRGGBB (fork only)
         w.Write(v.DualWheels);         // i32, 0 single, 1 drive axle, 2 both (fork only)
+        WriteStr(w, v.FrontTyre);      // a tractor's tyres as written on them, "" the picture's (fork only)
+        WriteStr(w, v.RearTyre);
         var g = c.Gps;
         w.Write((byte)(g.IsDualGps ? 1 : 0));
         w.Write(g.DualHeadingOffset);  // f64

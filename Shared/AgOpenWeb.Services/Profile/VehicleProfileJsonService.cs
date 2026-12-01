@@ -123,6 +123,8 @@ public static class VehicleProfileJsonService
             HitchType = store.Vehicle.HitchType,
             Color = store.Vehicle.Color,
             DualWheels = store.Vehicle.DualWheels,
+            FrontTyre = store.Vehicle.FrontTyre,
+            RearTyre = store.Vehicle.RearTyre,
         },
         Guidance = new GuidanceDto
         {
@@ -195,6 +197,8 @@ public static class VehicleProfileJsonService
         store.Vehicle.HitchType = dto.Vehicle?.HitchType ?? 0;
         store.Vehicle.Color = dto.Vehicle?.Color ?? VehicleConfig.DefaultColor;
         store.Vehicle.DualWheels = dto.Vehicle?.DualWheels ?? 0; // missing or not a choice = single
+        store.Vehicle.FrontTyre = dto.Vehicle?.FrontTyre ?? ""; // missing or not a size = the picture's tyres
+        store.Vehicle.RearTyre = dto.Vehicle?.RearTyre ?? "";
 
         // Guidance
         store.Guidance.IsPurePursuit = dto.Guidance?.IsPurePursuit ?? true;
@@ -283,6 +287,9 @@ public static class VehicleProfileJsonService
         public uint? Color { get; set; }
         /// <summary>Dual wheels on the map: 0 single, 1 on the drive axle, 2 on both; missing = single (fork only).</summary>
         public int? DualWheels { get; set; }
+        /// <summary>The tractor's front and rear tyres as written on them ("540/65R38"); missing = the picture's (fork only).</summary>
+        public string? FrontTyre { get; set; }
+        public string? RearTyre { get; set; }
     }
 
     internal class GuidanceDto

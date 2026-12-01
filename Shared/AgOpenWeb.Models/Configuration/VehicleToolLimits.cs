@@ -119,6 +119,11 @@ public static class VehicleToolLimits
     /// </summary>
     public static string? Check(string key, string value, ConfigurationStore store)
     {
+        // A tyre size is a text: refused when it is not one, so the setting keeps what it had (fork only).
+        if (key is "vehicle.frontTyre" or "vehicle.rearTyre")
+            return TyreSize.Normalise(value) is null
+                ? $"Not a tyre size: {value.Trim()}. Type it as it is written on the tyre, for example 540/65R38"
+                : null;
         if (key == "tool.type")
             return ToolTypes.Contains(value.ToLowerInvariant()) ? null
                 : "Implement type must be front, rear, trailing or TBT";

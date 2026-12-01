@@ -2506,6 +2506,13 @@ vehicle.frontHitchLength
   js       frontHitchLength: map-draw.js; shown in config-panels.js, index.html, settings-panels.js
   save     AgOpenGpsSettings, HitchMigration, VehicleProfileJsonService
 
+vehicle.frontTyre
+  writes   VehicleConfig.FrontTyre
+  page     SceneProjector.BuildConfig -> FrontTyre
+  page     SceneProjector.ConfigFingerprint
+  js       frontTyre: map-draw.js; shown in settings-panels.js
+  save     VehicleProfileJsonService
+
 vehicle.hitchLength
   writes   VehicleConfig.HitchLength
   app      GoAroundPasses.Margin
@@ -2546,6 +2553,13 @@ vehicle.imuPivot
   app      PgnBuilder.BuildVehicleGeometryPgn
   page     SceneProjector.BuildConfig -> ImuPivot
   js       imuPivot: used by no script; shown in index.html
+  save     VehicleProfileJsonService
+
+vehicle.rearTyre
+  writes   VehicleConfig.RearTyre
+  page     SceneProjector.BuildConfig -> RearTyre
+  page     SceneProjector.ConfigFingerprint
+  js       rearTyre: map-draw.js; shown in settings-panels.js
   save     VehicleProfileJsonService
 
 vehicle.threePointHitchLength

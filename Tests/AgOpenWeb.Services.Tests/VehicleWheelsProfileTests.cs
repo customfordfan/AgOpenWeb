@@ -12,7 +12,7 @@ namespace AgOpenWeb.Services.Tests;
 
 /// <summary>Dual wheels on the map (Vehicle > Wheels; fork only) are the vehicle profile's: a tractor with
 /// dual rear wheels keeps them when its profile is opened again. A profile saved before the setting, or
-/// with a value that is not a choice, has single wheels, as a new profile.</summary>
+/// with a value that is not a choice, has single wheels, as a new profile. The same for the tyre sizes.</summary>
 [TestFixture]
 public class VehicleWheelsProfileTests
 {
@@ -98,6 +98,64 @@ public class VehicleWheelsProfileTests
         AgOpenGpsSettings.ApplyToStore(new System.Collections.Generic.Dictionary<string, string>(), "Imported", "Imported.xml", dst);
         Assert.That(dst.Vehicle.DualWheels, Is.EqualTo(0));
         Assert.That(dst.Vehicle.Color, Is.EqualTo(VehicleConfig.DefaultColor));
+    }
+
+    [Test]
+    public void The_tyre_sizes_are_saved_with_the_vehicle_profile()
+    {
+        var src = new ConfigurationStore();
+        src.Vehicle.FrontTyre = "440/65R28";
+        src.Vehicle.RearTyre = "540/65R38";
+        VehicleProfileJsonService.Save(_dir, "Maxxum", src);
+
+        var dst = new ConfigurationStore();
+        dst.Vehicle.FrontTyre = "600/65R28"; // the vehicle before
+        dst.Vehicle.RearTyre = "650/65R42";
+        Assert.That(VehicleProfileJsonService.Load(_dir, "Maxxum", dst), Is.True);
+        Assert.That(dst.Vehicle.FrontTyre, Is.EqualTo("440/65R28"));
+        Assert.That(dst.Vehicle.RearTyre, Is.EqualTo("540/65R38"));
+    }
+
+    [TestCase(null, Description = "saved before the setting")]
+    [TestCase("big", Description = "not a size")]
+    public void A_profile_without_tyre_sizes_has_the_pictures_own(string? stored)
+    {
+        VehicleProfileJsonService.Save(_dir, "Old", new ConfigurationStore());
+        var path = Path.Combine(_dir, "Old.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        var vehicle = node["vehicle"]!.AsObject();
+        vehicle.Remove("frontTyre");
+        vehicle.Remove("rearTyre");
+        if (stored != null) { vehicle["frontTyre"] = stored; vehicle["rearTyre"] = stored; }
+        File.WriteAllText(path, node.ToJsonString());
+
+        var dst = new ConfigurationStore();
+        dst.Vehicle.FrontTyre = "600/65R28"; // the vehicle that was active before
+        dst.Vehicle.RearTyre = "650/65R42";
+        Assert.That(VehicleProfileJsonService.Load(_dir, "Old", dst), Is.True);
+        Assert.That(dst.Vehicle.FrontTyre, Is.EqualTo(""));
+        Assert.That(dst.Vehicle.RearTyre, Is.EqualTo(""));
+    }
+
+    [Test]
+    public void A_new_an_older_and_an_AgOpenGPS_vehicle_have_the_pictures_tyres()
+    {
+        var store = new ConfigurationStore();
+        store.Vehicle.FrontTyre = "600/65R28";
+        store.Vehicle.RearTyre = "650/65R42";
+        new TestVehicleProfileService(_dir).CreateDefaultProfile("New", store);
+        Assert.That((store.Vehicle.FrontTyre, store.Vehicle.RearTyre), Is.EqualTo(("", "")), "new");
+
+        ProfileJsonServiceV1.Save(_dir, "Older", new ConfigurationStore());
+        store.Vehicle.FrontTyre = "600/65R28";
+        store.Vehicle.RearTyre = "650/65R42";
+        Assert.That(ProfileJsonServiceV1.Load(_dir, "Older", store), Is.True);
+        Assert.That((store.Vehicle.FrontTyre, store.Vehicle.RearTyre), Is.EqualTo(("", "")), "older format");
+
+        store.Vehicle.FrontTyre = "600/65R28";
+        store.Vehicle.RearTyre = "650/65R42";
+        AgOpenGpsSettings.ApplyToStore(new System.Collections.Generic.Dictionary<string, string>(), "Imported", "Imported.xml", store);
+        Assert.That((store.Vehicle.FrontTyre, store.Vehicle.RearTyre), Is.EqualTo(("", "")), "AgOpenGPS");
     }
 
     private sealed class TestVehicleProfileService : VehicleProfileService
