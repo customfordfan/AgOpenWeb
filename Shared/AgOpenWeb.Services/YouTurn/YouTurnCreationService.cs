@@ -493,7 +493,10 @@ namespace AgOpenWeb.Services.YouTurn
             double sagittaPullback = input.TurnRadius * 2.0 - Math.Abs(turnOffset);
             bool isTurningRight = !input.ArcTurnLeft;
 
-            isOutOfBounds = true;
+            // The teardrop (fork only) seats a few shapes along the pass and keeps the one that leaves
+            // least of the two passes to do (YouTurnCreationService.Teardrop.cs).
+            if (teardrop && !SeatTeardrop(input, turnOffset, isTurningRight, count, ref curveIndex)) return false;
+            isOutOfBounds = !teardrop;
             int stopIfWayOut = 0;
             double head = 0;
             List<Vec3>? bendNextPass = null; // the next pass, for arcs seated on a Go around bend
@@ -514,11 +517,6 @@ namespace AgOpenWeb.Services.YouTurn
                     if (open != null)
                     {
                         FailCreate("the open turn for the trailed implement fits nowhere along the pass");
-                        return false;
-                    }
-                    if (teardrop)
-                    {
-                        FailCreate("the teardrop fits nowhere along the pass");
                         return false;
                     }
                     // Nowhere along the pass. The sagitta's lead-in swings to the outside of the turn
@@ -549,12 +547,6 @@ namespace AgOpenWeb.Services.YouTurn
                 // the pass, and lands on the next pass at its own (fork only).
                 if (OnGoAroundBend(input, curveIndex, count, out var bendSeat))
                 {
-                    // The teardrop starts on a straight stretch of the pass: further back.
-                    if (teardrop)
-                    {
-                        isOutOfBounds = true;
-                        continue;
-                    }
                     if (open != null)
                     {
                         FailCreate("the open turn for the trailed implement would start on a bend round an obstacle");
@@ -568,11 +560,8 @@ namespace AgOpenWeb.Services.YouTurn
                     break;
                 }
 
-                if (teardrop) _teardropTotalTurn = TeardropTurnGeometry.TotalTurn(input.TurnRadius, Math.Abs(turnOffset));
                 ytList = open != null
                     ? Models.Tool.TrailedOpenTurn.Build(currentPos, head, isTurningRight, open, pointSpacing)
-                    : teardrop
-                    ? TeardropTurnGeometry.Build(currentPos, head, isTurningRight, input.TurnRadius, Math.Abs(turnOffset))
                     : keyhole
                     ? SagittaTurnGeometry.BuildKeyhole(currentPos, head, isTurningRight, input.TurnRadius, Math.Abs(turnOffset))
                     : SagittaTurnGeometry.BuildOffsetArc(currentPos, head, isTurningRight, input.TurnRadius, sagittaPullback, Math.PI);

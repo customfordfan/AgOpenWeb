@@ -1203,10 +1203,22 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   runaway guard allows its whole turn, `_teardropTotalTurn`; no exit swing) and takes it when it leaves less of the two
   passes to do (`TurnPathResult.UnworkedAtEnds`: along this pass from where the work leaves it, and along the next from
   where the path joins it back towards this end, each to the turn area's edge, 100 m at most) by `TeardropMinGain` (2 m),
-  or when no turn was built. It is held to every check a turn is held to. On `TeardropTurnPlanTests`' field (a 6 m
-  implement, R 6, the obstacle's face going away at 45° on the free side) the teardrop leaves the pass at 39.2 m where the
-  usual turn leaves it at 23.4 m, 11.0 m of the two passes left; with the face square all along 20.5 m against 20.0 m, and
-  the usual turn stays. **The snake** (skip worked passes): the order's next pass and the nearest pass still to do are
+  or when no turn was built. It is held to every check a turn is held to. **Both ends near the obstacle** (the tester, 1 Dec
+  2026: the plain teardrop came back across its own pass a radius below where it left it and landed on 27R 15.6 m below
+  the obstacle's turn line, a piece to go back for): a shape may first veer into the free side and run on along it before
+  it loops (`TeardropTurnGeometry.Shape`: `Veer`, `Run`, `Angle`; the loop then turns half a turn less the veer plus the
+  angle, the straight back is at least half a radius), so the loop is made where the obstacle's turn line opens away and
+  the way back crosses the pass near its end. `SeatTeardrop` seats the plain teardrop and a grid of shapes (`Shapes`: veer
+  30/55/80°, run 0.5/1.25/2 radii, angle back 95/120/145°), the generator's walk and slide for each, refines the best
+  (`Neighbours`, two rounds, steps halved) and keeps the one whose start and landing are furthest on along the pass
+  (`SeatTeardropShape`: a walk stops once it can't beat the best, and 100 m back), 60 shapes at most. On the tester's field
+  in the cloud simulator (28R onto 27R, his 8 m front boom 4.7 m ahead planned for, R 7.16; 36 shapes seated, 20 ms): veer
+  60°, run 8.9 m, angle back 120°; the boom stops 3.8 m before Inner 1's turn line on 28R and starts 6.3 m below it on
+  27R, 10.5 m of the two passes left where the plain teardrop left 20.0 m and the usual turn 25.5 m, driven with AutoSteer
+  within 0.2 m of the plan on average. The last arc onto the next pass rises about a radius, so it can't start much nearer. On `TeardropTurnPlanTests`' field (a 6 m
+  implement, R 6, the obstacle's face going away at 45° on the free side) 5.5 m of the two passes left (the plain teardrop
+  11.0 m, the usual turn 21.5 m); with the face square all along the loop runs under it on the free side, 11.0 m against
+  20.0 m; with no room there (an obstacle along the free side) the usual turn stays. **The snake** (skip worked passes): the order's next pass and the nearest pass still to do are
   further over than a teardrop reaches, so after a turn onto either is built (or not) at an obstacle, the nearest pass
   still to do on that side within `TeardropReach` is built too (`YouTurnStateMachine.PassBesideInstead`), held to the
   snake's checks, and taken when it leaves less to do (`SnakeTeardropBesideTests`: 7.5 m against 15.5 m); otherwise the first
