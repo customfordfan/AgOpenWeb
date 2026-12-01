@@ -73,7 +73,9 @@ public class TeardropTurnPlanTests
     /// to the west: its face square to the passes at y = 40 west of x = 0 and, with
     /// <paramref name="slanted"/>, going away at 45° east of it (y = 40 + x); else square all along.
     /// </summary>
-    private static Boundary Field(bool slanted, bool obstacle = true, bool hard = false)
+    /// <remarks>With <paramref name="wall"/>, a second obstacle along the pass on its east side, 9 m off
+    /// it, from the face south: no room for a loop on the free side.</remarks>
+    private static Boundary Field(bool slanted, bool obstacle = true, bool hard = false, bool wall = false)
     {
         var b = new Boundary { OuterBoundary = Ring((-100, -150), (100, -150), (100, 150), (-100, 150)) };
         if (!obstacle) return b;
@@ -83,7 +85,23 @@ public class TeardropTurnPlanTests
         inner.AtObstacle = ObstacleAction.Turn;
         inner.IsHard = hard;
         b.InnerBoundaries.Add(inner);
+        if (wall)
+        {
+            var w = Ring((12, -100), (40, -100), (40, FaceSouth), (12, FaceSouth));
+            w.AtObstacle = ObstacleAction.Turn;
+            b.InnerBoundaries.Add(w);
+        }
         return b;
+    }
+
+    /// <summary>Where the path comes onto the pass beside for good, m north: its first point from
+    /// which every point on is within 0.3 m of it.</summary>
+    private static double JoinsPassBeside(List<Vec3> path)
+    {
+        double x = PassX - Width;
+        int j = path.Count - 1;
+        while (j > 0 && Math.Abs(path[j - 1].Easting - x) <= 0.3) j--;
+        return path[j].Northing;
     }
 
     private static List<Vec3> Headland() => new()
@@ -184,9 +202,47 @@ public class TeardropTurnPlanTests
     }
 
     [Test]
+    public void The_teardrop_comes_onto_the_pass_beside_about_a_radius_below_the_obstacle()
+    {
+        // The plain teardrop crosses its own pass a radius below where it leaves it and lands 10 m
+        // further back; the shape kept veers east first, loops under the slanting face and comes back
+        // across the pass near its end. The face is at y = 40 over the pass beside, its turn line 1 m
+        // before it (the tester asked for both ends as near the obstacle as can be, 1 Dec 2026).
+        var field = Field(slanted: true);
+        var log = new ListLogger();
+        var tear = Turn(NewCreation(teardrop: true, log), field);
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, log.Lines.Where(l => l.Contains("eardrop"))));
+        Assert.That(tear.Teardrop, Is.True);
+        double joins = JoinsPassBeside(tear.Path!);
+        double top = FaceSouth - Distance;
+        TestContext.Out.WriteLine($"leaves the pass at {tear.ArcStart?.Northing:F1}, joins the pass beside at {joins:F1}, {tear.UnworkedAtEnds:F1} m to do");
+        Assert.That(top - joins, Is.LessThan(Radius + 2), "joins the pass beside about a radius below the turn line");
+        Assert.That(top - tear.ArcStart!.Value.Northing, Is.LessThan(Radius), "and leaves its own pass near it");
+        Assert.That(tear.UnworkedAtEnds, Is.LessThan(8));
+        Assert.That(log.Lines.Any(l => l.StartsWith("[YouTurn] Teardrop: veer ") && !l.StartsWith("[YouTurn] Teardrop: veer 0°")), Is.True,
+            "a shape that veers into the free side first");
+    }
+
+    [Test]
+    public void Under_a_face_square_to_the_passes_the_teardrop_runs_along_it_on_the_free_side()
+    {
+        // Square all along, the face leaves room under it on the free side too: the loop is made
+        // along it, and the turn comes back across the pass near its end. The plain teardrop left
+        // 20.5 m of the two passes there, the usual turn 20.0 m.
+        var field = Field(slanted: false);
+        var log = new ListLogger();
+        var on = Turn(NewCreation(teardrop: true, log), field);
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, log.Lines.Where(l => l.Contains("eardrop"))));
+        Assert.That(on.Teardrop, Is.True);
+        Assert.That(on.UnworkedAtEnds, Is.LessThan(14));
+        double nearest = on.Path!.Min(p => DistanceTo(field.InnerBoundaries[0], p));
+        Assert.That(nearest, Is.GreaterThan(Distance - 0.25), "the U-turn distance from the obstacle");
+    }
+
+    [Test]
     public void With_no_room_beside_the_obstacle_the_usual_turn()
     {
-        var field = Field(slanted: false);
+        var field = Field(slanted: false, wall: true);
         var usual = Turn(NewCreation(teardrop: false), field);
         var log = new ListLogger();
         var on = Turn(NewCreation(teardrop: true, log), field);

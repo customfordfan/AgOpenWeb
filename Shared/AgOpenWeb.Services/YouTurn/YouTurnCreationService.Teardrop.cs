@@ -143,6 +143,124 @@ public partial class YouTurnCreationService
         return t;
     }
 
+    /// <summary>How many rounds the best shape seated is refined in, the steps halved each round
+    /// (<see cref="TeardropTurnGeometry.Neighbours"/>).</summary>
+    private const int TeardropRefineRounds = 2;
+
+    /// <summary>The most shapes seated for one teardrop: the first ones and the refining.</summary>
+    private const int TeardropMaxShapes = 60;
+
+    /// <summary>A teardrop shape seated on the pass: its points, where it starts, and how near both
+    /// passes' ends it leaves and joins them (the higher the better).</summary>
+    private sealed record SeatedTeardrop(TeardropTurnGeometry.Shape Shape, int Index, List<Vec3> Points, double Score);
+
+    /// <summary>
+    /// The teardrop seated on the pass (the generator's walk from the turn line's crossing back along
+    /// the pass, each shape slid on to touch the turn line): the plain teardrop and the shapes that
+    /// veer into the free side first (<see cref="TeardropTurnGeometry.Shapes"/>), the best of them refined
+    /// (<see cref="TeardropTurnGeometry.Neighbours"/>), keeping the one whose start and landing are
+    /// furthest on along the pass: both ends nearest the obstacle, so least of the two passes is left
+    /// to do. Its points in <c>ytList</c>, its start in <paramref name="curveIndex"/>; false with no shape
+    /// that fits (the planner keeps the turn it had).
+    /// </summary>
+    private bool SeatTeardrop(YouTurnCreationInput input, double turnOffset, bool isTurningRight, int count, ref int curveIndex)
+    {
+        double r = input.TurnRadius, lateral = Math.Abs(turnOffset);
+        var shapes = TeardropTurnGeometry.Shapes(r, lateral);
+        if (shapes.Count == 0)
+        {
+            FailCreate("no teardrop onto this pass");
+            return false;
+        }
+
+        SeatedTeardrop? best = null;
+        var tried = new HashSet<TeardropTurnGeometry.Shape>();
+        int start = curveIndex;
+        void Try(TeardropTurnGeometry.Shape shape)
+        {
+            if (tried.Count >= TeardropMaxShapes || !tried.Add(shape)) return;
+            var seated = SeatTeardropShape(input, shape, lateral, isTurningRight, start, count, best?.Score ?? double.NegativeInfinity);
+            if (seated != null && (best == null || seated.Score > best.Score)) best = seated;
+        }
+
+        foreach (var shape in shapes) Try(shape);
+        double scale = 1;
+        for (int round = 0; round < TeardropRefineRounds && best != null; round++, scale /= 2)
+        {
+            bool better = true;
+            while (better && tried.Count < TeardropMaxShapes)
+            {
+                better = false;
+                double before = best!.Score;
+                foreach (var next in TeardropTurnGeometry.Neighbours(r, lateral, best.Shape, scale))
+                {
+                    Try(next);
+                    if (best.Score > before + 1e-6) { better = true; break; }
+                }
+            }
+        }
+
+        if (best == null)
+        {
+            FailCreate("the teardrop fits nowhere along the pass");
+            return false;
+        }
+        ytList = best.Points;
+        curveIndex = best.Index;
+        _teardropTotalTurn = best.Shape.TotalTurn;
+        _logger.LogDebug("[YouTurn] Teardrop: veer {Veer:F0}°, run {Run:F1} m, angle back {Angle:F0}° ({Tried} shapes seated)",
+            best.Shape.Veer * 180 / Math.PI, best.Shape.Run, best.Shape.Angle * 180 / Math.PI, tried.Count);
+        return true;
+    }
+
+    /// <summary>
+    /// One teardrop shape seated as the generator seats a turn: walked back from the crossing
+    /// <paramref name="start"/> a guidance point at a time until it fits the turn area (not on a Go
+    /// around bend: the teardrop starts on a straight stretch), then slid on to touch the turn line.
+    /// Its score is how far on along the pass, from the crossing, it starts and lands, added; the walk
+    /// stops once even a start a step further on could not beat <paramref name="toBeat"/>, and
+    /// <see cref="TeardropUnworkedReach"/> back. Null when it fits nowhere.
+    /// </summary>
+    private SeatedTeardrop? SeatTeardropShape(YouTurnCreationInput input, TeardropTurnGeometry.Shape shape, double lateral,
+        bool isTurningRight, int start, int count, double toBeat)
+    {
+        var pass = input.GuidancePoints;
+        if (start < 0 || start >= pass.Count) return null;
+        var cross = inClosestTurnPt.ClosePt;
+        double landsBehind = TeardropTurnGeometry.LandsBehind(input.TurnRadius, lateral, shape);
+        double back = 0;
+        int index = start;
+        for (int walked = 1; walked < 300; walked++)
+        {
+            int previous = index;
+            index += count;
+            if (index < 1 || index > pass.Count - 2) return null;
+            double step = Distance(pass[index], pass[previous]);
+            back += step;
+            // Further back the two passes' ends are left whole (TeardropUnworkedReach each).
+            if (back > TeardropUnworkedReach) return null;
+            // The slide on can bring it back a step and a little: no further.
+            if (-2 * (back - step - 1.0) - landsBehind < toBeat) return null;
+            if (OnGoAroundBend(input, index, count, out _)) continue;
+
+            Vec3 seat = pass[index];
+            if (!input.IsHeadingSameWay) seat.Heading += Math.PI;
+            if (seat.Heading >= TWO_PI) seat.Heading -= TWO_PI;
+            double head = seat.Heading;
+            var points = TeardropTurnGeometry.Build(seat, head, isTurningRight, input.TurnRadius, lateral, shape);
+            if (points.Count == 0) return null;
+            if (points.Exists(p => Blocked(input, p))) continue;
+
+            isOutOfBounds = false;
+            var snapped = MoveTurnInsideTurnLine(input, points, head, false, false, SlideBound(points, inClosestTurnPt));
+            if (snapped.Count == 0) continue;
+            double sin = Math.Sin(head), cos = Math.Cos(head);
+            double Along(Vec3 p) => (p.Easting - cross.Easting) * sin + (p.Northing - cross.Northing) * cos;
+            return new SeatedTeardrop(shape, index, snapped, Along(snapped[0]) + Along(snapped[^1]));
+        }
+        return null;
+    }
+
     /// <summary>
     /// <see cref="TurnPathResult.UnworkedAtEnds"/> of a turn whose work follows <paramref name="workPath"/>
     /// and leaves the pass at <paramref name="leavesAt"/>: along <paramref name="currentPass"/> from there
