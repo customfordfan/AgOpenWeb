@@ -263,6 +263,25 @@ public class TeardropTurnPlanTests
     }
 
     [Test]
+    public void Switched_off_on_the_Fork_Extras_page_the_usual_turn_as_official()
+    {
+        // Fork Extras › The U-turn tab's extras off: the setting is kept but no teardrop is made.
+        var field = Field(slanted: true);
+        var usual = Turn(NewCreation(teardrop: false), field);
+        var creation = NewCreation(teardrop: true);
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.UTurnExtras;
+        var off = Turn(creation, field);
+
+        Assert.That(ConfigurationStore.Instance.Guidance.UTurnTeardrop, Is.True, "the operator's setting is kept");
+        Assert.That(YouTurnCreationService.TeardropReach(ConfigurationStore.Instance), Is.EqualTo(0), "no pass is a teardrop's");
+        Assert.That(off.Teardrop, Is.False);
+        Assert.That(off.UnworkedAtEnds, Is.NaN, "nothing measured for it");
+        Assert.That(off.Path, Has.Count.EqualTo(usual.Path!.Count));
+        for (int i = 0; i < usual.Path.Count; i++)
+            Assert.That(GeometryMath.Distance(off.Path![i], usual.Path[i]), Is.LessThan(1e-9), $"point {i}");
+    }
+
+    [Test]
     public void Not_onto_a_pass_twice_the_radius_away()
     {
         var on = Turn(NewCreation(teardrop: true), Field(slanted: true), skip: 1);

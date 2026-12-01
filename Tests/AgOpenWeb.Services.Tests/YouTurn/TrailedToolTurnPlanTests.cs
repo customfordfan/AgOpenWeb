@@ -215,6 +215,26 @@ public class TrailedToolTurnPlanTests
             Assert.That(GeometryMath.Distance(rear.Path![i], off.Path[i]), Is.LessThan(1e-9), $"point {i}");
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Switched_off_on_the_Fork_Extras_page_the_turn_is_planned_for_the_tractor_as_official(bool wholeTurn)
+    {
+        var tractor = Turn(NewCreation(forTool: false), 2);
+        var creation = NewCreation(forTool: true);
+        ConfigurationStore.Instance.Guidance.SetUTurnForTrailedTool(true, wholeTurn);
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.UTurnExtras;
+        var off = Turn(creation, 2);
+
+        Assert.That(ConfigurationStore.Instance.Guidance.UTurnForTrailedTool, Is.True, "the operator's choice is kept");
+        Assert.That(YouTurnCreationService.SwingsExitForTrailedTool(ConfigurationStore.Instance), Is.False);
+        Assert.That(YouTurnCreationService.TrailedSwingStamp(ConfigurationStore.Instance), Is.EqualTo(0), "no swing to plan again for");
+        Assert.That(off.ExitSwing, Is.Null);
+        Assert.That(off.OpenRadius, Is.EqualTo(0));
+        Assert.That(off.Path, Has.Count.EqualTo(tractor.Path!.Count));
+        for (int i = 0; i < tractor.Path.Count; i++)
+            Assert.That(GeometryMath.Distance(off.Path![i], tractor.Path[i]), Is.LessThan(1e-9), $"point {i}");
+    }
+
     [Test]
     public void A_k_turn_is_planned_for_the_tractor()
     {

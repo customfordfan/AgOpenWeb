@@ -990,12 +990,22 @@ the low dashes in `js/frame.js`), lists them so (`renderBoundaryMenu`: no Go aro
 ticks) and hides the circles strip, the Go around settings and *Passes over low obstacles*: **an element marked
 `data-fx="key"` is hidden while that extra is off**, by its rule in `css/fork-extras.css` (`ForkExtrasPageTests` holds
 every key to an extra and a rule). The view model's doors are lines changed in place: it gets no line.
+*The U-turn tab's extras* (`uTurnExtras`, switched only with AutoSteer off): off, the tab is official's (style,
+extension, smoothing, radius, distance) and its fork settings are kept and not used, each at the one place it is read:
+the gap to drive across is 0 (`BuildCreationInput`'s `MaxGapCrossing`), a new line is joined at the nearest point and no
+pass still to do is chosen from the headland (`UpdateLineEntry`), a dead end has no way through the headland
+(`UpdateHeadlandWay`), turns are planned for the tractor (`FrontToolPlanFor`, `SwingsExitForTrailedTool`, so the whole
+turn and every manual turn and way too) and no teardrop is made (`TeardropOn`). A turn planned and not yet driven is
+planned again when it changes (the plan's reach and swing stamps, `EndKey` with `ForkExtras.Off`). The page hides those
+settings (`data-fx="uTurnExtras"`).
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is
 made), `UTurnSkipKeptPerFieldTests` and `SimulatorTimeLapseTests` (switched off: the official app's), `ForkExtrasPageTests`,
 `ConfigurationServiceMappingTests` (`ForkExtras_LoadAndSave_...`), `ObstaclesAsOfficialTests`, `HardObstacleGuardPipelineTests`
-(`Switched_off_...`: the drive cycle by cycle that of the obstacle chosen U-turn, or hard), `ObstacleLevelTests` (`Switched_off_...`).
+(`Switched_off_...`: the drive cycle by cycle that of the obstacle chosen U-turn, or hard), `ObstacleLevelTests` (`Switched_off_...`),
+and for the U-turn tab `TeardropTurnPlanTests`, `FrontToolTurnPlanTests`, `TrailedToolTurnPlanTests`, `HeadlandGapCrossingTests`,
+`LineEntryPipelineTests`, `NearestOpenPassEntryTests` and `HeadlandWayPipelineTests` (each `Switched_off_...`: the official app's).
 
 ## ISOBUS virtual terminal (VT card)
 The VT cards show ISOBUS implements' own screens. `Shared/AgOpenWeb.VirtualTerminal`

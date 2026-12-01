@@ -27,3 +27,6 @@ body.fx-off-obstacles .bm-choice.bm-goRound { display: none !important; }
 body.fx-off-obstacles .bm-lhdr,
 body.fx-off-obstacles .bm-row { grid-template-columns: 1fr 0.9fr 0.85fr 0.85fr 0.75fr; }
 body.fx-off-obstacles .bm-row .bm-none { grid-column: span 2; }
+
+/* The U-turn tab's extras, switched off: the tab as official's (style, extension, smoothing, radius, distance). */
+body.fx-off-uTurnExtras [data-fx="uTurnExtras"] { display: none !important; }

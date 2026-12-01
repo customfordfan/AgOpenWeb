@@ -210,6 +210,21 @@ public class FrontToolTurnPlanTests
     }
 
     [Test]
+    public void Switched_off_on_the_Fork_Extras_page_the_turn_is_planned_for_the_tractor_as_official()
+    {
+        var tractor = Turn(NewCreation(forTool: false), 1).Path!;
+        var creation = NewCreation(forTool: true);
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.UTurnExtras;
+        var off = Turn(creation, 1).Path!;
+
+        Assert.That(ConfigurationStore.Instance.Guidance.UTurnForFrontTool, Is.True, "the operator's choice is kept");
+        Assert.That(YouTurnCreationService.PlannedTurnRadius(ConfigurationStore.Instance), Is.EqualTo(Radius), "the tractor's radius");
+        Assert.That(off, Has.Count.EqualTo(tractor.Count));
+        for (int i = 0; i < tractor.Count; i++)
+            Assert.That(GeometryMath.Distance(off[i], tractor[i]), Is.LessThan(1e-9), $"point {i}");
+    }
+
+    [Test]
     public void A_k_turn_is_planned_for_the_pivot()
     {
         var c = NewCreation(forTool: true);

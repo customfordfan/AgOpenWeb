@@ -10,7 +10,7 @@
 // (config.forkExtrasOff); each extra asks extraOn() at its one door.
 const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEFT: 32, GO_AROUND_SLOW: 64, KMH: 128, UTURN_SLOW: 256,
   FRONT_BENDS: 512, SIDE_STEP: 1024, TIME_LAPSE: 2048, SKIP_PER_FIELD: 4096, DIAG_LINE: 8192,
-  OBSTACLES: 16384 };
+  OBSTACLES: 16384, UTURN_EXTRAS: 32768 };
 const FORK_EXTRAS = [
   { key: 'fieldCard', bit: FX.FIELD_CARD, name: tr('Field card beside the buttons'),
     on: tr('The field data card opens beside the buttons on the right, clear of the map ahead of the tractor.'),
@@ -36,6 +36,9 @@ const FORK_EXTRAS = [
   { key: 'obstacles', bit: FX.OBSTACLES, name: tr('Go around, low obstacles and the obstacle tools'),
     on: tr('An obstacle can be gone around (the pass bends round it) or marked Low, a ditch an implement may pass over; the boundary list adds circles for trees, obstacles drawn on the map, Round all, Size all, and ticks to delete several.'),
     off: tr('An obstacle chosen as Go around gets a U-turn before it and a low one is hard. Those choices and tools are hidden, and kept for when it is switched on again.'), autoSteerOff: true },
+  { key: 'uTurnExtras', bit: FX.UTURN_EXTRAS, name: tr('The U-turn tab\'s extras'),
+    on: tr('Driving across a headland gap, joining a new line at the start of the pass, the way through the headland at a dead end, U-turns planned for a front or trailed implement, and the teardrop U-turn at obstacles.'),
+    off: tr('Turned at the first crossing, the nearest point of a new line, AutoSteer off at a dead end, U-turns planned for the tractor, no teardrop. Those settings are hidden, and kept for when it is switched on again.'), autoSteerOff: true },
   { key: 'uTurnSkipPerField', bit: FX.SKIP_PER_FIELD, name: tr('U-turn skip kept per field'),
     on: tr('Each field keeps its own U-turn skip mode and rows, also after AgOpenWeb is closed; a field with none opens in Normal.'),
     off: tr('The choice is kept until AgOpenWeb closes, and the next field opened gets the last one used.') },

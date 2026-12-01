@@ -1781,7 +1781,10 @@ public sealed class GpsPipelineService : IGpsPipelineService
         bool otherGuidance, bool skipWorked, double e, double n, double headingRad,
         IReadOnlyList<Vec3>? turnLine = null, IReadOnlyList<Vec3>? workHeadland = null)
     {
-        var mode = config.Guidance.LineEntryMode;
+        // Fork Extras › The U-turn tab's extras, off: the nearest point of the line, as official
+        // (and no nearest pass still to do joined from the headland, below).
+        bool forkWays = config.ForkExtras.IsOn(ForkExtra.UTurnExtras);
+        var mode = forkWays ? config.Guidance.LineEntryMode : LineEntryMode.Nearest;
         // Another track, or this one edited (Reference Line Nudge, an end trimmed: an edit replaces
         // the track's list of points): a way planned to the old line ends beside the new one.
         bool trackSwitched = !ReferenceEquals(track, _lineEntryTrack) || !ReferenceEquals(track?.Points, _lineEntryTrackPoints);
@@ -1837,7 +1840,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // da Casa: "go to the nearest clean pass you can get onto the line well; if it means going in
         // very crooked, avoid that one". A lateral move or another track is the operator's own
         // choice of pass and is left alone. Fork only.
-        if (engagedNow && !snapped && skipWorked && canPlan && InHeadland(boundary!, headlandLine!, e, n))
+        if (forkWays && engagedNow && !snapped && skipWorked && canPlan && InHeadland(boundary!, headlandLine!, e, n))
         {
             // The snake's view of the field (its tests, on the turn line and the crop as a turn has them).
             var snakeView = new YouTurnStateMachine.TickContext(
@@ -2075,7 +2078,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         double e, double n, double headingRad, double speed)
     {
         var g = config.Guidance;
-        var mode = g.DeadEndWay;
+        // Fork Extras › The U-turn tab's extras, off: AutoSteer off at a dead end, as official.
+        var mode = config.ForkExtras.IsOn(ForkExtra.UTurnExtras) ? g.DeadEndWay : DeadEndWayMode.Off;
         bool wanted = mode != DeadEndWayMode.Off && autoSteerEngaged && youTurnEnabled && !otherGuidance
             && track is { IsClosed: false } && track.Points.Count >= 2
             && headlandLine is { Count: >= 3 } && boundary?.OuterBoundary is { IsValid: true }
