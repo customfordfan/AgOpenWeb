@@ -195,6 +195,7 @@ public static class ToolProfileJsonService
                 TrailedOpen = store.Guidance.UTurnTrailedOpen,
                 DeadEndWay = (int)store.Guidance.DeadEndWay,
                 Teardrop = store.Guidance.UTurnTeardrop,
+                NearCrop = store.Guidance.UTurnNearCrop,
                 Style = store.Guidance.UTurnStyle,
                 Smoothing = store.Guidance.UTurnSmoothing,
                 GoAroundRadius = store.Guidance.GoAroundRadius,
@@ -341,6 +342,7 @@ public static class ToolProfileJsonService
         store.Guidance.DeadEndWay = dto.YouTurn?.DeadEndWay is int dw && Enum.IsDefined(typeof(DeadEndWayMode), dw)
             ? (DeadEndWayMode)dw : dg.DeadEndWay;
         store.Guidance.UTurnTeardrop = dto.YouTurn?.Teardrop ?? dg.UTurnTeardrop;
+        store.Guidance.UTurnNearCrop = dto.YouTurn?.NearCrop ?? dg.UTurnNearCrop;
         store.Guidance.UTurnStyle = dto.YouTurn?.Style ?? dg.UTurnStyle;
         store.Guidance.UTurnSmoothing = dto.YouTurn?.Smoothing ?? dg.UTurnSmoothing;
         store.Guidance.GoAroundRadius = GuidanceConfig.InRange(dto.YouTurn?.GoAroundRadius ?? dg.GoAroundRadius, dg.GoAroundRadius, GuidanceConfig.MinGoAroundRadius, GuidanceConfig.MaxGoAroundRadius);
@@ -446,6 +448,8 @@ public static class ToolProfileJsonService
         public int? DeadEndWay { get; set; }
         // The teardrop U-turn where an obstacle stops the pass (fork only).
         public bool? Teardrop { get; set; }
+        // U-turns at the field's edge moved towards the crop, with the sections off in the headland (fork only).
+        public bool? NearCrop { get; set; }
         public int? Style { get; set; }
         public int? Smoothing { get; set; }
     }

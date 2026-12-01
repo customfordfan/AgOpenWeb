@@ -250,6 +250,7 @@ public static partial class RemoteServerWiring
                 return;
             // The teardrop U-turn where an obstacle stops the pass (fork only).
             case "uturn.teardrop": gd.UTurnTeardrop = B(); return;
+            case "uturn.nearCrop": gd.UTurnNearCrop = B(); return;
             // --- Tram (ConfigStore.Guidance + Tram.TramWidth; saved with the tool profile, #330) ---
             case "tram.passes": if (I(out var tp)) gd.TramPasses = tp; return;
             case "tram.display": gd.TramDisplay = B(); return;

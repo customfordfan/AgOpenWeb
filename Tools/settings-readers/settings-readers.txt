@@ -1365,6 +1365,9 @@ tool.isHeadlandSectionControl
   writes   ToolConfig.IsHeadlandSectionControl
   app      MainViewModel.IsSectionControlInHeadland
   app      SectionControlService.IsPointInHeadland
+  app      YouTurnCreationService (initializer)
+  app      YouTurnCreationService.NearCropOn
+  app      YouTurnStateMachine.EndKey
   app      YouTurnStateMachine.SnakeArea
   page     SceneProjector.BuildConfig -> IsHeadlandSectionControl
   page     SceneProjector.BuildTick -> SectionInHeadland
@@ -2247,8 +2250,11 @@ uturn.entryMode
 uturn.entryStraight
   writes   GuidanceConfig.LineEntryStraight
   app      GpsPipelineService.UpdateHeadlandWay
+  app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.EntryWay
+  app      YouTurnCreationService.NearCropInstead
   app      YouTurnCreationService.PrepareHeadlandWay
+  app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> EntryStraight
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -2298,6 +2304,18 @@ uturn.goAroundRadius
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   js       goAroundRadius: used by no script; shown in index.html
+  save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
+
+uturn.nearCrop
+  writes   GuidanceConfig.UTurnNearCrop
+  app      TurnPathResult (initializer)
+  app      YouTurnCreationService (initializer)
+  app      YouTurnCreationService.NearCropOn
+  app      YouTurnStateMachine.EndKey
+  page     SceneProjector.BuildConfig -> NearCrop
+  page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
+  js       nearCrop: used by no script; shown in index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 uturn.radius
@@ -2357,6 +2375,7 @@ uturn.style
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreatePlannedTurnPath
+  app      YouTurnCreationService.NearCropInstead
   app      YouTurnCreationService.PlannedTurnRadius
   app      YouTurnCreationService.TeardropInstead
   app      YouTurnCreationService.TeardropReach

@@ -276,6 +276,19 @@ public class GuidanceConfig : ObservableObject
         set => SetProperty(ref _uTurnTeardrop, value);
     }
 
+    // With the sections off in the headland (Tool.IsHeadlandSectionControl), a U-turn at the field's
+    // edge made as near the crop as the implement allows, not at the turn line: the implement off
+    // the crop before it leaves its pass, and straight on the next pass the line entry's straight
+    // before it comes back onto the crop (YouTurnCreationService.NearCrop.cs). The headland is not
+    // worked on the passes, so driving on to the turn line is time spent for nothing. Off unless
+    // the operator turns it on. Fork only.
+    private bool _uTurnNearCrop;
+    public bool UTurnNearCrop
+    {
+        get => _uTurnNearCrop;
+        set => SetProperty(ref _uTurnNearCrop, value);
+    }
+
     // The ranges the settings page keeps these to, kept when a profile is read too: a profile
     // written by hand with a huge straight or bend radius held up the GPS cycle (the way onto the
     // pass and the bend round an obstacle are built a point every 0.25 m).

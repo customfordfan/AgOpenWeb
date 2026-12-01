@@ -995,7 +995,8 @@ extension, smoothing, radius, distance) and its fork settings are kept and not u
 the gap to drive across is 0 (`BuildCreationInput`'s `MaxGapCrossing`), a new line is joined at the nearest point and no
 pass still to do is chosen from the headland (`UpdateLineEntry`), a dead end has no way through the headland
 (`UpdateHeadlandWay`), turns are planned for the tractor (`FrontToolPlanFor`, `SwingsExitForTrailedTool`, so the whole
-turn and every manual turn and way too) and no teardrop is made (`TeardropOn`). A turn planned and not yet driven is
+turn and every manual turn and way too), no teardrop is made (`TeardropOn`) and no turn is moved towards the crop
+(`NearCropOn`). A turn planned and not yet driven is
 planned again when it changes (the plan's reach and swing stamps, `EndKey` with `ForkExtras.Off`). The page hides those
 settings (`data-fx="uTurnExtras"`).
 *Field tools: move the field, Along the Passes, unpainted in an area* (`fieldTools`): off, the page hides Offset Fix ›
@@ -1314,6 +1315,32 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   back 20 m and never looked at 27R. A build within the live cycle's budget, as every snake build (`_searchTurnsMade`
   keeps a turn built when the time runs out before the pass beside). Tests: `TeardropTurnGeometryTests` (Models),
   `TeardropTurnPlanTests`, `SnakeTeardropBesideTests`, `ToolProfileUTurnTramTests`.
+- **U-turns near the crop** (U-turn tab › *U-turns near the crop*, `GuidanceConfig.UTurnNearCrop`, `uturn.nearCrop`,
+  saved with the tool profile as `youTurn.nearCrop` (off in an AgOpenGPS profile read in), the Config frame's byte after the
+  teardrop's; **off by default**; only with the sections off in the headland, `Tool.IsHeadlandSectionControl`; fork only).
+  A turn at the field's edge is made at the turn line, the fence moved in by the U-turn distance from boundary: with the
+  sections off in the headland the drive from the headland line out to the turn line and back is time for nothing. Renato
+  asked for the turn as near the crop as can be, "as long as it goes into the area to paint straight" (Couto da Ribeira,
+  1 Dec 2026). `CreateTurnPath` plans the turn as before, then (`NearCropInstead`, `YouTurnCreationService.NearCrop.cs`)
+  moves it back along its pass, the turn area cut square to the pass and every turn line where it is (`PassSeatWall`, the
+  slid try's `AlongPass`), built the way the turn planned was (for the pivot, a front implement's centre or sized for a
+  trailed implement), as far as `CropEdgeRoom` (Models) allows: the implement's working width (`ImplementSweptPath`, its
+  centre and its heading) off the crop (the operator's headland line, `TickContext.WorkHeadlandLine`) wherever it is not
+  straight on a pass (its centre within 0.15 m of its own line and its heading within 3°), and straight on the next pass
+  the line entry's straight (`LineEntryStraight`) before it comes onto the crop, with `NearCropMargin` (0.5 m) to spare; up
+  to five turns built (`NearCropMaxTries`), each held to every check a turn is held to. Taken when it leaves the pass
+  `NearCropMinGain` (1 m) or more earlier (`TurnPathResult.NearCropGain`, a `[YouTurn] Near the crop` log line); otherwise,
+  and at an obstacle, for a turn an obstacle seated back, the teardrop, a K-turn and the simple fallback, the turn as
+  planned. A turn planned and not yet driven is planned again when the setting, the headland section control or the
+  straight change (`EndKey`, `UTurnStep`'s `_youTurnNearCrop`). On the test field (a 24 m headland, the turn line 1.5 m
+  from the fence, R 5.4 m): an 8 m rear boom's turn leaves the pass 14.4 m earlier, a trailed drill's 3.7 m; a front boom
+  4.7 m ahead, planned for its centre, comes onto the next pass at an angle and is straight only about 12 m on, so a 24 m
+  headland leaves it no room (the turn stays at the turn line) and a 36 m one 6.7 m. In the cloud simulator on Couto da
+  Ribeira (Renato's 8 m front boom 4.7 m ahead, planned for its centre, the 24 m headland, 8 km/h): 10R onto 8R the boom
+  leaves its pass 2.8 m past the crop where it left it 10.1 m past, and 8R onto 6R, in the north-west arm where the passes
+  meet the fence at a slant, 60 m past where it was 103 m; 13R onto 15R (a fence's bump beside 15R) and 6R onto 4R (an S)
+  stay as they were. As driven the boom starts to turn a metre or two before the plan: on 10R its end was 0.8 m over the
+  crop's slanted edge for half a second, turned 1°. Tests: `NearCropTurnPlanTests`, `ToolProfileUTurnTramTests`.
 
 Key parameters:
 - `UTurnDistanceFromBoundary` - the turn line's distance in from the fence: the turn keeps the tractor inside it (not the implement, as AgOpenGPS). Never negative (the setter makes it 0: a negative one put the turn line outside the field), and a value that is no number is the default, 2 m

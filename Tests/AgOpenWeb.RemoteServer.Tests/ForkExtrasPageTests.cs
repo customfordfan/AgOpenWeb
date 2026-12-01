@@ -107,7 +107,7 @@ public class ForkExtrasPageTests
         Assert.Multiple(() =>
         {
             foreach (var key in new[] { "uturn.crossGap", "uturn.entryMode", "uturn.entryStraight", "uturn.deadEndWay",
-                         "uturn.frontTool", "uturn.trailedTool", "uturn.teardrop" })
+                         "uturn.frontTool", "uturn.trailedTool", "uturn.teardrop", "uturn.nearCrop" })
             {
                 int at = uturn.IndexOf($"data-key=\"{key}\"", StringComparison.Ordinal);
                 Assert.That(at, Is.GreaterThan(0), key);

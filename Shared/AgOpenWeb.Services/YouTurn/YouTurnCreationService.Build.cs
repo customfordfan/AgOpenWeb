@@ -28,7 +28,8 @@ namespace AgOpenWeb.Services.YouTurn;
 /// Thread: the caller's. The state machine starts and runs builds in the GPS cycle, on the pipeline's
 /// worker thread, and a stopped build is gone on with there; nothing here runs on another thread. While
 /// a build is stopped, the service's working fields of a build (the turn input, the destination passes
-/// and their ends, the generator's failure, the slid try, the teardrop's turning) may be used by another
+/// and their ends, the generator's failure, the slid try, the teardrop's turning, where the turn made found
+/// the end of its pass) may be used by another
 /// call on the service, so they are put aside with the build when it stops and put back when it goes on
 /// (<see cref="Scratch"/>).
 /// </remarks>
@@ -51,11 +52,12 @@ public partial class YouTurnCreationService
         YouTurnWorkingState turn,
         int uTurnSkipRows,
         double headlandCalculatedWidth,
-        double headlandDistance)
+        double headlandDistance,
+        IReadOnlyList<Vec3>? cropLine = null)
     {
         TurnPathBuilds++;
         return new TurnBuild(this, CreateTurnPathSteps(currentPosition, selectedTrack, headingRadians, abHeading,
-            boundary, headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance));
+            boundary, headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, cropLine));
     }
 
     // The build running now (inside RunUntil), for its clock; null between runs.
@@ -79,6 +81,7 @@ public partial class YouTurnCreationService
         public bool NeverFitted;
         public SlidTry? Slid;
         public double TeardropTotalTurn;
+        public MadeEnd? MadeEnd;
     }
 
     private Scratch TakeScratch() => new()
@@ -94,6 +97,7 @@ public partial class YouTurnCreationService
         NeverFitted = _neverFitted,
         Slid = _slidTry,
         TeardropTotalTurn = _teardropTotalTurn,
+        MadeEnd = _madeEnd,
     };
 
     private void PutBack(in Scratch s)
@@ -109,6 +113,7 @@ public partial class YouTurnCreationService
         _neverFitted = s.NeverFitted;
         _slidTry = s.Slid;
         _teardropTotalTurn = s.TeardropTotalTurn;
+        _madeEnd = s.MadeEnd;
     }
 
     /// <summary>

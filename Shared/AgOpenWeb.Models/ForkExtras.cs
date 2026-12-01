@@ -78,10 +78,10 @@ public enum ForkExtra : uint
     /// <summary>
     /// The U-turn tab's settings of the fork: driving across a headland gap (<c>UTurnCrossGap</c>), joining a new line
     /// at the start of the pass (<c>LineEntryMode</c>), the way through the headland at a dead end (<c>DeadEndWay</c>),
-    /// U-turns planned for a front or trailed implement (<c>UTurnForFrontTool</c>, <c>UTurnForTrailedTool</c>) and the
-    /// teardrop U-turn (<c>UTurnTeardrop</c>). Off, the settings are kept but not used, as official has none of them:
-    /// turned at the first crossing, the nearest point of the line, AutoSteer off at a dead end, turns planned for the
-    /// tractor, no teardrop; the page hides them.
+    /// U-turns planned for a front or trailed implement (<c>UTurnForFrontTool</c>, <c>UTurnForTrailedTool</c>), the
+    /// teardrop U-turn (<c>UTurnTeardrop</c>) and U-turns near the crop (<c>UTurnNearCrop</c>). Off, the settings are
+    /// kept but not used, as official has none of them: turned at the first crossing, the nearest point of the line,
+    /// AutoSteer off at a dead end, turns planned for the tractor, no teardrop, turns at the turn line; the page hides them.
     /// </summary>
     UTurnExtras = 32768,
     /// <summary>
