@@ -8,6 +8,8 @@
 .fx-what.cur { color: var(--text-2); }
 .fx-wait:empty { display: none; }
 .fx-wait { font-size: 11px; color: #f59e0b; margin-top: 3px; }
+.fx-note:empty { display: none; }
+.fx-note { font-size: 11px; color: var(--text-muted); font-style: italic; margin-top: 3px; }
 .fx-always { max-width: 420px; }
 
 /* Field card beside the buttons, switched off: under the fix readout, as official. */

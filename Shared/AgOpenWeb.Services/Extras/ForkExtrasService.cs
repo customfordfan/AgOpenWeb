@@ -15,7 +15,9 @@ namespace AgOpenWeb.Services.Extras;
 /// its one door (<see cref="ForkExtras"/>). The page sends <c>extras.set|key|0</c> or <c>|1</c>; this saves the choice
 /// in AppSettings (it is this computer's, not a machine's), writes it in the log, and passes the official switched
 /// features (web cards, AgShare, the virtual terminal) on to <see cref="FeatureSwitches"/>, which the web server reads.
-/// Each extra reads its own switch where it starts (the GPS cycle, the page): nothing else is held here.
+/// Each extra reads its own switch where it starts (the GPS cycle, the page): nothing else is held here. An extra that
+/// changes the steering (<see cref="ForkExtraInfo.OnlyWithAutoSteerOff"/>) is switched only while AutoSteer is off: with
+/// it on, the page's command is refused and the operator told why, so the line steered never changes under the tractor.
 ///
 /// <para><b>Thread.</b> The host loop owns the choice (<see cref="ConfigurationStore.ForkExtras"/>): the page's command
 /// comes there from the web wiring and <see cref="Start"/> runs there, called by the backend
@@ -28,17 +30,19 @@ public sealed class ForkExtrasService
     private readonly ConfigurationStore _config;
     private readonly IConfigurationService _configService;
     private readonly IUiDispatcher _host;
+    private readonly IGpsPipelineService _pipeline;
     private readonly ILogger<ForkExtrasService> _logger;
 
     // The extras off when the backend started: the virtual terminal is started (or not) once, at the start.
     private ForkExtra _offAtStart;
 
     public ForkExtrasService(ConfigurationStore config, IConfigurationService configService, IUiDispatcher host,
-        ILogger<ForkExtrasService> logger)
+        IGpsPipelineService pipeline, ILogger<ForkExtrasService> logger)
     {
         _config = config;
         _configService = configService;
         _host = host;
+        _pipeline = pipeline;
         _logger = logger;
     }
 
@@ -73,6 +77,13 @@ public sealed class ForkExtrasService
         var off = _config.ForkExtras.Off;
         var now = on ? off & ~extra.Extra : off | extra.Extra;
         if (now == off) return null; // sent twice (a double tap): nothing to change
+        // The host loop engages AutoSteer and sets the pipeline's flag, so it is read here as it stands.
+        if (extra.OnlyWithAutoSteerOff && _pipeline.IsAutoSteerEngaged)
+        {
+            _logger.LogInformation("[Fork extras] {Name}: not switched {State}, AutoSteer is on", extra.Name,
+                on ? "on" : "off");
+            return $"Switch AutoSteer off first: {extra.Name} changes the steering";
+        }
         _config.ForkExtras.Off = now;
         _configService.SaveAppSettings();
         _logger.LogInformation("[Fork extras] {Name}: {State}", extra.Name, on ? "on" : "off (as official)");

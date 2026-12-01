@@ -38,7 +38,7 @@ Most of these have been offered to the official project too. When one is merged 
 
 ### Switching the extras off
 
-**Fork Extras page.** File / Application Menu › *Fork Extras* switches some of this fork's extras off on this computer. An extra switched off works the official way at that point, so you can try without it on the tractor without installing another build. Every extra is on by default. The choice is kept on this computer (not in the vehicle or tool profile), written in the log, and listed in a bug report.
+**Fork Extras page.** File / Application Menu › *Fork Extras* switches some of this fork's extras off on this computer. An extra switched off works the official way at that point, so you can try without it on the tractor without installing another build. Every extra is on by default. The choice is kept on this computer (not in the vehicle or tool profile), written in the log, and listed in a bug report. The two that change the steering (a front implement round bends, the S onto a line beside a hard fence) are switched only with AutoSteer off.
 
 - *Field card beside the buttons*, *Rate counts the sections on*, *Ground left and time left*, *Slow down before a Go around bend*, *Speeds in km/h*: the extras of the same names below.
 - *Web cards*, *AgShare*, *ISOBUS virtual terminal*: the official app has them built but switched off until its v1.0; this fork runs them. The virtual terminal changes the next time AgOpenWeb starts.

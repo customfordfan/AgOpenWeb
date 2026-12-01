@@ -8,7 +8,8 @@
 // ones), what the fork does with it on, and what the app does with it off: the official app's way at that point.
 // The host keeps the choice in AppSettings and sends the extras switched off at the end of the Config frame
 // (config.forkExtrasOff); each extra asks extraOn() at its one door.
-const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEFT: 32, GO_AROUND_SLOW: 64, KMH: 128, UTURN_SLOW: 256 };
+const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEFT: 32, GO_AROUND_SLOW: 64, KMH: 128, UTURN_SLOW: 256,
+  FRONT_BENDS: 512, SIDE_STEP: 1024 };
 const FORK_EXTRAS = [
   { key: 'fieldCard', bit: FX.FIELD_CARD, name: tr('Field card beside the buttons'),
     on: tr('The field data card opens beside the buttons on the right, clear of the map ahead of the tractor.'),
@@ -25,6 +26,12 @@ const FORK_EXTRAS = [
   { key: 'uTurnSlowDown', bit: FX.UTURN_SLOW, name: tr('Slow down before a U-turn'),
     on: tr('A sound and the speed to slow down to, when the steering would take the U-turn ahead too wide at this speed (from the wheel speed Tune steering measured).'),
     off: tr('No warning. The U-turn is steered the same.') },
+  { key: 'frontBends', bit: FX.FRONT_BENDS, name: tr('A front implement round bends'),
+    on: tr('Round a bend the tractor steers inside it, so a front implement (a front boom, a combine header) runs on the pass, and near the line the wheels follow its bend.'),
+    off: tr('The tractor steers the pass itself, and a front implement runs outside it round a bend.'), autoSteerOff: true },
+  { key: 'sideStep', bit: FX.SIDE_STEP, name: tr('An S onto a line beside a hard fence'),
+    on: tr('Moving onto a line beside a hard fence, AutoSteer drives an S that keeps the implement inside it, or goes off when none fits.'),
+    off: tr('The line is joined as anywhere else: a front implement can swing over the fence as the tractor straightens onto the line.'), autoSteerOff: true },
   { key: 'kmh', bit: FX.KMH, name: tr('Speeds in km/h'),
     on: tr('Speeds read km/h.'),
     off: tr('Speeds read kph.') },
@@ -57,7 +64,7 @@ const ForkExtras = (() => {
       if (x.bit === FX.KMH) row.dataset.keepKmh = ''; // its own words keep "km/h" with the switch off (i18n.js)
       row.innerHTML = '<div class="fx-head"><span class="fx-name"></span><button class="rc-tgl fx-tgl"></button></div>'
         + '<div class="fx-what fx-on"><b></b> <span></span></div><div class="fx-what fx-off"><b></b> <span></span></div>'
-        + '<div class="fx-wait"></div>';
+        + '<div class="fx-wait"></div><div class="fx-note"></div>';
       row.querySelector('.fx-name').textContent = x.name;
       const btn = row.querySelector('.fx-tgl');
       btn.textContent = on ? tr('On') : tr('Off');
@@ -71,6 +78,7 @@ const ForkExtras = (() => {
       row.querySelector('.fx-off b').textContent = tr('Off:');
       row.querySelector('.fx-off span').textContent = x.off + ' ' + tr('(official)');
       row.querySelector(on ? '.fx-on' : '.fx-off').classList.add('cur');
+      if (x.autoSteerOff) row.querySelector('.fx-note').textContent = tr('Switched only with AutoSteer off: it changes the steering.');
       if (x.atNextStart && on !== vtRuns())
         row.querySelector('.fx-wait').textContent = on
           ? tr('On the next time AgOpenWeb starts.') : tr('Off the next time AgOpenWeb starts.');

@@ -2149,7 +2149,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// Plans the S onto the line when AutoSteer joins one sideways beside a hard fence (fork only:
     /// <see cref="SideStep"/>) and drops an S the line no longer matches. Not while the way to the
     /// start of the pass is driven or offered, in a U-turn, reversing or on contour. True when the
-    /// tractor joined a line beside the fence and no S keeps the implement inside.
+    /// tractor joined a line beside the fence and no S keeps the implement inside. Switched off on the
+    /// Fork Extras page (only with AutoSteer off): no S, the line is joined as anywhere else, as official.
     /// </summary>
     private bool UpdateSideStep(in PipelineIntentBatch intents, ConfigurationStore config, bool autoSteerEngaged,
         bool joined, Models.Track.Track? track, int passNumber, double nudgeOffset, Boundary? boundary,
@@ -2158,7 +2159,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
     {
         bool possible = autoSteerEngaged && !otherGuidance && track != null && track.Points.Count >= 2
             && !_poseStep.IsReverse && !_uTurnStep.IsExecuting && _lineEntryPath == null && _lineEntryOffer == null
-            && boundary?.OuterBoundary is { IsHard: true, IsValid: true };
+            && boundary?.OuterBoundary is { IsHard: true, IsValid: true }
+            && config.ForkExtras.IsOn(ForkExtra.SideStepBesideHardFence);
 
         // An S belongs to its line: dropped when the line changes or a manual U-turn is asked for.
         if (_sideStepPath != null && (!possible || !ReferenceEquals(track, _sideStepTrack)

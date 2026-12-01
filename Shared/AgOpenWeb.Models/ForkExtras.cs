@@ -39,11 +39,24 @@ public enum ForkExtra : uint
     KmPerHour = 128,
     /// <summary>The warning to slow down before an automatic U-turn the steering would go wide on; official: no such warning.</summary>
     UTurnSlowDownWarning = 256,
+    /// <summary>
+    /// A front implement round a bend: the pivot steers inside the bend so the implement runs on the pass
+    /// (<c>FrontToolLine</c>), and near the line the wheels follow its own bend (<c>FrontToolFollower</c>); official: the
+    /// pivot steers the pass itself, by Pure Pursuit or Stanley. Changes only with AutoSteer off.
+    /// </summary>
+    FrontImplementBends = 512,
+    /// <summary>
+    /// AutoSteer joining a line sideways beside a hard fence drives an S that keeps the implement inside, or goes off
+    /// when none fits (<c>SideStep</c>); official: the line is joined as anywhere else. Changes only with AutoSteer off.
+    /// </summary>
+    SideStepBesideHardFence = 1024,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
 /// <param name="AtNextStart">A change takes effect only when AgOpenWeb starts again.</param>
-public sealed record ForkExtraInfo(ForkExtra Extra, string Key, string Name, bool AtNextStart = false);
+/// <param name="OnlyWithAutoSteerOff">It changes the steering: switched on or off only while AutoSteer is off.</param>
+public sealed record ForkExtraInfo(ForkExtra Extra, string Key, string Name, bool AtNextStart = false,
+    bool OnlyWithAutoSteerOff = false);
 
 /// <summary>The list of the fork's extras that can be switched off, and their saved form (fork only).</summary>
 public static class ForkExtras
@@ -56,6 +69,10 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.FieldLeftAndTimeLeft, "fieldLeft", "Ground left and time left"),
         new ForkExtraInfo(ForkExtra.GoAroundSlowDownWarning, "goAroundSlowDown", "Slow down before a Go around bend"),
         new ForkExtraInfo(ForkExtra.UTurnSlowDownWarning, "uTurnSlowDown", "Slow down before a U-turn"),
+        new ForkExtraInfo(ForkExtra.FrontImplementBends, "frontBends", "A front implement round bends",
+            OnlyWithAutoSteerOff: true),
+        new ForkExtraInfo(ForkExtra.SideStepBesideHardFence, "sideStep", "An S onto a line beside a hard fence",
+            OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.KmPerHour, "kmh", "Speeds in km/h"),
         new ForkExtraInfo(ForkExtra.WebCards, "webCards", "Web cards"),
         new ForkExtraInfo(ForkExtra.AgShare, "agShare", "AgShare"),
