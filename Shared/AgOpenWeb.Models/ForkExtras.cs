@@ -50,13 +50,24 @@ public enum ForkExtra : uint
     /// when none fits (<c>SideStep</c>); official: the line is joined as anywhere else. Changes only with AutoSteer off.
     /// </summary>
     SideStepBesideHardFence = 1024,
+    /// <summary>
+    /// The simulator's 10x runs time ten times faster at the speed shown (<c>MotionClock</c>, <c>SimulatorTimeLapse</c>);
+    /// official: the simulated tractor drives at ten times the speed set. Changes only with the 10x off.
+    /// </summary>
+    SimulatorTimeLapse = 2048,
+    /// <summary>
+    /// The U-turn skip button's mode and rows are the field's own (<c>UTurnSkip.json</c>), read when it opens and written
+    /// at each change; official: kept in memory only, the last field's choice carried to the next field opened.
+    /// </summary>
+    UTurnSkipPerField = 4096,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
 /// <param name="AtNextStart">A change takes effect only when AgOpenWeb starts again.</param>
 /// <param name="OnlyWithAutoSteerOff">It changes the steering: switched on or off only while AutoSteer is off.</param>
+/// <param name="OnlyWithSimulator10xOff">It changes what the simulator's 10x does: switched only while the 10x is off.</param>
 public sealed record ForkExtraInfo(ForkExtra Extra, string Key, string Name, bool AtNextStart = false,
-    bool OnlyWithAutoSteerOff = false);
+    bool OnlyWithAutoSteerOff = false, bool OnlyWithSimulator10xOff = false);
 
 /// <summary>The list of the fork's extras that can be switched off, and their saved form (fork only).</summary>
 public static class ForkExtras
@@ -73,6 +84,9 @@ public static class ForkExtras
             OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.SideStepBesideHardFence, "sideStep", "An S onto a line beside a hard fence",
             OnlyWithAutoSteerOff: true),
+        new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
+        new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
+            OnlyWithSimulator10xOff: true),
         new ForkExtraInfo(ForkExtra.KmPerHour, "kmh", "Speeds in km/h"),
         new ForkExtraInfo(ForkExtra.WebCards, "webCards", "Web cards"),
         new ForkExtraInfo(ForkExtra.AgShare, "agShare", "AgShare"),

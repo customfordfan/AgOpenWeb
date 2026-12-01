@@ -293,7 +293,8 @@ control ticks, so `SectionControlService.TickHz` is the loop's rate / 10. More t
 PC) the tractor waits instead of jumping. A new backend and `StopBackgroundLoops` put the clock back to
 real time (the process outlives the backend on Android and iOS). Tests: `SimulatorTimeLapseUTurnTests`
 (the same U-turn at 1x and 10x; the old 10x drove 1.7 km on past the fence), `SimulatorTimeLapseTests`,
-`MotionClockTests`. Fork only: at a sync keep the fork side in the simulator files.
+`MotionClockTests`. Fork only: at a sync keep the fork side in the simulator files. Fork Extras › *The simulator's 10x
+is a time-lapse* switches it off (10x then drives ten times faster, as official; *The Fork Extras page*, below).
 
 ### The pose between two fixes
 The 100 Hz control loop (`MainViewModel.OnControlLoopTicked`) reads the pose from `PositionEstimator.GetPose`: the
@@ -966,10 +967,17 @@ the official ways kept beside: `officialRateHa`, the Actual remaining row), the 
 steers the pass itself and `FrontToolFollower` is not used) and *An S onto a line beside a hard fence* (`sideStep`, the
 door in `GpsPipelineService.UpdateSideStep`: off, no S and no "no room for the S" stop). `ForkExtrasService` refuses a
 change to either while the pipeline says AutoSteer is on (`IGpsPipelineService.IsAutoSteerEngaged`), with a toast, so
-the line steered never changes under the tractor; the page says so on their rows. When the official app takes an extra,
-its switch goes at that sync. Tests: `ForkExtrasTests` (Models), `ForkExtrasServiceTests`, `GoAroundSpeedRigTests`
-(switched off: no warning, the same steering), `FrontToolCurveTests` and `SideStepPipelineTests` (switched off: the
-wheels of a rear implement on the same lap, and of a move where no S is made), `ForkExtrasPageTests`.
+the line steered never changes under the tractor; the page says so on their rows. *U-turn skip kept per field*
+(`uTurnSkipPerField`, the doors in `MainViewModel.OpenUTurnSkip` and `SaveUTurnSkipToField`: off, no `UTurnSkip.json` is
+read or written, and the choice stays in memory and carries to the next field, as official). *The simulator's 10x is a
+time-lapse* (`timeLapse`, the door in `ApplySimulatorTimeLapse`; off, `UpdateSimulatorSpeed`, `SimulatorSpeedDisplay` and
+the sim bar's readout in `js/overlays.js` take ten times the speed set, as official): switched only with the 10x off
+(`ForkExtraInfo.OnlyWithSimulator10xOff`, the wiring passes `IsSimulatorSpeed10x` to `ForkExtrasService.Set`), as the
+10x in force is put in place when it is pressed. The view model's doors are lines changed in place: it gets no line.
+When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
+`ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
+and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is
+made), `UTurnSkipKeptPerFieldTests` and `SimulatorTimeLapseTests` (switched off: the official app's), `ForkExtrasPageTests`.
 
 ## ISOBUS virtual terminal (VT card)
 The VT cards show ISOBUS implements' own screens. `Shared/AgOpenWeb.VirtualTerminal`
@@ -1099,7 +1107,7 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
 - Manual: a Dubins path at the configured `UTurnRadius` from 4 m ahead of the tractor to the point abreast on the target pass (an omega when the radius exceeds half the pass offset), laid out along the track's local heading (the curve's heading at the nearest point); the path's first point is the tractor itself. Like AgOpenGPS `BuildManualYouTurn`.
 - Beside a hard outer boundary a manual turn keeps the implement the `UTurnDistanceFromBoundary` from the fence, unless the implement is already nearer than that at the press (a pass along the fence): then it only has to stay inside the fence, and one already across it may go no further across (`ManualTurnClearsHardBoundary`; the turn "from here" the app starts by itself keeps the whole distance, `startedByTheApp`). Before, a turn away from the fence was refused for where the implement already stood. Each corner of the implement is held to its own place at the press (`SweepKeepsToFence`): judged by the worst corner alone, one across the fence let another, inside then, cross it in the turn. AgOpenGPS's manual turn checks nothing. Fork only.
 - The state machine's `StatusMessage` is not sent to the web client. What the operator must see is marked `YouTurnEffects.TellOperator` and shown as a toast (`GpsCycleResult.YouTurnNotice` → `ReportFailure`): a manual U-turn that was refused (every way out of `TriggerManual` but a started turn; with no line to turn on, no track, contour or a recorded path, the pipeline answers: `YouTurnEffects.NoLineForManualTurn`), and a turn that can't be made or was missed, once, with its sound (`SoundMissed`, `SoundCreationFailed`).
-- The skip button's mode (Normal, Alternative, Ignore worked tracks) and the operator's row count are the field's own: `UTurnSkip.json` in the field folder (`UTurnSkipFileService`), written at each tap and when the field is saved (close, exit), read when it opens. A field without it opens in Normal with no rows skipped, so the last field's choice doesn't carry over.
+- The skip button's mode (Normal, Alternative, Ignore worked tracks) and the operator's row count are the field's own: `UTurnSkip.json` in the field folder (`UTurnSkipFileService`), written at each tap and when the field is saved (close, exit), read when it opens. A field without it opens in Normal with no rows skipped, so the last field's choice doesn't carry over. Fork Extras › *U-turn skip kept per field* switched off: no file read or written, the choice in memory only, as official.
 - The turn hands back to line guidance with 4 m of arc remaining (`EarlyCompletionLookahead`).
 - While a turn is driven (`IsExecuting`) the pass shown is the one it lands on (`GpsPipelineService.TurnTargetPass`): the highlighted line, the tool's band, the guidelines and the pass label, as AgOpenGPS, which moves to the next pass when the turn starts (`CYouTurn.YouTurnTrigger`). The pass worked (`HowManyPathsAway`: the worked-pass mark, the snake order, a turn backed out of, #588) still moves on in `CompleteTurn`.
 - A turn that loops (the next pass closer than twice the radius) is moved in to stay inside the turn line, as AgOpenGPS; when the headland is narrower than the loop is deep it leaves its pass inside the headland line, still working, and the status says "Headland too narrow for this U-turn" with how far before the line (`TurnStartInsideHeadlandLine`).

@@ -86,4 +86,11 @@ public class ForkExtrasTests
         Assert.That(ForkExtras.All.Where(x => x.OnlyWithAutoSteerOff).Select(x => x.Extra),
             Is.EqualTo(new[] { ForkExtra.FrontImplementBends, ForkExtra.SideStepBesideHardFence }));
     }
+
+    [Test]
+    public void Only_the_simulators_time_lapse_is_switched_only_with_the_10x_off()
+    {
+        Assert.That(ForkExtras.All.Where(x => x.OnlyWithSimulator10xOff).Select(x => x.Extra),
+            Is.EqualTo(new[] { ForkExtra.SimulatorTimeLapse }));
+    }
 }

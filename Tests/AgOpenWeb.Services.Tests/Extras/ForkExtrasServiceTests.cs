@@ -141,6 +141,28 @@ public class ForkExtrasServiceTests
     }
 
     [Test]
+    public void The_simulators_time_lapse_is_switched_only_with_its_10x_off()
+    {
+        var s = Service();
+        s.Start();
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Set("timeLapse|0", simulator10xOn: true),
+                Is.EqualTo("Switch the simulator's 10x off first: The simulator's 10x is a time-lapse changes what it does"));
+            Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtra.None), "nothing changed");
+            Assert.That(_log.Lines,
+                Does.Contain("[Fork extras] The simulator's 10x is a time-lapse: not switched off, the simulator's 10x is on"));
+            Assert.That(s.Set("uTurnSkipPerField|0", simulator10xOn: true), Is.Null, "another extra is switched as before");
+        });
+
+        Assert.That(s.Set("timeLapse|0", simulator10xOn: false), Is.Null);
+        Assert.That(_config.ForkExtras.IsOn(ForkExtra.SimulatorTimeLapse), Is.False);
+        Assert.That(s.Set("timeLapse|1", simulator10xOn: true), Does.StartWith("Switch the simulator's 10x off first"),
+            "nor back on with the 10x on");
+        Assert.That(_config.ForkExtras.IsOn(ForkExtra.SimulatorTimeLapse), Is.False);
+    }
+
+    [Test]
     public void A_choice_is_made_on_the_host_loop_only()
     {
         var elsewhere = Substitute.For<IUiDispatcher>();

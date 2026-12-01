@@ -115,7 +115,7 @@ public static partial class RemoteServerWiring
                             {
                                 // Before the switched features' gate: it is how they are switched back on.
                                 case "extras.set":
-                                    if (forkExtras?.Set(arg) is { } say) server.ShowToast(say);
+                                    if (forkExtras?.Set(arg, vm.IsSimulatorSpeed10x) is { } say) server.ShowToast(say);
                                     return;
                             }
                             // A feature switched off (VT, web cards, AgShare) takes no

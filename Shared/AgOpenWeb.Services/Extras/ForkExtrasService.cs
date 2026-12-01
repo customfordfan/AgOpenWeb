@@ -18,6 +18,8 @@ namespace AgOpenWeb.Services.Extras;
 /// Each extra reads its own switch where it starts (the GPS cycle, the page): nothing else is held here. An extra that
 /// changes the steering (<see cref="ForkExtraInfo.OnlyWithAutoSteerOff"/>) is switched only while AutoSteer is off: with
 /// it on, the page's command is refused and the operator told why, so the line steered never changes under the tractor.
+/// The simulator's time-lapse (<see cref="ForkExtraInfo.OnlyWithSimulator10xOff"/>) is switched only while the
+/// simulator's 10x is off, the same way: the 10x in force is put in place when it is pressed.
 ///
 /// <para><b>Thread.</b> The host loop owns the choice (<see cref="ConfigurationStore.ForkExtras"/>): the page's command
 /// comes there from the web wiring and <see cref="Start"/> runs there, called by the backend
@@ -67,8 +69,9 @@ public sealed class ForkExtrasService
     /// <summary>
     /// The page's <c>extras.set</c>: <paramref name="arg"/> is <c>key|1</c> (on) or <c>key|0</c> (off). Saves and logs
     /// a change; returns what the operator is told (a change that waits for the next start), or null.
+    /// <paramref name="simulator10xOn"/> is the simulator's 10x button as it stands (the view model's, on this thread).
     /// </summary>
-    public string? Set(string arg)
+    public string? Set(string arg, bool simulator10xOn = false)
     {
         OwnerThread.Assert(_host, "The fork extras");
         int bar = arg.IndexOf('|');
@@ -83,6 +86,12 @@ public sealed class ForkExtrasService
             _logger.LogInformation("[Fork extras] {Name}: not switched {State}, AutoSteer is on", extra.Name,
                 on ? "on" : "off");
             return $"Switch AutoSteer off first: {extra.Name} changes the steering";
+        }
+        if (extra.OnlyWithSimulator10xOff && simulator10xOn)
+        {
+            _logger.LogInformation("[Fork extras] {Name}: not switched {State}, the simulator's 10x is on", extra.Name,
+                on ? "on" : "off");
+            return $"Switch the simulator's 10x off first: {extra.Name} changes what it does";
         }
         _config.ForkExtras.Off = now;
         _configService.SaveAppSettings();

@@ -87,7 +87,7 @@ public partial class MainViewModel
     /// </summary>
     private void ApplySimulatorTimeLapse()
     {
-        bool on = _isSimulatorEnabled && _isSimulatorSpeed10x;
+        bool on = _isSimulatorEnabled && _isSimulatorSpeed10x && ConfigStore.ForkExtras.IsOn(Models.ForkExtra.SimulatorTimeLapse);
         if (on == _timeLapseOn) return;
 
         double scale = on ? SimulatorTimeLapse.Scale : 1.0;
@@ -371,14 +371,14 @@ public partial class MainViewModel
             SetProperty(ref _isSimulatorSpeed10x, value);
             State.Simulator.Is10x = value; // mirror for the web-UI projector
             ApplySimulatorTimeLapse();
-            OnPropertyChanged(nameof(SimulatorSpeedDisplay));
+            UpdateSimulatorSpeed(); // the speed driven and shown (ten times the speed set with the time-lapse off)
         }
     }
 
     private void UpdateSimulatorSpeed()
     {
-        // The speed shown is the speed driven, with the time-lapse too (fork only).
-        double effectiveSpeed = _simulatorSpeedKph;
+        // The speed shown is the speed driven: the speed set with the time-lapse (fork), ten times it when that is off.
+        double effectiveSpeed = _isSimulatorSpeed10x && !ConfigStore.ForkExtras.IsOn(Models.ForkExtra.SimulatorTimeLapse) ? _simulatorSpeedKph * 10 : _simulatorSpeedKph;
         PersistentState.SimulatorSpeed = effectiveSpeed; // persisted on close
         OnPropertyChanged(nameof(SimulatorSpeedDisplay));
         if (_isSimulatorEnabled)
@@ -395,9 +395,9 @@ public partial class MainViewModel
     {
         get
         {
-            // The speed driven: the 10x toggle beside it runs time faster, not the
-            // tractor (fork only).
-            double speed = _simulatorSpeedKph;
+            // The speed driven: the 10x toggle beside it runs time faster, not the tractor (fork only); with the
+            // time-lapse switched off on the Fork Extras page, the tractor drives ten times faster (official).
+            double speed = _isSimulatorSpeed10x && !ConfigStore.ForkExtras.IsOn(Models.ForkExtra.SimulatorTimeLapse) ? _simulatorSpeedKph * 10 : _simulatorSpeedKph;
             if (ConfigStore.IsMetric)
                 return $"{speed:F1} kph";
             else
