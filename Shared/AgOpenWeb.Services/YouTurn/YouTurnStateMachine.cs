@@ -64,6 +64,8 @@ public sealed class YouTurnStateMachine
     // U-turn sound latches (AgOpenGPS turnTooCloseTrigger / isBoundAlarming) (#110).
     // _missedSounded: a missed turn sounds once (#570). Not re-armed by a new plan, which a
     // missed turn is followed by at once: only when a turn starts or U-turn is switched off.
+    // _creationFailSounded: re-armed by a turn still planned when the cycle ends (Tick), not by
+    // one built and dropped within it (fork only, see Tick).
     private bool _creationFailSounded, _approachAlarmed, _missedSounded;
     /// <summary>The AB line heading last logged (rad), so its debug line is written when it changes.</summary>
     private double _loggedAbHeading = double.NaN;
@@ -216,6 +218,15 @@ public sealed class YouTurnStateMachine
         {
             YouTurnLog.HoldInto(null);
             EndRetryLog(turn, effects);
+            // A turn planned when the cycle ends lets the next failure sound and be told again.
+            // Not a turn built and dropped in the cycle: the snake builds a turn onto a pass and then
+            // drops it when it drives across the crop, lands off it or on a worked piece, and the
+            // end tried again every 1.5 s built and dropped it each time. Re-armed when it was taken
+            // (TakeTurnPath), the failure sound and its toast came on every try: the mini PC on
+            // Couto da Ribeira (hand test 60, 1 Dec 2026) sounded every 2.5 s for 40 s with "7
+            // passes still to do, but no room on the next pass at this end" each time, the screen's
+            // log writing it once in 30 s. Fork only.
+            if (turn.TurnPath != null) _creationFailSounded = false;
         }
     }
 
@@ -2859,7 +2870,8 @@ public sealed class YouTurnStateMachine
 
     /// <summary>
     /// No turn can be made: the turn would not build, or there is no pass to turn onto (the end of
-    /// the field, every pass worked). Sounds once until a turn is built or U-turn is switched off,
+    /// the field, every pass worked). Sounds once until a turn is planned (still planned when the
+    /// cycle ends: one built and dropped does not count, see <see cref="Tick"/>) or U-turn is switched off,
     /// as AgOpenGPS plays sndUTurnTooClose for every FailCreate, the next pass outside the field
     /// included. Before, the end of the field showed only a status line and the tractor drove into
     /// the headland in silence.
@@ -3017,7 +3029,6 @@ public sealed class YouTurnStateMachine
         YouTurnEffects effects)
     {
         if (result.Path == null) return;
-        _creationFailSounded = false;
         _approachAlarmed = false;
         _plannedSameWay = guidance.IsHeadingSameWay;
 
