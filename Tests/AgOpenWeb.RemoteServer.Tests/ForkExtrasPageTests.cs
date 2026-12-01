@@ -174,6 +174,25 @@ public class ForkExtrasPageTests
         });
     }
 
+    [Test]
+    public void With_the_bug_report_extra_off_the_report_is_made_and_sent_as_official()
+    {
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        var menu = File.ReadAllText(Path.Combine(WwwRoot(), "js", "app-menu.js"));
+        var extras = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(html, Does.Contain("<label class=\"nio-cklbl\" data-fx=\"bugReport\"><input type=\"checkbox\" id=\"br-bgimage\">"), "the image choice hidden");
+            Assert.That(menu, Does.Contain("const bg = !extraOn(FX.BUG_REPORT) || document.getElementById('br-bgimage').checked ? '1' : '0';"),
+                "and the image always in");
+            Assert.That(html, Does.Contain("id=\"br-screenshot\" style=\"margin-top:4px\" data-fx=\"bugReport\">"), "no Take Screenshot");
+            Assert.That(html, Does.Contain("<div class=\"ln-seg cfg-seg-full\" id=\"br-to\" data-fx=\"bugReport\">"), "no choice of who it goes to");
+            Assert.That(menu, Does.Contain("function brToNow() { return extraOn(FX.BUG_REPORT) ? brTo : 'official'; }"), "Send Report to the official maintainers");
+            Assert.That(menu, Does.Not.Contain("\nbrShowTo();"), "app-menu.js loads before extraOn: no recipient shown while it loads");
+            Assert.That(extras, Does.EndWith("brShowTo();\n"), "shown once fork-extras.js has loaded");
+        });
+    }
+
     // Where the div that opens at the index closes.
     private static int Closes(string html, int open)
     {

@@ -1810,18 +1810,18 @@
     <input class="cfg-num fj-tx" id="br-title" placeholder="Short summary">
     <div class="cfg-label" style="margin-top:8px">Description</div>
     <textarea class="fj-notes" id="br-desc" style="height:135px" placeholder="What were you doing? What happened? What did you expect?"></textarea>
-    <label class="nio-cklbl"><input type="checkbox" id="br-bgimage"> Include the field's background image (can be 10 MB or more)</label>
+    <label class="nio-cklbl" data-fx="bugReport"><input type="checkbox" id="br-bgimage"> Include the field's background image (can be 10 MB or more)</label>
     <button class="cfg-act cfg-actwide fj-primary" id="br-submit" style="margin-top:10px">Create Bug Report</button>
     <div class="sa-hint" id="br-status" style="margin-top:6px"></div>
     <div id="br-sendbox" style="display:none">
       <!-- Fork only: this build is Renato's version, so who the report goes to is chosen
            (app-menu.js brShowTo): Renato, saved and sent in a Telegram chat, or the official
            maintainers' service, said plainly. -->
-      <div class="cfg-label" style="margin-top:8px">Send the report to</div>
-      <div class="ln-seg cfg-seg-full" id="br-to"><button class="ln-segbtn" data-to="fork">Renato (this version)</button><button class="ln-segbtn" data-to="official">Official maintainers</button></div>
+      <div class="cfg-label" style="margin-top:8px" data-fx="bugReport">Send the report to</div>
+      <div class="ln-seg cfg-seg-full" id="br-to" data-fx="bugReport"><button class="ln-segbtn" data-to="fork">Renato (this version)</button><button class="ln-segbtn" data-to="official">Official maintainers</button></div>
       <div class="sa-hint br-fork">This AgOpenWeb is Renato's version (renatorgr/AgOpenWeb), with changes the official one does not have. Save the report, then send the zip to Renato in a Telegram chat.</div>
       <div class="sa-hint br-official">Send Report sends this report to the AgOpenWeb maintainers.</div>
-      <div class="sa-hint br-official" style="margin-top:4px">That is the official project (an issue on AgOpenGPS-Official/AgOpenWeb), not Renato. This is Renato's version: a problem with one of his changes is not theirs to fix.</div>
+      <div class="sa-hint br-official" style="margin-top:4px" data-fx="bugReport">That is the official project (an issue on AgOpenGPS-Official/AgOpenWeb), not Renato. This is Renato's version: a problem with one of his changes is not theirs to fix.</div>
       <div class="br-official">
         <div class="cfg-label" style="margin-top:8px">GitHub username</div>
         <input class="cfg-num fj-tx" id="br-ghuser" autocapitalize="off" autocomplete="off" spellcheck="false">
@@ -1831,7 +1831,7 @@
       </div>
       <div class="cfg-label" style="margin-top:8px">Screenshots or files (optional)</div>
       <div id="br-files"></div>
-      <button class="cfg-act cfg-actwide" id="br-screenshot" style="margin-top:4px">Take Screenshot</button>
+      <button class="cfg-act cfg-actwide" id="br-screenshot" style="margin-top:4px" data-fx="bugReport">Take Screenshot</button>
       <button class="cfg-act cfg-actwide" id="br-attach" style="margin-top:4px">Add Screenshot or File</button>
       <input type="file" id="br-file" multiple hidden>
       <div class="sa-hint" id="br-attachstatus" style="margin-top:4px">Like the rest of the report, attachments go only to the maintainers.</div>

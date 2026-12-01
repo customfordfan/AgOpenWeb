@@ -39,3 +39,6 @@ body.fx-off-steerTests [data-fx="steerTests"] { display: none !important; }
 
 /* The map drawings, switched off: the picture, colour, painted area, machine brand, wheels and rolling wheels settings. */
 body.fx-off-mapDrawings [data-fx="mapDrawings"] { display: none !important; }
+
+/* The bug report, switched off: Take Screenshot, the background image choice and who the report goes to. */
+body.fx-off-bugReport [data-fx="bugReport"] { display: none !important; }

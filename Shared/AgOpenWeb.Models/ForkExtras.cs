@@ -108,6 +108,13 @@ public enum ForkExtra : uint
     /// does changes); the settings are hidden and kept.
     /// </summary>
     MapDrawings = 262144,
+    /// <summary>
+    /// The fork's bug report: Take Screenshot, the choice to leave the field's background image out (off by default)
+    /// and who the report goes to (Renato: saved and sent in a Telegram chat, or the official maintainers). Off, as
+    /// official: no screenshot button, the background image always in, and Send Report to the official maintainers'
+    /// service. The page only; the choice of who it goes to is kept in the browser.
+    /// </summary>
+    BugReport = 524288,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -140,6 +147,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.SteerTests, "steerTests", "Steering tests: Tune steering, Tune on Line, Bench",
             OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.MapDrawings, "mapDrawings", "Map drawings: implement pictures, colours, texture, wheels and lights"),
+        new ForkExtraInfo(ForkExtra.BugReport, "bugReport", "Bug report: screenshot, field image, send to Renato"),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),

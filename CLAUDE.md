@@ -1015,6 +1015,10 @@ drawn as official's: `implementPictureSk` draws no picture (the section bars and
 `vehicleTinted` gives the picture as it is (no colour, the tractor's own tail lights and links, so `tailLightsSk` draws
 no brake lights), `vehRolling` and `vehDualWheels` say none, an articulated half is drawn whole (`artHalfSk`) and the
 painted area has the plain colour (`coverageWork` in `js/map-layers.js`). Their settings are hidden and kept.
+*Bug report: screenshot, field image, send to Renato* (`bugReport`, the page only): off, the bug report panel is
+official's: no Take Screenshot, the field's background image always in (`app.bugReport`'s third field 1), and Send Report
+to the official maintainers' service (`brToNow` in `js/app-menu.js`; the browser's choice of who it goes to is kept).
+`brShowTo` is first called by `js/fork-extras.js`, which loads after `app-menu.js`.
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is
