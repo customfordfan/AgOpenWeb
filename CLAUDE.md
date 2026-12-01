@@ -761,6 +761,17 @@ on SwiftShader the texture cost a fifth of the frame rate with the painted area 
 Tapada da Casa, the whole field the same), on a GPU it is two lookups a pixel. The texture is the tool's now, for the
 whole job (a job is one work). Asked by the tester (25 Nov 2026) after the ploughs' pictures. Tests:
 `ToolPictureProfileTests`, `ImplementPictureListTests` (every work a texture, every texture a work).
+**A sharp edge on the painted area** (`drawCoverageSharpSk` and the cut in `COV_WORK_SKSL`, `js/map-layers.js`; fork only): each
+cell of the coverage image holds the share of it painted as its alpha (`GetDisplayCellAlpha255`: an edge cell under 1, one
+75 % painted whole), and drawn with bilinear sampling the painted area faded out over one to two cells along every edge. The
+cell grows with the field (0.2 m and more past 25 ha, more on a tablet's quality), so every side of a pass had a blurred band
+about half a metre wide, and the crisp stroke above covers only its inner half and only in a job painted since it opened (a
+tester's drill in the simulator, 1 Dec 2026). The shader now cuts the painted area where the ground is half painted
+(`COV_HALF`, the host's alpha for a cell half painted), smoothed over about one device pixel at the zoom (`covEdgeSoftness`),
+in the texture, the colour with the pattern and the plain colour (mode 2, its own draw), live and in a job opened again. A
+screen that draws on the CPU keeps the bilinear fade (a shader over the painted area costs it frames). Sharp, the edge shows
+the small steps the map painted in a tight turn, which the fade hid. Tests: `PaintedAreaEdgeTests` (the page's cut is the
+host's half-painted alpha).
 **The frame rate test** (`js/fps-test.js`, started by `js/frame.js` only with `?fpstest` in the address, `http://<host>:5174/?fpstest`; fork only): a panel with Start; the camera is moved through seven views (top at 40, 12 and 4 px/m, the whole painted area, tilted 60° and 65°, zooming 2-60 px/m) and each is drawn in the three looks for 5 s, the frame cap off, then the table (fps and draw time per view and look, frames over 50 ms, texture against plain) on the screen, in the log as `[Browser] ... page: FPS test:` lines (`diag.page`, observers too) and as a text file. The look is changed on that page only (a copy of `config`), the camera put back; any screen, a tablet's browser on another machine's host too.
 
 ## Technology Stack
