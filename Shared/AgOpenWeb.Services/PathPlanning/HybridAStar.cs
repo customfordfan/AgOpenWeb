@@ -216,10 +216,24 @@ public static class HybridAStar
         double r = Math.Max(1.0, q.Radius);
         var pts = new Vec2[Math.Max(4, rig.MaxImplementPoints)];
 
+        // A goal is kept only with the rig fitting straight on the pass where its run onto the pass
+        // ends: a pass whose implement is never its distance off a hard fence there (a pass along it)
+        // can be reached by no way, and the search looked for one until its time ran out (3 s a try,
+        // the farm job harness at a dead end on Tapada da Casa, 1 Dec 2026).
         var goals = new List<Goal>();
+        int goalsWithNoRoom = 0;
         foreach (var g in q.Goals)
-            if (grid.PivotFree(g.Pose.Easting, g.Pose.Northing)) goals.Add(g);
-        if (goals.Count == 0) { why = "no goal on free ground"; return null; }
+        {
+            if (!grid.PivotFree(g.Pose.Easting, g.Pose.Northing)) continue;
+            var end = g.Tail.Count > 0 ? g.Tail[^1] : g.Pose;
+            if (!RigFits(end, rig.Seed(end), onPass: true)) { goalsWithNoRoom++; continue; }
+            goals.Add(g);
+        }
+        if (goals.Count == 0)
+        {
+            why = goalsWithNoRoom > 0 ? "no room for the rig on any pass still to do near" : "no goal on free ground";
+            return null;
+        }
 
         var holo = Holonomic(grid, goals);
         double HoloAt(double e, double n)
@@ -251,6 +265,49 @@ public static class HybridAStar
             return true;
         }
         bool Fits(Vec3 pose, in RigState s) => grid.PivotFree(pose.Easting, pose.Northing) && RigFits(pose, in s);
+
+        // What stops the rig a step straight on from where the search starts, for the log: a way that
+        // cannot leave its start said only "no way through (1 poses)".
+        string StuckAt()
+        {
+            var at = new Vec3(q.Start.Easting, q.Start.Northing, Norm(q.Start.Heading));
+            var s = rig.Seed(at);
+            string? first = WhatStops(at, in s);
+            if (first != null) return "already there, " + first;
+            for (double d = SubStep; d <= Step + 1e-9; d += SubStep)
+            {
+                var pose = Move(at, 0.0, d);
+                s = rig.Advance(in s, pose);
+                if (WhatStops(pose, in s) is { } stop) return FormattableString.Invariant($"{d:0.0} m straight on, {stop}");
+            }
+            return double.IsPositiveInfinity(HoloAt(q.Start.Easting, q.Start.Northing))
+                ? "no free ground from there to a pass still to do"
+                : "every turn from there is in the way";
+        }
+        string? WhatStops(Vec3 pose, in RigState s)
+        {
+            double pc = grid.FenceClear(pose.Easting, pose.Northing);
+            if (pc <= 0) return "the tractor outside the fence";
+            if (!grid.PivotFree(pose.Easting, pose.Northing))
+                return grid.InCrop(pose.Easting, pose.Northing) ? "the tractor on the crop" : "the tractor at the crop's edge or by an obstacle";
+            if (pc < q.TractorFenceClear) return FormattableString.Invariant($"the rear wheels {pc:0.0} m from the fence ({q.TractorFenceClear:0.0} m kept)");
+            double fe = pose.Easting + Math.Sin(pose.Heading) * rig.Wheelbase;
+            double fn = pose.Northing + Math.Cos(pose.Heading) * rig.Wheelbase;
+            double fc0 = grid.FenceClear(fe, fn);
+            if (fc0 < q.TractorFenceClear) return FormattableString.Invariant($"the front wheels {fc0:0.0} m from the fence ({q.TractorFenceClear:0.0} m kept)");
+            int k = rig.ImplementPoints(in s, pose, pts);
+            for (int i = 0; i < k; i++)
+            {
+                var p = pts[i];
+                double fc = grid.FenceClear(p.Easting, p.Northing);
+                if (fc <= 0) return "the implement outside the fence";
+                if (q.FenceIsHard && fc < q.FenceMargin) return FormattableString.Invariant($"the implement {fc:0.0} m from the hard fence ({q.FenceMargin:0.0} m kept)");
+                double hc = grid.HardClear(p.Easting, p.Northing);
+                if (hc < q.HardMargin) return FormattableString.Invariant($"the implement {hc:0.0} m from a hard obstacle ({q.HardMargin:0.0} m kept)");
+                if (q.ImplementOffCrop && grid.InCrop(p.Easting, p.Northing)) return "the implement over the crop";
+            }
+            return null;
+        }
 
         double Heuristic(double e, double n, double h, out double holoCost)
         {
@@ -363,7 +420,7 @@ public static class HybridAStar
             {
                 "time" => $"out of time after {expansions} poses",
                 "poses" => $"out of poses ({expansions})",
-                _ => $"no way through ({expansions} poses)",
+                _ => expansions <= 1 ? $"no way on from where it starts: {StuckAt()}" : $"no way through ({expansions} poses)",
             };
             return null;
         }

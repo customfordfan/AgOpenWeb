@@ -30,9 +30,11 @@ public sealed record HeadlandWayGoal(int Pass, bool SameWay, HybridAStar.Goal Go
 /// <param name="Prefix">From the tractor along its pass to <paramref name="Start"/> (not included), 0.25 m apart.</param>
 /// <param name="Start">Where the way leaves the pass: past the crop's end by the implement's length behind the pivot.</param>
 /// <param name="ExitToStart">How far <paramref name="Start"/> is past the crop's end along the pass (m).</param>
+/// <param name="Beyond">The pass on past <paramref name="Start"/>, 0.25 m apart: the way starts further on
+/// where the rig is not clear of the crop at <paramref name="Start"/> (a pass leaving the crop at a slant).</param>
 public sealed record HeadlandWayInput(
     int FromPass, bool FromSameWay,
-    List<Vec3> Prefix, Vec3 Start, double ExitToStart,
+    List<Vec3> Prefix, Vec3 Start, double ExitToStart, IReadOnlyList<Vec3> Beyond,
     IReadOnlyList<HeadlandWayGoal> Goals,
     IReadOnlyList<Vec2> Fence, IReadOnlyList<Vec2> Crop, IReadOnlyList<GridObstacle> Obstacles,
     double MinE, double MinN, double MaxE, double MaxN, double Cell,
@@ -74,31 +76,77 @@ public static class HeadlandWaySearch
         long gridMs = clock.ElapsedMilliseconds;
         var rig = new RigFootprint(input.Tool, input.TrackWidth, input.Wheelbase);
 
+        // Where the pass leaves the crop at a slant or runs on along its edge, half a metre past the
+        // crop's end the pivot is still within the crop's room on the grid, or an end of the implement
+        // over the crop: no step from there fits. The way starts on along the pass where neither is, as
+        // a U-turn leaves the pass at the turn line, not at the crop's end, and never with the tractor's
+        // wheels nearer the fence than they keep (every search at the dead ends of the farm job harness
+        // on Tapada da Casa, 1 Dec 2026, stopped at its first pose: an 8 m front boom's end was over the
+        // crop for the first 25 m of a pass running on along the crop's edge).
+        var start = input.Start;
+        int walked = 0;
+        double walkedM = 0;
+        var seedPts = new Vec2[rig.MaxImplementPoints];
+        bool ClearOfCrop(Vec3 at)
+        {
+            if (!grid.PivotFree(at.Easting, at.Northing)) return false;
+            int n = rig.ImplementPoints(rig.Seed(at), at, seedPts);
+            for (int i = 0; i < n; i++) if (grid.InCrop(seedPts[i].Easting, seedPts[i].Northing)) return false;
+            return true;
+        }
+        if (!ClearOfCrop(start))
+        {
+            double wheelsKeep = rig.HalfTrack + GridSlack;
+            for (int i = 0; i < input.Beyond.Count; i++)
+            {
+                var at = input.Beyond[i];
+                if (grid.FenceClear(at.Easting, at.Northing) < wheelsKeep
+                    || grid.FenceClear(at.Easting + Math.Sin(at.Heading) * rig.Wheelbase,
+                                       at.Northing + Math.Cos(at.Heading) * rig.Wheelbase) < wheelsKeep) break;
+                if (!ClearOfCrop(at)) continue;
+                walked = i + 1;
+                var prev = input.Start;
+                for (int j = 0; j < walked; j++) { walkedM += GeometryMath.Distance(prev, input.Beyond[j]); prev = input.Beyond[j]; }
+                start = input.Beyond[i];
+                break;
+            }
+        }
+
         // An implement nearer the fence than the distance where the way starts (a pass along it)
         // keeps no less than it has there, as a manual U-turn.
         double fenceMargin = input.FenceMargin + GridSlack;
         if (input.FenceIsHard)
         {
             var pts = new Vec2[rig.MaxImplementPoints];
-            int k = rig.ImplementPoints(rig.Seed(input.Start), input.Start, pts);
+            int k = rig.ImplementPoints(rig.Seed(start), start, pts);
             double atStart = double.PositiveInfinity;
             for (int i = 0; i < k; i++) atStart = Math.Min(atStart, grid.FenceClear(pts[i].Easting, pts[i].Northing));
             if (atStart < fenceMargin) fenceMargin = Math.Max(input.Cell, atStart - 0.05);
         }
 
-        var request = new HybridAStar.Request(input.Start, input.Goals.Select(g => g.Goal).ToList(), input.Radius, grid, rig,
+        var request = new HybridAStar.Request(start, input.Goals.Select(g => g.Goal).ToList(), input.Radius, grid, rig,
             fenceMargin, input.FenceIsHard, input.HardMargin + GridSlack, rig.HalfTrack + GridSlack, input.MaxLength,
             BudgetMs: input.BudgetMs);
         var result = HybridAStar.Search(request, ct, out string searchWhy);
-        why = $"{searchWhy} (grid {grid.Cols}x{grid.Rows} in {gridMs} ms)";
+        why = walked > 0
+            ? FormattableString.Invariant($"{searchWhy} (started {walkedM:0.0} m on along the pass, clear of the crop; grid {grid.Cols}x{grid.Rows} in {gridMs} ms)")
+            : $"{searchWhy} (grid {grid.Cols}x{grid.Rows} in {gridMs} ms)";
         if (result == null) return null;
 
-        var path = new List<Vec3>(input.Prefix.Count + result.Path.Count);
+        // The tractor's pass up to where the way starts: the prefix, then the pass walked on past the
+        // crop's room.
+        int prefixCount = input.Prefix.Count + walked;
+        var path = new List<Vec3>(prefixCount + result.Path.Count);
         path.AddRange(input.Prefix);
+        if (walked > 0)
+        {
+            path.Add(input.Start);
+            for (int j = 0; j < walked - 1; j++) path.Add(input.Beyond[j]);
+        }
         path.AddRange(result.Path);
         var goal = input.Goals[result.GoalIndex];
-        return new HeadlandWayFound(path, input.Prefix.Count, input.Prefix.Count + result.OnGoalAt, goal.Pass, goal.SameWay,
-            result.Length, input.ExitToStart, why, clock.ElapsedMilliseconds);
+        return new HeadlandWayFound(path, prefixCount, prefixCount + result.OnGoalAt, goal.Pass, goal.SameWay,
+            result.Length, input.ExitToStart + walkedM, why, clock.ElapsedMilliseconds);
     }
 }
 
@@ -128,6 +176,9 @@ public partial class YouTurnCreationService
 
     /// <summary>Past the crop's end, the way starts this much further than the implement reaches behind the pivot (m).</summary>
     private const double HeadlandWayStartClear = 0.5;
+
+    /// <summary>The way may start up to this much further on along the pass, where the rig is clear of the crop (m).</summary>
+    private const double HeadlandWayStartWalk = 40.0;
 
     /// <summary>
     /// The search for a way through the headland at a dead end (fork only): no U-turn fits at the end
@@ -167,6 +218,12 @@ public partial class YouTurnCreationService
         {
             var p = here.PointAt(s);
             prefix.Add(new Vec3(p.Easting, p.Northing, here.HeadingAt(s)));
+        }
+        var beyond = new List<Vec3>((int)(HeadlandWayStartWalk / LineEntrySpacing) + 1);
+        for (double s = startS + LineEntrySpacing; s <= startS + HeadlandWayStartWalk + 1e-6; s += LineEntrySpacing)
+        {
+            var p = here.PointAt(s);
+            beyond.Add(new Vec3(p.Easting, p.Northing, here.HeadingAt(s)));
         }
 
         // The passes still to do near, each way, at the start nearest where the way starts.
@@ -221,7 +278,7 @@ public partial class YouTurnCreationService
         double minE = fence.Min(q => q.Easting) - 3, maxE = fence.Max(q => q.Easting) + 3;
         double minN = fence.Min(q => q.Northing) - 3, maxN = fence.Max(q => q.Northing) + 3;
         why = $"{goals.Count} goals";
-        return new HeadlandWayInput(passNumber, sameWayNow, prefix, start, startS - exit, goals, fence, crop, obstacles,
+        return new HeadlandWayInput(passNumber, sameWayNow, prefix, start, startS - exit, beyond, goals, fence, crop, obstacles,
             minE, minN, maxE, maxN, HeadlandWaySearch.CellFor(minE, minN, maxE, maxN),
             tool, config.Vehicle.TrackWidth, config.Vehicle.Wheelbase,
             Math.Max(config.Guidance.UTurnRadius, MinManualTurnRadius),
