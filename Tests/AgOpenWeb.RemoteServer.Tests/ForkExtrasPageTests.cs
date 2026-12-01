@@ -46,6 +46,27 @@ public class ForkExtrasPageTests
     }
 
     [Test]
+    public void A_row_that_changes_the_simulators_10x_says_it_is_switched_only_with_the_10x_off()
+    {
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
+        var starts = Regex.Matches(js, @"\{ key: '(\w+)'").ToList();
+        var said = starts.Where((m, i) =>
+        {
+            int end = i + 1 < starts.Count ? starts[i + 1].Index : js.IndexOf("];", m.Index, StringComparison.Ordinal);
+            return js[m.Index..end].Contains("sim10xOff: true");
+        }).Select(m => m.Groups[1].Value);
+        Assert.That(said, Is.EqualTo(ForkExtras.All.Where(x => x.OnlyWithSimulator10xOff).Select(x => x.Key)));
+    }
+
+    [Test]
+    public void The_sim_bars_speed_is_ten_times_the_speed_set_only_with_the_time_lapse_off()
+    {
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "overlays.js"));
+        Assert.That(js, Does.Contain("SIM.speedVal.textContent = fmtUnit((s.simSpeedKph || 0) * (s.sim10x && !extraOn(FX.TIME_LAPSE) ? 10 : 1), 'kmh', 1);"),
+            "as SimulatorSpeedDisplay: the official app's ten times with the extra off");
+    }
+
+    [Test]
     public void The_extras_switched_off_end_the_Config_frame_on_both_sides()
     {
         var codec = File.ReadAllText(Path.Combine(WwwRoot(), "..", "WireCodec.cs"));

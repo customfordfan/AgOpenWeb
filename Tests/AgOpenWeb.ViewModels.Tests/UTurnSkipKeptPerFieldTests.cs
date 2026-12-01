@@ -133,6 +133,41 @@ public class UTurnSkipKeptPerFieldTests
     }
 
     [Test]
+    public async Task Switched_off_on_the_Fork_Extras_page_the_choice_is_kept_in_memory_only_as_official()
+    {
+        var before = NewApp();
+        await before.OpenFieldAsync(_a, "A");
+        before.ToggleUTurnSkipRowsCommand!.Execute(null);  // A: alternative, 1 row, written with the extra on
+        await before.CloseFieldAsync();
+        var fileA = Path.Combine(_a, UTurnSkipFileService.FileName);
+        var keptA = File.ReadAllText(fileA);
+
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.UTurnSkipPerField;
+        var vm = NewApp();
+        await vm.OpenFieldAsync(_b, "B");
+        vm.ToggleUTurnSkipRowsCommand!.Execute(null);
+        vm.ToggleUTurnSkipRowsCommand!.Execute(null);  // ignore worked tracks, 1 row
+        vm.CycleUTurnSkipRowsCommand!.Execute(null);   // 2 rows
+        Assume.That(Skip(vm), Is.EqualTo((2, 2)));
+
+        await vm.OpenFieldAsync(_a, "A");
+        Assert.That(Skip(vm), Is.EqualTo((2, 2)), "the last field's choice carries over: A's own is not read");
+        Assert.That(vm.IsSkipWorkedMode, Is.True);
+        for (int i = 0; i < 8; i++) vm.CycleUTurnSkipRowsCommand!.Execute(null); // 2 -> 9 -> 0 rows
+        Assume.That(Skip(vm), Is.EqualTo((2, 0)));
+        await vm.OpenFieldAsync(_b, "B");
+        Assert.That(Skip(vm), Is.EqualTo((2, 0)), "as it was left, not the 1 row a skip mode is opened with");
+        Assume.That(vm.SaveOpenFieldForExit(TimeSpan.FromSeconds(1)), Is.True);
+        await vm.CloseFieldAsync();
+
+        Assert.That(File.Exists(Path.Combine(_b, UTurnSkipFileService.FileName)), Is.False, "nothing written for B");
+        Assert.That(File.ReadAllText(fileA), Is.EqualTo(keptA), "A's file left as it was");
+        var again = NewApp();
+        await again.OpenFieldAsync(_b, "B");
+        Assert.That(Skip(again), Is.EqualTo((0, 0)), "a new start has nothing in memory");
+    }
+
+    [Test]
     public async Task A_field_whose_choice_was_never_changed_gets_no_file()
     {
         var vm = NewApp();
