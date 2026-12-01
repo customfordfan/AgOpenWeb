@@ -897,9 +897,11 @@ internal sealed class GuidanceStep
 
         // A front-mounted implement runs outside the pivot's line round a bend: the pivot steers
         // inside it, so the implement runs on the pass (FrontToolLine). The same points, moved.
-        // Fork only.
+        // Fork only; switched off on the Fork Extras page (only with AutoSteer off), the pivot
+        // steers the pass itself and the follower below is not used, as official.
         bool frontMoved = false;
         if (Models.Tool.RigGeometry.Mount(config.Tool) == Models.Tool.ToolMount.FrontFixed && currentTrack.Points.Count > 2
+            && config.ForkExtras.IsOn(Models.ForkExtra.FrontImplementBends)
             && FrontToolSteered(track, distAway, bent, currentTrack, isHeadingSameWay) is { } frontLine)
         {
             currentTrack = new Models.Track.Track

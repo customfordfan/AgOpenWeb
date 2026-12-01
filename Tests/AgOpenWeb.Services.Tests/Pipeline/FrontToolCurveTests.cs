@@ -163,7 +163,7 @@ public class FrontToolCurveTests
     /// <summary>Drive a bicycle round the lap from its east point, heading south, at
     /// <paramref name="startRadius"/> from the centre; how far the boom's centre and the pivot ran
     /// off the lap (+ outside), once settled, over a whole lap (past where the loop starts).</summary>
-    private (double BoomWorst, double BoomMean, double PivotMean) DriveRound(double startRadius)
+    private (double BoomWorst, double BoomMean, double PivotMean) DriveRound(double startRadius, List<double>? steers = null)
     {
         double e = startRadius, n = 0, h = Math.PI, step = SpeedKmh / 3.6 * 0.1;
         double worst = 0, sum = 0, pivotSum = 0;
@@ -173,6 +173,7 @@ public class FrontToolCurveTests
         {
             var r = Cycle(e, n, h);
             Assert.That(r.AutoSteerDisengagedThisCycle, Is.False, r.DisengageReason);
+            steers?.Add(r.Guidance!.SteerAngle);
             double steer = r.Guidance!.SteerAngle * Math.PI / 180.0;
             h += step / Wheelbase * Math.Tan(steer);
             e += Math.Sin(h) * step;
@@ -213,6 +214,33 @@ public class FrontToolCurveTests
         Open();
         var (_, mean, _) = DriveRound(LapRadius);
         Assert.That(mean, Is.EqualTo(Math.Sqrt(LapRadius * LapRadius + Hitch * Hitch) - LapRadius).Within(0.05));
+    }
+
+    [Test]
+    public void Switched_off_on_the_Fork_Extras_page_the_pivot_steers_the_lap_as_official()
+    {
+        // Official: the pivot steers the pass itself whatever the implement, so the front boom runs
+        // √(R² + h²) − R outside it, and the wheels are those a rear implement on the same lap gets.
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.FrontImplementBends;
+        Open();
+        var front = new List<double>();
+        var (_, mean, pivot) = DriveRound(LapRadius, front);
+
+        TearDown();
+        SetUp();
+        ConfigurationStore.Instance.Tool.IsToolFrontFixed = false;
+        ConfigurationStore.Instance.Tool.IsToolRearFixed = true;
+        Open();
+        var rear = new List<double>();
+        DriveRound(LapRadius, rear);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(pivot, Is.EqualTo(0).Within(0.08), "the pivot on the lap");
+            Assert.That(mean, Is.EqualTo(Math.Sqrt(LapRadius * LapRadius + Hitch * Hitch) - LapRadius).Within(0.05),
+                "the boom outside it");
+            Assert.That(front, Is.EqualTo(rear).Within(1e-9), "the same wheels as a rear implement's");
+        });
     }
 
     [Test]

@@ -23,6 +23,7 @@ public class ForkExtrasServiceTests
 {
     private ConfigurationStore _config = null!;
     private IConfigurationService _configService = null!;
+    private IGpsPipelineService _pipeline = null!;
     private LinesLogger _log = null!;
     private SwitchedFeature _enabledBefore;
 
@@ -32,6 +33,7 @@ public class ForkExtrasServiceTests
         _enabledBefore = FeatureSwitches.Enabled;
         _config = new ConfigurationStore();
         _configService = Substitute.For<IConfigurationService>();
+        _pipeline = Substitute.For<IGpsPipelineService>();
         _log = new LinesLogger();
     }
 
@@ -39,7 +41,7 @@ public class ForkExtrasServiceTests
     public void TearDown() => FeatureSwitches.Enabled = _enabledBefore;
 
     private ForkExtrasService Service(IUiDispatcher? host = null) =>
-        new(_config, _configService, host ?? new InlineUiDispatcher(), _log);
+        new(_config, _configService, host ?? new InlineUiDispatcher(), _pipeline, _log);
 
     [Test]
     public void A_switch_from_the_page_is_saved_and_written_in_the_log()
@@ -111,6 +113,31 @@ public class ForkExtrasServiceTests
             Assert.That(FeatureSwitches.Enabled, Is.EqualTo(SwitchedFeature.VirtualTerminal | SwitchedFeature.WebCards));
             Assert.That(_log.Lines, Does.Contain("[Fork extras] off: Speeds in km/h, AgShare"));
         });
+    }
+
+    [Test]
+    public void An_extra_that_changes_the_steering_is_switched_only_with_AutoSteer_off()
+    {
+        var s = Service();
+        s.Start();
+        _pipeline.IsAutoSteerEngaged.Returns(true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Set("frontBends|0"),
+                Is.EqualTo("Switch AutoSteer off first: A front implement round bends changes the steering"));
+            Assert.That(s.Set("sideStep|0"), Does.StartWith("Switch AutoSteer off first"));
+            Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtra.None), "nothing changed");
+            Assert.That(_log.Lines, Does.Contain("[Fork extras] A front implement round bends: not switched off, AutoSteer is on"));
+            Assert.That(s.Set("rate|0"), Is.Null, "an extra that does not steer is switched as before");
+        });
+        _configService.Received(1).SaveAppSettings();
+
+        _pipeline.IsAutoSteerEngaged.Returns(false);
+        Assert.That(s.Set("frontBends|0"), Is.Null);
+        Assert.That(_config.ForkExtras.IsOn(ForkExtra.FrontImplementBends), Is.False);
+        _pipeline.IsAutoSteerEngaged.Returns(true);
+        Assert.That(s.Set("frontBends|1"), Does.StartWith("Switch AutoSteer off first"), "nor back on with AutoSteer on");
+        Assert.That(_config.ForkExtras.IsOn(ForkExtra.FrontImplementBends), Is.False);
     }
 
     [Test]

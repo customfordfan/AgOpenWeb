@@ -121,14 +121,14 @@ public class SideStepPipelineTests
 
     // An AB line on the west fence: pass 0 runs 4 m in, the boom's west end on the fence; pass 1
     // is 8 m further in.
-    private void Open(int pass, double northEnd = 200)
+    private void Open(int pass, double northEnd = 200, bool hard = true)
     {
         _pipeline.SetBoundary(new Boundary
         {
             OuterBoundary = new BoundaryPolygon
             {
                 Points = Fence(northEnd).Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(),
-                IsHard = true,
+                IsHard = hard,
             },
         });
         _pipeline.SetActiveTrack(new Models.Track.Track
@@ -163,6 +163,7 @@ public class SideStepPipelineTests
         public bool SawS;
         public GpsCycleResult Last = null!;
         public double? OffAtN;
+        public List<double> Steers { get; } = new();
     }
 
     /// <summary>Drive a bicycle north on the cycle's steer angle, <paramref name="cycles"/> tenths of a
@@ -181,6 +182,7 @@ public class SideStepPipelineTests
             double westEnd = d.E + Math.Sin(d.H) * Hitch - Math.Cos(d.H) * Reach;
             d.WorstOut = Math.Max(d.WorstOut, -50 - westEnd);
             if (r.AutoSteerDisengagedThisCycle) { d.OffAtN = d.N; return d; }
+            d.Steers.Add(r.Guidance!.SteerAngle);
             double steer = r.Guidance!.SteerAngle * Math.PI / 180.0;
             d.H += step / Wheelbase * Math.Tan(steer);
             d.E += Math.Sin(d.H) * step;
@@ -238,6 +240,34 @@ public class SideStepPipelineTests
         {
             Assert.That(d.Last.DisengageReason, Is.Not.EqualTo(GpsPipelineService.SideStepNoRoomReason));
             Assert.That(d.SawS, Is.False, "no S");
+        });
+    }
+
+    [Test]
+    public void Switched_off_on_the_Fork_Extras_page_the_move_is_steered_as_official()
+    {
+        // Official: no S, the line joined as anywhere else (as with a soft fence, where no S is
+        // made), and no stop when no S would fit.
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.SideStepBesideHardFence;
+        Open(pass: 1, northEnd: -45);
+        var off = DriveNorth(-38, -120, 300, i => { if (i == 50) _intents.RequestGuidanceSnap(left: true); });
+
+        TearDown();
+        SetUp();
+        Open(pass: 1, northEnd: -45, hard: false);
+        var soft = DriveNorth(-38, -120, 300, i => { if (i == 50) _intents.RequestGuidanceSnap(left: true); });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(off.SawS, Is.False, "no S");
+            Assert.That(off.Last.DisengageReason, Is.Not.EqualTo(GpsPipelineService.SideStepNoRoomReason),
+                "no stop for an S with no room");
+            Assert.That(off.Steers.Count, Is.GreaterThan(55), "steered past the move");
+            Assert.That(off.Steers, Is.EqualTo(soft.Steers.Take(off.Steers.Count)).Within(1e-9),
+                "the same steering as where no S is made");
+            // What the S is for: without it the boom's end swings over the fence as the tractor
+            // straightens onto the lap (0.7 m here), under what the fence guard stops for.
+            Assert.That(off.WorstOut, Is.GreaterThan(0.2), "the boom goes over the fence, as official");
         });
     }
 

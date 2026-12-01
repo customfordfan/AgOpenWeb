@@ -79,4 +79,11 @@ public class ForkExtrasTests
     {
         Assert.That(ForkExtras.All.Where(x => x.AtNextStart).Select(x => x.Extra), Is.EqualTo(new[] { ForkExtra.VirtualTerminal }));
     }
+
+    [Test]
+    public void The_extras_that_change_the_steering_are_switched_only_with_AutoSteer_off()
+    {
+        Assert.That(ForkExtras.All.Where(x => x.OnlyWithAutoSteerOff).Select(x => x.Extra),
+            Is.EqualTo(new[] { ForkExtra.FrontImplementBends, ForkExtra.SideStepBesideHardFence }));
+    }
 }

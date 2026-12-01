@@ -961,10 +961,15 @@ starts it in `RemoteServerWiring` only when `FeatureSwitches.VirtualTerminal`). 
 `GuidanceStep`; on the page `extraOn(FX.…)` in `workingRateHa` and `fieldStats`/`renderFieldCard` (`js/overlays.js`,
 the official ways kept beside: `officialRateHa`, the Actual remaining row), the field card's place and those rows by
 `body.fx-off-<key>` classes (`css/fork-extras.css`), and "kph" by `I18n.setKph` (every text on the page) and
-`UNIT_DEFS.kmh.metric`. Safety, bug fixes and log lines have no switch. A steering extra (phase 2: the front
-implement's bends, the S onto a line beside a hard fence) must change only with AutoSteer off. When the official app
-takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models), `ForkExtrasServiceTests`,
-`GoAroundSpeedRigTests` (switched off: no warning, the same steering), `ForkExtrasPageTests`.
+`UNIT_DEFS.kmh.metric`. Safety, bug fixes and log lines have no switch. **The steering extras** (`ForkExtraInfo.OnlyWithAutoSteerOff`):
+*A front implement round bends* (`frontBends`, the door in `GuidanceStep` before `FrontToolSteered`: off, the pivot
+steers the pass itself and `FrontToolFollower` is not used) and *An S onto a line beside a hard fence* (`sideStep`, the
+door in `GpsPipelineService.UpdateSideStep`: off, no S and no "no room for the S" stop). `ForkExtrasService` refuses a
+change to either while the pipeline says AutoSteer is on (`IGpsPipelineService.IsAutoSteerEngaged`), with a toast, so
+the line steered never changes under the tractor; the page says so on their rows. When the official app takes an extra,
+its switch goes at that sync. Tests: `ForkExtrasTests` (Models), `ForkExtrasServiceTests`, `GoAroundSpeedRigTests`
+(switched off: no warning, the same steering), `FrontToolCurveTests` and `SideStepPipelineTests` (switched off: the
+wheels of a rear implement on the same lap, and of a move where no S is made), `ForkExtrasPageTests`.
 
 ## ISOBUS virtual terminal (VT card)
 The VT cards show ISOBUS implements' own screens. `Shared/AgOpenWeb.VirtualTerminal`
