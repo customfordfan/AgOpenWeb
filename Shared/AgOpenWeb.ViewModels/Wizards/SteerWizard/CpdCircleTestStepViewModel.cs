@@ -6,6 +6,7 @@ using System;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Services.Interfaces;
 
 using CommunityToolkit.Mvvm.Input;
@@ -284,11 +285,13 @@ public class CpdCircleTestStepViewModel : WizardStepViewModel
             if (MeasurementError(Diameter, trackWidth, actualAngle) is { } error)
             {
                 TestResult = error + " CPD not changed.";
+                Keep(CalibrationOutcomes.NotSet, error, null, null);
                 return;
             }
             if (_run.Error(Diameter, rightHand: true) is { } runError)
             {
                 TestResult = runError + " CPD not changed.";
+                Keep(CalibrationOutcomes.NotSet, runError, null, null);
                 return;
             }
 
@@ -304,6 +307,9 @@ public class CpdCircleTestStepViewModel : WizardStepViewModel
             // the store value and AutoSteerService sends it to the module. Mirror it into the
             // step without marking it touched so OnLeaving can't later overwrite a value the
             // operator edits after the test.
+            Keep(CalibrationOutcomes.Set, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Circle {Diameter:F1} m, sensor {actualAngle:F1}°, calculated {calcAngle:F1}°: CPD {currentCpd:F0} -> {newCpd:F0}."),
+                newCpd, calcAngle);
             _configService.Store.AutoSteer.CountsPerDegree = newCpd;
             SetUntouched(() => CountsPerDegree = newCpd);
             TestCompleted = true;
@@ -313,6 +319,30 @@ public class CpdCircleTestStepViewModel : WizardStepViewModel
                 + (newCpd is <= 1 or >= 255 ? " That's the limit (1–255), so the real value is off the scale — check the steer angle sensor and the circle, then test again." : "")
                 + (_sawNonRtkWhileRecording ? " Measured without RTK Fixed — check the result." : "");
         }
+    }
+
+    /// <summary>
+    /// What the circle measured, in the vehicle's calibration history whatever became of it: the circle's diameter and
+    /// the path driven, the steer angle held (its mean, lowest and highest), the vehicle's measures it was worked out
+    /// with, and the CPD before and after (fork only).
+    /// </summary>
+    private void Keep(string outcome, string summary, double? newCpd, double? calculatedAngle)
+    {
+        var store = _configService.Store;
+        var record = new CalibrationRecord(CalibrationKinds.CpdCircle, outcome, summary)
+            .Value("diameterM", Diameter)
+            .Value("pathM", _run.PathM)
+            .Value("startAngleDeg", _startAngle)
+            .Value("meanAngleDeg", _run.MeanAngle)
+            .Value("wheelbaseM", store.Vehicle.Wheelbase)
+            .Value("trackWidthM", store.Vehicle.TrackWidth)
+            .Value("rtkFixedThroughout", !_sawNonRtkWhileRecording)
+            .Value("cpdBefore", store.AutoSteer.CountsPerDegree);
+        if (_run.MinAngle <= _run.MaxAngle)
+            record.Value("minAngleDeg", _run.MinAngle).Value("maxAngleDeg", _run.MaxAngle);
+        if (calculatedAngle is { } calc) record.Value("calculatedAngleDeg", calc);
+        if (newCpd is { } cpd) record.Value("cpd", cpd);
+        store.Calibrations.Add(record);
     }
 
     /// <summary>

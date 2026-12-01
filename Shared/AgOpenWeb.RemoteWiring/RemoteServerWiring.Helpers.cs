@@ -692,7 +692,8 @@ public static partial class RemoteServerWiring
                         browsersSummary: browsersSummary?.Invoke(),
                         secondLinks: services.GetService<IUdpCommunicationService>()?.GetSecondLinks(),
                         dataQualityReport: vm.DataQualityReport(),
-                        handTestsReport: services.GetService<AgOpenWeb.Services.HandTests.HandTestService>()?.Report());
+                        handTestsReport: services.GetService<AgOpenWeb.Services.HandTests.HandTestService>()?.Report(),
+                        calibrationsReport: services.GetService<AgOpenWeb.Services.Calibration.CalibrationHistoryService>()?.Report());
                 }
                 catch (Exception ex) { state.BugReportStatus = "Error: " + ex.Message; return; }
                 var job = ActiveJobForDump(services, state);

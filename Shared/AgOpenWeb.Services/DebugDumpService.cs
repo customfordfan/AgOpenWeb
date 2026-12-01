@@ -56,7 +56,8 @@ public class DebugDumpService
         string? browsersSummary = null,
         IReadOnlyList<AgOpenWeb.Models.State.SecondLink>? secondLinks = null,
         string? dataQualityReport = null,
-        string? handTestsReport = null)
+        string? handTestsReport = null,
+        string? calibrationsReport = null)
     {
         string? profileName = null;
         try { profileName = configStore.ActiveVehicleProfileName; } catch { }
@@ -74,6 +75,10 @@ public class DebugDumpService
         // The guided hand tests (fork only): the pack, the test being done and the last results.
         if (handTestsReport is not null)
             entries.Add(("hand_tests.txt", handTestsReport));
+
+        // What the calibrations measured on this vehicle, every value and when (fork only).
+        if (calibrationsReport is not null)
+            entries.Add(("calibrations.txt", calibrationsReport));
 
         // 2. App settings
         try

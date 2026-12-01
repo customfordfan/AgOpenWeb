@@ -32,6 +32,7 @@ public class ConfigurationService(
 
     public event EventHandler<string>? ProfileLoaded;
     public event EventHandler<string>? ProfileSaved;
+    public event EventHandler<VehicleProfileRename>? VehicleProfileRenamed;
 
     /// <summary>
     /// Recovery summary from the most recent <see cref="LoadProfiles"/>, or
@@ -267,6 +268,7 @@ public class ConfigurationService(
             settingsService.Settings.LastUsedVehicleProfile = newName;
             settingsService.Save();
         }
+        VehicleProfileRenamed?.Invoke(this, new VehicleProfileRename(oldName, newName));
         return true;
     }
 

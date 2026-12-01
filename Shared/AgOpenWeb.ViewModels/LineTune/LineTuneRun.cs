@@ -257,6 +257,8 @@ public sealed class LineTuneRun
     public string Measurements => BuildMeasurements();
     /// <summary>The values tried, in order.</summary>
     public List<LineTuneLevel> Levels { get; } = new();
+    /// <summary>The value being tried when the run ended, not in <see cref="Levels"/> (its moves so far); null between values.</summary>
+    public LineTuneLevel? Unfinished => _level;
     /// <summary>The gains found (the operator's where nothing better was found).</summary>
     public GuidanceGainsOverride? Found { get; private set; }
     /// <summary>The speed the run measures at (km/h; 0 until it starts measuring).</summary>
@@ -264,6 +266,12 @@ public sealed class LineTuneRun
     /// <summary>What the run does, one line each (a value started, how a move went, why it waits
     /// or ended): the app writes them to its log, so a bug report shows the run.</summary>
     public Action<string>? Log { get; set; }
+
+    /// <summary>The run ended (a value found, stopped, or none good): what it measured is kept then (fork only).</summary>
+    public Action? Ended { get; set; }
+
+    /// <summary>The operator's gains when the run started.</summary>
+    public GuidanceGainsOverride Operator => _operator;
 
     /// <summary>How much longer every wait is than at <see cref="FullSpeedKmh"/>: 1 from there up.</summary>
     public double TimeFactor => Stretch(RunSpeedKmh > 0 ? RunSpeedKmh : _speedMean);
@@ -391,6 +399,7 @@ public sealed class LineTuneRun
         string m = Measurements;
         if (m.Length > 0)
             Note("Values tried: " + m.Replace("\n", "; "));
+        Ended?.Invoke();
     }
 
     private bool _lastSameWay = true;

@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Threading;
@@ -1278,5 +1279,79 @@ public class SteerWizardTuneTests
         // Already fast at the first level: on the line from the start of movement.
         var (first, _, _) = SteerTuneMath.Knee(new List<(int, double)> { (100, 20), (125, 20.5) }, 0.9, 60);
         Assert.That(first, Is.EqualTo(97));
+    }
+
+    // ------------------------------------------------------------ the calibration history (fork only)
+
+    [Test]
+    public async Task Every_value_measured_is_kept_in_the_calibration_history_and_what_was_done_with_it()
+    {
+        // Renato's rule: the first movement each side, the wheel speed at each PWM and each gain tried are kept,
+        // though only Minimum To Move, Max Limit and the gain become settings.
+        var step = CreateStep();
+        await RunAsync(step);
+        Assume.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+
+        var found = _store.Calibrations.Latest(CalibrationKinds.TuneSteering)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(found.Outcome, Is.EqualTo(CalibrationOutcomes.Found));
+            Assert.That(found.Summary, Does.StartWith("Found Minimum To Move " + step.FoundMinPwm));
+            Assert.That(found.Get("rightFirstMovementPwm"), Is.EqualTo(step.MinRightPwm));
+            Assert.That(found.Get("leftFirstMovementPwm"), Is.EqualTo(step.MinLeftPwm));
+            Assert.That(found.Get("rightQuickPwm"), Is.Not.Null);
+            Assert.That(found.Get("leftStillPwm"), Is.Not.Null);
+            Assert.That(found.Get("minPwmBefore"), Is.EqualTo(25));
+            Assert.That(found.Get("maxPwmBefore"), Is.EqualTo(180));
+            Assert.That(found.Get("kpBefore"), Is.EqualTo(50));
+            Assert.That(found.Get("speedKmh"), Is.Not.Null);
+            Assert.That(found.Tables["wheelSpeed"].Columns, Is.EqualTo(new[] { "pwm", "rightDegS", "leftDegS" }));
+            Assert.That(found.Tables["wheelSpeed"].Rows, Is.Not.Empty);
+            Assert.That(found.Tables["gains"].Rows.Select(r => r[0]), Does.Contain((double)step.FoundKp));
+            Assert.That(found.Notes, Has.Some.StartsWith("first movement right: PWM"));
+        });
+
+        step.AcceptCommand.Execute(null);
+
+        var taken = _store.Calibrations.Latest(CalibrationKinds.TuneSteering)!;
+        Assert.That(taken.Outcome, Is.EqualTo(CalibrationOutcomes.Taken));
+        Assert.That(taken.Get("kp"), Is.EqualTo(step.FoundKp));
+        Assert.That(taken.Get("foundMaxPwm"), Is.EqualTo(step.FoundMaxPwm));
+    }
+
+    [Test]
+    public async Task Keeping_the_old_values_is_kept_in_the_history_too()
+    {
+        var step = CreateStep();
+        await RunAsync(step);
+        Assume.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+
+        step.DiscardCommand.Execute(null);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.TuneSteering)!;
+        Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.KeptOld));
+        Assert.That(r.Get("kp"), Is.EqualTo(50));
+        Assert.That(r.Get("foundKp"), Is.EqualTo(step.FoundKp));
+    }
+
+    [Test]
+    public async Task A_run_stopped_keeps_what_it_had_measured()
+    {
+        bool pressed = false;
+        int loops = 0;
+        var step = await RunWithAsync((f, s) =>
+        {
+            if (pressed || !s.PhaseDescription.StartsWith("Max Limit", StringComparison.Ordinal) || !f.Steering || ++loops < 40) return;
+            pressed = true;
+            s.StopTestCommand.Execute(null);
+        });
+        Assume.That(pressed, Is.True);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.TuneSteering)!;
+        Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+        Assert.That(r.Summary, Does.StartWith("Stopped."));
+        Assert.That(r.Get("rightQuickPwm"), Is.Not.Null, "the first movement was measured before the stop");
+        Assert.That(r.Notes, Has.Some.StartsWith("first movement left"));
+        Assert.That(_store.Calibrations.Records, Has.Count.EqualTo(1), "one record a run");
     }
 }

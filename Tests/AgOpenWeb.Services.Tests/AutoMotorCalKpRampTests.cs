@@ -385,4 +385,22 @@ public class AutoMotorCalKpRampTests
         Assert.That(_store.AutoSteer.ProportionalGain, Is.EqualTo(0),
             "Runaway abort still restores originalKp");
     }
+
+    [Test]
+    public async Task MotorCal_reading_is_kept_in_the_calibration_history()
+    {
+        _store.AutoSteer.ProportionalGain = 12;
+        _store.AutoSteer.MinPwm = 10;
+        var step = CreateStep(kp => kp < 40 ? ModuleAt(0.0, 0) : ModuleAt(2.0, 29));
+
+        await step.RunKpRampAsync();
+
+        var r = _store.Calibrations.Latest(AgOpenWeb.Models.Calibration.CalibrationKinds.MotorTest)!;
+        Assert.That(r.Outcome, Is.EqualTo(AgOpenWeb.Models.Calibration.CalibrationOutcomes.Set));
+        Assert.That(r.Get("modulePwm"), Is.EqualTo(29));
+        Assert.That(r.Get("minPwmBefore"), Is.EqualTo(10));
+        Assert.That(r.Get("kpBefore"), Is.EqualTo(12));
+        Assert.That(r.Get("kpReached"), Is.GreaterThanOrEqualTo(40));
+        Assert.That(r.Get("invertMotor"), Is.EqualTo(0));
+    }
 }
