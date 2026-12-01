@@ -330,6 +330,7 @@ public class CodePathContinuityTests
         "field_background_left_out.txt", // the background image was left out of the report (Bug Report panel box off)
         "device_info.txt", // the device, its networks and USB devices (#922: the dump could not say how the modules were connected)
         "hand_tests.txt", // the guided hand tests: the pack, the test being done, the last results (fork only, Docs/HAND_TESTS.md)
+        "calibrations.txt", // every value the calibrations measured on the vehicle profile in use, and when (fork only)
         "appsettings_error.txt", "configuration_error.txt", "field_error.txt", "job_error.txt",
         "logs_error.txt", "save_error.txt", "screenshot_error.txt", "state_error.txt",
         "turn_path_error.txt", "gps_data_log_error.txt",

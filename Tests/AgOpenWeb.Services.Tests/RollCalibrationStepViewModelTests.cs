@@ -122,4 +122,19 @@ public class RollCalibrationStepViewModelTests
         Assert.That(step.RollZero, Is.EqualTo(1.5),
             "Zero-Roll at level must preserve the existing offset, not zero it");
     }
+
+    [Test]
+    public void ZeroRoll_is_kept_in_the_calibration_history_with_the_reading()
+    {
+        _store.Ahrs.RollZero = 0.5;
+        var step = NewStep();
+        GivenRoll(1.25);
+
+        ((ICommand)step.ZeroRollCommand).Execute(null);
+
+        var r = _store.Calibrations.Latest(AgOpenWeb.Models.Calibration.CalibrationKinds.RollZero)!;
+        Assert.That(r.Get("rollReadDeg"), Is.EqualTo(1.25));
+        Assert.That(r.Get("rollZeroBefore"), Is.EqualTo(0.5));
+        Assert.That(r.Get("rollZero"), Is.EqualTo(1.75));
+    }
 }

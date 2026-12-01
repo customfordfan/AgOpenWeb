@@ -146,6 +146,9 @@ public sealed class WebBackend
         // The fork extras switched off on this computer (fork only): before the web server starts the virtual terminal
         // and greets a browser with the features it runs. A rig without it runs every extra.
         sp.GetService<Services.Extras.ForkExtrasService>()?.Start();
+        // The calibration history of the vehicle profile in use, after the profiles are loaded (fork only; a rig
+        // without it keeps none).
+        sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Start();
         vm.Start(sp.GetRequiredService<IUdpCommunicationService>().StartAsync());
     }
 
@@ -160,6 +163,7 @@ public sealed class WebBackend
     public static void StopServices(IServiceProvider sp, MainViewModel vm)
     {
         vm.StopBackgroundLoops();
+        sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Stop();
         sp.GetRequiredService<Services.Implement.ImplementGpsService>().Stop();
         sp.GetService<Services.Fields.LowObstacleService>()?.Stop();
         sp.GetRequiredService<IChartDataService>().Stop();

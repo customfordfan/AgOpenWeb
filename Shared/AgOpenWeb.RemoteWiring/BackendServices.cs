@@ -189,6 +189,13 @@ public static class BackendServices
         // The Fork Extras page's switches: saved per computer, put in force at the start (fork only).
         services.AddSingleton<AgOpenWeb.Services.Extras.ForkExtrasService>();
 
+        // Each vehicle profile's calibration history: every value a calibration measured, with the date (fork only).
+        services.AddSingleton(sp => new AgOpenWeb.Services.Calibration.CalibrationHistoryService(
+            sp.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
+            sp.GetRequiredService<IUiDispatcher>(),
+            sp.GetService<IConfigurationService>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
+
         return services;
     }
 }

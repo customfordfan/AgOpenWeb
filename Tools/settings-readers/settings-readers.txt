@@ -7,6 +7,7 @@
 
 autosteer.ackermann
   writes   AutoSteerConfig.Ackermann
+  app      AckermannTestStepViewModel.AckermannBefore
   app      AckermannTestStepViewModel.OnEntering
   app      AckermannTestStepViewModel.StartRecording
   app      PgnBuilder.BuildSteerSettingsPgn
@@ -19,6 +20,7 @@ autosteer.ackermann
 autosteer.acquireFactor
   writes   GuidanceConfig.GoalPointAcquireFactor
   app      GoalLookAheadDistance.For
+  app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> AcquireFactor
   page     SceneProjector.ConfigFingerprint
@@ -44,7 +46,9 @@ autosteer.cmPerPixel
 
 autosteer.countsPerDegree
   writes   AutoSteerConfig.CountsPerDegree
+  app      AckermannTestStepViewModel.Keep
   app      AutoSteerConfigViewModel.InitializeTab2Commands
+  app      CpdCircleTestStepViewModel.Keep
   app      CpdCircleTestStepViewModel.OnEntering
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      CpdCircleTestStepViewModel.ReloadFromStore
@@ -91,6 +95,7 @@ autosteer.danfossEnabled
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting1Byte)
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.RampAsync
+  app      TuneSteeringStepViewModel.RunTuningAsync
   app      TuneSteeringStepViewModel.SideMinTakenAsync
   page     SceneProjector.BuildAutoSteer -> DanfossEnabled
   page     SceneProjector.ConfigFingerprint
@@ -180,6 +185,7 @@ autosteer.invertWas
   app      AutoSteerConfigViewModel.InitializeTab2Commands
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting0Byte)
   app      PgnBuilder.BuildSteerSettingsPgn
+  app      SmartWasViewModel.Apply
   app      SteerSettingsLog.AutoSteerSettings
   app      WasCalibrationStepViewModel.OnEntering
   app      WasCalibrationStepViewModel.OnStoreChanged
@@ -248,6 +254,7 @@ autosteer.maxPwm
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MaxPwm
@@ -269,6 +276,7 @@ autosteer.maxSteerAngle
   app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
+  app      MaxSteeringAngleStepViewModel.Keep
   app      MaxSteeringAngleStepViewModel.OnEntering
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      SteerSettingsLog.VehicleSettings
@@ -298,6 +306,7 @@ autosteer.minPwm
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MinPwm
@@ -317,6 +326,7 @@ autosteer.minPwmLeft
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MinPwm
@@ -338,6 +348,7 @@ autosteer.minPwmRight
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MinPwm
@@ -425,6 +436,7 @@ autosteer.proportionalGain
   app      SteeringGainsStepViewModel.ReloadFromStore
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> ProportionalGain
@@ -448,6 +460,7 @@ autosteer.sideBalance
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> SideBalance
@@ -470,6 +483,7 @@ autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
   app      GoalLookAheadDistance.For
   app      GuidanceStep.CalculateTrackGuidance
+  app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> SpeedFactor
   page     SceneProjector.ConfigFingerprint
@@ -568,6 +582,7 @@ autosteer.wasOffset
   writes   AutoSteerConfig.WasOffset
   app      AutoSteerConfigViewModel.InitializeTab2Commands
   app      PgnBuilder.BuildSteerSettingsPgn
+  app      SmartWasViewModel.Apply
   app      SteerSettingsLog.AutoSteerSettings
   app      WasCalibrationStepViewModel.OnEntering
   app      WasCalibrationStepViewModel.OnStoreChanged
@@ -583,6 +598,7 @@ autosteer.wheelSpeed
   app      GuidanceStep.CheckUTurnSpeed
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.Accept
+  app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> WheelSpeedDegS
   page     SceneProjector.ConfigFingerprint
   js       wheelSpeedDegS: not decoded by transport.js under this name
@@ -1112,6 +1128,7 @@ roll.isRollInvert
   app      MainViewModel.SteeringGeometry
   app      NmeaParserServiceFast.ApplyAhrsRollCalibration
   app      RollCalibrationStepViewModel.OnEntering
+  app      RollCalibrationStepViewModel.ZeroRoll
   page     SceneProjector.BuildConfig -> IsRollInvert
   page     SceneProjector.ConfigFingerprint
   js       isRollInvert: hud-tools.js, left-nav.js, wizards.js; shown in index.html
@@ -2525,7 +2542,9 @@ vehicle.threePointHitchLength
 
 vehicle.trackWidth
   writes   VehicleConfig.TrackWidth
+  app      AckermannTestStepViewModel.Keep
   app      AckermannTestStepViewModel.ProcessGpsUpdate
+  app      CpdCircleTestStepViewModel.Keep
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      GoAroundPasses.GrownForAhead
   app      GoAroundPasses.KeepOut
@@ -2586,9 +2605,11 @@ vehicle.type
 
 vehicle.wheelbase
   writes   VehicleConfig.Wheelbase
+  app      AckermannTestStepViewModel.Keep
   app      AckermannTestStepViewModel.ProcessGpsUpdate
   app      ContourStep.ContourParamsFor
   app      ContourStep.ProcessContour
+  app      CpdCircleTestStepViewModel.Keep
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      GoAroundPasses.Radius  (via VehicleConfig.MinTurningRadius)
   app      GoAroundPasses.TractorOffLineOnBend

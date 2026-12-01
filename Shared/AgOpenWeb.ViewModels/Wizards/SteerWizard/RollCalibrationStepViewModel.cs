@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Services.Interfaces;
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -157,7 +158,14 @@ public class RollCalibrationStepViewModel : WizardStepViewModel
         // matches the WAS Zero accumulator bug (#385 F/G). The
         // invert sign is already baked in upstream, so the Zero
         // formula here is plain addition.
-        RollZero = _configService.Store.Ahrs.RollZero + roll;
+        double before = _configService.Store.Ahrs.RollZero;
+        RollZero = before + roll;
+        _configService.Store.Calibrations.Add(new CalibrationRecord(CalibrationKinds.RollZero, CalibrationOutcomes.Set,
+                string.Create(CultureInfo.InvariantCulture, $"Level set: the roll read {roll:F2}°, Roll zero {before:F2} -> {RollZero:F2}."))
+            .Value("rollReadDeg", roll)
+            .Value("rollZeroBefore", before)
+            .Value("rollZero", RollZero)
+            .Value("invertRoll", _configService.Store.Ahrs.IsRollInvert));
         _zeroPending = true;
         _zeroSentUtc = now;
         TestResult = "Level set: the roll now reads 0° here.";
