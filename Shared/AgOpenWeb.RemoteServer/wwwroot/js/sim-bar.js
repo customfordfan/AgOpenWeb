@@ -16,6 +16,17 @@ const SIM = {
   drive: document.getElementById('sim-drive'),
 };
 let _steerDragging = false;     // suppress state→slider sync while the user drags
+// The steer slider stops at the tractor's lock (AutoSteer > Max Steer Angle), as the host's simulator does
+// (GpsSimulationService.SteerLimit; fork only): it went to 40° whatever the tractor's own lock.
+function simSteerLock() {
+  const m = config && config.autosteer ? +config.autosteer.maxSteerAngle : NaN;
+  return isFinite(m) && m >= 1 ? Math.min(m, 80) : 40;
+}
+function applySimSteerLock() {
+  const lock = simSteerLock();
+  if (+SIM.steer.max !== lock) { SIM.steer.max = lock; SIM.steer.min = -lock; }
+  return lock;
+}
 // Sim-bar visibility is host-driven (PersistentAppState.SimulatorPanelVisible) so the
 // choice persists across app restarts. Shown until the first Status frame arrives.
 function applySimBarVisible() {

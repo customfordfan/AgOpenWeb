@@ -292,6 +292,12 @@ public sealed class SceneProjector : System.IDisposable
             _state.FieldTools.AreaSelection?.Select(p => new Vec2Dto(p.Easting, p.Northing)).ToList());
     }
 
+    /// <summary>The simulator's wheel angle as it is driven: held to the tractor's lock (Vehicle &gt; Max Steer
+    /// Angle; fork only), also when the lock is set under an angle already steered (the setting changed, another
+    /// profile loaded), where the simulator turns no further and the view model's angle has not been set again.</summary>
+    private double SimulatorWheels() =>
+        GpsSimulationService.LimitSteerAngle(_state.Simulator.SteerAngle, _config.Vehicle.MaxSteerAngle);
+
     // A front implement's working centre from the pivot: ahead (+) and to the right (+, the
     // tool's offset). Null for any other implement.
     private (double Ahead, double Right)? FrontToolCentre() =>
@@ -442,7 +448,7 @@ public sealed class SceneProjector : System.IDisposable
             // simulator's (AgOpenGPS's CSim writes its angle as the actual one): the module is sent
             // status 0 and its WAS reads a wheel nobody steers. The bench test keeps the WAS.
             (_state.Simulator.IsEnabled && !_state.Simulator.SteersModule
-                ? _state.Simulator.SteerAngle
+                ? SimulatorWheels()
                 : _autoSteer.LastSteerData.ActualSteerAngle) - _state.Guidance.SteerAngle,
             // Diagnostic-chart scalars (mirrors IChartDataService's series sources).
             _state.Guidance.SteerAngle,                  // ChartSetSteer (commanded)
@@ -453,7 +459,7 @@ public sealed class SceneProjector : System.IDisposable
             v.RenderHitchEasting,
             v.RenderHitchNorthing,
             // Front-wheel sprite angle: sim slider when the internal sim drives, else WAS.
-            _state.Simulator.IsEnabled ? _state.Simulator.SteerAngle : _autoSteer.LastSteerData.ActualSteerAngle,
+            _state.Simulator.IsEnabled ? SimulatorWheels() : _autoSteer.LastSteerData.ActualSteerAngle,
             // Interpolation timeline: the pose's COMPUTE time (render-pull), so the client
             // interpolates each position at the instant it corresponds to. Falls back to
             // broadcast-now before the first render-pull (same Stopwatch basis, monotonic).
@@ -523,7 +529,7 @@ public sealed class SceneProjector : System.IDisposable
             v.Hdop,
             _state.Simulator.IsEnabled,
             _state.Simulator.SpeedKph,
-            _state.Simulator.SteerAngle,
+            SimulatorWheels(),
             _state.Simulator.Is10x,
             // AutoSteer live telemetry: smoothed wheel angle + WAS position + free-drive
             // state for the AutoSteer panel's steering-sensor / test-mode tabs. In free

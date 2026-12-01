@@ -6,6 +6,7 @@ using System;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.GPS;
 
 namespace AgOpenWeb.Services
@@ -13,9 +14,39 @@ namespace AgOpenWeb.Services
     /// <summary>
     /// Core GPS simulation service.
     /// Simulates GPS position updates based on steering input and vehicle movement.
+    /// <para>Its wheels stop at the tractor's lock (Vehicle &gt; Max Steer Angle, <see cref="LimitSteerAngle"/>;
+    /// fork only): the sim bar let them go to 40 degrees, and the L / R keys further, whatever the tractor's
+    /// own lock, so the simulated tractor turned tighter than the real one can, and a trailed implement folded
+    /// against it. Given no configuration (a test's own simulator) nothing is limited, as before.</para>
     /// </summary>
     public class GpsSimulationService : IGpsSimulationService
     {
+        /// <summary>The furthest the simulated wheels turn whatever the profile says (degrees): the turn goes
+        /// with the angle's tangent, which has no end at 90 (the setting's slider goes that far).</summary>
+        public const double SteerLimitMaxDegrees = 80.0;
+
+        /// <summary>The limit with no usable Max Steer Angle (degrees): the sim bar's range before.</summary>
+        public const double SteerLimitDefaultDegrees = 40.0;
+
+        /// <summary>How far the simulated wheels turn either way for a tractor with this Max Steer Angle.</summary>
+        public static double SteerLimit(double maxSteerAngle) =>
+            double.IsFinite(maxSteerAngle) && maxSteerAngle >= 1.0
+                ? Math.Min(maxSteerAngle, SteerLimitMaxDegrees)
+                : SteerLimitDefaultDegrees;
+
+        /// <summary>A steer angle asked of the simulator, held to the tractor's lock; one that is no number
+        /// is straight ahead.</summary>
+        public static double LimitSteerAngle(double degrees, double maxSteerAngle)
+        {
+            if (!double.IsFinite(degrees)) return 0;
+            double limit = SteerLimit(maxSteerAngle);
+            return Math.Clamp(degrees, -limit, limit);
+        }
+
+        private readonly ConfigurationStore? _config; // null: a simulator of its own, nothing limited
+
+        public GpsSimulationService(ConfigurationStore? config = null) => _config = config;
+
         private Wgs84 _currentPosition;
         private double _headingRadians;
         private double _steerAngle;
@@ -122,7 +153,10 @@ namespace AgOpenWeb.Services
         /// <summary>Advance the simulation by <paramref name="dtSeconds"/> at the reported speed.</summary>
         public void Tick(double steerAngleDegrees, double dtSeconds)
         {
-            _steerAngle = steerAngleDegrees;
+            // The wheels stop at the tractor's lock, whoever asks (the sim bar, a key, guidance, a harness).
+            _steerAngle = _config == null
+                ? steerAngleDegrees
+                : LimitSteerAngle(steerAngleDegrees, _config.Vehicle.MaxSteerAngle);
 
             // Smooth the steer angle (original algorithm from CSim.DoSimTick)
             SmoothSteerAngle();
