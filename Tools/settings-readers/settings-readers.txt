@@ -1310,6 +1310,7 @@ tool.defaultSectionWidth
   app      YouTurnStateMachine.EndKey  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnWarmUp.Rig  (via ToolConfig.SetSectionWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig -> DefaultSectionWidth
@@ -2359,6 +2360,7 @@ uturn.teardrop
   app      YouTurnCreationService.TeardropInstead
   app      YouTurnCreationService.TeardropReach
   app      YouTurnStateMachine (initializer)
+  app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> Teardrop
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot

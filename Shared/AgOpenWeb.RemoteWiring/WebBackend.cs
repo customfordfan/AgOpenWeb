@@ -126,6 +126,9 @@ public sealed class WebBackend
         sp.GetRequiredService<IBatteryService>().Start();
         sp.GetRequiredService<IAutoSteerService>().Start(); // Enable zero-copy GPS pipeline
         sp.GetRequiredService<IGpsPipelineService>().Start(); // the background GPS processing pipeline
+        // The U-turn planner's code run once on a field of its own, on a thread of its own, so the first turn
+        // looked for in a field is planned as quickly as the next ones (fork only; YouTurnWarmUp).
+        Services.YouTurn.YouTurnWarmUp.Start();
         sp.GetService<ISteerMachineLoopService>()?.Start(); // the 100 Hz control loop (#313)
         // Chart data collection from the start, so a chart opened mid-session shows recent
         // history (rolling buffers of a few hundred points).

@@ -154,11 +154,13 @@ public partial class YouTurnCreationService
     /// hard fence, m (an obstacle may seat it further back).</summary>
     private const double MaxExtraSetback = 30.0;
 
-    /// <summary>How many times <see cref="CreateTurnPath"/> was called: the tests that hold how often a turn is built.</summary>
+    /// <summary>How many turn builds were started (<see cref="CreateTurnPath"/>, <see cref="StartTurnBuild"/>):
+    /// the tests that hold how often a turn is built.</summary>
     internal int TurnPathBuilds { get; private set; }
 
     /// <summary>
-    /// Build a complete U-turn path for the current vehicle state.
+    /// Build a complete U-turn path for the current vehicle state, all its tries in this call
+    /// (<see cref="StartTurnBuild"/> runs them a few at a time).
     /// The turn is smoothed as AgOpenGPS (<see cref="TurnPathSmoothing.SmoothYouTurn"/>, 6 points,
     /// not a K-turn); <see cref="GuidanceConfig.UTurnSmoothing"/> smooths only the simple fallback.
     /// </summary>
@@ -173,19 +175,48 @@ public partial class YouTurnCreationService
         YouTurnWorkingState turn,
         int uTurnSkipRows,
         double headlandCalculatedWidth,
+        double headlandDistance) =>
+        StartTurnBuild(currentPosition, selectedTrack, headingRadians, abHeading, boundary, headlandLine,
+            guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance).RunToEnd();
+
+    /// <summary>
+    /// <see cref="CreateTurnPath"/>'s tries, one step each (null), then its result: planned for a
+    /// front implement's centre, sized for a trailed implement or for the pivot (<see cref="CreatePlannedTurnPath"/>),
+    /// then, where an obstacle stops the pass, the teardrop when it leaves less to do (fork only).
+    /// </summary>
+    private IEnumerable<TurnPathResult?> CreateTurnPathSteps(
+        Position currentPosition,
+        Models.Track.Track selectedTrack,
+        double headingRadians,
+        double abHeading,
+        Boundary? boundary,
+        IReadOnlyList<Vec3>? headlandLine,
+        GuidanceWorkingState guidance,
+        YouTurnWorkingState turn,
+        int uTurnSkipRows,
+        double headlandCalculatedWidth,
         double headlandDistance)
     {
-        TurnPathBuilds++;
-        var made = CreatePlannedTurnPath(currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance);
-        // Where an obstacle stops the pass, the teardrop when it leaves less to do (fork only).
-        return TeardropInstead(made, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance);
+        TurnPathResult made = default;
+        foreach (var step in CreatePlannedTurnPath(currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance))
+        {
+            if (step is { } result) made = result;
+            else yield return null;
+        }
+        foreach (var step in TeardropInstead(made, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance))
+        {
+            if (step is { } result) made = result;
+            else yield return null;
+        }
+        yield return made;
     }
 
     /// <summary><see cref="CreateTurnPath"/> without the teardrop: for a front implement's centre, sized
-    /// for a trailed implement, or for the pivot, as the operator chose.</summary>
-    private TurnPathResult CreatePlannedTurnPath(
+    /// for a trailed implement, or for the pivot, as the operator chose. Its tries one step each (null),
+    /// then its result.</summary>
+    private IEnumerable<TurnPathResult?> CreatePlannedTurnPath(
         Position currentPosition,
         Models.Track.Track selectedTrack,
         double headingRadians,
@@ -204,19 +235,26 @@ public partial class YouTurnCreationService
         var plan = FrontToolPlanFor(_configStore, MapTurnStyle(_configStore.Guidance.UTurnStyle) == YouTurnType.KStyle);
         if (plan.On)
         {
-            long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var forTool = CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-                headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance);
+            long started = BuildClock();
+            TurnPathResult forTool = default;
+            foreach (var step in CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+                headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance))
+            {
+                if (step is { } result) forTool = result;
+                else yield return null;
+            }
             if (forTool.Path != null && !forTool.UsedFallback)
             {
                 _logger.LogDebug("[YouTurn] Planned for the front implement's centre ({Ms:F0} ms): the implement leaves the pass {D:F1} m after the tractor",
-                    System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                    BuildMsSince(started),
                     forTool.ToolLeavesPassAt is { } tool && forTool.ArcStart is { } pivot ? GeometryMath.Distance(tool, pivot) : 0.0);
-                return forTool;
+                yield return forTool;
+                yield break;
             }
             if (headlandLine != null)
                 _logger.LogDebug("[YouTurn] No turn planned for the front implement's centre here ({Ms:F0} ms); planning for the pivot",
-                    System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                    BuildMsSince(started));
+            yield return null;
         }
         // Sized for a trailed implement when the operator chose that (TrailedOpenPlan); where no
         // such turn is made, as without that choice: for the tractor, its exit swung. Fork only.
@@ -224,25 +262,34 @@ public partial class YouTurnCreationService
             MapTurnStyle(_configStore.Guidance.UTurnStyle) == YouTurnType.KStyle);
         if (open.On && headlandLine != null)
         {
-            long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var opened = CreateTurnPathFor(default, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-                headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open);
-            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            long started = BuildClock();
+            TurnPathResult opened = default;
+            foreach (var step in CreateTurnPathFor(default, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+                headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open))
+            {
+                if (step is { } result) opened = result;
+                else yield return null;
+            }
+            double ms = BuildMsSince(started);
             if (opened.Path != null && !opened.UsedFallback)
             {
                 LogOpenTurn(opened, open, ms);
-                return opened;
+                yield return opened;
+                yield break;
             }
             _logger.LogDebug("[YouTurn] No turn sized for the trailed implement here ({Ms:F0} ms); planning for the tractor, the exit swung", ms);
+            yield return null;
         }
-        return CreateTurnPathFor(default, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance);
+        foreach (var step in CreateTurnPathFor(default, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance))
+            yield return step;
     }
 
     /// <summary><see cref="CreateTurnPath"/> for the pivot, for a front implement's centre
     /// (<paramref name="plan"/>), or sized for a trailed implement (<paramref name="open"/>; with no
-    /// such turn the result has no path, and the caller plans without it).</summary>
-    private TurnPathResult CreateTurnPathFor(
+    /// such turn the result has no path, and the caller plans without it). Its tries one step each
+    /// (null), then its result.</summary>
+    private IEnumerable<TurnPathResult?> CreateTurnPathFor(
         FrontToolPlan plan,
         Position currentPosition,
         Models.Track.Track selectedTrack,
@@ -259,15 +306,26 @@ public partial class YouTurnCreationService
         bool teardrop = false)
     {
         _slidTry = null;
-        var result = CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open, resume: null, teardrop);
-        if (_slidTry is not { } slid || (result.Path != null && !result.UsedFallback)) return result;
+        TurnPathResult made = default;
+        foreach (var step in CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open, resume: null, teardrop))
+        {
+            if (step is { } result) made = result;
+            else yield return null;
+        }
+        if (_slidTry is not { } slid || (made.Path != null && !made.UsedFallback))
+        {
+            yield return made;
+            yield break;
+        }
         // Seated along the pass for a turn walked far back (below) and no turn there: the turn
         // with the turn lines moved in, as before, from the try that was walked back (the tries
         // before it are not made again). Never no turn where there was one.
         _logger.LogDebug("[YouTurn] No turn seated along the pass; the turn with the turn lines moved in {S:F1} m", slid.ExtraSetback);
-        return CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open, resume: slid, teardrop);
+        yield return null;
+        foreach (var step in CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+            headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open, resume: slid, teardrop))
+            yield return step;
     }
 
     /// <summary>
@@ -284,7 +342,9 @@ public partial class YouTurnCreationService
     // the pass instead. Fork only.
     private SlidTry? _slidTry;
 
-    private TurnPathResult CreateTurnPathFor(
+    /// <summary>The tries of one turn (the turn lines moved in, seated back, along the pass), one step each
+    /// (null), then the result.</summary>
+    private IEnumerable<TurnPathResult?> CreateTurnPathFor(
         FrontToolPlan plan,
         Position currentPosition,
         Models.Track.Track selectedTrack,
@@ -302,7 +362,10 @@ public partial class YouTurnCreationService
         bool teardrop = false)
     {
         if (headlandLine == null)
-            return new TurnPathResult(null, false);
+        {
+            yield return new TurnPathResult(null, false);
+            yield break;
+        }
 
         bool turnLeft = turn.IsTurnLeft;
         // A turn sized for a trailed implement that is not made is planned again without that (the
@@ -412,8 +475,13 @@ public partial class YouTurnCreationService
             return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true };
         }
 
+        bool firstTry = true;
         while (true)
         {
+            // Between two tries the build may stop for this GPS cycle and go on in the next
+            // (StartTurnBuild; fork only): each try is a turn built and checked.
+            if (!firstTry) yield return null;
+            firstTry = false;
             _straightDestination = _bentDestination = _destinationWithRunOn = null;
             PassSeatWall.Wall? wall = alongPass
                 ? PassSeatWall.At(firstPass!, turnLineEnd!.Value, passStep, firstLocation, extraSetback, tractor, MinArcStartAhead)
@@ -440,10 +508,12 @@ public partial class YouTurnCreationService
                     if (wall != null && (extraSetback += SetbackStep) <= (obstacleSetback ? MaxObstacleSetback : MaxExtraSetback))
                         continue;
                     // Or no wall this far back: it would stand at the tractor or behind it.
-                    return RefusedSeatedBack(wall == null ? "the turn would start at the tractor or behind it" : "the pass is outside the turn line there");
+                    yield return RefusedSeatedBack(wall == null ? "the turn would start at the tractor or behind it" : "the pass is outside the turn line there");
+                    yield break;
                 }
                 _logger.Log(refused, "[YouTurn] Failed to build creation input - no boundary available?");
-                return new TurnPathResult(null, false);
+                yield return new TurnPathResult(null, false);
+                yield break;
             }
             if (extraSetback > 0) input.TurnLineEndIndex = turnLineEnd;
             input.NoWideTurn = omegaOnly;
@@ -457,7 +527,8 @@ public partial class YouTurnCreationService
             if (open.Wide && output.Success && !output.IsWideTurn)
             {
                 _logger.LogDebug("[YouTurn] The wide turn at the open radius was not built");
-                return new TurnPathResult(null, UsedFallback: false);
+                yield return new TurnPathResult(null, UsedFallback: false);
+                yield break;
             }
             if (turnLineEnd == null && output.Success && output.TurnLineEndIndex >= 0)
             {
@@ -533,7 +604,8 @@ public partial class YouTurnCreationService
                         continue;
                     }
                     _logger.Log(refused, "[YouTurn] No turn within {S:F0} m lands on a straight stretch of the next pass; no turn.", MaxObstacleSetback);
-                    return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                    yield return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                    yield break;
                 }
 
                 // Measure turning from SEGMENT DIRECTIONS (positions), not the stored per-point
@@ -616,7 +688,8 @@ public partial class YouTurnCreationService
                     {
                         _logger.LogDebug("[YouTurn] The turn sized for the trailed implement was malformed (net={Net:F0}° cumulative={Cum:F0}°)",
                             netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI);
-                        return new TurnPathResult(null, UsedFallback: false);
+                        yield return new TurnPathResult(null, UsedFallback: false);
+                        yield break;
                     }
                     // A wide turn runs along the turn line from the end of this pass to the end
                     // of the next. Where the next pass runs on far past this one's end (this pass
@@ -640,7 +713,8 @@ public partial class YouTurnCreationService
                     {
                         _logger.Log(refused, "[YouTurn] Turn before obstacle {I} was malformed (net={Net:F0}° cumulative={Cum:F0}°); no turn.",
                             obstacle!.InnerIndex + 1, netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI);
-                        return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                        yield return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                        yield break;
                     }
                     // On a pass bent round Go around obstacles a turn seated on a bend can loop (a
                     // counter-arc onto a pass the bend took nearer); seated further back it starts
@@ -658,13 +732,15 @@ public partial class YouTurnCreationService
                     {
                         _logger.Log(refused, "[YouTurn] Turn near hard boundary was malformed (net={Net:F0}° cumulative={Cum:F0}°); not engaging.",
                             netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI);
-                        return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, NoTurnBuilt = true };
+                        yield return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, NoTurnBuilt = true };
+                        yield break;
                     }
                     _logger.Log(refused, "[YouTurn] Service path rejected: net={Net:F0}° cumulative={Cum:F0}° - using simple fallback",
                         netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI);
                     var fallback = SimpleFallback(currentPosition, abHeading, turnLeft, boundary,
                         guidance, turn, uTurnSkipRows, headlandDistance, selectedTrack);
-                    return FallbackResult(fallback, boundary, config);
+                    yield return FallbackResult(fallback, boundary, config);
+                    yield break;
                 }
 
                 // Planned for a front implement's centre: so far the path is the implement's. From
@@ -678,7 +754,7 @@ public partial class YouTurnCreationService
                 if (plan.On)
                 {
                     var pivotPath = PivotPathFor(path, plan);
-                    if (pivotPath == null) return new TurnPathResult(null, UsedFallback: false);
+                    if (pivotPath == null) { yield return new TurnPathResult(null, UsedFallback: false); yield break; }
                     // The turn at the other end of the next pass must still have its room
                     // (FrontToolPlan.NextTurnRoom): on a short pass, for the pivot.
                     double passLeft = PassLeftAfter(pivotPath, _bentDestination, p => turnAreaAsItIs(p) == 0, plan.NextTurnRoom);
@@ -686,7 +762,8 @@ public partial class YouTurnCreationService
                     {
                         _logger.LogDebug("[YouTurn] Planned for the front implement, the turn would end with {L:F1} m of the next pass left ({N:F1} m needed for the turn at its other end); planning for the pivot",
                             passLeft, plan.NextTurnRoom);
-                        return new TurnPathResult(null, UsedFallback: false);
+                        yield return new TurnPathResult(null, UsedFallback: false);
+                        yield break;
                     }
                     if (output.ArcStart is { } toolArc)
                     {
@@ -723,7 +800,8 @@ public partial class YouTurnCreationService
                         {
                             _logger.Log(refused, "[YouTurn] Seated back {S:F1} m along the pass the implement is still {I:F2} m inside the hard boundary's margin (a fence beside the pass); not engaging.",
                                 extraSetback, clearance.MaxIntrusion);
-                            return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, AtObstacle = atObstacle };
+                            yield return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, AtObstacle = atObstacle };
+                            yield break;
                         }
                         if (alongPass) wallIntrusion = clearance.MaxIntrusion;
                         extraSetback += Math.Max(SetbackStep, clearance.MaxIntrusion);
@@ -736,7 +814,8 @@ public partial class YouTurnCreationService
 
                         _logger.Log(refused, "[YouTurn] No forward turn keeps the implement clear of the hard boundary (intrusion {I:F2}m); not engaging.",
                             clearance.MaxIntrusion);
-                        return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, AtObstacle = atObstacle };
+                        yield return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, AtObstacle = atObstacle };
+                        yield break;
                     }
 
                     // Cleared. MaxIntrusion <= 0; the worst implement point sits
@@ -766,7 +845,8 @@ public partial class YouTurnCreationService
                                     extraSetback, MinArcStartAhead - arcAhead);
                             // An obstacle seated it back: the operator is told it is the obstacle, as
                             // with a soft fence (below), not that the implement would swing into the fence.
-                            return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, AtObstacle = atObstacle || obstacleSetback };
+                            yield return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, AtObstacle = atObstacle || obstacleSetback };
+                            yield break;
                         }
                     }
                 }
@@ -798,7 +878,8 @@ public partial class YouTurnCreationService
                         continue;
                     }
                     _logger.Log(refused, "[YouTurn] The turn would cross obstacle {I}, or end right before it; no turn.", crossed + 1);
-                    return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                    yield return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                    yield break;
                 }
 
                 // Seated back further than the fence's clearance ever seats a turn, it must still
@@ -811,7 +892,8 @@ public partial class YouTurnCreationService
                     {
                         _logger.Log(refused, "[YouTurn] The turn seated back {S:F1} m for an obstacle would start {D:F1} m behind the tractor; no turn.",
                             extraSetback, MinArcStartAhead - ahead);
-                        return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                        yield return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                        yield break;
                     }
                 }
 
@@ -828,7 +910,8 @@ public partial class YouTurnCreationService
                     if (TurnLanding.PastLineEnd(path, turn.NextTrack))
                     {
                         _logger.LogDebug("[YouTurn] The turn sized for the trailed implement would hand over past the end of the next pass's line");
-                        return new TurnPathResult(null, UsedFallback: false);
+                        yield return new TurnPathResult(null, UsedFallback: false);
+                        yield break;
                     }
                 }
                 else if (!plan.On && !teardrop && SwingsExitForTrailedTool(config, input.TurnType == YouTurnType.KStyle))
@@ -836,16 +919,19 @@ public partial class YouTurnCreationService
                     swing = ExitSwingFor(path, input, boundary, config, obstacles, obstacle, hardOuter ? outerPolygon : null,
                         clearanceMargin, arcIndex, turn.NextTrack, open.On ? open.Radius : 0);
                     if (swing != null) path = swing.Path;
-                    else if (open.On) return new TurnPathResult(null, UsedFallback: false);
+                    else if (open.On) { yield return new TurnPathResult(null, UsedFallback: false); yield break; }
                 }
                 if (open.On && OpenTurnBendsTooTight(path, config.Guidance.UTurnRadius))
-                    return new TurnPathResult(null, UsedFallback: false);
+                {
+                    yield return new TurnPathResult(null, UsedFallback: false);
+                    yield break;
+                }
 
                 _logger.LogDebug("[YouTurn] Path created with {Count} points, net={Net:F0}° cumulative={Cum:F0}° (setback {S:F2}m){At}",
                     path.Count, netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI, extraSetback,
                     atObstacle ? $", before obstacle {obstacle!.InnerIndex + 1}" : "");
                 if (!plan.On) workPath = path;
-                return new TurnPathResult(path, UsedFallback: false)
+                yield return new TurnPathResult(path, UsedFallback: false)
                 {
                     ExitSwing = swing, OpenRadius = open.On ? open.Radius : 0, OpenShape = open.Shape,
                     ArcStart = leavesPass, ToolLeavesPassAt = toolLeavesPass,
@@ -856,6 +942,7 @@ public partial class YouTurnCreationService
                         ? UnworkedAtEnds(workPath, toolLeavesPass ?? leavesPass, input.GuidancePoints, _bentDestination, turnAreaAsItIs)
                         : double.NaN,
                 };
+                yield break;
             }
 
             // Creation failed outright. On a try with the turn lines moved in, the lines beside the
@@ -873,36 +960,42 @@ public partial class YouTurnCreationService
             {
                 _logger.Log(refused, "[YouTurn] No turn fits before obstacle {I} ({Reason}); no turn.",
                     obstacle!.InnerIndex + 1, output.FailureReason ?? "unknown");
-                return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                yield return new TurnPathResult(null, UsedFallback: false) { AtObstacle = true };
+                yield break;
             }
             // Seated back along the pass and no turn is built there: the reason is what seated it back.
-            if (alongPass) return RefusedSeatedBack(output.FailureReason ?? "unknown");
+            if (alongPass) { yield return RefusedSeatedBack(output.FailureReason ?? "unknown"); yield break; }
             if (hardOuter)
             {
                 _logger.Log(refused, "[YouTurn] Turn creation failed near a hard boundary ({Reason}); not engaging.",
                     output.FailureReason ?? "unknown");
-                return new TurnPathResult(null, UsedFallback: false)
+                yield return new TurnPathResult(null, UsedFallback: false)
                 {
                     ClearanceBlocked = true, NoTurnBuilt = output.Failure == TurnFailure.DoesNotFit,
                     Failure = output.Failure, OutsideTurnLineBy = output.OutsideTurnLineBy,
                 };
+                yield break;
             }
 
             // The simple fallback is laid out for the pivot: with none made for the implement,
             // the turn is planned for the pivot first (CreateTurnPath).
-            if (plan.On || open.On) return new TurnPathResult(null, UsedFallback: false) { Failure = output.Failure };
+            if (plan.On || open.On) { yield return new TurnPathResult(null, UsedFallback: false) { Failure = output.Failure }; yield break; }
 
             _logger.Log(refused, "[YouTurn] Service failed: {Reason} - using simple fallback",
                 output.FailureReason ?? "unknown");
             var fallbackPath = SimpleFallback(currentPosition, abHeading, turnLeft, boundary,
                 guidance, turn, uTurnSkipRows, headlandDistance, selectedTrack);
             if (fallbackPath.Count <= 10)
-                return new TurnPathResult(null, UsedFallback: true)
+            {
+                yield return new TurnPathResult(null, UsedFallback: true)
                 {
                     OutsideTurnLineBy = output.OutsideTurnLineBy,
                     Failure = output.Failure,
                 };
-            return FallbackResult(fallbackPath, boundary, config);
+                yield break;
+            }
+            yield return FallbackResult(fallbackPath, boundary, config);
+            yield break;
         }
     }
 
