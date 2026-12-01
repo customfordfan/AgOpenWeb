@@ -264,6 +264,18 @@ public class GuidanceConfig : ObservableObject
         }
     }
 
+    // Where an obstacle stops the pass (a turn before it, or one it seated back), the teardrop U-turn
+    // onto the pass beside when it leaves less to do: it loops the other way, into the room on the
+    // free side, and reaches one radius past where it leaves the pass (TeardropTurnGeometry,
+    // YouTurnCreationService.Teardrop.cs). With skip worked passes, the snake also looks at the pass
+    // beside when the order's pass has no turn there. Off unless the operator turns it on. Fork only.
+    private bool _uTurnTeardrop;
+    public bool UTurnTeardrop
+    {
+        get => _uTurnTeardrop;
+        set => SetProperty(ref _uTurnTeardrop, value);
+    }
+
     // The ranges the settings page keeps these to, kept when a profile is read too: a profile
     // written by hand with a huge straight or bend radius held up the GPS cycle (the way onto the
     // pass and the bend round an obstacle are built a point every 0.25 m).

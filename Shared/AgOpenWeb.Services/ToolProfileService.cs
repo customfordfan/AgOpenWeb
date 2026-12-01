@@ -159,6 +159,7 @@ public class ToolProfileService : IToolProfileService
         store.Guidance.UTurnForFrontTool = dg.UTurnForFrontTool;
         store.Guidance.SetUTurnForTrailedTool(dg.UTurnForTrailedTool, dg.UTurnTrailedOpen);
         store.Guidance.DeadEndWay = dg.DeadEndWay;
+        store.Guidance.UTurnTeardrop = dg.UTurnTeardrop;
         store.Guidance.UTurnStyle = dg.UTurnStyle; // Sagitta (Twol parity; no Dubins loop)
         store.Guidance.UTurnSmoothing = dg.UTurnSmoothing;
         store.Guidance.GoAroundRadius = dg.GoAroundRadius;

@@ -1308,6 +1308,8 @@ tool.defaultSectionWidth
   app      YouTurnStateMachine.DistanceToPassEnd  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.EndKey  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.EndKey  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig -> DefaultSectionWidth
@@ -1611,6 +1613,8 @@ tool.numSections
   app      YouTurnStateMachine.DistanceToPassEnd  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.EndKey  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.EndKey  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.PassBesideInstead  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig -> NumSections
   page     SceneProjector.BuildConfig -> TotalWidth  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1751,6 +1755,7 @@ tool.overlap
   app      YouTurnStateMachine.CompleteTurn
   app      YouTurnStateMachine.DistanceToPassEnd
   app      YouTurnStateMachine.EndKey
+  app      YouTurnStateMachine.PassBesideInstead
   page     SceneProjector.BuildConfig -> Overlap
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -1805,6 +1810,7 @@ tool.overlapSide
   app      YouTurnStateMachine.CompleteTurn
   app      YouTurnStateMachine.DistanceToPassEnd
   app      YouTurnStateMachine.EndKey
+  app      YouTurnStateMachine.PassBesideInstead
   page     SceneProjector.BuildConfig -> Overlap
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -1949,6 +1955,7 @@ tool.sectionWidth
   app      YouTurnStateMachine.CompleteTurn  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.DistanceToPassEnd  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.EndKey  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig -> TotalWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   page     SceneProjector.BuildTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -2301,6 +2308,8 @@ uturn.radius
   app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnCreationService.SwingsExitForTrailedTool
+  app      YouTurnCreationService.TeardropInstead
+  app      YouTurnCreationService.TeardropReach
   app      YouTurnCreationService.TrailedOpenPlanFor
   app      YouTurnCreationService.TrailedOpenRadius
   app      YouTurnCreationService.TrailedSwingStamp
@@ -2329,8 +2338,10 @@ uturn.style
   app      GuidanceStep.CheckUTurnSpeed
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
-  app      YouTurnCreationService.CreateTurnPath
+  app      YouTurnCreationService.CreatePlannedTurnPath
   app      YouTurnCreationService.PlannedTurnRadius
+  app      YouTurnCreationService.TeardropInstead
+  app      YouTurnCreationService.TeardropReach
   app      YouTurnCreationService.TrailedSwingStamp
   app      YouTurnStateMachine.CompleteFromGuidance
   app      YouTurnStateMachine.EndKey
@@ -2338,6 +2349,20 @@ uturn.style
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   js       style: alerts.js, app-menu.js, card-pane.js, control.js, core.js, fields.js, fps-test.js, hud-tools.js, map-input.js, network.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in config-panels.js, index.html, settings-panels.js
+  save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
+
+uturn.teardrop
+  writes   GuidanceConfig.UTurnTeardrop
+  app      TurnPathResult (initializer)
+  app      YouTurnCreationService (initializer)
+  app      YouTurnCreationService.CreateTurnPathFor
+  app      YouTurnCreationService.TeardropInstead
+  app      YouTurnCreationService.TeardropReach
+  app      YouTurnStateMachine (initializer)
+  page     SceneProjector.BuildConfig -> Teardrop
+  page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
+  js       teardrop: used by no script; shown in index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 uturn.trailedTool
