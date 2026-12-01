@@ -425,6 +425,80 @@ public class SnakeOpenEndTests
         });
     }
 
+    // The end with no pass to turn onto asks again on every GPS cycle, and its line was written on
+    // every cycle: on the mini PC's simulator at 10x (Couto da Ribeira, 1 Dec 2026) 1,289 of a bug
+    // report's 2000 lines said "no pass to turn onto at this end", and in the next report 1,992 said
+    // "field done", so each reached back 20 to 48 s. Written once for each end now. Fork only.
+
+    /// <summary>The planner as in <see cref="SetUp"/>, writing its log into <paramref name="lines"/>.</summary>
+    private void LogInto(List<string> lines)
+    {
+        var c = ConfigurationStore.Instance;
+        _pathing = new YouTurnPathingService(new CapturedLogger<YouTurnPathingService>(lines), c);
+        _sm = new YouTurnStateMachine(
+            new YouTurnCreationService(new CapturedLogger<YouTurnCreationService>(lines), new PolygonOffsetService(), c),
+            _pathing, new CapturedLogger<YouTurnStateMachine>(lines), c);
+    }
+
+    [Test]
+    public void With_no_pass_to_turn_onto_at_this_end_the_log_says_so_once_not_on_every_cycle()
+    {
+        var lines = new List<string>();
+        LogInto(lines);
+        var area = AreaWithABay();
+        var covered = AllCoveredBut(n => n > -18);
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 6, IsHeadingSameWay = false };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+
+        var said = new List<string?>();
+        for (int i = 0; i < 30; i++)
+        {
+            var ctx = new YouTurnStateMachine.TickContext(
+                new Position { Easting = PassX(6), Northing = -25 - 0.1 * i, Heading = 180, Speed = 2.78 },
+                _track, _boundary, area,
+                UTurnSkipRows: 1, IsSkipWorkedMode: true,
+                HeadlandCalculatedWidth: 10.0, HeadlandDistance: 10.0,
+                IsPointCovered: covered);
+            said.Add(_sm.Tick(ctx, guidance, turn).StatusMessage);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null, "the scenario: no turn at this end");
+            Assert.That(said, Is.All.EqualTo("1 pass still to do, but no room on the next pass at this end"),
+                "the operator's message is the same on every cycle");
+            Assert.That(lines.Count(l => l.Contains("no pass to turn onto at this end", StringComparison.Ordinal)), Is.EqualTo(1),
+                string.Join(" | ", lines.Take(10)));
+        });
+    }
+
+    [Test]
+    public void A_finished_field_says_so_in_the_log_once_for_each_end()
+    {
+        var lines = new List<string>();
+        LogInto(lines);
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 8, IsHeadingSameWay = false };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+
+        var south = BandField(left: null, bandPainted: false);
+        string? said = null;
+        for (int i = 0; i < 30; i++) said = _sm.Tick(south, guidance, turn).StatusMessage; // parked, AutoSteer on
+        int southLines = lines.Count(l => l.Contains("Snake sequence complete", StringComparison.Ordinal));
+
+        // Turned round on the same pass: the other end, said once more.
+        guidance.IsHeadingSameWay = true;
+        var north = south with { CurrentPosition = new Position { Easting = PassX(8), Northing = 25, Heading = 0, Speed = 2.78 } };
+        for (int i = 0; i < 30; i++) _sm.Tick(north, guidance, turn);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(said, Is.EqualTo("Field complete — all tracks worked"), "the scenario");
+            Assert.That(southLines, Is.EqualTo(1), "30 cycles at one end: one line");
+            Assert.That(lines.Count(l => l.Contains("Snake sequence complete", StringComparison.Ordinal)), Is.EqualTo(2),
+                "the other end: one line more");
+        });
+    }
+
     [Test]
     public void A_manual_u_turn_steps_over_the_passes_the_map_says_are_worked()
     {
