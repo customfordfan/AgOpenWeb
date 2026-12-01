@@ -22,6 +22,8 @@ function applySimBarVisible() {
   const open = !statusBar || statusBar.simPanelVisible !== false;
   SIM.bar.classList.toggle('open', open);
   SIM.launch.classList.toggle('show', !open);
+  // Fork Extras › SIM button on the map only while the simulator is on (css/fork-extras.css; fork only).
+  SIM.launch.classList.toggle('sim-on', !!(statusBar && statusBar.simEnabled));
 }
 applySimBarVisible();
 SIM.bar.addEventListener('pointerdown', e => e.stopPropagation()); // don't pan the map

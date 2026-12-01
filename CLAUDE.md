@@ -1019,6 +1019,12 @@ painted area has the plain colour (`coverageWork` in `js/map-layers.js`). Their 
 official's: no Take Screenshot, the field's background image always in (`app.bugReport`'s third field 1), and Send Report
 to the official maintainers' service (`brToNow` in `js/app-menu.js`; the browser's choice of who it goes to is kept).
 `brShowTo` is first called by `js/fork-extras.js`, which loads after `app-menu.js`.
+*SIM button on the map only while the simulator is on* (`simButton`, the page only): the sim bar's launcher chip
+(`#sim-launch`, shown while the bar is closed) is hidden while the simulator is off; the bar is opened from File /
+Application Menu › *Simulator*. With the simulator on it still shows (`applySimBarVisible` marks it `sim-on` on every
+Status frame), so a simulator left running is seen and one tap from its Stop. Off, it shows whenever the bar is closed,
+as official. One rule in `css/fork-extras.css` (`body:not(.fx-off-simButton) #sim-launch:not(.sim-on)`): before the
+first Config frame it is hidden, as by default. A tester asked for it (1 Dec 2026).
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is
