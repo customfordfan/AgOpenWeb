@@ -2445,7 +2445,7 @@ function planterTrailedPictureSk(canvas, tl, veh) {
 const IMPLEMENT_PICTURES = [
   { id: 1, type: 3, vehicles: [0], work: 'seeded', draw: seedDrillPictureSk, photo: true,
     name: () => tr('Seed drill, semi-mounted (3 m, 19 rows)'),
-    hint: () => tr('The headstock on the lower links, the drill turning about its pin, drawn to scale. Vehicle hitch is the rear axle to that pin: 0.5 m behind the link balls.') },
+    hint: () => tr('The headstock on the lower links, the drill turning about its pin, drawn to scale. Vehicle › Drawbar pin is the rear axle to that pin: 0.5 m behind the link balls.') },
   { id: 2, type: 0, vehicles: [0], work: 'sprayed', draw: frontSprayerPictureSk, photo: true,
     name: () => tr('Front sprayer boom (8 m) + rear tank (600 L)'),
     hint: () => tr('The boom at the working point, its tank on the rear lower links (Vehicle rear 3-point hitch), drawn to scale.') },
