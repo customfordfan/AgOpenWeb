@@ -274,5 +274,14 @@ const WebCards = (() => {
     } catch (_) {}
   }
 
-  return { setBookmarks, render, enable };
+  // Web cards switched off on the Fork Extras page (fork only): the open cards are closed, their pages unloaded, and
+  // the list of those open is left as this browser saved it, so they come back when web cards are switched on again.
+  function disable() {
+    for (const c of cards) { c.card.remove(); CardPane.untrack(c.pc); }
+    cards = [];
+    restored = false;
+    render();
+  }
+
+  return { setBookmarks, render, enable, disable };
 })();

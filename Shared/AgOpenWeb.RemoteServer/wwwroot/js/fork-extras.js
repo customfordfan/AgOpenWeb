@@ -138,7 +138,8 @@ const ForkExtras = (() => {
       // Web cards and AgShare follow the switch at once, as the host's FeatureSwitches do.
       document.body.classList.toggle('fs-no-webcards', !!(off & FX.WEB_CARDS));
       document.body.classList.toggle('fs-no-agshare', !!(off & FX.AGSHARE));
-      if (!(off & FX.WEB_CARDS)) WebCards.enable();
+      // Switched off, the open cards are closed, so their pages stop (WebCards.disable).
+      if (!(off & FX.WEB_CARDS)) WebCards.enable(); else WebCards.disable();
       // The field tools switched off while an area is being drawn: the drawing ends (the host clears the area).
       if ((off & FX.FIELD_TOOLS) && areaDraw) endAreaDraw();
       brShowTo(); // the bug report's recipient: the official maintainers with its extra off

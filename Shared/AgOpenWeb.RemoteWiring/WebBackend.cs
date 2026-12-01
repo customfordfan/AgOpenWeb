@@ -164,6 +164,7 @@ public sealed class WebBackend
     {
         vm.StopBackgroundLoops();
         sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Stop();
+        sp.GetService<Services.Extras.ForkExtrasService>()?.Stop(); // no longer follows the store's choice (fork only)
         sp.GetRequiredService<Services.Implement.ImplementGpsService>().Stop();
         sp.GetService<Services.Fields.LowObstacleService>()?.Stop();
         sp.GetRequiredService<IChartDataService>().Stop();

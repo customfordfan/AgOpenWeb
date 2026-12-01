@@ -26,7 +26,8 @@ namespace AgOpenWeb.Services.Extras;
 /// too): the page's command comes there from the web wiring and <see cref="Start"/> runs there, called by the backend
 /// (<c>WebBackend.StartServices</c>); debug and test builds fail a write from another thread. The GPS cycle's worker
 /// reads the choice whole (one 32-bit value), and the web server's threads read <see cref="FeatureSwitches.Enabled"/>,
-/// which is set here and only replaced whole.</para>
+/// which is set here and only replaced whole. It follows the store's choice however that changes (the page, a settings
+/// reset or recovery loading the defaults: <see cref="OnStoreChanged"/>), from <see cref="Start"/> to <see cref="Stop"/>.</para>
 /// </summary>
 public sealed class ForkExtrasService
 {
@@ -38,6 +39,9 @@ public sealed class ForkExtrasService
 
     // The extras off when the backend started: the virtual terminal is started (or not) once, at the start.
     private ForkExtra _offAtStart;
+    // The official features this build runs before the page's choice: its default, plus AGOPENWEB_FEATURES.
+    private SwitchedFeature _built;
+    private bool _following;
 
     public ForkExtrasService(ConfigurationStore config, IConfigurationService configService, IUiDispatcher host,
         IGpsPipelineService pipeline, ILogger<ForkExtrasService> logger)
@@ -60,11 +64,40 @@ public sealed class ForkExtrasService
         OwnerThread.Assert(_host, "The fork extras");
         _offAtStart = _config.ForkExtras.Off;
         // Made afresh: on Android and iOS the process outlives a backend, and the last one's changes with it.
-        FeatureSwitches.Enabled = (FeatureSwitches.Default
-            | FeatureSwitches.Parse(System.Environment.GetEnvironmentVariable(FeatureSwitches.EnvironmentVariable)))
-            & ~ForkExtras.FeaturesOff(_offAtStart);
+        _built = FeatureSwitches.Default
+            | FeatureSwitches.Parse(System.Environment.GetEnvironmentVariable(FeatureSwitches.EnvironmentVariable));
+        ApplyFeatures(_offAtStart);
+        if (!_following)
+        {
+            _config.ForkExtras.PropertyChanged += OnStoreChanged;
+            _following = true;
+        }
         if (_offAtStart != ForkExtras.OffByDefault)
             _logger.LogInformation("[Fork extras] {What}", ForkExtras.Describe(_offAtStart));
+    }
+
+    /// <summary>The backend's stop: the store's choice is no longer followed (on Android and iOS it outlives this backend).</summary>
+    public void Stop()
+    {
+        if (!_following) return;
+        _config.ForkExtras.PropertyChanged -= OnStoreChanged;
+        _following = false;
+    }
+
+    // The choice changed in the store, by the page or by a settings reset or recovery loading the defaults: web cards
+    // and AgShare follow at once, so the page never shows a feature whose commands the host refuses, or the reverse.
+    private void OnStoreChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is null or nameof(ForkExtrasConfig.Off)) ApplyFeatures(_config.ForkExtras.Off);
+    }
+
+    // The official features in force for the choice `off`: what the build runs, less those switched off. The virtual
+    // terminal is the one it started with (it is registered before the settings are read): changed at the next start.
+    private void ApplyFeatures(ForkExtra off)
+    {
+        var atNextStart = ForkExtras.FeaturesOff(ForkExtra.VirtualTerminal);
+        var offNow = (ForkExtras.FeaturesOff(off) & ~atNextStart) | (ForkExtras.FeaturesOff(_offAtStart) & atNextStart);
+        FeatureSwitches.Enabled = _built & ~offNow;
     }
 
     /// <summary>Whether <paramref name="extra"/> is on now.</summary>
@@ -83,7 +116,10 @@ public sealed class ForkExtrasService
         OwnerThread.Assert(_host, "The fork extras");
         int bar = arg.IndexOf('|');
         if (bar < 0 || ForkExtras.Find(arg[..bar]) is not { } extra) return null;
-        bool on = arg[(bar + 1)..] == "1";
+        // Only 1 (on) or 0 (off): anything else is no choice, and nothing is switched.
+        string state = arg[(bar + 1)..];
+        if (state is not ("0" or "1")) return null;
+        bool on = state == "1";
         var off = _config.ForkExtras.Off;
         var now = on ? off & ~extra.Extra : off | extra.Extra;
         if (now == off) return null; // sent twice (a double tap): nothing to change
@@ -111,10 +147,7 @@ public sealed class ForkExtrasService
                 ? null // back to what runs now
                 : $"{extra.Name}: {(on ? "on" : "off")} the next time AgOpenWeb starts";
         }
-        var feature = ForkExtras.FeaturesOff(extra.Extra);
-        if (feature != SwitchedFeature.None)
-            FeatureSwitches.Enabled = on ? FeatureSwitches.Enabled | feature : FeatureSwitches.Enabled & ~feature;
-        return null;
+        return null; // web cards and AgShare follow the store at once (OnStoreChanged)
     }
 
     /// <summary>
@@ -129,7 +162,9 @@ public sealed class ForkExtrasService
         int bar = arg.IndexOf('|');
         if (bar < 0) return;
         string key = arg[..bar];
-        bool hide = arg[(bar + 1)..] == "1";
+        string state = arg[(bar + 1)..];
+        if (state is not ("0" or "1")) return; // only 1 (hidden) or 0 (shown)
+        bool hide = state == "1";
         var hidden = _config.ForkExtras.HiddenButtons;
         BarButton now;
         if (key == "all" && !hide) now = BarButton.None;

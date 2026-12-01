@@ -959,7 +959,7 @@ before the first Config frame. The store's `ForkExtras.Off`
 page sends `extras.set|key|0` or `|1`, routed by `RemoteServerWiring` to `ForkExtrasService` (`Services/Extras`, not the
 view model; registered in `BackendServices`, started by `WebBackend.StartServices`), which saves, logs
 (`[Fork extras] ...`) and passes the official switched features on to `FeatureSwitches.Enabled`: web cards and AgShare
-at once, the virtual terminal at the next start (the heads register it before the settings are read, so the fork
+at once, following the store however its choice changes (a settings reset too), the virtual terminal at the next start (the heads register it before the settings are read, so the fork
 starts it in `RemoteServerWiring` only when `FeatureSwitches.VirtualTerminal`). The bug report's `system_info.txt` says
 `Fork extras: as by default` or the ones switched off, and on (`ForkExtras.Describe`). **One `if` at the door of each extra**: the Go around and the U-turn slow-down warnings in
 `GuidanceStep`; on the page `extraOn(FX.…)` in `workingRateHa` and `fieldStats`/`renderFieldCard` (`js/overlays.js`,
