@@ -101,6 +101,27 @@ public class ForkExtrasServiceTests
     }
 
     [Test]
+    public void A_command_whose_last_field_is_not_exactly_1_or_0_changes_nothing()
+    {
+        // Read as "not 1", a malformed last field showed a hidden button, all of them with all|..., and switched an
+        // extra off (Sourcery on #427).
+        var s = Service();
+        s.Start();
+        s.SetButton("tramLines|1");
+        _configService.ClearReceivedCalls();
+        foreach (var arg in new[] { "tramLines|x", "tramLines|0|x", "tramLines|", "tramLines|00", "all|1|x", "all|", "all|x" })
+            s.SetButton(arg);
+        foreach (var arg in new[] { "rate|x", "rate|", "rate|0|x", "rate| 0" })
+            s.Set(arg);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_config.ForkExtras.HiddenButtons, Is.EqualTo(BarButton.TramLines));
+            Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault));
+        });
+        _configService.DidNotReceive().SaveAppSettings();
+    }
+
+    [Test]
     public void The_same_choice_again_or_a_key_no_extra_has_changes_nothing()
     {
         var s = Service();

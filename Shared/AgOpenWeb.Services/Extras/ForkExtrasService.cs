@@ -116,10 +116,7 @@ public sealed class ForkExtrasService
         OwnerThread.Assert(_host, "The fork extras");
         int bar = arg.IndexOf('|');
         if (bar < 0 || ForkExtras.Find(arg[..bar]) is not { } extra) return null;
-        // Only 1 (on) or 0 (off): anything else is no choice, and nothing is switched.
-        string state = arg[(bar + 1)..];
-        if (state is not ("0" or "1")) return null;
-        bool on = state == "1";
+        if (OnOrOff(arg[(bar + 1)..]) is not { } on) return null;
         var off = _config.ForkExtras.Off;
         var now = on ? off & ~extra.Extra : off | extra.Extra;
         if (now == off) return null; // sent twice (a double tap): nothing to change
@@ -162,9 +159,7 @@ public sealed class ForkExtrasService
         int bar = arg.IndexOf('|');
         if (bar < 0) return;
         string key = arg[..bar];
-        string state = arg[(bar + 1)..];
-        if (state is not ("0" or "1")) return; // only 1 (hidden) or 0 (shown)
-        bool hide = state == "1";
+        if (OnOrOff(arg[(bar + 1)..]) is not { } hide) return;
         var hidden = _config.ForkExtras.HiddenButtons;
         BarButton now;
         if (key == "all" && !hide) now = BarButton.None;
@@ -175,4 +170,8 @@ public sealed class ForkExtrasService
         _configService.SaveAppSettings();
         _logger.LogInformation("[Bar buttons] Hidden: {What}", BarButtons.Describe(now));
     }
+
+    // A command's last field: exactly 1 or 0. Anything else (a page of another build, a typing slip) changes nothing:
+    // read as "not 1", it switched an extra off or showed a hidden button.
+    private static bool? OnOrOff(string value) => value switch { "1" => true, "0" => false, _ => null };
 }

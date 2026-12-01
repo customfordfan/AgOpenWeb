@@ -244,6 +244,10 @@ public class ForkExtrasPageTests
             Assert.That(js, Does.Contain(
                 "const open = !extraOn(FX.CAMERA_PAD) || cameraMode === 2 || performance.now() < campadOpenUntil;"),
                 "always open with the extra off, as official; open while the map is moved by hand");
+            Assert.That(js, Does.Contain("document.getElementById('campad').classList.toggle('open', open);"),
+                "the open state is the pad's class the CSS shows the tilt and the mode by");
+            Assert.That(File.ReadAllText(Path.Combine(WwwRoot(), "js", "frame.js")), Does.Contain("    renderCampad();"),
+                "drawn with the rest of the page on every frame: the 10 s run out and a move by hand show by themselves");
             Assert.That(js, Does.Contain(
                 "if (campadOpen || e.target.closest('#cp-view')) campadOpenUntil = performance.now() + CAMPAD_OPEN_MS;"),
                 "the view button opens it, and every press while open keeps it open");
