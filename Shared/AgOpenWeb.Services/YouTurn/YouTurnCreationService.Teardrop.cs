@@ -50,13 +50,19 @@ public partial class YouTurnCreationService
     private double _teardropTotalTurn;
 
     /// <summary>
+    /// The operator's teardrop setting in force: with Fork Extras › The U-turn tab's extras off there is none, as official.
+    /// </summary>
+    internal static bool TeardropOn(ConfigurationStore config) =>
+        config.Guidance.UTurnTeardrop && config.ForkExtras.IsOn(ForkExtra.UTurnExtras);
+
+    /// <summary>
     /// The passes a teardrop can be made onto, m to the side: twice the radius it is planned at
     /// (a front implement's when the operator chose that), 0 with the setting off or a K-turn. The
     /// snake's search looks at the pass beside within it (YouTurnStateMachine).
     /// </summary>
     public static double TeardropReach(ConfigurationStore config)
     {
-        if (!config.Guidance.UTurnTeardrop || MapTurnStyle(config.Guidance.UTurnStyle) == YouTurnType.KStyle) return 0;
+        if (!TeardropOn(config) || MapTurnStyle(config.Guidance.UTurnStyle) == YouTurnType.KStyle) return 0;
         var plan = FrontToolPlanFor(config);
         return 2 * Math.Max(config.Guidance.UTurnRadius, plan.On ? plan.Radius : 0);
     }
@@ -81,7 +87,7 @@ public partial class YouTurnCreationService
         double headlandDistance)
     {
         var config = _configStore;
-        if (!config.Guidance.UTurnTeardrop || headlandLine == null
+        if (!TeardropOn(config) || headlandLine == null
             || (!made.AtObstacle && made.ObstacleSetback <= 0)
             || (made.Path != null && made.UsedFallback)
             || MapTurnStyle(config.Guidance.UTurnStyle) == YouTurnType.KStyle)

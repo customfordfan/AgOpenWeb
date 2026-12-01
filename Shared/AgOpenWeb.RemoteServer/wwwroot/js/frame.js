@@ -21,8 +21,9 @@ function renderSkia(canvas, rp) {
     for (let bi = 0; bi < scene.boundaries.length; bi++) {
       if (ticked && ticked.has(bi)) strokeFixedPtsSk(canvas, scene.boundaries[bi], true, SKP.boundaryTicked);
       if (bi === selRing) strokeFixedPtsSk(canvas, scene.boundaries[bi], true, SKP.boundarySel);
-      // A low obstacle (a ditch): dark dashes over its colour, so it is told from a hard one (fork only).
-      const low = !outOfBounds && scene.boundaryLow && scene.boundaryLow[bi];
+      // A low obstacle (a ditch): dark dashes over its colour, so it is told from a hard one (fork only; with
+      // Fork Extras › Go around... off it is hard, as official).
+      const low = !outOfBounds && scene.boundaryLow && scene.boundaryLow[bi] && extraOn(FX.OBSTACLES);
       strokeFixedPtsSk(canvas, scene.boundaries[bi], true,
         outOfBounds ? SKP.boundaryOut : low ? [boundaryRingPaint(bi), SKP.boundaryLow] : boundaryRingPaint(bi));
     }

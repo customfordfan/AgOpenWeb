@@ -938,7 +938,7 @@ public partial class YouTurnCreationService
                     AtObstacle = atObstacle, AtObstacleIndex = atObstacle ? obstacle!.InnerIndex : -1,
                     ObstacleSetback = obstacleSetback ? extraSetback : 0, SetbackObstacleIndex = obstacleSetback ? setbackObstacle : -1,
                     Teardrop = teardrop,
-                    UnworkedAtEnds = config.Guidance.UTurnTeardrop
+                    UnworkedAtEnds = TeardropOn(config)
                         ? UnworkedAtEnds(workPath, toolLeavesPass ?? leavesPass, input.GuidancePoints, _bentDestination, turnAreaAsItIs)
                         : double.NaN,
                 };
@@ -1354,7 +1354,8 @@ public partial class YouTurnCreationService
             BoundaryTurnLines = boundaryTurnLines,
             IsPointInsideTurnArea = isPointInsideTurnArea,
             IsPointBlockedForTurn = blockedForTurn,
-            MaxGapCrossing = config.Guidance.UTurnCrossGap,
+            // Fork Extras › The U-turn tab's extras, off: turned at the first crossing, as official.
+            MaxGapCrossing = config.ForkExtras.IsOn(ForkExtra.UTurnExtras) ? config.Guidance.UTurnCrossGap : 0,
             IsPointInHeadlandStrip = isPointInHeadlandStrip,
             IsPointDrivenThrough = isPointDrivenThrough,
             RigFitsBetween = PassEnds.RigFits(boundary.OuterBoundary, rig.Mirrored),

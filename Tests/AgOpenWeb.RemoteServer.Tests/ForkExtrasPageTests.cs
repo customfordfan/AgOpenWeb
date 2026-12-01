@@ -59,6 +59,80 @@ public class ForkExtrasPageTests
         Assert.That(js, Does.Contain("if (s.devOverlay || extraOn(FX.DIAG_LINE)) {"), "the marker file still shows it, as official");
     }
 
+    [Test]
+    public void What_an_extra_hides_when_off_is_marked_with_its_key_and_hidden_by_its_rule()
+    {
+        // An element marked data-fx="key" is the extra's own (a setting, a tool, a column): hidden by fork-extras.css
+        // while the extra is off. A key no extra has, or one with no rule, would leave it on the screen.
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "fork-extras.css"));
+        var keys = Regex.Matches(html, @"data-fx=""(\w+)""").Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.That(keys, Is.Not.Empty);
+        Assert.Multiple(() =>
+        {
+            foreach (var key in keys)
+            {
+                Assert.That(ForkExtras.Find(key), Is.Not.Null, key);
+                Assert.That(css, Does.Contain($"body.fx-off-{key} [data-fx=\"{key}\"]"), key);
+            }
+        });
+    }
+
+    [Test]
+    public void With_the_obstacles_extra_off_the_map_and_the_list_show_obstacles_as_official()
+    {
+        var map = File.ReadAllText(Path.Combine(WwwRoot(), "js", "map-draw.js"));
+        var frame = File.ReadAllText(Path.Combine(WwwRoot(), "js", "frame.js"));
+        var list = File.ReadAllText(Path.Combine(WwwRoot(), "js", "hud-tools.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(map, Does.Contain("k === 2 ? (extraOn(FX.OBSTACLES) ? SKP.boundaryGoRound : SKP.boundaryInner)"),
+                "a Go around obstacle drawn as a U-turn one");
+            Assert.That(frame, Does.Contain("scene.boundaryLow[bi] && extraOn(FX.OBSTACLES)"), "a low one drawn as hard");
+            Assert.That(list, Does.Contain("const at = !fx && it.atObstacle === 1 ? 0 : it.atObstacle, low = fx && it.low;"),
+                "listed as U-turn and hard");
+        });
+    }
+
+    [Test]
+    public void With_the_U_turn_extras_off_the_tab_shows_only_the_official_settings()
+    {
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        int tab = html.IndexOf("<div id=\"tc-uturn\"", StringComparison.Ordinal);
+        int end = html.IndexOf("<!-- ===== MACHINE ===== -->", tab, StringComparison.Ordinal);
+        var uturn = html[tab..end];
+        // Each fork setting of the tab sits in an element marked with the extra's key.
+        var hidden = Regex.Matches(uturn, @"<div[^>]*data-fx=""uTurnExtras""[^>]*>").Select(m => m.Index).ToList();
+        Assert.That(hidden, Is.Not.Empty);
+        Assert.Multiple(() =>
+        {
+            foreach (var key in new[] { "uturn.crossGap", "uturn.entryMode", "uturn.entryStraight", "uturn.deadEndWay",
+                         "uturn.frontTool", "uturn.trailedTool", "uturn.teardrop" })
+            {
+                int at = uturn.IndexOf($"data-key=\"{key}\"", StringComparison.Ordinal);
+                Assert.That(at, Is.GreaterThan(0), key);
+                Assert.That(hidden.Any(h => h < at && Closes(uturn, h) > at), Is.True, key + " is hidden with the extra off");
+            }
+            foreach (var key in new[] { "uturn.style", "uturn.extension", "uturn.smoothing", "uturn.radius", "uturn.distanceFromBoundary" })
+            {
+                int at = uturn.IndexOf($"data-key=\"{key}\"", StringComparison.Ordinal);
+                Assert.That(hidden.Any(h => h < at && Closes(uturn, h) > at), Is.False, key + " is official's and stays");
+            }
+        });
+    }
+
+    // Where the div that opens at the index closes.
+    private static int Closes(string html, int open)
+    {
+        int depth = 0;
+        foreach (Match m in Regex.Matches(html[open..], @"<div\b|</div>"))
+        {
+            depth += m.Value == "</div>" ? -1 : 1;
+            if (depth == 0) return open + m.Index;
+        }
+        return html.Length;
+    }
+
     // The keys of the page's rows whose entry holds the text.
     private static IEnumerable<string> RowsWith(string text)
     {

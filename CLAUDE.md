@@ -979,13 +979,33 @@ the sim bar's readout in `js/overlays.js` take ten times the speed set, as offic
 10x in force is put in place when it is pressed. *Diagnostics line (FPS, LINK, CTRL)* (`diagLine`, **off by default**:
 official shows Chris's dev strip under the status bar only with the `.show_dev_overlay` marker read at start,
 `DevOverlayMarker`, which still works; the door in `renderStatusBar`, `js/overlays.js`, `s.devOverlay ||
-extraOn(FX.DIAG_LINE)`, at once, the page only: the host sends the latency and answers `diag.ping` either way). The view
-model's doors are lines changed in place: it gets no line.
+extraOn(FX.DIAG_LINE)`, at once, the page only: the host sends the latency and answers `diag.ping` either way).
+*Go around, low obstacles and the obstacle tools* (`obstacles`, switched only with AutoSteer off): off, the official
+app's reading of the fork's file, by `isDriveThrough` and `isHard`: a Go around obstacle has a U-turn before it and a
+low one is hard. The GPS cycle's door, after it takes the boundary, gives it `ObstaclesAsOfficial` (`Services/Extras`):
+a copy whose Go around and low obstacles are copies sharing their outline, made again only when the boundary or an
+obstacle changes (nothing allocated per fix), the field's own boundary and the operator's choices left as they are.
+`LowObstacleService` tells nothing about low obstacles. The page draws them as U-turn and hard (`boundaryRingPaint`,
+the low dashes in `js/frame.js`), lists them so (`renderBoundaryMenu`: no Go around column, Hard or Soft only, no
+ticks) and hides the circles strip, the Go around settings and *Passes over low obstacles*: **an element marked
+`data-fx="key"` is hidden while that extra is off**, by its rule in `css/fork-extras.css` (`ForkExtrasPageTests` holds
+every key to an extra and a rule). The view model's doors are lines changed in place: it gets no line.
+*The U-turn tab's extras* (`uTurnExtras`, switched only with AutoSteer off): off, the tab is official's (style,
+extension, smoothing, radius, distance) and its fork settings are kept and not used, each at the one place it is read:
+the gap to drive across is 0 (`BuildCreationInput`'s `MaxGapCrossing`), a new line is joined at the nearest point and no
+pass still to do is chosen from the headland (`UpdateLineEntry`), a dead end has no way through the headland
+(`UpdateHeadlandWay`), turns are planned for the tractor (`FrontToolPlanFor`, `SwingsExitForTrailedTool`, so the whole
+turn and every manual turn and way too) and no teardrop is made (`TeardropOn`). A turn planned and not yet driven is
+planned again when it changes (the plan's reach and swing stamps, `EndKey` with `ForkExtras.Off`). The page hides those
+settings (`data-fx="uTurnExtras"`).
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is
 made), `UTurnSkipKeptPerFieldTests` and `SimulatorTimeLapseTests` (switched off: the official app's), `ForkExtrasPageTests`,
-`ConfigurationServiceMappingTests` (`ForkExtras_LoadAndSave_...`).
+`ConfigurationServiceMappingTests` (`ForkExtras_LoadAndSave_...`), `ObstaclesAsOfficialTests`, `HardObstacleGuardPipelineTests`
+(`Switched_off_...`: the drive cycle by cycle that of the obstacle chosen U-turn, or hard), `ObstacleLevelTests` (`Switched_off_...`),
+and for the U-turn tab `TeardropTurnPlanTests`, `FrontToolTurnPlanTests`, `TrailedToolTurnPlanTests`, `HeadlandGapCrossingTests`,
+`LineEntryPipelineTests`, `NearestOpenPassEntryTests` and `HeadlandWayPipelineTests` (each `Switched_off_...`: the official app's).
 
 ## ISOBUS virtual terminal (VT card)
 The VT cards show ISOBUS implements' own screens. `Shared/AgOpenWeb.VirtualTerminal`

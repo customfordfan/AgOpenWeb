@@ -357,6 +357,7 @@ function bmListKey(items) {
 function bmTickedRows() {
   const key = boundary ? bmListKey(boundary.items) : '';
   if (key !== bmTickList) { bmTicks.clear(); bmTickList = key; }
+  if (!extraOn(FX.OBSTACLES)) bmTicks.clear(); // ticks are one of the obstacle tools (Fork Extras)
   return bmTicks;
 }
 function bmToggleTick(index) {
@@ -387,21 +388,26 @@ function renderBoundaryMenu() {
       tick.addEventListener('pointerdown', ev => { ev.stopPropagation(); bmToggleTick(it.index); });
     } else {
       tick = document.createElement('span'); // the outer boundary is never deleted with the obstacles
+      tick.className = 'bm-tick';
     }
     const name = document.createElement('span'); name.className = 'bm-name'; name.textContent = it.boundaryType;
     const size = document.createElement('span'); size.className = 'bm-area';
     size.textContent = it.circleD > 0 ? '⌀ ' + fmtUnit(it.circleD, 'm', 1) : it.isInner ? fmtUnit(it.sizeM, 'm', 1) : fmtUnit(it.areaHa, 'ha');
     row.append(tick, name, size);
+    // Fork Extras › Go around, low obstacles and the obstacle tools, off: an obstacle chosen as Go around has a U-turn
+    // before it and a low one is hard, as official, and is shown so (its choice kept for when it is on again).
+    const fx = extraOn(FX.OBSTACLES);
+    const at = !fx && it.atObstacle === 1 ? 0 : it.atObstacle, low = fx && it.low;
     if (it.isInner) {
       OBSTACLE_ACTIONS.forEach((act, k) => {
         const c = document.createElement('button');
-        c.className = 'bm-choice' + (it.atObstacle === k ? ' on' : '');
+        c.className = 'bm-choice bm-' + act + (at === k ? ' on' : '');
         const dot = document.createElement('span'); dot.className = 'bm-dot k' + (k + 1);
         c.appendChild(dot);
         c.title = choiceLabel(k);
         c.addEventListener('pointerdown', ev => {
           ev.stopPropagation();
-          if (it.atObstacle !== k) transport.send('boundary.atObstacle|' + it.index + ':' + act);
+          if (at !== k) transport.send('boundary.atObstacle|' + it.index + ':' + act);
           else transport.send('boundary.select|' + it.index);
         });
         row.appendChild(c);
@@ -413,13 +419,13 @@ function renderBoundaryMenu() {
     // The outer boundary is hard or soft; an obstacle hard, low (a ditch: hard for the tractor, an implement
     // whose tool profile passes over low obstacles may go over it) or soft, a tap giving the next (fork only).
     const hard = document.createElement('span');
-    hard.className = 'bm-flag ' + (it.low ? 'low' : it.hard ? 'on' : 'off');
-    hard.textContent = it.low ? tr('Low') : it.hard ? tr('Hard') : tr('Soft');
-    if (it.isInner) hard.title = tr('Hard, Low (a ditch) or Soft: tap for the next');
+    hard.className = 'bm-flag ' + (low ? 'low' : it.hard ? 'on' : 'off');
+    hard.textContent = low ? tr('Low') : it.hard ? tr('Hard') : tr('Soft');
+    if (it.isInner) hard.title = fx ? tr('Hard, Low (a ditch) or Soft: tap for the next') : tr('Hard or Soft: tap for the other');
     hard.addEventListener('pointerdown', ev => {
       ev.stopPropagation();
       if (!it.isInner) { transport.send('boundary.select|' + it.index); transport.send('boundary.hard'); return; }
-      const next = it.low ? 'soft' : it.hard ? 'low' : 'hard';
+      const next = low ? 'soft' : it.hard ? (fx ? 'low' : 'soft') : 'hard';
       transport.send('boundary.level|' + it.index + ':' + next);
     });
     row.appendChild(hard);
@@ -471,7 +477,7 @@ document.getElementById('bm-delticked').addEventListener('pointerdown', e => { e
 // The rings ticked in the open boundary menu (the list and the rings share their index), outlined
 // red on the map. Every frame: the ticks were checked against the list when it last drew.
 function boundaryMenuTickedRings() {
-  return bmTicks.size && document.getElementById('boundarymenu').classList.contains('open') ? bmTicks : null;
+  return bmTicks.size && extraOn(FX.OBSTACLES) && document.getElementById('boundarymenu').classList.contains('open') ? bmTicks : null;
 }
 function choiceLabel(k) { return k === 1 ? tr('Go around') : k === 2 ? tr('Drive through') : tr('U-turn'); }
 for (const h of document.querySelectorAll('#boundarymenu .bm-colhdr')) h.addEventListener('pointerdown', e => {

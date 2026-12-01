@@ -73,10 +73,11 @@ public class HeadlandGapCrossingTests
         new(40, 70, 0), new(-40, 70, 0), new(-40, 20, 0), new(12, 20, 0), new(12, -20, 0), new(-40, -20, 0),
     };
 
-    private static Run Drive(Boundary boundary, double crossGap)
+    private static Run Drive(Boundary boundary, double crossGap, ForkExtra extrasOff = ForkExtra.None)
     {
         ConfigurationStore.SetInstance(new ConfigurationStore());
         var c = ConfigurationStore.Instance;
+        c.ForkExtras.Off = extrasOff;
         c.Vehicle.Wheelbase = Wheelbase;
         c.Vehicle.MaxSteerAngle = 35;
         c.Tool.Overlap = 0;
@@ -187,6 +188,23 @@ public class HeadlandGapCrossingTests
         Assert.That(Apex(run.FirstPlannedPath!), Is.GreaterThan(60),
             "the turn was planned at the gap, not at the far end of the field");
         Assert.That(run.NorthingWhenTriggered, Is.GreaterThan(GapEndNorthing), "the turn did not start beyond the gap");
+    }
+
+    [Test]
+    public void Switched_off_on_the_Fork_Extras_page_the_setting_is_not_used_as_official()
+    {
+        // Fork Extras › The U-turn tab's extras off: the setting is kept and read as 0, the official way.
+        var zero = Drive(WaistedField(2), crossGap: 0);
+        var set = Drive(WaistedField(2), crossGap: 30);
+        var off = Drive(WaistedField(2), crossGap: 30, extrasOff: ForkExtra.UTurnExtras);
+
+        Assert.That(ConfigurationStore.Instance.Guidance.UTurnCrossGap, Is.EqualTo(30), "the setting is kept");
+        Assert.That(zero.FirstPlannedPath, Is.Not.Null);
+        Assert.That(off.FirstPlannedPath, Has.Count.EqualTo(zero.FirstPlannedPath!.Count));
+        for (int i = 0; i < zero.FirstPlannedPath.Count; i++)
+            Assert.That(GeometryMath.Distance(off.FirstPlannedPath![i], zero.FirstPlannedPath[i]), Is.LessThan(1e-9), $"point {i}");
+        TestContext.WriteLine($"with the setting used: {set.FirstPlannedPath?.Count} points, end ({set.FirstPlannedPath?[^1].Easting:F1}, {set.FirstPlannedPath?[^1].Northing:F1}); "
+            + $"as 0: {zero.FirstPlannedPath.Count} points, end ({zero.FirstPlannedPath[^1].Easting:F1}, {zero.FirstPlannedPath[^1].Northing:F1})");
     }
 
     [Test]

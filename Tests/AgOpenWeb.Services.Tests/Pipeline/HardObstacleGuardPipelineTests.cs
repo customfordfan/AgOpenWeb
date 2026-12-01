@@ -190,6 +190,7 @@ public class HardObstacleGuardPipelineTests
         public double MinE = double.MaxValue, MaxE = double.MinValue; // where the pivot went across the passes
         public GpsCycleResult Last = null!;
         public double? OffAtN;
+        public readonly List<double> Steers = new(); // the steer angle of every cycle, degrees
     }
 
     private (double E, double N)[] _obstacle = Square;
@@ -228,6 +229,7 @@ public class HardObstacleGuardPipelineTests
             d.MinE = Math.Min(d.MinE, d.E);
             d.MaxE = Math.Max(d.MaxE, d.E);
             if (r.AutoSteerDisengagedThisCycle) { d.OffAtN = d.N; return d; }
+            d.Steers.Add(r.Guidance!.SteerAngle);
             double steer = r.Guidance!.SteerAngle * Math.PI / 180.0;
             d.H += step / Wheelbase * Math.Tan(steer);
             d.E += Math.Sin(d.H) * step;
@@ -706,6 +708,57 @@ public class HardObstacleGuardPipelineTests
                 Assert.That(off, Is.GreaterThan(8.5), "half the boom and the margin");
                 Assert.That(d.WorstIn, Is.EqualTo(0), "no point of the boom in the box");
             }
+        });
+    }
+
+    // Fork Extras › Go around, low obstacles and the obstacle tools, switched off (fork only): the official app reads the
+    // fork's file by isDriveThrough and isHard, so a Go around obstacle has a U-turn before it and a low one is hard.
+    // The drive with the extra off is, cycle by cycle, the drive with the obstacle chosen so.
+
+    private Drive DriveWith(ObstacleAction at, bool low, bool extraOff, (double E, double N)[] box)
+    {
+        TearDown();
+        SetUp();
+        if (extraOff) ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.Obstacles;
+        Open(pass: 3, obstacle: box, at: at, low: low, boomPassesOverLow: low);
+        return DriveNorth(-8, StartN, 700);
+    }
+
+    [Test]
+    public void Switched_off_on_the_Fork_Extras_page_a_Go_around_obstacle_across_the_pass_gets_a_U_turn_as_official()
+    {
+        var box = new[] { (-10.0, -62.0), (-6.0, -62.0), (-6.0, -58.0), (-10.0, -58.0) };
+        var on = DriveWith(ObstacleAction.GoRound, low: false, extraOff: false, box);
+        var off = DriveWith(ObstacleAction.GoRound, low: false, extraOff: true, box);
+        var turn = DriveWith(ObstacleAction.Turn, low: false, extraOff: false, box);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Math.Max(-8 - on.MinE, on.MaxE + 8), Is.GreaterThan(8.5), "on: the pass bends round it");
+            Assert.That(off.Steers, Is.EqualTo(turn.Steers).Within(1e-9), "off: steered as a U-turn obstacle");
+            Assert.That(off.OffAtN, Is.EqualTo(turn.OffAtN));
+            Assert.That(off.Last.DisengageReason, Is.EqualTo(turn.Last.DisengageReason));
+            Assert.That(off.Steers, Is.Not.EqualTo(on.Steers), "off: not the bend round it (a U-turn before it, onto the next pass)");
+        });
+    }
+
+    [Test]
+    public void Switched_off_on_the_Fork_Extras_page_a_low_obstacle_the_boom_passes_over_is_hard_as_official()
+    {
+        // The ditch 5 m right of pass 3 (a Go around obstacle the boom passes over: on, the pass runs straight and the
+        // boom goes 1 m over it). Off, it is a hard U-turn obstacle: the drive of a hard U-turn box there.
+        var box = new[] { (-3.0, -62.0), (1.0, -62.0), (1.0, -58.0), (-3.0, -58.0) };
+        var on = DriveWith(ObstacleAction.GoRound, low: true, extraOff: false, box);
+        var off = DriveWith(ObstacleAction.GoRound, low: true, extraOff: true, box);
+        var hard = DriveWith(ObstacleAction.Turn, low: false, extraOff: false, box);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(on.WorstIn, Is.GreaterThan(0.5), "on: the boom over the ditch");
+            Assert.That(off.Steers, Is.EqualTo(hard.Steers).Within(1e-9), "off: steered as beside a hard U-turn obstacle");
+            Assert.That(off.OffAtN, Is.EqualTo(hard.OffAtN));
+            Assert.That(off.Last.DisengageReason, Is.EqualTo(hard.Last.DisengageReason));
+            Assert.That(off.WorstIn, Is.EqualTo(hard.WorstIn), "off: kept out of it as from a hard one");
         });
     }
 }
