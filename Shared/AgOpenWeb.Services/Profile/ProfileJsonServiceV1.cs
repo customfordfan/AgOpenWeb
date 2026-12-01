@@ -190,6 +190,7 @@ public static class ProfileJsonServiceV1
                 TrailedOpen = store.Guidance.UTurnTrailedOpen,
                 DeadEndWay = (int)store.Guidance.DeadEndWay,
                 Teardrop = store.Guidance.UTurnTeardrop,
+                NearCrop = store.Guidance.UTurnNearCrop,
                 Style = store.Guidance.UTurnStyle,
                 Smoothing = store.Guidance.UTurnSmoothing,
                 GoAroundRadius = store.Guidance.GoAroundRadius,
@@ -262,6 +263,7 @@ public static class ProfileJsonServiceV1
         store.Guidance.DeadEndWay = dto.YouTurn?.DeadEndWay is int dw && Enum.IsDefined(typeof(DeadEndWayMode), dw)
             ? (DeadEndWayMode)dw : GuidanceConfig.DefaultDeadEndWay;
         store.Guidance.UTurnTeardrop = dto.YouTurn?.Teardrop ?? false;
+        store.Guidance.UTurnNearCrop = dto.YouTurn?.NearCrop ?? false;
         store.Guidance.UTurnStyle = dto.YouTurn?.Style ?? (int)Models.YouTurn.YouTurnType.SagittaStyle;
         store.Guidance.UTurnSmoothing = dto.YouTurn?.Smoothing ?? 14;
         var dgo = new GuidanceConfig();
@@ -484,6 +486,8 @@ public static class ProfileJsonServiceV1
         public int? DeadEndWay { get; set; }
         // The teardrop U-turn where an obstacle stops the pass (fork only).
         public bool? Teardrop { get; set; }
+        // U-turns at the field's edge moved towards the crop, with the sections off in the headland (fork only).
+        public bool? NearCrop { get; set; }
         public int Style { get; set; }
         public int Smoothing { get; set; }
     }

@@ -96,6 +96,7 @@ public static class AgOpenGpsSettings
         store.Guidance.UTurnForFrontTool = false;
         store.Guidance.SetUTurnForTrailedTool(false, false);
         store.Guidance.UTurnTeardrop = false; // AgOpenGPS has no teardrop (fork only)
+        store.Guidance.UTurnNearCrop = false; // AgOpenGPS turns at the turn line (fork only)
         // AgOpenGPS has no low obstacles: an implement read in keeps out of them (fork only).
         store.Tool.PassesOverLowObstacles = false;
 

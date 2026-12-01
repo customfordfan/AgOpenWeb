@@ -1731,7 +1731,8 @@ public sealed class YouTurnStateMachine
                 AgOpenWeb.Models.Tool.RigGeometry.Stamp(c.Vehicle, c.Tool), c.Vehicle.TrackWidth, ctx.IsSkipWorkedMode,
                 c.ForkExtras.Off),
             HashCode.Combine(ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance, ctx.IsAlternateSkipMode, g.UTurnForFrontTool,
-                g.UTurnForTrailedTool, g.UTurnTrailedOpen, c.Tool.MayPassOverLowObstacles, g.UTurnTeardrop));
+                g.UTurnForTrailedTool, g.UTurnTrailedOpen, c.Tool.MayPassOverLowObstacles, g.UTurnTeardrop),
+            HashCode.Combine(g.UTurnNearCrop, c.Tool.IsHeadlandSectionControl, g.LineEntryStraight));
         return new EndTried(track, guidance.HowManyPathsAway, guidance.IsHeadingSameWay, guidance.NudgeOffset,
             turn.SnakeSequence, fieldStamp, ctx.UTurnSkipRows, turn.NextUTurnDirectionLeftOverride, settings);
     }
@@ -2908,6 +2909,15 @@ public sealed class YouTurnStateMachine
     }
 
     /// <summary>
+    /// The crop a turn at the field's edge is moved towards with the operator's setting (U-turns near the
+    /// crop, <see cref="YouTurnCreationService.NearCropOn"/>): the headland line, where the work on a pass
+    /// ends with the sections off in the headland. Null with the setting off or no headland: the turn is
+    /// made at the turn line. Fork only.
+    /// </summary>
+    private IReadOnlyList<Vec3>? NearCropLine(in TickContext ctx) =>
+        ctx.WorkHeadlandLine is { Count: >= 3 } crop && YouTurnCreationService.NearCropOn(_configStore) ? crop : null;
+
+    /// <summary>
     /// Build the turn onto the pass the turn is aimed at (its side, width and next track) and,
     /// when it builds, take it as the planned turn. A turn that does not build changes nothing:
     /// <see cref="ReportNoTurn"/> tells the operator, unless the caller tries another pass first.
@@ -2931,7 +2941,7 @@ public sealed class YouTurnStateMachine
                 ctx.CurrentPosition, track, headingRadians, abHeading,
                 ctx.Boundary, ctx.HeadlandLine,
                 guidance, turn,
-                ctx.UTurnSkipRows, ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance);
+                ctx.UTurnSkipRows, ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance, NearCropLine(in ctx));
         }
         else
         {
@@ -2942,7 +2952,7 @@ public sealed class YouTurnStateMachine
                     ctx.CurrentPosition, track, headingRadians, abHeading,
                     ctx.Boundary, ctx.HeadlandLine,
                     guidance, turn,
-                    ctx.UTurnSkipRows, ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance);
+                    ctx.UTurnSkipRows, ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance, NearCropLine(in ctx));
             _pendingBuild = null;
             if (!build.RunUntil(deadline))
             {

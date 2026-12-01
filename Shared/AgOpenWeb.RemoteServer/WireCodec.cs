@@ -458,6 +458,7 @@ public static class WireCodec
         w.Write((byte)(u.ForTrailedTool ? (u.TrailedOpen ? 2 : 1) : 0)); // u8 — fork only: 0 the tractor, 1 the exit swung wide, 2 the whole turn sized for the implement
         w.Write((byte)u.DeadEndWay);   // u8 — fork only: the way through the headland at a dead end, 0 off, 1 ask, 2 drive
         w.Write((byte)(u.Teardrop ? 1 : 0)); // u8 — fork only: the teardrop where an obstacle stops the pass
+        w.Write((byte)(u.NearCrop ? 1 : 0)); // u8 — fork only: U-turns at the field's edge moved towards the crop
         // Tram tab.
         var tr = c.Tram;
         w.Write(tr.Passes);            // i32
