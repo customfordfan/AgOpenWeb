@@ -150,6 +150,30 @@ public class ForkExtrasPageTests
         });
     }
 
+    [Test]
+    public void With_the_map_drawings_off_the_map_is_drawn_as_official_and_their_settings_are_hidden()
+    {
+        var draw = File.ReadAllText(Path.Combine(WwwRoot(), "js", "map-draw.js"));
+        var layers = File.ReadAllText(Path.Combine(WwwRoot(), "js", "map-layers.js"));
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(draw, Does.Contain("if (!tl || !veh || !extraOn(FX.MAP_DRAWINGS)) return false;"), "no implement picture: the section bars");
+            Assert.That(draw, Does.Contain("if (!extraOn(FX.MAP_DRAWINGS)) return null; // Fork Extras"), "the vehicle picture as it is: no colour, its own lights and links");
+            Assert.That(draw, Does.Contain("return extraOn(FX.MAP_DRAWINGS) && !!(config"), "no rolling wheels");
+            Assert.That(draw, Does.Contain("veh && extraOn(FX.MAP_DRAWINGS) ? Math.max(0, Math.min(2, veh.dualWheels | 0)) : 0"), "no dual wheels");
+            Assert.That(draw, Does.Contain("const cols = extraOn(FX.MAP_DRAWINGS) ? ART_SINGLE : [0, 256];"), "the articulated halves whole");
+            Assert.That(layers, Does.Contain("drawnByCpu() || !extraOn(FX.MAP_DRAWINGS)) return null;"), "the plain coverage colour");
+            foreach (var setting in new[] { "data-key=\"display.rollingWheels\" data-fx=\"mapDrawings\"",
+                         "<div class=\"cfg-label\" data-fx=\"mapDrawings\">Machine brand</div>",
+                         "<div class=\"cfg-label\" data-fx=\"mapDrawings\">Wheels</div>",
+                         "<div class=\"cfg-label\" data-fx=\"mapDrawings\">Picture on the map</div>",
+                         "data-key=\"tool.picture\" data-fx=\"mapDrawings\"",
+                         "<div id=\"tc-piccolrow\" data-fx=\"mapDrawings\" hidden>" })
+                Assert.That(html, Does.Contain(setting), setting);
+        });
+    }
+
     // Where the div that opens at the index closes.
     private static int Closes(string html, int open)
     {

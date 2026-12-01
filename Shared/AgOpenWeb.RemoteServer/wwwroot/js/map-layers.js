@@ -322,7 +322,7 @@ half4 main(float2 p) {
 // The work the painted area shows and how, or null for the plain colour: { tex (the tile), mode }.
 function coverageWork() {
   const tl = config && config.tool, veh = config && config.vehicle;
-  if (!tl || !veh || (tl.paintedArea | 0) === PAINTED_AREA.plain || drawnByCpu()) return null;
+  if (!tl || !veh || (tl.paintedArea | 0) === PAINTED_AREA.plain || drawnByCpu() || !extraOn(FX.MAP_DRAWINGS)) return null;
   // As the picture: only with the tool and vehicle type it is made for.
   const pic = IMPLEMENT_PICTURES.find(q => q.id === (tl.picture | 0));
   if (!pic || !pic.work || pic.type !== (tl.type | 0) || !pic.vehicles.includes(veh.type | 0)) return null;

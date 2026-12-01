@@ -1010,6 +1010,11 @@ Wizard leaves out its Tune steering step (`TuneSteeringStepViewModel.ShouldSkip`
 and panel) and the sim bar's Bench, and `ForkExtras.OwnerOf` refuses `linetune.start`, `linetune.accept` and
 `sim.driveSteering` (stop and discard are still taken). Switched off, a line tune running stops and Bench goes off (the
 wiring's `extras.set`). Tests: `SteerTestsExtraTests` (ViewModels).
+*Map drawings: implement pictures, colours, texture, wheels and lights* (`mapDrawings`, the page only): off, the map is
+drawn as official's: `implementPictureSk` draws no picture (the section bars and the hitch line, no links of its own),
+`vehicleTinted` gives the picture as it is (no colour, the tractor's own tail lights and links, so `tailLightsSk` draws
+no brake lights), `vehRolling` and `vehDualWheels` say none, an articulated half is drawn whole (`artHalfSk`) and the
+painted area has the plain colour (`coverageWork` in `js/map-layers.js`). Their settings are hidden and kept.
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is

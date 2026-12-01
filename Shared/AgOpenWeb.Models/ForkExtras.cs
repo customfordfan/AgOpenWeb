@@ -99,6 +99,15 @@ public enum ForkExtra : uint
     /// AutoSteer off.
     /// </summary>
     SteerTests = 131072,
+    /// <summary>
+    /// The fork's map drawings: the implement's picture (<c>ToolConfig.Picture</c>) and its colour, the painted area's
+    /// texture (<c>ToolConfig.PaintedArea</c>), the vehicle's colour (<c>VehicleConfig.Color</c>), dual wheels
+    /// (<c>VehicleConfig.DualWheels</c>), rolling wheels (<c>DisplayConfig.RollingWheels</c>), the tractor's tail and
+    /// brake lights on its mudguards and the 3-point links drawn to an implement's pins. Off, as official draws the map:
+    /// the section bars, the plain coverage colour and the vehicle pictures as they are. The page only (nothing the host
+    /// does changes); the settings are hidden and kept.
+    /// </summary>
+    MapDrawings = 262144,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -130,6 +139,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.FieldTools, "fieldTools", "Field tools: move the field, Along the Passes, unpainted in an area"),
         new ForkExtraInfo(ForkExtra.SteerTests, "steerTests", "Steering tests: Tune steering, Tune on Line, Bench",
             OnlyWithAutoSteerOff: true),
+        new ForkExtraInfo(ForkExtra.MapDrawings, "mapDrawings", "Map drawings: implement pictures, colours, texture, wheels and lights"),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),
