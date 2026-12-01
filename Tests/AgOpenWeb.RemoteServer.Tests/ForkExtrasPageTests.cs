@@ -121,6 +121,23 @@ public class ForkExtrasPageTests
         });
     }
 
+    [Test]
+    public void With_the_field_tools_off_their_buttons_are_hidden_and_an_area_being_drawn_ends()
+    {
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(html, Does.Contain("<button id=\"fc-area\" class=\"fc-bnd\" data-fx=\"fieldTools\">"), "Unpainted in an area");
+            Assert.That(html, Does.Contain("<div id=\"area-panel\" data-fx=\"fieldTools\">"), "its panel");
+            Assert.That(html, Does.Contain("<div class=\"of-move\" data-fx=\"fieldTools\">"), "Move the field instead");
+            int along = html.IndexOf("id=\"fb-hl-alongpasses\"", StringComparison.Ordinal);
+            int row = html.LastIndexOf("<div", along, StringComparison.Ordinal);
+            Assert.That(html[row..along], Does.Contain("data-fx=\"fieldTools\""), "Along the Passes");
+            Assert.That(js, Does.Contain("if ((off & FX.FIELD_TOOLS) && areaDraw) endAreaDraw();"));
+        });
+    }
+
     // Where the div that opens at the index closes.
     private static int Closes(string html, int open)
     {

@@ -998,6 +998,13 @@ pass still to do is chosen from the headland (`UpdateLineEntry`), a dead end has
 turn and every manual turn and way too) and no teardrop is made (`TeardropOn`). A turn planned and not yet driven is
 planned again when it changes (the plan's reach and swing stamps, `EndKey` with `ForkExtras.Off`). The page hides those
 settings (`data-fx="uTurnExtras"`).
+*Field tools: move the field, Along the Passes, unpainted in an area* (`fieldTools`): off, the page hides Offset Fix ›
+*Move the field instead*, Headland › *Along the Passes* and the field card's *Unpainted in an area* with its panel, and the
+host takes none of their commands: **an extra's commands are refused at one door** (`ForkExtras.OwnerOf`, the map of a
+command to its extra, asked by `RemoteServerWiring` through `ForkExtrasService.Takes` beside `FeatureSwitches.Allows`), so
+an old page or a second screen can't reach them. Switched off, the area being looked at is cleared (the wiring's
+`extras.set`) and one being drawn ends (`js/fork-extras.js`). A headland already made along the passes stays the field's
+headland.
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is

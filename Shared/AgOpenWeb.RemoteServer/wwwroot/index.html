@@ -110,12 +110,12 @@
         <div class="gc-row"><span class="gc-k">Trip area:</span><span class="gc-v" id="fc-triparea">—</span></div>
         <div class="gc-row"><span class="gc-k">Trip distance:</span><span class="gc-v" id="fc-tripdist">—</span></div>
         <button id="fc-reset">Reset trip</button>
-        <button id="fc-area" class="fc-bnd">Unpainted in an area</button>
+        <button id="fc-area" class="fc-bnd" data-fx="fieldTools">Unpainted in an area</button>
       </div>
       <!-- An area selected on the map (fork): its ground inside the field, how much of it is still to
            paint and the time to paint it, from the host, counted again as the work goes on. In the
            field card's place, which "Unpainted in an area" closes. -->
-      <div id="area-panel">
+      <div id="area-panel" data-fx="fieldTools">
         <div class="gc-ll">Selected area</div>
         <div class="gc-rule"></div>
         <div class="gc-row"><span class="gc-k">In the field:</span><span class="gc-v" id="ap-inside">…</span></div>
@@ -1535,12 +1535,12 @@
         <button class="fb-addbtn" data-fbhl="whole"><span class="fb-bigtxt">◯</span><span>Whole Boundary</span></button>
       </div>
       <!-- Fork only: wide where the active line's passes end, narrow at the sides. -->
-      <div class="fb-sublbl">Along the Passes — wide where the passes end, for the U-turns, narrow at the sides</div>
-      <div class="fb-offrow">
+      <div class="fb-sublbl" data-fx="fieldTools">Along the Passes — wide where the passes end, for the U-turns, narrow at the sides</div>
+      <div class="fb-offrow" data-fx="fieldTools">
         <label>Ends</label><input id="fb-hl-ends" class="cfg-num" data-unit="m" type="number" step="0.5" min="0.5"><span class="u" data-unit="m"></span>
         <label>Sides</label><input id="fb-hl-sides" class="cfg-num" data-unit="m" type="number" step="0.5" min="0.5"><span class="u" data-unit="m"></span>
       </div>
-      <div class="fb-addrow">
+      <div class="fb-addrow" data-fx="fieldTools">
         <button id="fb-hl-alongpasses" class="fb-addbtn"><span class="fb-bigtxt">⇅</span><span>Along the Passes</span></button>
       </div>
     </div>
@@ -1608,7 +1608,7 @@
     <div class="of-hint">1 cm per click</div>
     <!-- Keep the offset in the field: its drawing moves by the opposite and the offset goes back
          to 0 (fork only). For a field drawn on a photo that is off the ground the GPS sees. -->
-    <div class="of-move">
+    <div class="of-move" data-fx="fieldTools">
       <div class="rc-row"><span>Move the tracks too</span><button class="rc-tgl on" id="of-mv-tracks">On</button></div>
       <button class="fo-btn of-mvbtn" id="of-mv">Move the field instead</button>
       <div class="of-hint">For a field drawn on a photo: keeps this offset in the field and puts the offset back to 0</div>

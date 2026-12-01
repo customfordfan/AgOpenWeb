@@ -102,6 +102,21 @@ public class ForkExtrasTests
     }
 
     [Test]
+    public void The_field_tools_commands_are_not_taken_with_their_extra_off()
+    {
+        foreach (var cmd in new[] { "field.move", "headland.alongPasses", "area.select" })
+        {
+            Assert.That(ForkExtras.OwnerOf(cmd), Is.EqualTo(ForkExtra.FieldTools), cmd);
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.None), Is.True, cmd + ", on");
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.FieldTools), Is.False, cmd + ", off");
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.Obstacles), Is.True, cmd + ", another extra off");
+        }
+        // Clearing an area, the field's own headland widths and the offset itself are still taken.
+        foreach (var cmd in new[] { "area.clear", "headland.setOffset", "headland.setSides", "offset.set", "track.select" })
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.FieldTools | ForkExtra.Obstacles | ForkExtra.UTurnExtras), Is.True, cmd);
+    }
+
+    [Test]
     public void Only_the_virtual_terminal_waits_for_the_next_start()
     {
         Assert.That(ForkExtras.All.Where(x => x.AtNextStart).Select(x => x.Extra), Is.EqualTo(new[] { ForkExtra.VirtualTerminal }));

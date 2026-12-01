@@ -116,11 +116,15 @@ public static partial class RemoteServerWiring
                                 // Before the switched features' gate: it is how they are switched back on.
                                 case "extras.set":
                                     if (forkExtras?.Set(arg, vm.IsSimulatorSpeed10x) is { } say) server.ShowToast(say);
+                                    // The field tools switched off: an area being looked at goes with them, as official has none.
+                                    if (forkExtras?.IsOn(AgOpenWeb.Models.ForkExtra.FieldTools) == false) vm.SetAreaSelection(null);
                                     return;
                             }
                             // A feature switched off (VT, web cards, AgShare) takes no
                             // commands: its controls are gone, and an old page can't reach it.
                             if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;
+                            // Nor does an extra switched off on the Fork Extras page (ForkExtras.OwnerOf).
+                            if (forkExtras?.Takes(cmd) == false) return;
                             var inv = System.Globalization.CultureInfo.InvariantCulture;
                             // Starting a line or path turns contour off first, like AgOpenGPS's
                             // track / AB+ / draw / record / path Go buttons (#110).

@@ -10,7 +10,7 @@
 // (config.forkExtrasOff); each extra asks extraOn() at its one door.
 const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEFT: 32, GO_AROUND_SLOW: 64, KMH: 128, UTURN_SLOW: 256,
   FRONT_BENDS: 512, SIDE_STEP: 1024, TIME_LAPSE: 2048, SKIP_PER_FIELD: 4096, DIAG_LINE: 8192,
-  OBSTACLES: 16384, UTURN_EXTRAS: 32768 };
+  OBSTACLES: 16384, UTURN_EXTRAS: 32768, FIELD_TOOLS: 65536 };
 const FORK_EXTRAS = [
   { key: 'fieldCard', bit: FX.FIELD_CARD, name: tr('Field card beside the buttons'),
     on: tr('The field data card opens beside the buttons on the right, clear of the map ahead of the tractor.'),
@@ -39,6 +39,9 @@ const FORK_EXTRAS = [
   { key: 'uTurnExtras', bit: FX.UTURN_EXTRAS, name: tr('The U-turn tab\'s extras'),
     on: tr('Driving across a headland gap, joining a new line at the start of the pass, the way through the headland at a dead end, U-turns planned for a front or trailed implement, and the teardrop U-turn at obstacles.'),
     off: tr('Turned at the first crossing, the nearest point of a new line, AutoSteer off at a dead end, U-turns planned for the tractor, no teardrop. Those settings are hidden, and kept for when it is switched on again.'), autoSteerOff: true },
+  { key: 'fieldTools', bit: FX.FIELD_TOOLS, name: tr('Field tools: move the field, Along the Passes, unpainted in an area'),
+    on: tr('Offset Fix can move the field\'s drawing, a headland can be made along the passes, and the field card shows what is left to paint in an area drawn on the map.'),
+    off: tr('Those three tools are hidden. A headland already made along the passes stays the field\'s headland.') },
   { key: 'uTurnSkipPerField', bit: FX.SKIP_PER_FIELD, name: tr('U-turn skip kept per field'),
     on: tr('Each field keeps its own U-turn skip mode and rows, also after AgOpenWeb is closed; a field with none opens in Normal.'),
     off: tr('The choice is kept until AgOpenWeb closes, and the next field opened gets the last one used.') },
@@ -116,6 +119,8 @@ const ForkExtras = (() => {
       document.body.classList.toggle('fs-no-webcards', !!(off & FX.WEB_CARDS));
       document.body.classList.toggle('fs-no-agshare', !!(off & FX.AGSHARE));
       if (!(off & FX.WEB_CARDS)) WebCards.enable();
+      // The field tools switched off while an area is being drawn: the drawing ends (the host clears the area).
+      if ((off & FX.FIELD_TOOLS) && areaDraw) endAreaDraw();
       // km/h or kph: the unit label, and every text on the page that says it (i18n.js).
       UNIT_DEFS.kmh.metric = off & FX.KMH ? 'kph' : 'km/h';
       applyUnits();

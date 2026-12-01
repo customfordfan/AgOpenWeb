@@ -84,6 +84,13 @@ public enum ForkExtra : uint
     /// tractor, no teardrop; the page hides them.
     /// </summary>
     UTurnExtras = 32768,
+    /// <summary>
+    /// The field tools of the fork: Offset Fix › Move the field instead (<c>field.move</c>), Field Builder › Headland ›
+    /// Along the Passes (<c>headland.alongPasses</c>) and the field card's Unpainted in an area (<c>area.select</c>).
+    /// Off, as official has none of them: the page hides them, the host takes none of their commands and an area being
+    /// looked at is cleared. A headland already made along the passes stays the field's headland.
+    /// </summary>
+    FieldTools = 65536,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -112,6 +119,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.Obstacles, "obstacles", "Go around, low obstacles and the obstacle tools",
             OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.UTurnExtras, "uTurnExtras", "The U-turn tab's extras", OnlyWithAutoSteerOff: true),
+        new ForkExtraInfo(ForkExtra.FieldTools, "fieldTools", "Field tools: move the field, Along the Passes, unpainted in an area"),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),
@@ -125,6 +133,20 @@ public static class ForkExtras
     /// <summary>The extras that are off until switched on: what a new settings file has off.</summary>
     public static ForkExtra OffByDefault { get; } =
         All.Where(x => x.OffByDefault).Aggregate(ForkExtra.None, (set, x) => set | x.Extra);
+
+    /// <summary>
+    /// The extra a web command belongs to, or <see cref="ForkExtra.None"/>: the command of an extra switched off is not
+    /// taken (its controls are hidden, and an old page or a second screen can't reach it), as
+    /// <see cref="FeatureSwitches.Allows"/> does for the official features.
+    /// </summary>
+    public static ForkExtra OwnerOf(string cmd) => cmd switch
+    {
+        "field.move" or "headland.alongPasses" or "area.select" => ForkExtra.FieldTools,
+        _ => ForkExtra.None,
+    };
+
+    /// <summary>Whether the host takes <paramref name="cmd"/> with the extras <paramref name="off"/> switched off.</summary>
+    public static bool Takes(string cmd, ForkExtra off) => (OwnerOf(cmd) & off) == 0;
 
     /// <summary>The extra saved and sent under <paramref name="key"/>, or null for a key no extra has.</summary>
     public static ForkExtraInfo? Find(string key) => All.FirstOrDefault(x => x.Key == key);

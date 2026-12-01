@@ -30,3 +30,6 @@ body.fx-off-obstacles .bm-row .bm-none { grid-column: span 2; }
 
 /* The U-turn tab's extras, switched off: the tab as official's (style, extension, smoothing, radius, distance). */
 body.fx-off-uTurnExtras [data-fx="uTurnExtras"] { display: none !important; }
+
+/* The field tools, switched off: Move the field instead, Along the Passes, Unpainted in an area and its panel. */
+body.fx-off-fieldTools [data-fx="fieldTools"] { display: none !important; }
