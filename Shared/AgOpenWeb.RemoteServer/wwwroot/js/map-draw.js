@@ -1346,6 +1346,32 @@ function drawImplPic(canvas, sk, l, t, r, b) {
 // top link: a two-point hitch), so they end at the balls wherever Vehicle > Hitch puts the pin: the links in the
 // tractor's picture ended about 1 m behind the axle whatever the hitch (the tester, 1 Dec 2026).
 const DRILL_BALLS_TO_PIN = 0.50, DRILL_BALL_SPREAD = 0.965;
+// The drill's own wheels, where DrillBody.png has them: x from the middle to a wheel's centre (inside the drill's
+// sides, just outside the two bars that carry the axle: the tester's photo, 1 Dec 2026), y behind the pin, the
+// tyre's width and diameter, metres. With the map's rolling wheels on they are drawn again over the picture's as
+// rolling tyres, and they turn only while no section is on: sowing, the drill is carried on its coulters with the
+// wheels off the ground; lifted, it runs on them (the tester asked for it as the sign of which it is).
+const DRILL_WHEEL = { x: 1.06, y: 4.15, w: 0.52, d: 0.79 };
+// How far an implement's own wheel has rolled (rollDistance, by its name): the move of its place on the ground (e, n)
+// since the last frame, along the implement's heading h, counted only while the wheel is on the ground. A jump (a new
+// position, the simulator reset) is not rolled.
+const implWheelAt = {};
+function implWheelRoll(id, e, n, h, onGround) {
+  const last = implWheelAt[id];
+  implWheelAt[id] = { e, n };
+  let d = rollDistance[id] || 0;
+  if (last && onGround) {
+    const de = e - last.e, dn = n - last.n;
+    if (Math.hypot(de, dn) < 5) d += de * Math.sin(h) + dn * Math.cos(h);
+  }
+  return (rollDistance[id] = d);
+}
+// Is any section on? The Tick's colour codes: 1 on by hand, 2 on in Auto, 3 on and turning off.
+function implSectionOn() {
+  const secs = (tick && tick.sections) || [];
+  for (let i = 0; i < secs.length; i++) if (secs[i] >= 1 && secs[i] <= 3) return true;
+  return false;
+}
 function seedDrillPictureSk(canvas, tl, veh) {
   const t = renderTool(), p = renderPose();
   if (!t || !p || (!t.e && !t.n)) return null;
@@ -1356,9 +1382,20 @@ function seedDrillPictureSk(canvas, tl, veh) {
   canvas.save();
   canvas.concat(perspM);
   canvas.translate(pe - camE, pn - camN);
-  canvas.rotate(-t.heading * 180 / Math.PI, 0, 0); // the tool's frame: +Y forward
+  canvas.rotate(-t.heading * 180 / Math.PI, 0, 0); // the tool's frame: +X right, +Y forward
+  canvas.save();
   canvas.scale(1, -1);
   drawImplPic(canvas, body, -1.75, -0.25, 1.75, 5.0);
+  canvas.restore();
+  if (vehRolling()) {
+    const w = DRILL_WHEEL, sh = Math.sin(t.heading), ch = Math.cos(t.heading), onWheels = !implSectionOn();
+    for (const s of [-1, 1]) {
+      const e = pe + ch * s * w.x - sh * w.y, n = pn - sh * s * w.x - ch * w.y; // the wheel's place on the ground
+      const dist = implWheelRoll('drill' + s, e, n, t.heading, onWheels);
+      rollingTyreSk(canvas, s * w.x - w.w / 2, s * w.x + w.w / 2, -w.y - w.d / 2, -w.y + w.d / 2, dist,
+        s < 0 ? TREADS.l : TREADS.r);
+    }
+  }
   canvas.restore();
   const pin = Math.abs(veh.hitchLength), balls = pin - DRILL_BALLS_TO_PIN;
   implTractorFrame(canvas, p);
