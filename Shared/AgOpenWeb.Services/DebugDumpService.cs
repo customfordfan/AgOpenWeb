@@ -69,7 +69,12 @@ public class DebugDumpService
         try { quality = configStore.Display.DisplayResolutionMultiplier; } catch { }
         // The fork's extras switched off on this computer (fork only): a report says which way the app ran.
         string? forkExtras = null;
-        try { forkExtras = ForkExtras.Describe(configStore.ForkExtras.Off); } catch { }
+        try
+        {
+            forkExtras = ForkExtras.Describe(configStore.ForkExtras.Off)
+                + "; bar buttons hidden: " + BarButtons.Describe(configStore.ForkExtras.HiddenButtons);
+        }
+        catch { }
         entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary, browsersSummary, quality, secondLinks, dataQualityReport, forkExtras)));
 
         // The guided hand tests (fork only): the pack, the test being done and the last results.

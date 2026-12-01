@@ -63,6 +63,44 @@ public class ForkExtrasServiceTests
     }
 
     [Test]
+    public void A_button_hidden_or_shown_on_the_Bar_Buttons_page_is_saved_and_written_in_the_log()
+    {
+        var s = Service();
+        s.Start();
+        s.SetButton("tramLines|1");
+        s.SetButton("flags|1");
+        Assert.Multiple(() =>
+        {
+            Assert.That(_config.ForkExtras.HiddenButtons, Is.EqualTo(BarButton.TramLines | BarButton.Flags));
+            Assert.That(_log.Lines, Does.Contain("[Bar buttons] Hidden: Flags, Tram lines"));
+        });
+        _configService.Received(2).SaveAppSettings();
+
+        s.SetButton("tramLines|0");
+        Assert.That(_config.ForkExtras.HiddenButtons, Is.EqualTo(BarButton.Flags));
+        s.SetButton("all|0"); // Show All
+        Assert.Multiple(() =>
+        {
+            Assert.That(_config.ForkExtras.HiddenButtons, Is.EqualTo(BarButton.None));
+            Assert.That(_log.Lines, Does.Contain("[Bar buttons] Hidden: none"));
+        });
+        _configService.Received(4).SaveAppSettings();
+    }
+
+    [Test]
+    public void A_button_that_is_not_on_the_page_can_not_be_hidden()
+    {
+        // AutoSteer, the sections, the U-turn button and the app menu are not in BarButtons.All: the page has no row for
+        // them, and a command naming them (an old page, a typing mistake) changes nothing.
+        var s = Service();
+        s.Start();
+        foreach (var arg in new[] { "autoSteer|1", "sections|1", "uTurn|1", "fileMenu|1", "all|1", "tramLines", "flags|1|x" })
+            s.SetButton(arg);
+        Assert.That(_config.ForkExtras.HiddenButtons, Is.EqualTo(BarButton.None));
+        _configService.DidNotReceive().SaveAppSettings();
+    }
+
+    [Test]
     public void The_same_choice_again_or_a_key_no_extra_has_changes_nothing()
     {
         var s = Service();

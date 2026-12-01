@@ -537,9 +537,11 @@ window.RemoteTransport = {
             // fork: how fast the steering turns the wheels, °/s (0 = not measured; the U-turn slow-down warning)
             wheelSpeed: f64(),
           };
-          // fork: the extras switched off on the Fork Extras page (ForkExtra bits), the frame's last bytes
+          // fork: the extras switched off on the Fork Extras page (ForkExtra bits), then the buttons hidden on the Bar
+          // Buttons page (BarButton bits), the frame's last bytes
           const forkExtrasOff = i32() >>> 0;
-          handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer, forkExtrasOff });
+          const barButtonsHidden = i32() >>> 0;
+          handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer, forkExtrasOff, barButtonsHidden });
           break;
         }
         case TYPE.WIZARD: {

@@ -19,10 +19,11 @@ namespace AgOpenWeb.Services.Extras;
 /// changes the steering (<see cref="ForkExtraInfo.OnlyWithAutoSteerOff"/>) is switched only while AutoSteer is off: with
 /// it on, the page's command is refused and the operator told why, so the line steered never changes under the tractor.
 /// The simulator's time-lapse (<see cref="ForkExtraInfo.OnlyWithSimulator10xOff"/>) is switched only while the
-/// simulator's 10x is off, the same way: the 10x in force is put in place when it is pressed.
+/// simulator's 10x is off, the same way: the 10x in force is put in place when it is pressed. It also keeps the buttons
+/// hidden from the map's bars on the *Bar Buttons* page (<see cref="SetButton"/>, <see cref="BarButtons"/>).
 ///
-/// <para><b>Thread.</b> The host loop owns the choice (<see cref="ConfigurationStore.ForkExtras"/>): the page's command
-/// comes there from the web wiring and <see cref="Start"/> runs there, called by the backend
+/// <para><b>Thread.</b> The host loop owns the choice (<see cref="ConfigurationStore.ForkExtras"/>, the buttons hidden
+/// too): the page's command comes there from the web wiring and <see cref="Start"/> runs there, called by the backend
 /// (<c>WebBackend.StartServices</c>); debug and test builds fail a write from another thread. The GPS cycle's worker
 /// reads the choice whole (one 32-bit value), and the web server's threads read <see cref="FeatureSwitches.Enabled"/>,
 /// which is set here and only replaced whole.</para>
@@ -114,5 +115,29 @@ public sealed class ForkExtrasService
         if (feature != SwitchedFeature.None)
             FeatureSwitches.Enabled = on ? FeatureSwitches.Enabled | feature : FeatureSwitches.Enabled & ~feature;
         return null;
+    }
+
+    /// <summary>
+    /// The *Bar Buttons* page's <c>buttons.hide</c>: <paramref name="arg"/> is <c>key|1</c> (hidden) or <c>key|0</c>
+    /// (shown), or <c>all|0</c> (every button shown). Saves and logs a change. The page hides the buttons itself (the
+    /// Config frame's <c>BarButtonsHidden</c>); nothing on the host reads it. AutoSteer, the section buttons, the U-turn
+    /// button and the app menu are not in <see cref="BarButtons.All"/>, so they can't be hidden.
+    /// </summary>
+    public void SetButton(string arg)
+    {
+        OwnerThread.Assert(_host, "The fork extras");
+        int bar = arg.IndexOf('|');
+        if (bar < 0) return;
+        string key = arg[..bar];
+        bool hide = arg[(bar + 1)..] == "1";
+        var hidden = _config.ForkExtras.HiddenButtons;
+        BarButton now;
+        if (key == "all" && !hide) now = BarButton.None;
+        else if (BarButtons.Find(key) is { } button) now = hide ? hidden | button.Button : hidden & ~button.Button;
+        else return;
+        if (now == hidden) return; // sent twice (a double tap): nothing to change
+        _config.ForkExtras.HiddenButtons = now;
+        _configService.SaveAppSettings();
+        _logger.LogInformation("[Bar buttons] Hidden: {What}", BarButtons.Describe(now));
     }
 }
