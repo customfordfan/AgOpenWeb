@@ -134,7 +134,7 @@ public class HeadlandWayPipelineTests
         TestContext.Out.WriteLine(string.Join("\n", _log.Where(l => l.Contains("[HeadlandWay]")).Take(40)));
     }
 
-    private void OpenField(DeadEndWayMode mode, double eastFence = 100)
+    private void OpenField(DeadEndWayMode mode, double eastFence = 100, List<Vec3>? headland = null)
     {
         _config.Guidance.DeadEndWay = mode;
         var outer = new BoundaryPolygon
@@ -151,7 +151,7 @@ public class HeadlandWayPipelineTests
         _boundary = new Boundary { OuterBoundary = outer };
         _boundary.InnerBoundaries.Add(trees);
         _pipeline.SetBoundary(_boundary);
-        _pipeline.SetHeadlandLine(new List<Vec3>
+        _pipeline.SetHeadlandLine(headland ?? new List<Vec3>
         {
             new(10, 30, 0), new(66, 30, 0), new(66, CropEnd, 0), new(10, CropEnd, 0),
         });
@@ -243,6 +243,32 @@ public class HeadlandWayPipelineTests
         Assert.That(last.Result.DisengageReason, Does.Contain("end of the pass"));
         Assert.That(last.Pose.Northing, Is.InRange(CropEnd, CropEnd + 4), "just past the crop's end");
         Assert.That(last.Pose.Easting, Is.EqualTo(TrackE + 1.5).Within(0.3), "still on its pass");
+    }
+
+    [Test]
+    public void Where_the_pass_leaves_the_crop_at_a_slant_the_way_starts_clear_of_it()
+    {
+        // The crop's north-east corner cut at 18 degrees to the passes: half a metre past the crop's end
+        // the pivot is still within the crop's room and the implement's west corner 4.5 m in the crop, and
+        // the search stopped at its first pose (every dead end of the farm job harness on Tapada da
+        // Casa, 1 Dec 2026). It starts on along the pass where the rig is clear of the crop.
+        OpenField(DeadEndWayMode.Drive, headland: new List<Vec3>
+        {
+            new(10, 30, 0), new(66, 30, 0), new(66, 170, 0), new(60, 188, 0), new(10, 188, 0),
+        });
+        var run = Drive();
+
+        var last = run[^1];
+        Assert.That(OnPassWestInCrop(last.Pose, last.Result), Is.True,
+            $"on pass -1 in the crop at the end, not at {last.Pose.Easting:F1},{last.Pose.Northing:F1} " +
+            $"(AutoSteer {last.Result.IsAutoSteerEngaged}: {last.Result.DisengageReason})");
+        Assert.That(last.Result.IsAutoSteerEngaged, Is.True);
+        Assert.That(_log, Has.Some.Contains("m on along the pass, clear of the crop"));
+        foreach (var (p, _) in run)
+        {
+            Assert.That(p.Easting, Is.InRange(1.0, 99.0), $"inside the fence at {p.Easting:F1},{p.Northing:F1}");
+            Assert.That(p.Northing, Is.InRange(1.0, 199.0), $"inside the fence at {p.Easting:F1},{p.Northing:F1}");
+        }
     }
 
     [Test]

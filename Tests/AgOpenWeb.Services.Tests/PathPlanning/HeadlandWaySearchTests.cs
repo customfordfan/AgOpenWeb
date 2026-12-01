@@ -241,6 +241,21 @@ public class HeadlandWaySearchTests
     }
 
     [Test]
+    public void A_way_that_cannot_leave_its_start_says_what_stops_it()
+    {
+        // The tractor 4.5 m from the north fence, facing it: a step on in any direction takes its front
+        // wheels nearer the fence than they keep. The log said only "no way through (1 poses)" (every
+        // dead end of the farm job harness on Tapada da Casa, 1 Dec 2026).
+        var grid = DeadEndField(out _, out _);
+        var result = HybridAStar.Search(Request(new Vec3(63, 195.5, 0), new[] { GoalInto(66, 24, 0) }, grid, RearDrill),
+            CancellationToken.None, out string why);
+        TestContext.Out.WriteLine(why);
+        Assert.That(result, Is.Null);
+        Assert.That(why, Does.StartWith("no way on from where it starts: "));
+        Assert.That(why, Does.Contain("straight on, the front wheels"));
+    }
+
+    [Test]
     public void A_cancelled_search_stops()
     {
         var grid = DeadEndField(out _, out _);
