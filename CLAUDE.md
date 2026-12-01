@@ -276,6 +276,20 @@ sensors see only the datagrams that are used. It replaced the fork's `LinkCopyFi
 the copies and kept working. Fork status frame: the two-link fields come after `LineTune`, #944's `DataQuality`
 after them, and the implement's GPS (`ImplementGps`, below) last; at a sync keep the fork's stop, its detector and this order.
 
+### The simulator's wheels stop at the lock
+The simulated tractor steers no further than AutoSteer › *Max Steer Angle* (`VehicleConfig.MaxSteerAngle`; fork only).
+The sim bar's slider went to 40° and its L / R keys further, whatever the tractor's own lock, so the simulator turned
+tighter than the tractor can and a trailed implement folded onto it (a tester's seed drill, 1 Dec 2026). The rule is
+`GpsSimulationService.LimitSteerAngle` (never past 80°, where the tangent runs away; 40° with no usable setting), at
+four doors: the simulator's own step (`Tick`, the store given by injection; a simulator built without one, a test's own,
+is not limited), the view model's `SimulatorSteerAngle` (the slider, the keys, guidance: the number kept is the number
+driven), the screens' copy (`SceneProjector.SimulatorWheels`: the front wheels drawn and the sim bar's number, right
+also when the lock is set under an angle already steered) and the slider's range on the page (`applySimSteerLock` in
+`js/sim-bar.js`, from the Config frame). The turn itself is still AgOpenGPS's (`tan(angle) / 2` a metre: a tractor of
+2 m wheelbase whatever the profile's, so at one wheel angle it turns tighter than a longer tractor does). Tests:
+`GpsSimulationSteerLimitTests`, `GuidanceTests` (`SimulatorSteerAngle_IsHeldToTheTractorsLock`),
+`SimulatorWheelsOnScreenTests` (RemoteServer).
+
 ### The simulator's 10x is a time-lapse
 The sim bar's 10x (`IsSimulatorSpeed10x`) runs time ten times faster at the speed shown, not the tractor
 ten times faster: at 100-250 km/h the look-ahead, the U-turn trigger and the simulator's steering failed,

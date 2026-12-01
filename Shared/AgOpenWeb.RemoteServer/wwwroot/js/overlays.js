@@ -692,7 +692,7 @@ function renderSimBar() {
   SIM.drive.classList.toggle('on', !!s.simDrivesSteering);
   // Steer: reflect the host value unless the user is mid-drag (don't fight them).
   if (!_steerDragging) {
-    const deg = s.simSteerAngle || 0;
+    const lock = applySimSteerLock(), deg = Math.max(-lock, Math.min(lock, s.simSteerAngle || 0));
     SIM.steer.value = deg;
     SIM.steerVal.textContent = deg.toFixed(1) + '°';
   }

@@ -270,12 +270,14 @@ autosteer.maxSteerAngle
   app      GpsPipelineService.PlanSideStep  (via VehicleConfig.MinTurningRadius)
   app      GpsPipelineService.RunCycle
   app      GpsPipelineService.UpdateHeadlandWay  (via VehicleConfig.MinTurningRadius)
+  app      GpsSimulationService.Tick
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
   app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
+  app      MainViewModel.SimulatorSteerAngle
   app      MaxSteeringAngleStepViewModel.Keep
   app      MaxSteeringAngleStepViewModel.OnEntering
   app      PgnBuilder.BuildVehicleGeometryPgn
