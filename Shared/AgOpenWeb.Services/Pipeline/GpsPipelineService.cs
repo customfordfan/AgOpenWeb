@@ -179,6 +179,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private double _sideStepNudge;
     private Models.Track.Track? _sideStepTrack;
 
+    // ── The way through the headland at a dead end (fork only) ──────────
+    // No U-turn at the end of the pass ahead: a way on through the headland to a pass still to do,
+    // looked for in the background, offered or driven (HeadlandWayStep). Driven, it is the way onto
+    // a line above (_lineEntryPath). Cycle-owned.
+    private readonly HeadlandWayStep _headlandWay;
+
     /// <summary>AutoSteer off when it joins a line beside a hard fence and no S onto it keeps the implement inside.</summary>
     public const string SideStepNoRoomReason =
         "AutoSteer off: no room to move onto this line here without the implement crossing the fence. Move over by hand.";
@@ -259,6 +265,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             audioService, _goAround); // fork only: its alarms, and the bent passes shared with the planner
         _uTurnStep = new UTurnStep(youTurnStateMachine, audioService, configStore, _isPointCovered, logger);
         _youTurnStateMachine = youTurnStateMachine; // fork only
+        _headlandWay = new HeadlandWayStep(youTurnStateMachine, logger); // fork only
         _audioService = audioService;
         _contourStep = new ContourStep(configStore, sectionControlService, _isPointCovered, audioService);
         _autoSteerRules = new AutoSteerRules(configStore, audioService);
@@ -859,6 +866,15 @@ public sealed class GpsPipelineService : IGpsPipelineService
             youTurnPath = null;
         }
 
+        // ── (7b) The way through the headland at a dead end (HeadlandWayStep, fork only) ──
+        // No U-turn at the end of the pass ahead: a way on past the crop's end, through the
+        // headland and into a pass still to do at its start, looked for in the background and
+        // offered or driven by GuidanceConfig.DeadEndWay. Driven, it is the way onto a line.
+        var headlandWay = UpdateHeadlandWay(in intents, config, autoSteerEngaged, youTurnEnabled, track, ref passNumber,
+            nudgeOffset, headlandLine, boundary, contourOn || recordedPath != null, in tickCtx,
+            driftedEasting, driftedNorthing, headingRad, pos.Speed);
+        bool headlandWayDriven = _headlandWay.Drives(_lineEntryPath);
+
         // ── Step 8: the tool's position ─────────────────────────────────
         // ToolPositionService is updated by ControlLoopService at 100 Hz
         // (ControlTick). The pipeline used to call
@@ -886,12 +902,26 @@ public sealed class GpsPipelineService : IGpsPipelineService
             ref isYouTurnTriggered, ref isInYouTurn, ref youTurnPath);
         bool rulesDroppedTurn = turnBeforeRules && _uTurnStep.TurnPath == null && !_uTurnStep.IsExecuting; // fork only
 
+        // (7b) An obstacle changed under the way through the headland being driven: it was kept
+        // clear of the obstacles as they were, and is not planned again. AutoSteer off with the alarm.
+        if (headlandWay.Action == HeadlandWayStep.Action.Stop && autoSteerEngaged)
+        {
+            autoSteerEngaged = false;
+            autoSteerDisengaged = true;
+            disengageReason = headlandWay.Reason;
+            lock (_stateLock) _autoSteerEngaged = false;
+            _audioService.Play(SoundEffect.UTurnTooClose);
+        }
+
         // ── Step 9 (cont.), fork only: the fork's AutoSteer guards, after the rules as before ──
         // (5b') An obstacle chosen as U-turn ahead and no turn to take before it (lost, missed,
         // aborted, no room, or U-turn switched off): AutoSteer off with the alarm while there is
         // room to stop or steer round it by hand, 10 m plus 2 s of travel ahead of the pivot.
         // A turn planned counts as before it only with the tractor outside the obstacle's turn line.
-        if (autoSteerEngaged && hasTickableTrack && boundary != null && boundary.InnerBoundaries.Count > 0)
+        // Not on the way through the headland at a dead end: it keeps clear of every obstacle as a
+        // turn does, and a look straight ahead of the tractor or along the pass sees obstacles it
+        // goes round.
+        if (autoSteerEngaged && hasTickableTrack && boundary != null && boundary.InnerBoundaries.Count > 0 && !headlandWayDriven)
         {
             double reach = ObstacleStopDistance + ObstacleStopSeconds * Math.Abs(pos.Speed);
             int inner = _youTurnStateMachine.ObstacleAheadWithoutTurn(in tickCtx, _uTurnStep.Working, reach, _goAround.CurrentBlocked);
@@ -962,7 +992,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 // that no longer fits) left AutoSteer steering on to the fence, the one look
                 // having been spent a metre in, when the turn was still there. A turn planned
                 // again at once (a nudge, the skip, the arrow) is not a turn lost.
-                bool turnHere = rulesDroppedTurn || _uTurnStep.TurnPath != null || _uTurnStep.IsExecuting;
+                // The way through the headland at a dead end, driven or offered, too (fork only); an
+                // offer that ended unanswered leaves the end to be looked at at once.
+                bool turnHere = rulesDroppedTurn || _uTurnStep.TurnPath != null || _uTurnStep.IsExecuting
+                    || headlandWayDriven || _headlandWay.Offer != null;
+                if (headlandWay.Action == HeadlandWayStep.Action.OfferEnded) _headlandEntryTurnSeen = false;
                 if (turnHere) { _headlandEntryTurnSeen = true; _headlandEntryNoTurnCycles = 0; }
                 else _headlandEntryNoTurnCycles++;
                 bool atLook = de * de + dn * dn >= HeadlandEntryCheckAfter * HeadlandEntryCheckAfter;
@@ -1421,9 +1455,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
             DriftEasting = driftE,
             DriftNorthing = driftN,
             YouTurnNotice = YouTurnNoticeOf(youTurnTickEffects, _uTurnStep.TurnPath),
-            LineEntryPath = _lineEntryPath ?? _lineEntryOffer ?? _sideStepPath,
-            LineEntryOfferPass = _lineEntryPath == null && _lineEntryOffer != null ? PassName(_lineEntryOfferPass) : null,
-            LineEntryNotice = TakeLineEntryNotice(),
+            LineEntryPath = _lineEntryPath ?? _lineEntryOffer ?? _sideStepPath ?? _headlandWay.OfferDrawn,
+            LineEntryOfferPass = _lineEntryPath == null && _lineEntryOffer != null ? PassName(_lineEntryOfferPass)
+                : _lineEntryPath == null && _lineEntryOffer == null && _sideStepPath == null && _headlandWay.Offer is { } deadEnd
+                    ? DeadEndOfferPrefix + PassName(deadEnd.Pass) : null,
+            LineEntryNotice = TakeLineEntryNotice() ?? _headlandWay.TakeNotice(),
             PassNotice = _guidance.TakePassNotice(),
         };
 
@@ -2006,6 +2042,97 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _guidance.Working.IsHeadingSameWay = plan.HeadingSameWay;
         _guidance.ForgetSteering();
         _uTurnStep.DiscardPlanned();
+    }
+
+    /// <summary>The offered pass's name starts with this for the way through the headland at a dead
+    /// end: the web client words its offer box for it (<c>renderEntryOffer</c> in js/bars.js). Fork only.</summary>
+    internal const string DeadEndOfferPrefix = "deadend|";
+
+    /// <summary>
+    /// The way through the headland at a dead end (fork only, <see cref="HeadlandWayStep"/>): what the
+    /// step sees this cycle, and what it does, taken on here. The way driven is the way onto a line
+    /// (<see cref="_lineEntryPath"/>), for the tractor's own pass until it leaves it and then for the
+    /// pass it leads to, driven the way the way enters it. Looked for only with AutoSteer on an open
+    /// track with automatic U-turns, going forward, and no U-turn or other way onto a line planned,
+    /// driven or offered.
+    /// </summary>
+    private HeadlandWayStep.Outcome UpdateHeadlandWay(in PipelineIntentBatch intents, ConfigurationStore config,
+        bool autoSteerEngaged, bool youTurnEnabled, Models.Track.Track? track, ref int passNumber, double nudgeOffset,
+        List<Vec3>? headlandLine, Boundary? boundary, bool otherGuidance, in YouTurnStateMachine.TickContext tickCtx,
+        double e, double n, double headingRad, double speed)
+    {
+        var g = config.Guidance;
+        var mode = g.DeadEndWay;
+        bool wanted = mode != DeadEndWayMode.Off && autoSteerEngaged && youTurnEnabled && !otherGuidance
+            && track is { IsClosed: false } && track.Points.Count >= 2
+            && headlandLine is { Count: >= 3 } && boundary?.OuterBoundary is { IsValid: true }
+            && !_poseStep.IsReverse && _uTurnStep.TurnPath == null && !_uTurnStep.IsExecuting
+            && _lineEntryPath == null && _lineEntryOffer == null && _sideStepPath == null;
+        // What the way was found for: the rig, the turn's settings and the passes' spacing.
+        int settings = HashCode.Combine(
+            Models.Tool.RigGeometry.Stamp(config.Vehicle, config.Tool), g.UTurnRadius, g.UTurnDistanceFromBoundary,
+            config.ActualToolWidth - config.Tool.Overlap, g.LineEntryStraight,
+            HashCode.Combine(g.GoAroundRadius, g.GoAroundMargin, config.Tool.MayPassOverLowObstacles,
+                config.Vehicle.TrackWidth, config.Vehicle.Wheelbase, config.Vehicle.MinTurningRadius));
+        bool sameWay = _guidance.Working.IsHeadingSameWay;
+        var pivot = new Vec3(e, n, headingRad);
+        var view = new HeadlandWayStep.View(mode, wanted, _planningBudget == null, track, passNumber, nudgeOffset, sameWay,
+            pivot, speed, headlandLine, boundary, settings, _lineEntryPath);
+
+        // The passes still to do, as the snake's tests and AutoSteer engaged in the headland judge them.
+        var snakeView = tickCtx with { IsSkipWorkedMode = true };
+        int pass = passNumber;
+        HeadlandWayInput? Prepare()
+        {
+            var input = _youTurnStateMachine.PrepareHeadlandWay(pivot, pass, sameWay,
+                (p, same) => EntryPassLine(config, track!, p, nudgeOffset, same),
+                (p, at) => _youTurnStateMachine.IsPassToJoin(in snakeView, track!, p, nudgeOffset, at),
+                headlandLine!, boundary!, HeadlandWayStep.SearchBudgetMs, out string why);
+            if (input == null && why != YouTurnCreationService.HeadlandWayEndNotNear)
+                _logger.LogDebug("[HeadlandWay] Nothing to look for at the end of pass {Pass}: {Why}", PassName(pass), why);
+            return input;
+        }
+
+        // An answer counts for the offer that was on the screen (the line-entry offer is never shown with it).
+        bool? answer = _headlandWay.Offer != null ? intents.LineEntryAnswer : null;
+        var outcome = _headlandWay.Tick(in view, Prepare, answer);
+        switch (outcome.Action)
+        {
+            case HeadlandWayStep.Action.Offered:
+                _audioService.Play(SoundEffect.YouTurnApproach);
+                break;
+            case HeadlandWayStep.Action.Start:
+            {
+                var way = outcome.Way!;
+                _lineEntryPath = way.Path;
+                _lineEntryChosen = true; // whatever the line-entry mode: the way is the dead end's
+                _lineEntryPass = passNumber;
+                _lineEntryNudge = nudgeOffset;
+                _lineEntryOffer = null;
+                _guidance.ForgetSteering();
+                _uTurnStep.DiscardPlanned();
+                if (mode == DeadEndWayMode.Drive)
+                {
+                    _audioService.Play(SoundEffect.YouTurnApproach);
+                    _guidance.TellPass($"No U-turn at this end: AutoSteer drives through the headland to pass {PassName(way.Pass)}");
+                }
+                break;
+            }
+            case HeadlandWayStep.Action.SwitchPass:
+            {
+                // Off the tractor's pass: the way is the next pass's way in from here, as the way to
+                // the start of a pass is (its pass, the side of the tool offset, its label).
+                var way = outcome.Way!;
+                _guidance.Working.HowManyPathsAway = way.Pass;
+                _guidance.Working.IsHeadingSameWay = way.SameWay;
+                passNumber = way.Pass;
+                _lineEntryPass = way.Pass;
+                _guidance.ForgetSteering();
+                _uTurnStep.DiscardPlanned();
+                break;
+            }
+        }
+        return outcome;
     }
 
     /// <summary>

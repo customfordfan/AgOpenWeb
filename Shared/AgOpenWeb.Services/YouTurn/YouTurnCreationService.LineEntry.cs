@@ -371,6 +371,62 @@ public partial class YouTurnCreationService
             return found;
         }
 
+        /// <summary>
+        /// Every place the line crosses <paramref name="headlandLine"/>, run the way it is driven:
+        /// how far along it, and whether it goes into the cultivated area there (false: out of it).
+        /// A line that only grazes the headland line is left out. Fork only.
+        /// </summary>
+        private List<(double S, bool Into)> Crossings(IReadOnlyList<Vec3> headlandLine)
+        {
+            var list = new List<(double S, bool Into)>();
+            int m = headlandLine.Count;
+            for (int i = 0; i < _pts.Length - 1; i++)
+            {
+                var a = _pts[i]; var b = _pts[i + 1];
+                double segLen = _cum[i + 1] - _cum[i];
+                if (segLen < 1e-9) continue;
+                for (int j = 0; j < m; j++)
+                {
+                    var c = headlandLine[j]; var d = headlandLine[(j + 1) % m];
+                    if (!SegmentsCross(a.Easting, a.Northing, b.Easting, b.Northing,
+                            c.Easting, c.Northing, d.Easting, d.Northing, out double t)) continue;
+                    double s = _cum[i] + t * segLen;
+                    var before = PointAt(s - 0.05);
+                    var after = PointAt(s + 0.05);
+                    bool inBefore = GeometryMath.IsPointInPolygon(headlandLine, before.Easting, before.Northing);
+                    bool inAfter = GeometryMath.IsPointInPolygon(headlandLine, after.Easting, after.Northing);
+                    if (inBefore != inAfter) list.Add((s, inAfter));
+                }
+            }
+            list.Sort((x, y) => x.S.CompareTo(y.S));
+            return list;
+        }
+
+        /// <summary>Where the line, run the way it is driven, first leaves the cultivated area at or past
+        /// <paramref name="fromS"/>; null when it does not. Fork only.</summary>
+        public double? FindExit(IReadOnlyList<Vec3> headlandLine, double fromS)
+        {
+            foreach (var (s, into) in Crossings(headlandLine))
+                if (!into && s >= fromS) return s;
+            return null;
+        }
+
+        /// <summary>Where the line, run the way it is driven, goes into the cultivated area nearest
+        /// <paramref name="near"/>; null when it never does. Fork only.</summary>
+        public double? NearestEntry(IReadOnlyList<Vec3> headlandLine, Vec3 near)
+        {
+            double? best = null;
+            double bestDist = double.MaxValue;
+            foreach (var (s, into) in Crossings(headlandLine))
+            {
+                if (!into) continue;
+                var at = PointAt(s);
+                double dist = GeometryMath.Distance(at.Easting, at.Northing, near.Easting, near.Northing);
+                if (dist < bestDist) { bestDist = dist; best = s; }
+            }
+            return best;
+        }
+
         private static bool SegmentsCross(double ax, double ay, double bx, double by,
             double cx, double cy, double dx, double dy, out double t)
         {

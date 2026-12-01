@@ -587,9 +587,10 @@ public record ToolConfigDto(
 /// <param name="ForFrontTool">U-turns and the way onto a pass are planned for a front implement's centre, not the pivot (fork only).</param>
 /// <param name="ForTrailedTool">A U-turn's exit is swung wide so a trailed implement is square on the next pass when the tractor is (fork only).</param>
 /// <param name="TrailedOpen">With <paramref name="ForTrailedTool"/>: the whole turn is sized for the trailed implement where the passes are far enough apart (fork only).</param>
+/// <param name="DeadEndWay">At a dead end, the way through the headland to a pass still to do: 0 off, 1 ask, 2 drive without asking (fork only).</param>
 public record UturnConfigDto(int Style, double Extension, int Smoothing, double Radius, double DistanceFromBoundary,
     double GoAroundRadius, double GoAroundMargin, double CrossGap, int EntryMode = 0, double EntryStraight = 3.0,
-    bool ForFrontTool = false, bool ForTrailedTool = false, bool TrailedOpen = false);
+    bool ForFrontTool = false, bool ForTrailedTool = false, bool TrailedOpen = false, int DeadEndWay = 1);
 
 /// <summary>Tram Lines tab (ConfigStore.Guidance tram fields).</summary>
 public record TramConfigDto(int Passes, bool Display, int Line, double Width, bool OuterInverted);

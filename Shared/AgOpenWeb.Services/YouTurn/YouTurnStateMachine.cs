@@ -892,6 +892,24 @@ public sealed class YouTurnStateMachine
         _creation.PlanLineEntry(pivot, passFor, headlandLine, boundary, onLineWithin);
 
     /// <summary>
+    /// No U-turn was made at the end of the pass ahead, the last time one was tried (fork only): the
+    /// way through the headland is looked for then (<see cref="YouTurnCreationService.PrepareHeadlandWay"/>).
+    /// </summary>
+    public bool NoTurnAtThisEnd => _failedEnd != null;
+
+    /// <summary>The search for a way through the headland at a dead end (fork only):
+    /// <see cref="YouTurnCreationService.PrepareHeadlandWay"/>.</summary>
+    public HeadlandWayInput? PrepareHeadlandWay(Vec3 pivot, int passNumber, bool sameWayNow,
+        Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
+        IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why) =>
+        _creation.PrepareHeadlandWay(pivot, passNumber, sameWayNow, passFor, stillToDo, headlandLine, boundary, budgetMs, out why);
+
+    /// <summary>A way through the headland checked again on the real outlines (fork only):
+    /// <see cref="YouTurnCreationService.HeadlandWayFits"/>.</summary>
+    public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why) =>
+        _creation.HeadlandWayFits(way, headlandLine, boundary, out why);
+
+    /// <summary>
     /// The tractor, in the headland, is at the end of its pass heading out of the field (the pass
     /// leaves the outer boundary ahead, or runs where the rig does not fit beside a hard fence,
     /// with no more field on it first: not heading in, not a gap

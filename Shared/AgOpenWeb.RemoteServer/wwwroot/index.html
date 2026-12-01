@@ -691,6 +691,13 @@
         <label>Straight before the headland line (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.entryStraight" type="number" step="0.5" min="0" inputmode="decimal">
       </div>
       <div class="cfg-note">When AutoSteer is turned on, or the line is moved or changed, with the tractor in the headland facing the field. The way to the start of the pass stays in the headland at the U-turn radius, keeps the implement the distance from a hard boundary and out of obstacles; when it does not fit, the nearest point is used. The tractor is straight on the pass this far before the headland line (a front implement's reach is added).</div>
+      <div class="cfg-label" style="margin-top:12px">Dead end: no U-turn fits</div>
+      <div class="ln-seg cfg-seg-full">
+        <button class="cfg-typebtn" data-key="uturn.deadEndWay" data-val="0" title="AutoSteer goes off at the end of the pass, as before">Off</button>
+        <button class="cfg-typebtn" data-key="uturn.deadEndWay" data-val="1" title="Offer the way through the headland, with a sound and two buttons">Ask</button>
+        <button class="cfg-typebtn" data-key="uturn.deadEndWay" data-val="2" title="Drive the way through the headland without asking">Drive without asking</button>
+      </div>
+      <div class="cfg-note">When no U-turn fits at the end of the pass, a way forward only is looked for: on along the pass out of the crop, through the headland and onto the start of a pass still to do nearby. It keeps the implement off the crop, the distance from a hard boundary and out of obstacles, at the U-turn radius. Ask shows it dashed with two buttons until the end of the pass; not taken, AutoSteer goes off at the end of the pass as before.</div>
       <div data-show="fronttool">
         <div class="cfg-label" style="margin-top:12px">U-turns planned for</div>
         <div class="ln-seg cfg-seg-full">

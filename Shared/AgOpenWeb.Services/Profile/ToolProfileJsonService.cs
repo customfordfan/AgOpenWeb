@@ -193,6 +193,7 @@ public static class ToolProfileJsonService
                 ForFrontTool = store.Guidance.UTurnForFrontTool,
                 ForTrailedTool = store.Guidance.UTurnForTrailedTool,
                 TrailedOpen = store.Guidance.UTurnTrailedOpen,
+                DeadEndWay = (int)store.Guidance.DeadEndWay,
                 Style = store.Guidance.UTurnStyle,
                 Smoothing = store.Guidance.UTurnSmoothing,
                 GoAroundRadius = store.Guidance.GoAroundRadius,
@@ -336,6 +337,8 @@ public static class ToolProfileJsonService
         store.Guidance.LineEntryStraight = GuidanceConfig.InRange(dto.YouTurn?.EntryStraight ?? dg.LineEntryStraight, dg.LineEntryStraight, 0.0, GuidanceConfig.MaxLineEntryStraight);
         store.Guidance.UTurnForFrontTool = dto.YouTurn?.ForFrontTool ?? dg.UTurnForFrontTool;
         store.Guidance.SetUTurnForTrailedTool(dto.YouTurn?.ForTrailedTool ?? dg.UTurnForTrailedTool, dto.YouTurn?.TrailedOpen ?? dg.UTurnTrailedOpen);
+        store.Guidance.DeadEndWay = dto.YouTurn?.DeadEndWay is int dw && Enum.IsDefined(typeof(DeadEndWayMode), dw)
+            ? (DeadEndWayMode)dw : dg.DeadEndWay;
         store.Guidance.UTurnStyle = dto.YouTurn?.Style ?? dg.UTurnStyle;
         store.Guidance.UTurnSmoothing = dto.YouTurn?.Smoothing ?? dg.UTurnSmoothing;
         store.Guidance.GoAroundRadius = GuidanceConfig.InRange(dto.YouTurn?.GoAroundRadius ?? dg.GoAroundRadius, dg.GoAroundRadius, GuidanceConfig.MinGoAroundRadius, GuidanceConfig.MaxGoAroundRadius);
@@ -437,6 +440,8 @@ public static class ToolProfileJsonService
         public bool? ForTrailedTool { get; set; }
         // With it, the whole turn sized for the trailed implement where the passes are far enough apart (fork only).
         public bool? TrailedOpen { get; set; }
+        // The way through the headland at a dead end (fork only): 0 off, 1 ask, 2 drive without asking.
+        public int? DeadEndWay { get; set; }
         public int? Style { get; set; }
         public int? Smoothing { get; set; }
     }

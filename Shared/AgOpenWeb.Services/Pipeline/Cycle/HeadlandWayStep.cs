@@ -1,0 +1,355 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Services.YouTurn;
+
+using Microsoft.Extensions.Logging;
+
+namespace AgOpenWeb.Services.Pipeline;
+
+/// <summary>
+/// The way through the headland at a dead end (fork only; <c>GuidanceConfig.DeadEndWay</c>).
+/// When no U-turn was made at the end of the pass ahead (<see cref="YouTurnStateMachine.NoTurnAtThisEnd"/>)
+/// and the crop's end is near, a forward-only way is searched for in the background: on along the
+/// pass past the crop's end, through the headland and onto a pass still to do at its start
+/// (<see cref="YouTurnCreationService.PrepareHeadlandWay"/>, <see cref="HeadlandWaySearch"/>), then
+/// checked again on the real outlines (<see cref="YouTurnCreationService.HeadlandWayFits"/>). With
+/// <see cref="DeadEndWayMode.Ask"/> it is offered (drawn dashed, a sound, two buttons) until the
+/// tractor is where the end of the pass would stop AutoSteer; with <see cref="DeadEndWayMode.Drive"/>
+/// it is driven from <see cref="DriveCommitSeconds"/> before it leaves the pass. A U-turn planned
+/// meanwhile is taken instead. Driven, it is the cycle's way onto a line (the pipeline's line-entry
+/// path): on the tractor's own pass until it leaves it, then for the pass it leads to
+/// (<see cref="Action.SwitchPass"/>). Not taken, AutoSteer goes off at the end of the pass as before.
+///
+/// <para><b>Thread.</b> The GPS cycle's worker owns every field: <see cref="Tick"/> runs there. The
+/// search runs on the thread pool on an immutable <see cref="HeadlandWayInput"/> and hands back its
+/// <see cref="HeadlandWayFound"/> through its task, which the cycle reads only once it has completed.
+/// A search no longer wanted is cancelled and its result dropped.</para>
+/// </summary>
+internal sealed class HeadlandWayStep
+{
+    /// <summary>A search takes this long at most (ms): the tractor drives on meanwhile.</summary>
+    internal const double SearchBudgetMs = 3000;
+
+    /// <summary>With <see cref="DeadEndWayMode.Drive"/> the way is taken this long before it leaves the pass (s), and <see cref="DriveCommitMin"/> at least.</summary>
+    internal const double DriveCommitSeconds = 3.0;
+    internal const double DriveCommitMin = 20.0;
+
+    /// <summary>The tractor moves this far before the crop's end is looked for again (m).</summary>
+    private const double LookAgainAfter = 5.0;
+
+    private readonly YouTurnStateMachine _youTurn;
+    private readonly ILogger _logger;
+
+    public HeadlandWayStep(YouTurnStateMachine youTurn, ILogger logger)
+    {
+        _youTurn = youTurn;
+        _logger = logger;
+    }
+
+    /// <summary>What the cycle sees this time.</summary>
+    /// <param name="Wanted">The way may be looked for: the setting on, AutoSteer on an open track
+    /// with automatic U-turns, going forward, a headland line and a field, no U-turn planned or driven,
+    /// no other way onto a line driven or offered.</param>
+    /// <param name="WayDriven">The pipeline's way onto a line now (its line-entry path).</param>
+    /// <param name="Inline">The search runs in the cycle, to its end (the tests' synchronous cycles and
+    /// the simulator's time-lapse, which wait for each cycle), not in the background.</param>
+    internal readonly record struct View(
+        DeadEndWayMode Mode, bool Wanted, bool Inline,
+        Models.Track.Track? Track, int Pass, double Nudge, bool SameWay,
+        Vec3 Pivot, double Speed,
+        List<Vec3>? HeadlandLine, Boundary? Boundary, int SettingsStamp,
+        List<Vec3>? WayDriven);
+
+    /// <summary>What the cycle does with the way this time.</summary>
+    internal enum Action
+    {
+        None,
+        /// <summary>The way is offered from now: the approach sound.</summary>
+        Offered,
+        /// <summary>The offer ended without an answer as the tractor came to the end of the pass.</summary>
+        OfferEnded,
+        /// <summary>Drive <see cref="Outcome.Way"/> (its path is the way onto a line, for the pass it starts on).</summary>
+        Start,
+        /// <summary>The way has left the tractor's pass: it is for <see cref="HeadlandWayFound.Pass"/> now.</summary>
+        SwitchPass,
+        /// <summary>AutoSteer off with the alarm and <see cref="Outcome.Reason"/>.</summary>
+        Stop,
+    }
+
+    internal readonly record struct Outcome(Action Action, HeadlandWayFound? Way = null, string? Reason = null)
+    {
+        public static readonly Outcome Nothing = new(Action.None);
+    }
+
+    private enum Phase { Idle, Searching, Found, Done }
+
+    private readonly record struct Key(Models.Track.Track Track, List<Vec3> TrackPoints, int Pass, bool SameWay,
+        double Nudge, long FieldStamp, int Settings, DeadEndWayMode Mode);
+
+    private Key? _key;
+    private Phase _phase;
+    private Task<(HeadlandWayFound? Way, string Why)>? _search;
+    private CancellationTokenSource? _cancel;
+    private HeadlandWayFound? _found;
+    private HeadlandWayFound? _offerShown; // the offer on the screen at the end of the last cycle
+    private List<Vec3>? _foundDrawn;       // the way found, drawn from the crop's end
+    private Vec2? _lookedAt;               // where the crop's end was last looked for, with none near
+    private string? _notice;
+
+    private HeadlandWayFound? _driven;     // the way being driven: the pipeline's line-entry path
+    private bool _switched;                // it has left the tractor's own pass
+    private long _drivenObstacles;         // the obstacles it was checked against
+
+    /// <summary>The way offered now (drawn dashed with the two buttons), or null.</summary>
+    public HeadlandWayFound? Offer => _offerShown;
+
+    /// <summary>The way offered now as it is drawn: from where the crop ends on the tractor's pass
+    /// (the pass before it is the line itself, drawn already), or null.</summary>
+    public List<Vec3>? OfferDrawn => _offerShown != null ? _foundDrawn : null;
+
+    /// <summary>True while <paramref name="lineEntryPath"/> is the way through the headland.</summary>
+    public bool Drives(List<Vec3>? lineEntryPath) => _driven != null && lineEntryPath != null && ReferenceEquals(lineEntryPath, _driven.Path);
+
+    /// <summary>The operator's note, once: no way through the headland.</summary>
+    public string? TakeNotice()
+    {
+        var n = _notice;
+        _notice = null;
+        return n;
+    }
+
+    /// <summary>
+    /// The cycle's look at the way. <paramref name="prepare"/> makes the search's input when one is to
+    /// start (called only then); <paramref name="answer"/> is the operator's answer to an offer this
+    /// cycle, if any (it counts only for the offer that was on the screen).
+    /// </summary>
+    public Outcome Tick(in View v, Func<HeadlandWayInput?> prepare, bool? answer)
+    {
+        var offerSeen = _offerShown;
+        _offerShown = null;
+
+        // ── The way being driven ──
+        if (_driven is { } driven)
+        {
+            if (!ReferenceEquals(v.WayDriven, driven.Path))
+            {
+                _logger.LogInformation("[HeadlandWay] The way to pass {Pass} {How}", GuidanceStep.PassName(driven.Pass),
+                    _switched ? "is driven: the pass's line steers on" : "was dropped before it left the pass");
+                _driven = null;
+                Reset();
+                return Outcome.Nothing;
+            }
+            if (v.Boundary != null && YouTurnCreationService.ObstacleStamp(v.Boundary) != _drivenObstacles)
+            {
+                _logger.LogInformation("[HeadlandWay] The obstacles changed under the way to pass {Pass}: AutoSteer off",
+                    GuidanceStep.PassName(driven.Pass));
+                _driven = null;
+                Reset();
+                return new Outcome(Action.Stop, Reason: ObstaclesChangedReason);
+            }
+            if (!_switched && Along(v.Pivot, driven.Path[driven.PrefixCount]) >= 0)
+            {
+                _switched = true;
+                _logger.LogInformation("[HeadlandWay] Left pass {From} into the headland for pass {To}",
+                    GuidanceStep.PassName(v.Pass), GuidanceStep.PassName(driven.Pass));
+                return new Outcome(Action.SwitchPass, driven);
+            }
+            return Outcome.Nothing;
+        }
+
+        // ── Wanted, and for which end ──
+        Key? key = v.Wanted && v.Track != null && v.Boundary != null && v.HeadlandLine != null
+            ? new Key(v.Track, v.Track.Points, v.Pass, v.SameWay, v.Nudge, FieldStamp(v.Boundary, v.HeadlandLine), v.SettingsStamp, v.Mode)
+            : null;
+        if (key != _key)
+        {
+            if (_phase is Phase.Searching or Phase.Found && _key != null)
+                _logger.LogInformation("[HeadlandWay] The way {What} is dropped: {Why}",
+                    _phase == Phase.Found ? "found" : "being looked for",
+                    key != null ? "the pass, the field or a setting changed" : "a U-turn, another way onto a line, or AutoSteer off");
+            Reset();
+            _key = key;
+        }
+        if (key == null) return Outcome.Nothing;
+
+        switch (_phase)
+        {
+            case Phase.Idle:
+            {
+                if (!_youTurn.NoTurnAtThisEnd) return Outcome.Nothing;
+                var at = new Vec2(v.Pivot.Easting, v.Pivot.Northing);
+                if (_lookedAt is { } last && GeometryMath.Distance(last, at) < LookAgainAfter) return Outcome.Nothing;
+                _lookedAt = at;
+                var input = prepare();
+                if (input == null) return Outcome.Nothing;
+                _logger.LogInformation("[HeadlandWay] No U-turn at the end of pass {Pass}: looking for a way through the headland to {Passes}",
+                    GuidanceStep.PassName(v.Pass), string.Join(" ", input.Goals.Select(g => g.Pass).Distinct().Select(GuidanceStep.PassName)));
+                _phase = Phase.Searching;
+                if (v.Inline)
+                {
+                    var found = HeadlandWaySearch.Run(input, CancellationToken.None, out string inlineWhy);
+                    _search = Task.FromResult((found, inlineWhy));
+                    goto case Phase.Searching;
+                }
+                var cancel = new CancellationTokenSource();
+                _cancel = cancel;
+                var ct = cancel.Token;
+                _search = Task.Run(() =>
+                {
+                    var way = HeadlandWaySearch.Run(input, ct, out string why);
+                    return (way, why);
+                });
+                return Outcome.Nothing;
+            }
+            case Phase.Searching:
+            {
+                if (_search is not { IsCompleted: true } done) return Outcome.Nothing;
+                _search = null;
+                _phase = Phase.Done;
+                if (done.IsFaulted)
+                {
+                    _logger.LogWarning(done.Exception, "[HeadlandWay] The search failed");
+                    return Outcome.Nothing;
+                }
+                var (way, why) = done.Result;
+                if (way == null)
+                {
+                    _logger.LogInformation("[HeadlandWay] No way through the headland from pass {Pass}: {Why}", GuidanceStep.PassName(v.Pass), why);
+                    if (why != "cancelled") _notice = NoWayNotice;
+                    return Outcome.Nothing;
+                }
+                if (!_youTurn.HeadlandWayFits(way, v.HeadlandLine!, v.Boundary!, out string unfit))
+                {
+                    _logger.LogInformation("[HeadlandWay] The way found to pass {Pass} does not pass the turn's checks: {Why} ({Search})",
+                        GuidanceStep.PassName(way.Pass), unfit, why);
+                    _notice = NoWayNotice;
+                    return Outcome.Nothing;
+                }
+                _found = way;
+                _foundDrawn = FromCropEnd(way);
+                _phase = Phase.Found;
+                _logger.LogInformation(string.Create(CultureInfo.InvariantCulture,
+                    $"[HeadlandWay] Way through the headland from pass {GuidanceStep.PassName(v.Pass)} to pass {GuidanceStep.PassName(way.Pass)}: {way.Length:F0} m, {way.Milliseconds} ms, {why}; {(v.Mode == DeadEndWayMode.Ask ? "offered" : "driven from near the end of the pass")}"));
+                if (v.Mode == DeadEndWayMode.Ask)
+                {
+                    if (Along(v.Pivot, way.Path[way.PrefixCount]) > OfferEndsAlong(way)) { _phase = Phase.Done; return Outcome.Nothing; }
+                    _offerShown = way;
+                    return new Outcome(Action.Offered, way);
+                }
+                goto case Phase.Found;
+            }
+            case Phase.Found:
+            {
+                var way = _found!;
+                double along = Along(v.Pivot, way.Path[way.PrefixCount]);
+                if (v.Mode == DeadEndWayMode.Ask)
+                {
+                    if (answer is { } take && ReferenceEquals(offerSeen, way))
+                    {
+                        _phase = Phase.Done;
+                        _logger.LogInformation("[HeadlandWay] The operator {Answer} the way to pass {Pass}",
+                            take ? "took" : "did not take", GuidanceStep.PassName(way.Pass));
+                        return take && along < 0 ? StartDriving(way, v.Boundary!, v.Pivot) : Outcome.Nothing;
+                    }
+                    if (along > OfferEndsAlong(way))
+                    {
+                        _phase = Phase.Done;
+                        _logger.LogInformation("[HeadlandWay] The way to pass {Pass} was not answered by the end of the pass", GuidanceStep.PassName(way.Pass));
+                        return new Outcome(Action.OfferEnded, way);
+                    }
+                    _offerShown = way;
+                    return Outcome.Nothing;
+                }
+                if (along >= -Math.Max(DriveCommitMin, DriveCommitSeconds * Math.Abs(v.Speed)))
+                {
+                    _phase = Phase.Done;
+                    return along < 0 ? StartDriving(way, v.Boundary!, v.Pivot) : Outcome.Nothing;
+                }
+                return Outcome.Nothing;
+            }
+            default:
+                return Outcome.Nothing;
+        }
+    }
+
+    /// <summary>
+    /// Where an offer ends, along the way from its start (m; negative before it): where the end of the
+    /// pass stops AutoSteer when no way is taken (<see cref="GpsPipelineService.HeadlandEntryCheckAfter"/>
+    /// past the crop's end), and half a metre before the start at the latest.
+    /// </summary>
+    internal static double OfferEndsAlong(HeadlandWayFound way) =>
+        Math.Min(-0.5, GpsPipelineService.HeadlandEntryCheckAfter - way.ExitToStart);
+
+    /// <summary>
+    /// Drive <paramref name="way"/> from the tractor: the pass before it is left out of the path.
+    /// The follower steers to the nearest point of its path, and the way's end, on a pass beside the
+    /// tractor's, can come back near where the tractor's pass was when the way was looked for: kept,
+    /// that stretch of the tractor's pass took the tractor back onto it at the end of the way.
+    /// </summary>
+    private Outcome StartDriving(HeadlandWayFound way, Boundary boundary, Vec3 pivot)
+    {
+        int from = 0;
+        while (from + 1 < way.PrefixCount && Along(pivot, way.Path[from + 1]) >= 0) from++;
+        if (from > 0)
+            way = way with { Path = way.Path.GetRange(from, way.Path.Count - from), PrefixCount = way.PrefixCount - from };
+        _driven = way;
+        _switched = false;
+        _drivenObstacles = YouTurnCreationService.ObstacleStamp(boundary);
+        _logger.LogInformation("[HeadlandWay] Driving the way through the headland to pass {Pass}", GuidanceStep.PassName(way.Pass));
+        return new Outcome(Action.Start, way);
+    }
+
+    /// <summary>The way from where the crop ends on the tractor's pass (<see cref="HeadlandWayFound.ExitToStart"/> before its start).</summary>
+    private static List<Vec3> FromCropEnd(HeadlandWayFound way)
+    {
+        var start = way.Path[way.PrefixCount];
+        int from = way.PrefixCount;
+        while (from > 0 && Along(way.Path[from - 1], start) >= -way.ExitToStart - 0.05) from--;
+        return way.Path.GetRange(from, way.Path.Count - from);
+    }
+
+    private void Reset()
+    {
+        _cancel?.Cancel();
+        _cancel = null; // the search's task holds its token; it ends on it
+        _search = null;
+        _found = null;
+        _foundDrawn = null;
+        _offerShown = null;
+        _phase = Phase.Idle;
+        _lookedAt = null;
+    }
+
+    /// <summary>How far the pivot is past <paramref name="start"/> along its heading (m; negative before it).</summary>
+    internal static double Along(Vec3 pivot, Vec3 start) =>
+        (pivot.Easting - start.Easting) * Math.Sin(start.Heading) + (pivot.Northing - start.Northing) * Math.Cos(start.Heading);
+
+    /// <summary>The field as the way sees it: the fence, the obstacles and the headland line.</summary>
+    private static long FieldStamp(Boundary boundary, List<Vec3> headlandLine)
+    {
+        long h = YouTurnCreationService.ObstacleStamp(boundary) * 31 + (boundary.OuterBoundary?.OutlineStamp ?? 0);
+        h = h * 31 + (boundary.OuterBoundary?.IsHard == true ? 1 : 0);
+        h = h * 31 + headlandLine.Count;
+        double sum = 0;
+        for (int i = 0; i < headlandLine.Count; i++) sum += headlandLine[i].Easting * (i % 7 + 1) + headlandLine[i].Northing * (i % 5 + 2);
+        return h * 31 + (long)Math.Round(sum * 100);
+    }
+
+    /// <summary>Told once when no way through the headland is found.</summary>
+    public const string NoWayNotice = "No way through the headland to a pass still to do - AutoSteer stops at the end of the pass";
+
+    /// <summary>AutoSteer goes off with this when an obstacle changes under the way being driven.</summary>
+    public const string ObstaclesChangedReason = "AutoSteer off: the obstacles changed under the way through the headland. Steer by hand.";
+}
