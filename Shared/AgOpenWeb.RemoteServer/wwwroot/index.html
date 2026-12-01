@@ -1939,7 +1939,7 @@
     <button id="rn-steer" class="rn-btn"><img id="rn-steer-i" class="rn-ic" alt="AutoSteer"></button>
     <div id="rn-readonly"></div>
   </div>
-  <!-- Lower-right: roll gauge (SVG) + camera pad. -->
+  <!-- Lower-right: roll gauge (SVG) + camera pad (folded to − and + with Fork Extras › cameraPad, fork only). -->
   <div id="lowerright">
     <svg id="rollgauge" width="200" height="80" viewBox="0 0 200 80">
       <path fill="none" stroke="#E91E90" stroke-width="2.5" stroke-linecap="round"
@@ -1956,6 +1956,11 @@
       <button class="cp-center" id="cp-mode" title="Camera mode: Heading-Up / North-Up / Map / Center">M</button>
       <button class="cp-right" id="cp-zoomin" title="Zoom in">+</button>
       <button class="cp-down" id="cp-tiltdown" title="Tilt toward horizon (3D)">▼</button>
+      <!-- Fork Extras › cameraPad (fork only): with the pad folded to − and +, this opens the tilt and the camera mode. -->
+      <button class="cp-view" id="cp-view" data-fx="cameraPad" title="Tilt and view mode buttons"><svg viewBox="0 0 24 24"
+        width="24" height="24" aria-hidden="true"><path d="M1.5 12s4-6.5 10.5-6.5S22.5 12 22.5 12 18.5 18.5 12 18.5 1.5 12 1.5 12z"
+        fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.5"
+        fill="currentColor"/></svg></button>
     </div>
   </div>
   <div id="clock">--:--:--</div>

@@ -14,16 +14,33 @@ function renderRoll() {
 }
 const cpMode = document.getElementById('cp-mode');
 function camModeLabel() { return cameraMode === 1 ? 'H' : cameraMode === 0 ? 'N' : cameraMode === 3 ? 'M' : 'C'; }
+// Fork Extras › cameraPad (fork only): the pad folded to zoom − and + with the view button between them, which opens
+// the tilt (▲ ▼) and the camera mode for CAMPAD_OPEN_MS after the last press on the pad. Open while the camera is moved
+// by hand (cameraMode 2), so its mode button brings the map back to the tractor. The column lays out again when it
+// opens or folds: the roll gauge sits lower while the pad is folded (placeCorner keeps them clear of the rest).
+const CAMPAD_OPEN_MS = 10000;
+let campadOpenUntil = 0, campadOpen = null;
 function renderCampad() {
   if (!cpMode) return;
   cpMode.textContent = camModeLabel();          // H / N / M / C
   cpMode.classList.toggle('free', cameraMode === 2);
+  const open = !extraOn(FX.CAMERA_PAD) || cameraMode === 2 || performance.now() < campadOpenUntil;
+  if (open !== campadOpen) {
+    campadOpen = open;
+    document.getElementById('campad').classList.toggle('open', open);
+    placeCorner();
+  }
 }
 // Camera pad drives the client-owned camera (pitch / zoom / follow) — no host commands.
 (function wireCampad() {
   const pad = document.getElementById('campad');
   if (!pad) return;
-  pad.addEventListener('pointerdown', e => e.stopPropagation()); // don't pan the map
+  pad.addEventListener('pointerdown', e => {
+    e.stopPropagation(); // don't pan the map
+    // Folded (fork): the view button opens the pad, and every press while it is open keeps it open a while longer.
+    if (campadOpen || e.target.closest('#cp-view')) campadOpenUntil = performance.now() + CAMPAD_OPEN_MS;
+    renderCampad();
+  });
   // Bind on POINTERDOWN, not click: a touch web view doesn't reliably fire
   // `click`, so these camera buttons — notably the mode/heading cycle — did nothing when tapped
   // on the launcher build (issue #56). pointerdown is the same event the rest of the touch UI

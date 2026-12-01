@@ -121,6 +121,13 @@ public enum ForkExtra : uint
     /// Simulator. Off, as official: the SIM button shows whenever the bar is closed. The page only.
     /// </summary>
     SimButtonOnlyWhileSimulatorOn = 1048576,
+    /// <summary>
+    /// The map's camera pad folded: zoom − and + always there, with a view button between them that opens the tilt
+    /// (▲ ▼) and the camera mode (H / N / M / C) for 10 s after the last press on the pad; open while the camera is moved
+    /// by hand, so its mode button brings the map back to the tractor. The roll gauge sits lower, in the room freed. Off,
+    /// as official: the whole pad always shown. The page only.
+    /// </summary>
+    CameraPadFolded = 2097152,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -156,6 +163,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.BugReport, "bugReport", "Bug report: screenshot, field image, send to Renato"),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
         new ForkExtraInfo(ForkExtra.SimButtonOnlyWhileSimulatorOn, "simButton", "SIM button on the map only while the simulator is on"),
+        new ForkExtraInfo(ForkExtra.CameraPadFolded, "cameraPad", "Tilt and view buttons folded away until asked for"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),
         new ForkExtraInfo(ForkExtra.KmPerHour, "kmh", "Speeds in km/h"),
