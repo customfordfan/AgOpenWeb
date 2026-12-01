@@ -24,8 +24,9 @@ namespace AgOpenWeb.Services.Tests.YouTurn;
 /// (#169; Couto da Ribeira, the Puma, 23 Nov 2026). With a time for the search in the cycle
 /// (<see cref="YouTurnStateMachine.TickContext.PlanningBudget"/>, given to live cycles) the search stops
 /// before its next build once the time is up and goes on in the next cycle where it stopped, with the
-/// same answer in the end. A budget of zero makes it stop after every build, so each cycle here builds
-/// one turn. Fork only.
+/// same answer in the end. A build stops between two of its tries too (a front boom's turn at Couto da
+/// Ribeira's 28R took 1.7 s, 1 Dec 2026; <see cref="TurnBuildStepsTests"/>), so a budget of zero makes the
+/// search stop after every try: each cycle here goes on with one build or starts one. Fork only.
 /// </summary>
 [TestFixture]
 [NonParallelizable] // ConfigurationStore is a singleton.
@@ -112,7 +113,7 @@ public class SnakeSearchOverCyclesTests
         var builds = new List<int>();
         var said = new List<string?>();
         double n = -18;
-        for (int cycle = 0; cycle < 6 && turn.TurnPath == null; cycle++, n -= 0.3)
+        for (int cycle = 0; cycle < 100 && turn.TurnPath == null; cycle++, n -= 0.05)
         {
             int before = _creation.TurnPathBuilds;
             var effects = _sm.Tick(Ctx(n, TimeSpan.Zero), guidance, turn);
@@ -129,7 +130,9 @@ public class SnakeSearchOverCyclesTests
         {
             Assert.That(turn.TurnPath, Is.Not.Null, "the turn, in the end");
             Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(8), "the same pass as in one cycle");
-            Assert.That(builds, Is.EqualTo(new[] { 1, 1, 1 }), "pass 3, pass -2, then the order's pass 8: one build a cycle");
+            Assert.That(builds, Has.All.LessThanOrEqualTo(1), "one build started a cycle at most");
+            Assert.That(builds.Sum(), Is.EqualTo(3), "pass 3, pass -2, then the order's pass 8: each built once");
+            Assert.That(builds.Count, Is.GreaterThan(3), "the builds went on over the cycles, a try a cycle");
             Assert.That(said.Where(m => m != null && m.Contains("no room", StringComparison.Ordinal)), Is.Empty,
                 "no 'no room' while the search goes on");
         });
@@ -176,17 +179,18 @@ public class SnakeSearchOverCyclesTests
             effects = _sm.Tick(Ctx(n, TimeSpan.Zero), guidance, turn);
             Assert.That(_creation.TurnPathBuilds - before, Is.LessThanOrEqualTo(1), $"cycle {cycles}: one build at most");
             cycles++;
-            n -= 0.3;
-        } while (!effects.TurnCreationFailedSound && cycles < 10);
+            n -= 0.05;
+        } while (!effects.TurnCreationFailedSound && cycles < 100);
 
         Assert.Multiple(() =>
         {
             Assert.That(effects.TurnCreationFailedSound, Is.True, "told when the search has ended");
             Assert.That(effects.StatusMessage, Is.EqualTo(told.StatusMessage), "the same words as in one cycle");
-            Assert.That(cycles, Is.EqualTo(inOneCycle), "one cycle per build");
+            Assert.That(cycles, Is.GreaterThanOrEqualTo(inOneCycle), "a cycle per build at least");
             Assert.That(_creation.TurnPathBuilds - start, Is.EqualTo(inOneCycle), "no pass built twice");
             Assert.That(turn.TurnPath, Is.Null);
         });
+        n -= 3.0; // on far enough to try the end again after 1.5 s
 
         // Then, as before, nothing for 1.5 s, and tried again silently.
         int after = _creation.TurnPathBuilds;
@@ -196,7 +200,7 @@ public class SnakeSearchOverCyclesTests
         var retry = _sm.Tick(Ctx(n, TimeSpan.Zero), guidance, turn);
         Assert.Multiple(() =>
         {
-            Assert.That(_creation.TurnPathBuilds, Is.EqualTo(after + 1), "tried again after 1.5 s, one build a cycle");
+            Assert.That(_creation.TurnPathBuilds, Is.EqualTo(after + 1), "tried again after 1.5 s, one build started");
             Assert.That(retry.TurnCreationFailedSound, Is.False, "silently");
         });
     }
@@ -223,9 +227,10 @@ public class SnakeSearchOverCyclesTests
     }
 
     [Test]
-    public void The_live_budget_with_one_slow_build_keeps_the_cycle_under_the_AutoSteer_guard()
+    public void The_live_budget_with_one_slow_try_keeps_the_cycle_under_the_AutoSteer_guard()
     {
-        // The slowest build on the tester's tablet was 0.5 s; the search stops before another one.
+        // The slowest build on the tester's tablet was 0.5 s, and a try is a part of one; the search
+        // stops before another try once the time is up.
         Assert.That(YouTurnStateMachine.LiveCyclePlanningBudget + TimeSpan.FromSeconds(0.5),
             Is.LessThan(AutoSteerService.GuidanceStaleLimit));
     }
@@ -246,21 +251,24 @@ public class SnakeSearchOverCyclesTests
         double n = -18;
         YouTurnEffects effects;
         int cycles = 0;
+        int firstBuilds = _creation.TurnPathBuilds;
         do
         {
             effects = _sm.Tick(Ctx(n, TimeSpan.Zero), guidance, turn);
             cycles++;
-            n -= 0.3;
-        } while (!effects.TurnCreationFailedSound && cycles < 10);
+            n -= 0.05;
+        } while (!effects.TurnCreationFailedSound && cycles < 100);
+        firstBuilds = _creation.TurnPathBuilds - firstBuilds;
         Assert.That(effects.TurnCreationFailedSound, Is.True, "the scenario: no turn here, told");
         Assert.That(lines.Count(l => l.StartsWith("YouTurnCreationService", StringComparison.Ordinal)), Is.GreaterThan(1),
             "the scenario: the first search writes what it tried");
 
         lines.Clear();
         int after = _creation.TurnPathBuilds;
-        for (int i = 0; i < 15 + cycles; i++, n -= 0.3)
+        n -= 3.0; // on far enough to try the end again after 1.5 s
+        for (int i = 0; i < 15 + cycles; i++, n -= 0.05)
             _sm.Tick(Ctx(n, TimeSpan.Zero), guidance, turn);
-        Assert.That(_creation.TurnPathBuilds - after, Is.EqualTo(cycles), "the scenario: tried again, one build a cycle");
+        Assert.That(_creation.TurnPathBuilds - after, Is.EqualTo(firstBuilds), "the scenario: tried again, each pass built once");
         Assert.Multiple(() =>
         {
             Assert.That(lines.Where(l => l.StartsWith("YouTurnCreationService", StringComparison.Ordinal)), Is.Empty,

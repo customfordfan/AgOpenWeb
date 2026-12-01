@@ -222,6 +222,7 @@ public sealed class YouTurnStateMachine
     private YouTurnEffects TickCycle(in TickContext ctx, GuidanceWorkingState guidance, YouTurnWorkingState turn)
     {
         _ticks++;
+        _searchBudget = null; // set by StartSearch for this cycle's search only
         var effects = new YouTurnEffects();
         var track = ctx.SelectedTrack;
         if (track == null || track.Points.Count < 2 || ctx.HeadlandLine == null)
@@ -405,6 +406,9 @@ public sealed class YouTurnStateMachine
                 HandleSnakeCreation(in ctx, track, abHeading, currentPosition, headingRadians, guidance, turn, effects);
             else if (!TriedJustNow(in ctx, track, guidance, turn, EndFieldStamp(in ctx)))
             {
+                // One build, which may run out of a live cycle's time and go on in the next (StartSearch,
+                // BuildTurnPath; fork only).
+                StartSearch(in ctx, track, guidance, turn, EndFieldStamp(in ctx));
                 if (ctx.IsAlternateSkipMode)
                     HandleAlternateCreation(in ctx, track, abHeading, headingRadians, guidance, turn, effects);
                 else
@@ -413,7 +417,7 @@ public sealed class YouTurnStateMachine
                 // answer does (see _failedEnd). Built again on every cycle, a turn that can't be made
                 // (a tractor parked with AutoSteer on, a turn that fits nowhere) filled the 2000 lines
                 // of a bug report's log in 13 s (95 builds).
-                if (turn.TurnPath == null)
+                if (turn.TurnPath == null && !SearchGoesOnNextCycle)
                 {
                     RememberFailedEnd(in ctx, track, guidance, turn, EndFieldStamp(in ctx));
                 }
@@ -1460,7 +1464,11 @@ public sealed class YouTurnStateMachine
                 }
                 AimTurnAt(track, abHeading, guidance, turn, effects, target, "Snake");
                 string? message = effects.StatusMessage;
-                var built = BuildForSearch(in ctx, track, headingRadians, abHeading, guidance, turn, effects);
+                if (BuildForSearch(in ctx, track, headingRadians, abHeading, guidance, turn, effects) is not { } built)
+                {
+                    GoOnNextCycle(turn, effects); // the build goes on in the next cycle
+                    return;
+                }
                 // Taken for its end left to do, and the turn lands short of it: worked at this end, and
                 // the next pass of the order is looked for on the next cycle. One across the crop of the
                 // passes between is not made: the nearest pass still to do is looked for, else the end.
@@ -1720,9 +1728,9 @@ public sealed class YouTurnStateMachine
             HashCode.Combine(g.UTurnRadius, g.UTurnDistanceFromBoundary, g.UTurnExtension, g.UTurnSmoothing, g.UTurnStyle,
                 g.UTurnCrossGap, g.GoAroundRadius, g.GoAroundMargin),
             HashCode.Combine(c.ActualToolWidth, c.Tool.Width, c.Tool.Overlap,
-                AgOpenWeb.Models.Tool.RigGeometry.Stamp(c.Vehicle, c.Tool), c.Vehicle.TrackWidth),
+                AgOpenWeb.Models.Tool.RigGeometry.Stamp(c.Vehicle, c.Tool), c.Vehicle.TrackWidth, ctx.IsSkipWorkedMode),
             HashCode.Combine(ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance, ctx.IsAlternateSkipMode, g.UTurnForFrontTool,
-                g.UTurnForTrailedTool, g.UTurnTrailedOpen, c.Tool.MayPassOverLowObstacles));
+                g.UTurnForTrailedTool, g.UTurnTrailedOpen, c.Tool.MayPassOverLowObstacles, g.UTurnTeardrop));
         return new EndTried(track, guidance.HowManyPathsAway, guidance.IsHeadingSameWay, guidance.NudgeOffset,
             turn.SnakeSequence, fieldStamp, ctx.UTurnSkipRows, turn.NextUTurnDirectionLeftOverride, settings);
     }
@@ -1752,11 +1760,22 @@ public sealed class YouTurnStateMachine
     // the ones a turn dropped as worked at this end are worked, as before. At least one build per
     // cycle, so the search always ends; nothing is said or sounded until it has. A search that is not
     // gone on with in the very next cycle starts again from the start.
+    //
+    // One build is many tries too (a front implement's centre, then the pivot, each seated back a few
+    // metres at a time, along the pass, the teardrop), and a single build took 1.7 s in the cloud: the
+    // first turn looked for after AutoSteer went on at Couto da Ribeira's pass 28R before Inner 1, the
+    // Puma's 8 m front boom planned for, the snake (1 Dec 2026; 0.9 s for the boom, 0.8 s for the
+    // pivot), and AutoSteer went off with #169's message. The build now stops between two of its tries
+    // once the cycle's time is up (YouTurnCreationService.TurnBuild) and goes on in the next cycle
+    // (_pendingBuild), the search walking again to it as it does to a stopped build's place. At least
+    // one try per cycle. The normal and alternative modes search too, with their one build. The turn is
+    // built from where the tractor was when it started: a turn planned ahead is joined from the pass as
+    // ever, and one whose arc is behind the tractor by then is turned from here or said missed, as any.
 
     /// <summary>
-    /// How long the snake's search may run in one live GPS cycle before it stops and goes on in the next
-    /// (<see cref="TickContext.PlanningBudget"/>; the pipeline gives it to live cycles only). With the one
-    /// build it always makes (0.5 s at most on the tablet above) a cycle stays well under
+    /// How long the search for a turn may run in one live GPS cycle before it stops and goes on in the
+    /// next (<see cref="TickContext.PlanningBudget"/>; the pipeline gives it to live cycles only). With the
+    /// one try of a build it always makes, a cycle stays well under
     /// <c>AutoSteerService.GuidanceStaleLimit</c> (1 s).
     /// </summary>
     public static readonly TimeSpan LiveCyclePlanningBudget = TimeSpan.FromMilliseconds(250);
@@ -1774,6 +1793,15 @@ public sealed class YouTurnStateMachine
     // with no crop to drive to (TurnLandsOffTheCrop).
     private readonly Dictionary<int, YouTurnCreationService.TurnPathResult> _searchNotBuilt = new();
     private readonly HashSet<int> _searchCrossesCrop = new();
+    // A build stopped between two of its tries when the cycle's time ran out, the turn it is for (the
+    // search's end, the pass aimed at, the side, the offset) and the Tick it stopped in: gone on with in
+    // the very next cycle when the search comes to the same turn, else dropped.
+    private YouTurnCreationService.TurnBuild? _pendingBuild;
+    private (EndTried End, int? Pass, bool Left, double Offset) _pendingBuildFor;
+    private int _pendingBuildTick;
+
+    /// <summary>This cycle's search stopped and goes on in the next (<see cref="GoOnNextCycle"/>).</summary>
+    private bool SearchGoesOnNextCycle => _searchStopped is { } stopped && stopped.Tick == _ticks;
 
     /// <summary>
     /// The search at this end starts: the one stopped in the last cycle goes on with what it found
@@ -1813,13 +1841,23 @@ public sealed class YouTurnStateMachine
     private bool SearchOutOfTime() =>
         _searchBudget is { } budget && _searchBuilt && Stopwatch.GetElapsedTime(_searchStartedAt) >= budget;
 
-    private YouTurnCreationService.TurnPathResult BuildForSearch(in TickContext ctx, Models.Track.Track track,
+    /// <summary>The turn onto the pass aimed at (<see cref="BuildTurnPath"/>); null when its build ran out of
+    /// this cycle's time and goes on in the next: the caller stops the search (<see cref="Search.OutOfTime"/>).</summary>
+    private YouTurnCreationService.TurnPathResult? BuildForSearch(in TickContext ctx, Models.Track.Track track,
         double headingRadians, double abHeading, GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects)
     {
         var built = BuildTurnPath(in ctx, track, headingRadians, abHeading, guidance, turn, effects);
         _searchBuilt = true;
         return built;
     }
+
+    /// <summary>
+    /// The Stopwatch timestamp a build in this cycle's search stops at (between two of its tries), or
+    /// null with no budget: the whole build in this call.
+    /// </summary>
+    private long? BuildDeadline() => _searchBudget is { } budget
+        ? _searchStartedAt + (long)(budget.TotalSeconds * Stopwatch.Frequency)
+        : null;
 
     /// <summary>
     /// The search stopped for this cycle: no turn yet, nothing said, and no pass drawn as the next line
@@ -1906,7 +1944,8 @@ public sealed class YouTurnStateMachine
                 if (SearchOutOfTime()) return Search.OutOfTime;
                 AimTurnAt(track, abHeading, guidance, turn, effects, pass, "Snake (nearest open pass)");
                 string? message = effects.StatusMessage;
-                var built = BuildForSearch(in ctx, track, headingRadians, abHeading, guidance, turn, effects);
+                if (BuildForSearch(in ctx, track, headingRadians, abHeading, guidance, turn, effects) is not { } built)
+                    return Search.OutOfTime; // the build goes on in the next cycle
                 if (built.Path != null)
                 {
                     // Lands on a piece of the pass with no crop to drive to: the next one.
@@ -2019,26 +2058,14 @@ public sealed class YouTurnStateMachine
         if (found is not int beside || _searchNotBuilt.ContainsKey(beside) || _searchCrossesCrop.Contains(beside))
             return KeepFirst();
 
-        if (SearchOutOfTime())
-        {
-            // The turn onto the first pass is kept for the next cycle, not planned now.
-            if (made) _searchTurnsMade[pass] = (first, firstMessage);
-            if (firstTaken)
-            {
-                DiscardPlannedTurn(turn);
-                effects.StatusMessage = firstMessage;
-                effects.PassEndNotice = null;
-                effects.PassEndNoticeFor = null;
-                effects.SyncTurnPathToMap = true;
-            }
-            return Search.OutOfTime;
-        }
+        if (SearchOutOfTime()) return GoesOnNextCycle();
 
         AimTurnAt(track, abHeading, guidance, turn, effects, beside, "Snake (the pass beside)");
         string? message = effects.StatusMessage;
         effects.PassEndNotice = null;
         effects.PassEndNoticeFor = null;
-        var built = BuildForSearch(in ctx, track, headingRadians, abHeading, guidance, turn, effects);
+        if (BuildForSearch(in ctx, track, headingRadians, abHeading, guidance, turn, effects) is not { } built)
+            return GoesOnNextCycle(); // the build onto the pass beside goes on in the next cycle
         if (built.Path == null)
         {
             _searchNotBuilt[beside] = built;
@@ -2092,6 +2119,22 @@ public sealed class YouTurnStateMachine
                 return Search.NoTurn;
             }
             return KeepFirst();
+        }
+
+        // This cycle's time is up before the turn onto the pass beside is built or while it is: the
+        // turn onto the first pass is kept for the next cycle, not planned now.
+        Search GoesOnNextCycle()
+        {
+            if (made) _searchTurnsMade[pass] = (first, firstMessage);
+            if (firstTaken)
+            {
+                DiscardPlannedTurn(turn);
+                effects.StatusMessage = firstMessage;
+                effects.PassEndNotice = null;
+                effects.PassEndNoticeFor = null;
+                effects.SyncTurnPathToMap = true;
+            }
+            return Search.OutOfTime;
         }
     }
 
@@ -2855,7 +2898,11 @@ public sealed class YouTurnStateMachine
         YouTurnWorkingState turn,
         YouTurnEffects effects)
     {
-        var result = BuildTurnPath(in ctx, track, headingRadians, abHeading, guidance, turn, effects);
+        if (BuildTurnPath(in ctx, track, headingRadians, abHeading, guidance, turn, effects) is not { } result)
+        {
+            GoOnNextCycle(turn, effects); // the build goes on in the next cycle
+            return;
+        }
         if (result.Path == null) ReportNoTurn(result, effects);
     }
 
@@ -2863,8 +2910,10 @@ public sealed class YouTurnStateMachine
     /// Build the turn onto the pass the turn is aimed at (its side, width and next track) and,
     /// when it builds, take it as the planned turn. A turn that does not build changes nothing:
     /// <see cref="ReportNoTurn"/> tells the operator, unless the caller tries another pass first.
+    /// In a live cycle's search the build stops between two of its tries when the cycle's time is up
+    /// and goes on in the next cycle (fork only): null then, and nothing changed.
     /// </summary>
-    private YouTurnCreationService.TurnPathResult BuildTurnPath(
+    private YouTurnCreationService.TurnPathResult? BuildTurnPath(
         in TickContext ctx,
         Models.Track.Track track,
         double headingRadians,
@@ -2873,11 +2922,39 @@ public sealed class YouTurnStateMachine
         YouTurnWorkingState turn,
         YouTurnEffects effects)
     {
-        var result = _creation.CreateTurnPath(
-            ctx.CurrentPosition, track, headingRadians, abHeading,
-            ctx.Boundary, ctx.HeadlandLine,
-            guidance, turn,
-            ctx.UTurnSkipRows, ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance);
+        YouTurnCreationService.TurnPathResult result;
+        if (BuildDeadline() is not long deadline)
+        {
+            _pendingBuild = null;
+            result = _creation.CreateTurnPath(
+                ctx.CurrentPosition, track, headingRadians, abHeading,
+                ctx.Boundary, ctx.HeadlandLine,
+                guidance, turn,
+                ctx.UTurnSkipRows, ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance);
+        }
+        else
+        {
+            var buildFor = (_searchKey, turn.ReturnPassTargetPath, turn.IsTurnLeft, turn.NextTrackTurnOffset);
+            var build = _pendingBuild is { } pending && _pendingBuildTick == _ticks - 1 && _pendingBuildFor == buildFor
+                ? pending
+                : _creation.StartTurnBuild(
+                    ctx.CurrentPosition, track, headingRadians, abHeading,
+                    ctx.Boundary, ctx.HeadlandLine,
+                    guidance, turn,
+                    ctx.UTurnSkipRows, ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance);
+            _pendingBuild = null;
+            if (!build.RunUntil(deadline))
+            {
+                _pendingBuild = build;
+                _pendingBuildFor = buildFor;
+                _pendingBuildTick = _ticks;
+                return null;
+            }
+            result = build.Result!.Value;
+            if (build.Stops > 0)
+                _logger.LogDebug("[YouTurn] The turn onto pass {Pass} was built over {Cycles} GPS cycles ({Ms:F0} ms building)",
+                    turn.ReturnPassTargetPath, build.Stops + 1, build.RunMs);
+        }
         if (result.Path == null) return result;
         if (TurnLanding.PastLineEnd(result.Path, turn.NextTrack))
         {

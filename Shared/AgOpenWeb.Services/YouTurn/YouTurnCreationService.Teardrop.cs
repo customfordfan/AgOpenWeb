@@ -64,9 +64,9 @@ public partial class YouTurnCreationService
     /// <summary>
     /// The teardrop in place of <paramref name="made"/> where an obstacle stops the pass or seated the
     /// turn back, the next pass nearer than twice the radius, and the teardrop leaves less to do; else
-    /// <paramref name="made"/>.
+    /// <paramref name="made"/>. Its tries one step each (null), then the result.
     /// </summary>
-    private TurnPathResult TeardropInstead(
+    private IEnumerable<TurnPathResult?> TeardropInstead(
         TurnPathResult made,
         Position currentPosition,
         Models.Track.Track selectedTrack,
@@ -81,24 +81,47 @@ public partial class YouTurnCreationService
         double headlandDistance)
     {
         var config = _configStore;
-        if (!config.Guidance.UTurnTeardrop || headlandLine == null) return made;
-        if (!made.AtObstacle && made.ObstacleSetback <= 0) return made;
-        if (made.Path != null && made.UsedFallback) return made;
-        if (MapTurnStyle(config.Guidance.UTurnStyle) == YouTurnType.KStyle) return made;
+        if (!config.Guidance.UTurnTeardrop || headlandLine == null
+            || (!made.AtObstacle && made.ObstacleSetback <= 0)
+            || (made.Path != null && made.UsedFallback)
+            || MapTurnStyle(config.Guidance.UTurnStyle) == YouTurnType.KStyle)
+        {
+            yield return made;
+            yield break;
+        }
 
         double lateral = PlannedTurnOffset(config, turn.NextTrackTurnOffset, uTurnSkipRows);
         var plan = FrontToolPlanFor(config);
-        long started = Stopwatch.GetTimestamp();
+        long started = BuildClock();
         TurnPathResult? tear = null;
         if (plan.On && lateral < 2 * plan.Radius)
-            tear = CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-                headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, teardrop: true);
+        {
+            yield return null;
+            foreach (var step in CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+                headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, teardrop: true))
+            {
+                if (step is { } result) tear = result;
+                else yield return null;
+            }
+        }
         if ((tear?.Path == null || tear.Value.UsedFallback) && lateral < 2 * config.Guidance.UTurnRadius)
-            tear = CreateTurnPathFor(default, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
-                headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, teardrop: true);
-        if (tear == null) return made;
-        double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        {
+            yield return null;
+            foreach (var step in CreateTurnPathFor(default, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
+                headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, teardrop: true))
+            {
+                if (step is { } result) tear = result;
+                else yield return null;
+            }
+        }
+        yield return Weighed(made, tear, BuildMsSince(started));
+    }
 
+    /// <summary>The teardrop <paramref name="tear"/> when it leaves less to do than <paramref name="made"/>,
+    /// or when no turn was made; else <paramref name="made"/> (<see cref="TeardropInstead"/>).</summary>
+    private TurnPathResult Weighed(TurnPathResult made, TurnPathResult? tear, double ms)
+    {
+        if (tear == null) return made;
         var t = tear.Value;
         if (t.Path == null || t.UsedFallback)
         {
