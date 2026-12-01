@@ -35,27 +35,40 @@ public class ForkExtrasPageTests
     [Test]
     public void A_row_that_changes_the_steering_says_it_is_switched_only_with_AutoSteer_off()
     {
-        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
-        var starts = Regex.Matches(js, @"\{ key: '(\w+)'").ToList();
-        var said = starts.Where((m, i) =>
-        {
-            int end = i + 1 < starts.Count ? starts[i + 1].Index : js.IndexOf("];", m.Index, StringComparison.Ordinal);
-            return js[m.Index..end].Contains("autoSteerOff: true");
-        }).Select(m => m.Groups[1].Value);
-        Assert.That(said, Is.EqualTo(ForkExtras.All.Where(x => x.OnlyWithAutoSteerOff).Select(x => x.Key)));
+        Assert.That(RowsWith("autoSteerOff: true"), Is.EqualTo(ForkExtras.All.Where(x => x.OnlyWithAutoSteerOff).Select(x => x.Key)));
     }
 
     [Test]
     public void A_row_that_changes_the_simulators_10x_says_it_is_switched_only_with_the_10x_off()
     {
+        Assert.That(RowsWith("sim10xOff: true"), Is.EqualTo(ForkExtras.All.Where(x => x.OnlyWithSimulator10xOff).Select(x => x.Key)));
+    }
+
+    [Test]
+    public void The_extras_off_until_switched_on_are_off_on_the_page_before_the_first_Config_frame_too()
+    {
+        // extraOn() answers before the first Config frame from the rows marked so: a row the host has off by default and
+        // the page not would show the diagnostics line until the first frame.
+        Assert.That(RowsWith("offByDefault: true"), Is.EqualTo(ForkExtras.All.Where(x => x.OffByDefault).Select(x => x.Key)));
+    }
+
+    [Test]
+    public void The_diagnostics_line_shows_with_the_marker_or_with_its_extra_on()
+    {
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "overlays.js"));
+        Assert.That(js, Does.Contain("if (s.devOverlay || extraOn(FX.DIAG_LINE)) {"), "the marker file still shows it, as official");
+    }
+
+    // The keys of the page's rows whose entry holds the text.
+    private static IEnumerable<string> RowsWith(string text)
+    {
         var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
         var starts = Regex.Matches(js, @"\{ key: '(\w+)'").ToList();
-        var said = starts.Where((m, i) =>
+        return starts.Where((m, i) =>
         {
             int end = i + 1 < starts.Count ? starts[i + 1].Index : js.IndexOf("];", m.Index, StringComparison.Ordinal);
-            return js[m.Index..end].Contains("sim10xOff: true");
-        }).Select(m => m.Groups[1].Value);
-        Assert.That(said, Is.EqualTo(ForkExtras.All.Where(x => x.OnlyWithSimulator10xOff).Select(x => x.Key)));
+            return js[m.Index..end].Contains(text);
+        }).Select(m => m.Groups[1].Value).ToList();
     }
 
     [Test]

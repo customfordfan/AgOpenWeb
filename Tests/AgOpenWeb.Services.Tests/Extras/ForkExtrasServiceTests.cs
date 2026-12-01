@@ -57,7 +57,7 @@ public class ForkExtrasServiceTests
         _configService.Received(1).SaveAppSettings();
 
         s.Set("rate|1");
-        Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtra.None));
+        Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault));
         Assert.That(_log.Lines, Does.Contain("[Fork extras] Rate counts the sections on: on"));
         _configService.Received(2).SaveAppSettings();
     }
@@ -70,7 +70,7 @@ public class ForkExtrasServiceTests
         s.Set("kmh|1");            // already on
         s.Set("nothing|0");        // no such extra
         s.Set("kmh");              // no state
-        Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtra.None));
+        Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault));
         _configService.DidNotReceive().SaveAppSettings();
     }
 
@@ -106,13 +106,33 @@ public class ForkExtrasServiceTests
     public void The_start_puts_the_saved_choice_in_force_afresh_and_logs_it()
     {
         FeatureSwitches.Enabled = SwitchedFeature.None; // the last backend's, in a process that outlives it
-        _config.ForkExtras.Off = ForkExtra.AgShare | ForkExtra.KmPerHour;
+        _config.ForkExtras.Off = ForkExtra.AgShare | ForkExtra.KmPerHour | ForkExtras.OffByDefault;
         Service().Start();
         Assert.Multiple(() =>
         {
             Assert.That(FeatureSwitches.Enabled, Is.EqualTo(SwitchedFeature.VirtualTerminal | SwitchedFeature.WebCards));
             Assert.That(_log.Lines, Does.Contain("[Fork extras] off: Speeds in km/h, AgShare"));
         });
+    }
+
+    [Test]
+    public void The_diagnostics_line_is_off_until_switched_on_and_a_start_as_by_default_logs_nothing()
+    {
+        var s = Service();
+        s.Start();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_config.ForkExtras.IsOn(ForkExtra.DiagnosticsLine), Is.False, "off, as official");
+            Assert.That(_log.Lines, Is.Empty, "nothing switched away from its default");
+        });
+
+        Assert.That(s.Set("diagLine|1"), Is.Null);
+        Assert.That(_config.ForkExtras.IsOn(ForkExtra.DiagnosticsLine), Is.True);
+        Assert.That(_log.Lines, Does.Contain("[Fork extras] Diagnostics line (FPS, LINK, CTRL): on"));
+        _configService.Received(1).SaveAppSettings();
+
+        Service().Start(); // the next start, with the choice saved
+        Assert.That(_log.Lines, Does.Contain("[Fork extras] on: Diagnostics line (FPS, LINK, CTRL)"));
     }
 
     [Test]
@@ -126,7 +146,7 @@ public class ForkExtrasServiceTests
             Assert.That(s.Set("frontBends|0"),
                 Is.EqualTo("Switch AutoSteer off first: A front implement round bends changes the steering"));
             Assert.That(s.Set("sideStep|0"), Does.StartWith("Switch AutoSteer off first"));
-            Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtra.None), "nothing changed");
+            Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault), "nothing changed");
             Assert.That(_log.Lines, Does.Contain("[Fork extras] A front implement round bends: not switched off, AutoSteer is on"));
             Assert.That(s.Set("rate|0"), Is.Null, "an extra that does not steer is switched as before");
         });
@@ -149,7 +169,7 @@ public class ForkExtrasServiceTests
         {
             Assert.That(s.Set("timeLapse|0", simulator10xOn: true),
                 Is.EqualTo("Switch the simulator's 10x off first: The simulator's 10x is a time-lapse changes what it does"));
-            Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtra.None), "nothing changed");
+            Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault), "nothing changed");
             Assert.That(_log.Lines,
                 Does.Contain("[Fork extras] The simulator's 10x is a time-lapse: not switched off, the simulator's 10x is on"));
             Assert.That(s.Set("uTurnSkipPerField|0", simulator10xOn: true), Is.Null, "another extra is switched as before");

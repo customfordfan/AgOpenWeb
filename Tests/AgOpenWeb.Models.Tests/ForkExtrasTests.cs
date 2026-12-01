@@ -26,14 +26,38 @@ public class ForkExtrasTests
     }
 
     [Test]
-    public void Every_extra_is_on_by_default()
+    public void Every_extra_is_on_by_default_but_the_diagnostics_line()
     {
         var c = new ForkExtrasConfig();
         Assert.Multiple(() =>
         {
-            Assert.That(c.Off, Is.EqualTo(ForkExtra.None));
-            foreach (var x in ForkExtras.All) Assert.That(c.IsOn(x.Extra), Is.True, x.Key);
+            Assert.That(ForkExtras.OffByDefault, Is.EqualTo(ForkExtra.DiagnosticsLine), "the official app shows it only with its marker file");
+            Assert.That(c.Off, Is.EqualTo(ForkExtras.OffByDefault));
+            foreach (var x in ForkExtras.All) Assert.That(c.IsOn(x.Extra), Is.EqualTo(!x.OffByDefault), x.Key);
             Assert.That(new AppSettings().ForkExtrasOff, Is.Empty);
+            Assert.That(new AppSettings().ForkExtrasOn, Is.Empty);
+            Assert.That(ForkExtras.FromSaved(new AppSettings().ForkExtrasOff, new AppSettings().ForkExtrasOn), Is.EqualTo(ForkExtras.OffByDefault),
+                "a new settings file");
+        });
+    }
+
+    [Test]
+    public void A_settings_file_names_only_what_was_switched_away_from_its_default()
+    {
+        // Speeds in kph (on by default, switched off) and the diagnostics line shown (off by default, switched on).
+        var off = ForkExtra.KmPerHour;
+        Assert.Multiple(() =>
+        {
+            Assert.That(ForkExtras.ToSavedOff(off), Is.EqualTo(new[] { "kmh" }));
+            Assert.That(ForkExtras.ToSavedOn(off), Is.EqualTo(new[] { "diagLine" }));
+            Assert.That(ForkExtras.FromSaved(new[] { "kmh" }, new[] { "diagLine" }), Is.EqualTo(off));
+            // As by default: nothing named either way.
+            Assert.That(ForkExtras.ToSavedOff(ForkExtras.OffByDefault), Is.Empty);
+            Assert.That(ForkExtras.ToSavedOn(ForkExtras.OffByDefault), Is.Empty);
+            // A settings file from before the diagnostics line had a switch: it is off, as it was.
+            Assert.That(ForkExtras.FromSaved(new[] { "rate" }, null), Is.EqualTo(ForkExtra.RateBySectionsOn | ForkExtra.DiagnosticsLine));
+            // An extra off by default named off, or one on by default named on, is as by default.
+            Assert.That(ForkExtras.FromSaved(new[] { "diagLine" }, new[] { "kmh" }), Is.EqualTo(ForkExtras.OffByDefault));
         });
     }
 
@@ -67,11 +91,14 @@ public class ForkExtrasTests
     }
 
     [Test]
-    public void The_log_and_the_bug_report_name_the_extras_switched_off()
+    public void The_log_and_the_bug_report_name_the_extras_switched_away_from_their_default()
     {
-        Assert.That(ForkExtras.Describe(ForkExtra.None), Is.EqualTo("all on"));
-        Assert.That(ForkExtras.Describe(ForkExtra.GoAroundSlowDownWarning | ForkExtra.FieldCardBesideButtons),
+        Assert.That(ForkExtras.Describe(ForkExtras.OffByDefault), Is.EqualTo("as by default"));
+        Assert.That(ForkExtras.Describe(ForkExtra.GoAroundSlowDownWarning | ForkExtra.FieldCardBesideButtons | ForkExtras.OffByDefault),
             Is.EqualTo("off: Field card beside the buttons, Slow down before a Go around bend"));
+        Assert.That(ForkExtras.Describe(ForkExtra.KmPerHour),
+            Is.EqualTo("off: Speeds in km/h; on: Diagnostics line (FPS, LINK, CTRL)"));
+        Assert.That(ForkExtras.Describe(ForkExtra.None), Is.EqualTo("on: Diagnostics line (FPS, LINK, CTRL)"));
     }
 
     [Test]
