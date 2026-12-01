@@ -290,10 +290,49 @@ function drawCoverageSk(canvas) {
   const minE = cov.originE, minN = cov.originN;
   const maxE = cov.originE + cov.width * cs, maxN = cov.originN + cov.height * cs;
   if (drawCoverageWorkSk(canvas, minE, minN, maxE, maxN)) return;
+  if (drawCoverageSharpSk(canvas, minE, minN, maxE, maxN)) return;
   // Bilinear (Linear), mip-free: smooths the cell-grid stair-step at the worked-area edge
   // without the per-update mip-regen cost. The surface is cleared to premultiplied
   // TRANSPARENT, so the boundary fades cleanly to transparent (no dark fringe).
   drawImageWorldSk(canvas, cov.skImg, minE, minN, maxE, maxN, CK.FilterMode.Linear, CK.MipmapMode.None);
+}
+
+// ---- A sharp edge on the painted area (fork only) ----
+// Each cell of the coverage image holds the share of it painted as its alpha (an edge cell under 1,
+// CoverageMapService.GetDisplayCellAlpha255), and the image is drawn with bilinear sampling, so the painted area faded
+// out over one to two cells along every edge. The cell grows with the field (0.2 m and more past 25 ha, more again
+// on a tablet's quality), so on a big field every side of a pass had a blurred band about half a metre wide (a
+// tester's drill, 1 Dec 2026). The crisp stroke (drawCoverageEdgeSk) covers only the band's inner half, and only in
+// a job painted since it opened. The painted area is now cut where the ground is half painted (COV_HALF), smoothed
+// over about one screen pixel, in the texture and in the plain colour, so the edge is as sharp as the stroke's
+// wherever the cells fall, and in a job opened again too. A screen that draws on the CPU keeps the fade: a shader
+// over the whole painted area costs it frames.
+const COV_HALF = 0.5 / 0.75; // the alpha of a cell half painted (a cell 75 % painted is drawn whole)
+// Half the width of the cut, in alpha: about one device pixel at this zoom (the alpha changes by up to one a cell),
+// no wider than COV_HALF is from 1, so a whole cell stays whole; zoomed out, a cell under a pixel, it is that.
+function covEdgeSoftness() {
+  const pxPerCell = cov.cellSize * pxPerM * dpr;
+  return Math.min(1 - COV_HALF, Math.max(0.005, 0.5 / Math.max(pxPerCell, 1e-6)));
+}
+let covPlainPaint = null, covNoTex = null;
+// The painted area in its plain colour, cut sharp (mode 2 of COV_WORK_SKSL). False when the screen draws on the CPU or
+// the shader is not there: then the image is drawn with bilinear sampling, as before.
+function drawCoverageSharpSk(canvas, minE, minN, maxE, maxN) {
+  if (drawnByCpu() || !covWorkEffect()) return false;
+  const img = cov.skImg, w = img.width(), h = img.height();
+  if (!covNoTex) covNoTex = CK.Shader.MakeColor(CK.Color(0, 0, 0, 0), CK.ColorSpace.SRGB);
+  const covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
+  const sh = covWorkFx.makeShaderWithChildren([2, 1, covEdgeSoftness()], [covSh, covNoTex]);
+  covSh.delete();
+  if (!covPlainPaint) { covPlainPaint = new CK.Paint(); covPlainPaint.setAntiAlias(false); }
+  covPlainPaint.setShader(sh);
+  canvas.save();
+  canvas.concat(perspM);
+  canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
+  canvas.drawRect(CK.LTRBRect(0, 0, w, h), covPlainPaint);
+  canvas.restore();
+  covPlainPaint.setShader(null); sh.delete();
+  return true;
 }
 
 // ---- The painted area's texture (Tool > Type > Painted area; fork only) ----
@@ -306,19 +345,33 @@ function drawCoverageSk(canvas) {
 // Zoomed out the tile's mipmaps take it to its mean colour.
 const PAINTED_AREA = { work: 0, colourWithPattern: 1, plain: 2 }; // ToolConfig.PaintedArea (PaintedAreaLook)
 let covWorkFx, covWorkPaint = null, covWorkFrame = null, _covWorkPass = null, _covWorkTrack;
+// mode 0 the work's texture, 1 the coverage colour with its pattern, 2 the plain colour (drawCoverageSharpSk; tex unused).
+// The alpha is cut where the ground is half painted, `soft` either side (A sharp edge on the painted area, above).
 const COV_WORK_SKSL = `
 uniform shader cov;
 uniform shader tex;
 uniform float mode;
 uniform float luma;
+uniform float soft;
 half4 main(float2 p) {
   half4 c = cov.eval(p);
   if (c.a <= 0.0) { return half4(0.0); }
+  half s = half(soft);
+  half a = smoothstep(half(${COV_HALF}) - s, half(${COV_HALF}) + s, c.a);
+  if (mode > 1.5) { return half4(c.rgb / c.a * a, a); }
   half4 t = tex.eval(p);
-  if (mode < 0.5) { return half4(t.rgb * c.a, c.a); }
+  if (mode < 0.5) { return half4(t.rgb * a, a); }
   half l = dot(t.rgb, half3(0.3, 0.59, 0.11)) / half(luma);
-  return half4(clamp(c.rgb / c.a * (0.35 + 0.65 * l), 0.0, 1.0) * c.a, c.a);
+  return half4(clamp(c.rgb / c.a * (0.35 + 0.65 * l), 0.0, 1.0) * a, a);
 }`;
+// The shader, made once (null when this CanvasKit can't make it: the painted area is then drawn as before).
+function covWorkEffect() {
+  if (covWorkFx === undefined) {
+    try { covWorkFx = CK.RuntimeEffect.Make(COV_WORK_SKSL); } catch (e) { covWorkFx = null; }
+    if (!covWorkFx) console.warn('painted area shader: none, drawn without it');
+  }
+  return covWorkFx;
+}
 // The work the painted area shows and how, or null for the plain colour: { tex (the tile), mode }.
 function coverageWork() {
   const tl = config && config.tool, veh = config && config.vehicle;
@@ -366,11 +419,7 @@ function drawCoverageWorkSk(canvas, minE, minN, maxE, maxN) {
   covEdgeWork = null;
   const look = coverageWork();
   if (!look) return false;
-  if (covWorkFx === undefined) {
-    try { covWorkFx = CK.RuntimeEffect.Make(COV_WORK_SKSL); } catch (e) { covWorkFx = null; }
-    if (!covWorkFx) console.warn('painted area texture: no shader, plain colour');
-  }
-  if (!covWorkFx) return false;
+  if (!covWorkEffect()) return false;
   const t = look.tex;
   if (!t.skImg) t.skImg = CK.MakeImageFromCanvasImageSource(t.canvas);
   if (!t.skImg) return false;
@@ -389,7 +438,7 @@ function drawCoverageWorkSk(canvas, minE, minN, maxE, maxN) {
   const lm = [nE * s, f.dE * s, (oE - minE) / cs, -nN * s, -f.dN * s, (maxN - oN) / cs, 0, 0, 1];
   const covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
   const texSh = t.skImg.makeShaderOptions(CK.TileMode.Repeat, CK.TileMode.Repeat, CK.FilterMode.Linear, CK.MipmapMode.Linear, lm);
-  const sh = covWorkFx.makeShaderWithChildren([look.mode, t.luma], [covSh, texSh]);
+  const sh = covWorkFx.makeShaderWithChildren([look.mode, t.luma, covEdgeSoftness()], [covSh, texSh]);
   covSh.delete(); texSh.delete();
   if (!covWorkPaint) { covWorkPaint = new CK.Paint(); covWorkPaint.setAntiAlias(false); }
   covWorkPaint.setShader(sh);
@@ -442,7 +491,7 @@ function drawCoverageEdgeSk(canvas) {
     }
     const tex = covEdgeWork.img.makeShaderOptions(CK.TileMode.Repeat, CK.TileMode.Repeat, CK.FilterMode.Linear, CK.MipmapMode.Linear, lm);
     const col = CK.Shader.MakeColor(CK.Color((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 1), CK.ColorSpace.SRGB);
-    edgeSh = covWorkFx.makeShaderWithChildren([covEdgeWork.mode, covEdgeWork.luma], [col, tex]);
+    edgeSh = covWorkFx.makeShaderWithChildren([covEdgeWork.mode, covEdgeWork.luma, 0.01], [col, tex]); // col is opaque: never cut
     tex.delete(); col.delete();
     p.setShader(edgeSh);
   }
