@@ -656,12 +656,12 @@ function renderStatusBar() {
     SB.gcRoll.textContent = (tick && typeof tick.roll === 'number') ? tick.roll.toFixed(1) + '°' : '—';
     SB.gcFps.textContent = fps.toFixed(0);
   }
-  // Dev diagnostics line (marker-gated). DOM text only — no canvas overlay — so reading FPS
+  // Dev diagnostics line (the marker, or Fork Extras › Diagnostics line, fork only). DOM text only — no canvas overlay — so reading FPS
   // doesn't perturb the frame loop (an overlay/dialog did, hence the status-line approach).
   // Throttled to ~4 Hz; that tick also fires the link probe. FPS = client render rate; LINK =
   // server↔client round-trip (ms, from diag.ping/PONG); CTRL = backend→AiO control-loop
   // latency (GPS receive → PGN send, ms).
-  if (s.devOverlay) {
+  if (s.devOverlay || extraOn(FX.DIAG_LINE)) {
     if (SB.diagRow.style.display !== 'flex') SB.diagRow.style.display = 'flex';
     const nowMs = performance.now();
     if (nowMs - _diagT0 >= 250) {

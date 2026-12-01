@@ -156,16 +156,29 @@ public class ConfigurationServiceMappingTests
     }
 
     [Test]
-    public void ForkExtras_LoadAndSave_NameOnlyTheExtrasSwitchedOff()
+    public void ForkExtras_LoadAndSave_NameOnlyTheExtrasSwitchedAwayFromTheirDefault()
     {
-        // The Fork Extras page (fork): this computer's choice, in AppSettings by key.
+        // The Fork Extras page (fork): this computer's choice, in AppSettings by key: the extras on by default switched
+        // off, and those off by default (the diagnostics line) switched on.
         _settings.ForkExtrasOff = new System.Collections.Generic.List<string> { "kmh", "vt" };
         _service.LoadAppSettings();
-        Assert.That(_service.Store.ForkExtras.Off, Is.EqualTo(ForkExtra.KmPerHour | ForkExtra.VirtualTerminal), "load");
+        Assert.That(_service.Store.ForkExtras.Off,
+            Is.EqualTo(ForkExtra.KmPerHour | ForkExtra.VirtualTerminal | ForkExtra.DiagnosticsLine), "load: the diagnostics line off, as by default");
 
-        _service.Store.ForkExtras.Off = ForkExtra.RateBySectionsOn;
+        _settings.ForkExtrasOn = new System.Collections.Generic.List<string> { "diagLine" };
+        _service.LoadAppSettings();
+        Assert.That(_service.Store.ForkExtras.Off, Is.EqualTo(ForkExtra.KmPerHour | ForkExtra.VirtualTerminal), "load: switched on");
+
+        _service.Store.ForkExtras.Off = ForkExtra.RateBySectionsOn | ForkExtra.DiagnosticsLine;
         _service.SaveAppSettings();
-        Assert.That(_settings.ForkExtrasOff, Is.EqualTo(new[] { "rate" }), "save");
+        Assert.Multiple(() =>
+        {
+            Assert.That(_settings.ForkExtrasOff, Is.EqualTo(new[] { "rate" }), "save");
+            Assert.That(_settings.ForkExtrasOn, Is.Empty, "save: the diagnostics line as by default");
+        });
+        _service.Store.ForkExtras.Off = ForkExtra.None;
+        _service.SaveAppSettings();
+        Assert.That(_settings.ForkExtrasOn, Is.EqualTo(new[] { "diagLine" }), "save: switched on");
     }
 
     [Test]

@@ -13,9 +13,9 @@ namespace AgOpenWeb.Models.Configuration;
 /// </summary>
 public class ForkExtrasConfig : ObservableObject
 {
-    private ForkExtra _off;
+    private ForkExtra _off = ForkExtras.OffByDefault;
 
-    /// <summary>The extras switched off; none by default (every extra on).</summary>
+    /// <summary>The extras switched off; by default only those off by default (<see cref="ForkExtras.OffByDefault"/>).</summary>
     public ForkExtra Off
     {
         get => _off;

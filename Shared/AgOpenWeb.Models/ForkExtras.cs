@@ -10,9 +10,10 @@ namespace AgOpenWeb.Models;
 
 /// <summary>
 /// The fork's extras that can be switched off from the app menu's *Fork Extras* page (fork only). On is
-/// what the fork does; off is the official app's way at that point. Every extra is on by default, and a
-/// settings file names only the ones switched off (<see cref="AppSettings.ForkExtrasOff"/>), so an extra
-/// added later starts on. The first three are the official <see cref="FeatureSwitches"/> (the same bits).
+/// what the fork does; off is the official app's way at that point. Every extra is on by default but those
+/// marked <see cref="ForkExtraInfo.OffByDefault"/>, and a settings file names only the ones switched away from
+/// that (<see cref="AppSettings.ForkExtrasOff"/>, <see cref="AppSettings.ForkExtrasOn"/>), so an extra added
+/// later starts as it is by default. The first three are the official <see cref="FeatureSwitches"/> (the same bits).
 /// </summary>
 [Flags]
 public enum ForkExtra : uint
@@ -60,14 +61,21 @@ public enum ForkExtra : uint
     /// at each change; official: kept in memory only, the last field's choice carried to the next field opened.
     /// </summary>
     UTurnSkipPerField = 4096,
+    /// <summary>
+    /// The diagnostics line under the status bar (FPS, LINK, CTRL) shown from the page; official: only with the
+    /// <c>.show_dev_overlay</c> marker file, read when AgOpenWeb starts (<c>DevOverlayMarker</c>), which still works.
+    /// Off by default, as official.
+    /// </summary>
+    DiagnosticsLine = 8192,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
 /// <param name="AtNextStart">A change takes effect only when AgOpenWeb starts again.</param>
 /// <param name="OnlyWithAutoSteerOff">It changes the steering: switched on or off only while AutoSteer is off.</param>
 /// <param name="OnlyWithSimulator10xOff">It changes what the simulator's 10x does: switched only while the 10x is off.</param>
+/// <param name="OffByDefault">Off until switched on (the official app's way), where every other extra starts on.</param>
 public sealed record ForkExtraInfo(ForkExtra Extra, string Key, string Name, bool AtNextStart = false,
-    bool OnlyWithAutoSteerOff = false, bool OnlyWithSimulator10xOff = false);
+    bool OnlyWithAutoSteerOff = false, bool OnlyWithSimulator10xOff = false, bool OffByDefault = false);
 
 /// <summary>The list of the fork's extras that can be switched off, and their saved form (fork only).</summary>
 public static class ForkExtras
@@ -88,10 +96,15 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),
         new ForkExtraInfo(ForkExtra.KmPerHour, "kmh", "Speeds in km/h"),
+        new ForkExtraInfo(ForkExtra.DiagnosticsLine, "diagLine", "Diagnostics line (FPS, LINK, CTRL)", OffByDefault: true),
         new ForkExtraInfo(ForkExtra.WebCards, "webCards", "Web cards"),
         new ForkExtraInfo(ForkExtra.AgShare, "agShare", "AgShare"),
         new ForkExtraInfo(ForkExtra.VirtualTerminal, "vt", "ISOBUS virtual terminal", AtNextStart: true),
     };
+
+    /// <summary>The extras that are off until switched on: what a new settings file has off.</summary>
+    public static ForkExtra OffByDefault { get; } =
+        All.Where(x => x.OffByDefault).Aggregate(ForkExtra.None, (set, x) => set | x.Extra);
 
     /// <summary>The extra saved and sent under <paramref name="key"/>, or null for a key no extra has.</summary>
     public static ForkExtraInfo? Find(string key) => All.FirstOrDefault(x => x.Key == key);
@@ -108,13 +121,36 @@ public static class ForkExtras
     /// <summary>The keys of the extras in <paramref name="set"/>, in the page's order, to be saved.</summary>
     public static List<string> ToKeys(ForkExtra set) => All.Where(x => (set & x.Extra) != 0).Select(x => x.Key).ToList();
 
+    /// <summary>
+    /// The extras off, as a settings file keeps them: the ones named off, and the ones off by default unless named
+    /// on. A settings file from before an extra off by default has it off.
+    /// </summary>
+    public static ForkExtra FromSaved(IEnumerable<string>? off, IEnumerable<string>? on) =>
+        FromKeys(off) | (OffByDefault & ~FromKeys(on));
+
+    /// <summary>What a settings file names off: the extras on by default that are off in <paramref name="off"/>.</summary>
+    public static List<string> ToSavedOff(ForkExtra off) => ToKeys(off & ~OffByDefault);
+
+    /// <summary>What a settings file names on: the extras off by default that are on (not in <paramref name="off"/>).</summary>
+    public static List<string> ToSavedOn(ForkExtra off) => ToKeys(OffByDefault & ~off);
+
     /// <summary>The official app's switched features that <paramref name="off"/> switches off.</summary>
     public static SwitchedFeature FeaturesOff(ForkExtra off) =>
         (SwitchedFeature)((uint)off & (uint)SwitchedFeature.All);
 
-    /// <summary>One line for the log and the bug report: "all on", or the names of those switched off.</summary>
-    public static string Describe(ForkExtra off) =>
-        off == ForkExtra.None
-            ? "all on"
-            : "off: " + string.Join(", ", All.Where(x => (off & x.Extra) != 0).Select(x => x.Name));
+    /// <summary>
+    /// One line for the log and the bug report: "as by default" (every extra on, those off by default off), or the
+    /// names of those switched off, and of those off by default switched on.
+    /// </summary>
+    public static string Describe(ForkExtra off)
+    {
+        var names = (ForkExtra set) => string.Join(", ", All.Where(x => (set & x.Extra) != 0).Select(x => x.Name));
+        var switchedOff = off & ~OffByDefault;
+        var switchedOn = OffByDefault & ~off;
+        if (switchedOff == ForkExtra.None && switchedOn == ForkExtra.None) return "as by default";
+        var parts = new List<string>();
+        if (switchedOff != ForkExtra.None) parts.Add("off: " + names(switchedOff));
+        if (switchedOn != ForkExtra.None) parts.Add("on: " + names(switchedOn));
+        return string.Join("; ", parts);
+    }
 }

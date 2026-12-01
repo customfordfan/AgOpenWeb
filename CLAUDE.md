@@ -950,15 +950,18 @@ pages are web cards. At a sync keep the fork's default and its test.
 File / Application Menu › *Fork Extras* (`js/fork-extras.js`, `css/fork-extras.css`; fork only) switches some of the
 fork's extras off on this computer: off, the app runs the official way at that point. The list is `ForkExtras.All`
 (`Shared/AgOpenWeb.Models/ForkExtras.cs`, one `ForkExtra` bit and key each; the page's `FORK_EXTRAS` has the same keys and
-bits, `ForkExtrasPageTests`). Every extra is on by default; AppSettings names only the ones off (`ForkExtrasOff`, keys),
-so an extra added later starts on and a key no extra has is left out. The store's `ForkExtras.Off`
+bits, `ForkExtrasPageTests`). Every extra is on by default but those marked `ForkExtraInfo.OffByDefault` (the official
+app's way until switched on, `ForkExtras.OffByDefault`); AppSettings names only the ones switched away from that
+(`ForkExtrasOff` and `ForkExtrasOn`, keys; `ForkExtras.FromSaved`, `ToSavedOff`, `ToSavedOn`), so an extra added later
+starts as by default and a key no extra has is left out; the page's rows carry `offByDefault` too, so `extraOn` answers
+before the first Config frame. The store's `ForkExtras.Off`
 (`ForkExtrasConfig`) ends the Config frame (i32, after the fork's left / right balance; `config.forkExtrasOff`). The
 page sends `extras.set|key|0` or `|1`, routed by `RemoteServerWiring` to `ForkExtrasService` (`Services/Extras`, not the
 view model; registered in `BackendServices`, started by `WebBackend.StartServices`), which saves, logs
 (`[Fork extras] ...`) and passes the official switched features on to `FeatureSwitches.Enabled`: web cards and AgShare
 at once, the virtual terminal at the next start (the heads register it before the settings are read, so the fork
 starts it in `RemoteServerWiring` only when `FeatureSwitches.VirtualTerminal`). The bug report's `system_info.txt` says
-`Fork extras: all on` or the ones off. **One `if` at the door of each extra**: the Go around and the U-turn slow-down warnings in
+`Fork extras: as by default` or the ones switched off, and on (`ForkExtras.Describe`). **One `if` at the door of each extra**: the Go around and the U-turn slow-down warnings in
 `GuidanceStep`; on the page `extraOn(FX.…)` in `workingRateHa` and `fieldStats`/`renderFieldCard` (`js/overlays.js`,
 the official ways kept beside: `officialRateHa`, the Actual remaining row), the field card's place and those rows by
 `body.fx-off-<key>` classes (`css/fork-extras.css`), and "kph" by `I18n.setKph` (every text on the page) and
@@ -973,11 +976,16 @@ read or written, and the choice stays in memory and carries to the next field, a
 time-lapse* (`timeLapse`, the door in `ApplySimulatorTimeLapse`; off, `UpdateSimulatorSpeed`, `SimulatorSpeedDisplay` and
 the sim bar's readout in `js/overlays.js` take ten times the speed set, as official): switched only with the 10x off
 (`ForkExtraInfo.OnlyWithSimulator10xOff`, the wiring passes `IsSimulatorSpeed10x` to `ForkExtrasService.Set`), as the
-10x in force is put in place when it is pressed. The view model's doors are lines changed in place: it gets no line.
+10x in force is put in place when it is pressed. *Diagnostics line (FPS, LINK, CTRL)* (`diagLine`, **off by default**:
+official shows Chris's dev strip under the status bar only with the `.show_dev_overlay` marker read at start,
+`DevOverlayMarker`, which still works; the door in `renderStatusBar`, `js/overlays.js`, `s.devOverlay ||
+extraOn(FX.DIAG_LINE)`, at once, the page only: the host sends the latency and answers `diag.ping` either way). The view
+model's doors are lines changed in place: it gets no line.
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is
-made), `UTurnSkipKeptPerFieldTests` and `SimulatorTimeLapseTests` (switched off: the official app's), `ForkExtrasPageTests`.
+made), `UTurnSkipKeptPerFieldTests` and `SimulatorTimeLapseTests` (switched off: the official app's), `ForkExtrasPageTests`,
+`ConfigurationServiceMappingTests` (`ForkExtras_LoadAndSave_...`).
 
 ## ISOBUS virtual terminal (VT card)
 The VT cards show ISOBUS implements' own screens. `Shared/AgOpenWeb.VirtualTerminal`

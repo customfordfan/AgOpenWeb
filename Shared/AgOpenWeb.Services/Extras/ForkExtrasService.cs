@@ -62,7 +62,7 @@ public sealed class ForkExtrasService
         FeatureSwitches.Enabled = (FeatureSwitches.Default
             | FeatureSwitches.Parse(System.Environment.GetEnvironmentVariable(FeatureSwitches.EnvironmentVariable)))
             & ~ForkExtras.FeaturesOff(_offAtStart);
-        if (_offAtStart != ForkExtra.None)
+        if (_offAtStart != ForkExtras.OffByDefault)
             _logger.LogInformation("[Fork extras] {What}", ForkExtras.Describe(_offAtStart));
     }
 

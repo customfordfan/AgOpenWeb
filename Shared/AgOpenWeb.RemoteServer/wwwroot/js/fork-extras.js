@@ -9,7 +9,7 @@
 // The host keeps the choice in AppSettings and sends the extras switched off at the end of the Config frame
 // (config.forkExtrasOff); each extra asks extraOn() at its one door.
 const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEFT: 32, GO_AROUND_SLOW: 64, KMH: 128, UTURN_SLOW: 256,
-  FRONT_BENDS: 512, SIDE_STEP: 1024, TIME_LAPSE: 2048, SKIP_PER_FIELD: 4096 };
+  FRONT_BENDS: 512, SIDE_STEP: 1024, TIME_LAPSE: 2048, SKIP_PER_FIELD: 4096, DIAG_LINE: 8192 };
 const FORK_EXTRAS = [
   { key: 'fieldCard', bit: FX.FIELD_CARD, name: tr('Field card beside the buttons'),
     on: tr('The field data card opens beside the buttons on the right, clear of the map ahead of the tractor.'),
@@ -41,6 +41,9 @@ const FORK_EXTRAS = [
   { key: 'kmh', bit: FX.KMH, name: tr('Speeds in km/h'),
     on: tr('Speeds read km/h.'),
     off: tr('Speeds read kph.') },
+  { key: 'diagLine', bit: FX.DIAG_LINE, name: tr('Diagnostics line (FPS, LINK, CTRL)'),
+    on: tr('A line under the status bar: this screen\'s frame rate (FPS), the time to the host and back (LINK), and from a GPS fix to the steering command sent (CTRL).'),
+    off: tr('Shown only when the .show_dev_overlay file is in the AgOpenWeb folder as AgOpenWeb starts.'), offByDefault: true },
   { key: 'webCards', bit: FX.WEB_CARDS, name: tr('Web cards'),
     on: tr('The modules\' own pages (sprayer, seed drill) open in cards, with the card pane.'),
     off: tr('No web cards.') },
@@ -52,8 +55,10 @@ const FORK_EXTRAS = [
     off: tr('No virtual terminal.'), atNextStart: true },
 ];
 
-// Is this extra on? Before the first Config frame, yes: every extra is on by default.
-function extraOn(bit) { return !config || !((config.forkExtrasOff >>> 0) & bit); }
+// The extras off until they are switched on (the host's ForkExtraInfo.OffByDefault).
+const FX_OFF_BY_DEFAULT = FORK_EXTRAS.reduce((off, x) => x.offByDefault ? off | x.bit : off, 0);
+// Is this extra on? Before the first Config frame, as by default: on, but those off until switched on.
+function extraOn(bit) { return config ? !((config.forkExtrasOff >>> 0) & bit) : !(FX_OFF_BY_DEFAULT & bit); }
 
 const ForkExtras = (() => {
   const list = document.getElementById('fx-list');
@@ -86,6 +91,7 @@ const ForkExtras = (() => {
       row.querySelector(on ? '.fx-on' : '.fx-off').classList.add('cur');
       if (x.autoSteerOff) row.querySelector('.fx-note').textContent = tr('Switched only with AutoSteer off: it changes the steering.');
       if (x.sim10xOff) row.querySelector('.fx-note').textContent = tr('Switched only with the simulator\'s 10x off.');
+      if (x.offByDefault) row.querySelector('.fx-note').textContent = tr('Off until it is switched on here, as official.');
       if (x.atNextStart && on !== vtRuns())
         row.querySelector('.fx-wait').textContent = on
           ? tr('On the next time AgOpenWeb starts.') : tr('Off the next time AgOpenWeb starts.');
