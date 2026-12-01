@@ -1652,12 +1652,20 @@ pass took it back onto that pass), for the tractor's pass until it leaves it, th
 ("No way through the headland to a pass still to do - AutoSteer stops at the end of the pass", once), Off, a U-turn
 planned meanwhile, the pass, nudge, field or a turn setting changed: as before. An obstacle changed under a way driven
 takes AutoSteer off with the alarm. The guards (the hard fence, hard obstacles) still watch it. Threads: the cycle owns
-the step; the search runs on the thread pool on an immutable `HeadlandWayInput`, inline in the tests' synchronous
-cycles and the time-lapse (`_planningBudget` null). Phase 1 keeps the way in the headland; across the wheel marks of
-passes already done is phase 2 (Renato, 30 Nov 2026). The farm job harness types it from the tester's profile. Tests:
-`HeadlandWaySearchTests` (Dubins words, the grid, the search on its own: a dead end, the cheaper goal, no room, a front boom, a trailed drill, cancelled),
-`HeadlandWayPipelineTests` (the real cycle: asked and taken, not answered, refused, driven, off, no way, an obstacle
-changed under it).
+the step; the search runs on the thread pool on an immutable `HeadlandWayInput`, **always**: in the cycle only for
+the tests that ask for it (`GpsPipelineService.HeadlandWayInline`). Run in the cycle in every synchronous one (the
+scenario harnesses) and in the simulator's time-lapse (on the host loop), it held the cycle up to its whole 3 s, and
+"GPS data lost" took AutoSteer off, again each time the operator engaged it (the farm job harness on Tapada da Casa,
+1 Dec 2026). An end the search found no way from is not searched again until another pass, track or field
+(`_failedKey`), and a pass still to do is a goal only with the rig fitting straight where its run onto the pass ends
+(a pass along a hard fence was searched for until the time ran out). Phase 1 keeps the way in the headland; across
+the wheel marks of passes already done is phase 2 (Renato, 30 Nov 2026). It does not help where the pass ends at a
+U-turn obstacle in the field (the way starts at the headland line): every job of the farm job harness on Couto da
+Ribeira ends so. The farm job harness types it from the tester's profile. Tests:
+`HeadlandWaySearchTests` (Dubins words, the grid, the search on its own: a dead end, the cheaper goal, no room, a front
+boom, a trailed drill, a pass with no room for the rig, cancelled), `HeadlandWayPipelineTests` (the real cycle: asked
+and taken, not answered, refused, driven, off, no way, an obstacle changed under it, the search in the background, a
+dead end not searched again).
 
 ## Passes outside a hard fence
 A pass lying wholly outside a hard outer boundary is never worked, so it is never shown or moved onto

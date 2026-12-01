@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
@@ -119,6 +120,7 @@ public class HeadlandWayPipelineTests
         _plane = new LocalPlane(_origin, new SharedFieldProperties());
         _pipeline.SetLocalPlane(_plane);
         _pipeline.SynchronousMode = true;
+        _pipeline.HeadlandWayInline = true;
         _pipeline.Start();
         _results = new List<GpsCycleResult>();
         _pipeline.CycleCompleted += r => _results.Add(r);
@@ -342,5 +344,57 @@ public class HeadlandWayPipelineTests
         Assert.That(last.Result.IsAutoSteerEngaged, Is.False);
         Assert.That(last.Result.DisengageReason, Is.EqualTo(HeadlandWayStep.ObstaclesChangedReason));
         _audio.Received().Play(SoundEffect.UTurnTooClose);
+    }
+
+    [Test]
+    public void In_the_background_the_cycle_does_not_wait_for_the_search()
+    {
+        // As in the scenario harnesses' synchronous cycles and the simulator's time-lapse: the search
+        // held the cycle for up to 3 s there, and "GPS data lost" took AutoSteer off (1 Dec 2026).
+        _pipeline.HeadlandWayInline = false;
+        OpenField(DeadEndWayMode.Drive);
+        int cycle = 0, lookedAt = -1, foundAt = -1;
+        var run = Drive(each: _ =>
+        {
+            cycle++;
+            if (lookedAt < 0 && _log.Any(l => l.Contains("looking for a way through the headland")))
+            {
+                lookedAt = cycle;
+                // Real time goes on while the tractor drives: give the search its time, as a cycle a
+                // tenth of a second later would.
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                while (clock.ElapsedMilliseconds < 5000 && _pipeline.HeadlandWaySearching) Thread.Sleep(5);
+            }
+            if (foundAt < 0 && _log.Any(l => l.Contains("[HeadlandWay] Way through the headland"))) foundAt = cycle;
+        });
+
+        Assert.That(lookedAt, Is.GreaterThan(0), "looked for");
+        Assert.That(foundAt, Is.GreaterThan(lookedAt), "found in a later cycle than the one that started the search");
+        AssertDrivenThroughTheHeadland(run);
+    }
+
+    [Test]
+    public void A_dead_end_with_no_way_is_not_searched_again_when_AutoSteer_comes_back_on()
+    {
+        OpenField(DeadEndWayMode.Ask, eastFence: 72);
+        double step = SpeedKmh / 3.6 * 0.1;
+        bool toggled = false;
+        var notices = new List<string?>();
+        for (double n = 115; n < CropEnd - 2; n += step)
+        {
+            var r = Cycle(TrackE + 1.5, n, 0);
+            notices.Add(r.LineEntryNotice);
+            if (!toggled && _log.Any(l => l.Contains("No way through the headland from pass")))
+            {
+                toggled = true; // the operator switches AutoSteer off and on again, where he is
+                _pipeline.SetAutoSteerEngaged(false);
+                notices.Add(Cycle(TrackE + 1.5, n + step / 2, 0).LineEntryNotice);
+                _pipeline.SetAutoSteerEngaged(true);
+            }
+        }
+
+        Assert.That(toggled, Is.True, "no way found");
+        Assert.That(_log.Count(l => l.Contains("looking for a way through the headland")), Is.EqualTo(1), "looked for once");
+        Assert.That(notices.Count(t => t == HeadlandWayStep.NoWayNotice), Is.EqualTo(1), "told once");
     }
 }

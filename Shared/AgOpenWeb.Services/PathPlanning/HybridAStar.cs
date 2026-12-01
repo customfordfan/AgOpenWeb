@@ -216,10 +216,24 @@ public static class HybridAStar
         double r = Math.Max(1.0, q.Radius);
         var pts = new Vec2[Math.Max(4, rig.MaxImplementPoints)];
 
+        // A goal is kept only with the rig fitting straight on the pass where its run onto the pass
+        // ends: a pass whose implement is never its distance off a hard fence there (a pass along it)
+        // can be reached by no way, and the search looked for one until its time ran out (3 s a try,
+        // the farm job harness at a dead end on Tapada da Casa, 1 Dec 2026).
         var goals = new List<Goal>();
+        int goalsWithNoRoom = 0;
         foreach (var g in q.Goals)
-            if (grid.PivotFree(g.Pose.Easting, g.Pose.Northing)) goals.Add(g);
-        if (goals.Count == 0) { why = "no goal on free ground"; return null; }
+        {
+            if (!grid.PivotFree(g.Pose.Easting, g.Pose.Northing)) continue;
+            var end = g.Tail.Count > 0 ? g.Tail[^1] : g.Pose;
+            if (!RigFits(end, rig.Seed(end), onPass: true)) { goalsWithNoRoom++; continue; }
+            goals.Add(g);
+        }
+        if (goals.Count == 0)
+        {
+            why = goalsWithNoRoom > 0 ? "no room for the rig on any pass still to do near" : "no goal on free ground";
+            return null;
+        }
 
         var holo = Holonomic(grid, goals);
         double HoloAt(double e, double n)

@@ -35,7 +35,11 @@ namespace AgOpenWeb.Services.Pipeline;
 /// <para><b>Thread.</b> The GPS cycle's worker owns every field: <see cref="Tick"/> runs there. The
 /// search runs on the thread pool on an immutable <see cref="HeadlandWayInput"/> and hands back its
 /// <see cref="HeadlandWayFound"/> through its task, which the cycle reads only once it has completed.
-/// A search no longer wanted is cancelled and its result dropped.</para>
+/// A search no longer wanted is cancelled and its result dropped. The search never runs in the cycle
+/// (but in the tests that drive it cycle by cycle, <see cref="View.Inline"/>): a cycle waited for by its
+/// caller (the scenario harnesses' synchronous cycles, the simulator's time-lapse on the host loop) was
+/// held up to the whole <see cref="SearchBudgetMs"/>, and the data stopped for so long that "GPS data
+/// lost" took AutoSteer off (the farm job harness at a dead end on Tapada da Casa, 1 Dec 2026).</para>
 /// </summary>
 internal sealed class HeadlandWayStep
 {
@@ -63,8 +67,8 @@ internal sealed class HeadlandWayStep
     /// with automatic U-turns, going forward, a headland line and a field, no U-turn planned or driven,
     /// no other way onto a line driven or offered.</param>
     /// <param name="WayDriven">The pipeline's way onto a line now (its line-entry path).</param>
-    /// <param name="Inline">The search runs in the cycle, to its end (the tests' synchronous cycles and
-    /// the simulator's time-lapse, which wait for each cycle), not in the background.</param>
+    /// <param name="Inline">The search runs in the cycle, to its end, not in the background: only the
+    /// tests that drive the way cycle by cycle (<c>GpsPipelineService.HeadlandWayInline</c>).</param>
     internal readonly record struct View(
         DeadEndWayMode Mode, bool Wanted, bool Inline,
         Models.Track.Track? Track, int Pass, double Nudge, bool SameWay,
@@ -106,11 +110,16 @@ internal sealed class HeadlandWayStep
     private HeadlandWayFound? _offerShown; // the offer on the screen at the end of the last cycle
     private List<Vec3>? _foundDrawn;       // the way found, drawn from the crop's end
     private Vec2? _lookedAt;               // where the crop's end was last looked for, with none near
+    private Key? _failedKey;               // the end a search found no way from: not searched again
     private string? _notice;
 
     private HeadlandWayFound? _driven;     // the way being driven: the pipeline's line-entry path
     private bool _switched;                // it has left the tractor's own pass
     private long _drivenObstacles;         // the obstacles it was checked against
+
+    /// <summary>A search is running in the background, not yet read by the cycle (the tests; read from
+    /// their thread between cycles).</summary>
+    public bool Searching => Volatile.Read(ref _search) is { IsCompleted: false };
 
     /// <summary>The way offered now (drawn dashed with the two buttons), or null.</summary>
     public HeadlandWayFound? Offer => _offerShown;
@@ -175,6 +184,10 @@ internal sealed class HeadlandWayStep
             : null;
         if (key != _key)
         {
+            // A search that found no way is not made again for the same end (AutoSteer off and on
+            // again there); another pass, track or field forgets it.
+            if (key is { } k && _failedKey is { } f && (f.Pass != k.Pass || f.SameWay != k.SameWay || !ReferenceEquals(f.Track, k.Track)))
+                _failedKey = null;
             if (_phase is Phase.Searching or Phase.Found && _key != null)
                 _logger.LogInformation("[HeadlandWay] The way {What} is dropped: {Why}",
                     _phase == Phase.Found ? "found" : "being looked for",
@@ -188,7 +201,7 @@ internal sealed class HeadlandWayStep
         {
             case Phase.Idle:
             {
-                if (!_youTurn.NoTurnAtThisEnd) return Outcome.Nothing;
+                if (!_youTurn.NoTurnAtThisEnd || key == _failedKey) return Outcome.Nothing;
                 var at = new Vec2(v.Pivot.Easting, v.Pivot.Northing);
                 if (_lookedAt is { } last && GeometryMath.Distance(last, at) < LookAgainAfter) return Outcome.Nothing;
                 _lookedAt = at;
@@ -227,7 +240,7 @@ internal sealed class HeadlandWayStep
                 if (way == null)
                 {
                     _logger.LogInformation("[HeadlandWay] No way through the headland from pass {Pass}: {Why}", GuidanceStep.PassName(v.Pass), why);
-                    if (why != "cancelled") _notice = NoWayNotice;
+                    if (why != "cancelled") { _notice = NoWayNotice; _failedKey = key; }
                     return Outcome.Nothing;
                 }
                 if (!_youTurn.HeadlandWayFits(way, v.HeadlandLine!, v.Boundary!, out string unfit))
@@ -235,6 +248,7 @@ internal sealed class HeadlandWayStep
                     _logger.LogInformation("[HeadlandWay] The way found to pass {Pass} does not pass the turn's checks: {Why} ({Search})",
                         GuidanceStep.PassName(way.Pass), unfit, why);
                     _notice = NoWayNotice;
+                    _failedKey = key;
                     return Outcome.Nothing;
                 }
                 _found = way;

@@ -531,6 +531,16 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// </summary>
     public bool SynchronousMode { get; set; }
 
+    /// <summary>
+    /// The search for a way through the headland at a dead end runs in the cycle, to its end, so a test
+    /// sees it found in the cycle that looked (fork only). Otherwise it runs in the background in every
+    /// mode: a synchronous cycle or the simulator's time-lapse waited up to its whole budget for it.
+    /// </summary>
+    internal bool HeadlandWayInline { get; set; }
+
+    /// <summary>A search for a way through the headland is running in the background (the tests).</summary>
+    internal bool HeadlandWaySearching => _headlandWay.Searching;
+
     // #169 stall diagnostics (see OnGpsDataUpdated).
     private static readonly TimeSpan StallLogThreshold = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SlowCycleLogThreshold = TimeSpan.FromMilliseconds(500);
@@ -2076,7 +2086,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 config.Vehicle.TrackWidth, config.Vehicle.Wheelbase, config.Vehicle.MinTurningRadius));
         bool sameWay = _guidance.Working.IsHeadingSameWay;
         var pivot = new Vec3(e, n, headingRad);
-        var view = new HeadlandWayStep.View(mode, wanted, _planningBudget == null, track, passNumber, nudgeOffset, sameWay,
+        var view = new HeadlandWayStep.View(mode, wanted, HeadlandWayInline, track, passNumber, nudgeOffset, sameWay,
             pivot, speed, headlandLine, boundary, settings, _lineEntryPath);
 
         // The passes still to do, as the snake's tests and AutoSteer engaged in the headland judge them.

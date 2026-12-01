@@ -224,6 +224,23 @@ public class HeadlandWaySearchTests
     }
 
     [Test]
+    public void A_pass_with_no_room_for_the_rig_is_not_searched_for()
+    {
+        // The pass still to do runs 2 m from the west fence: the 3 m implement on it is 0.5 m from the
+        // fence, where it keeps 1 m. No way can end on it, and the search said so at once instead of
+        // looking until its time ran out (3 s a try on Tapada da Casa, the farm job harness, 1 Dec 2026).
+        var grid = DeadEndField(out _, out _);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var result = HybridAStar.Search(Request(new Vec3(63, 190.5, 0), new[] { GoalInto(2, 24, 0) }, grid, RearDrill),
+            CancellationToken.None, out string why);
+        clock.Stop();
+        TestContext.Out.WriteLine($"{why}, {clock.ElapsedMilliseconds} ms");
+        Assert.That(result, Is.Null);
+        Assert.That(why, Is.EqualTo("no room for the rig on any pass still to do near"));
+        Assert.That(clock.ElapsedMilliseconds, Is.LessThan(500));
+    }
+
+    [Test]
     public void A_cancelled_search_stops()
     {
         var grid = DeadEndField(out _, out _);
