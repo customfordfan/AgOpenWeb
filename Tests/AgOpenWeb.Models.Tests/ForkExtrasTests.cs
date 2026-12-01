@@ -117,6 +117,19 @@ public class ForkExtrasTests
     }
 
     [Test]
+    public void The_steering_tests_are_not_started_with_their_extra_off_and_can_still_be_stopped()
+    {
+        foreach (var cmd in new[] { "linetune.start", "linetune.accept", "sim.driveSteering" })
+        {
+            Assert.That(ForkExtras.OwnerOf(cmd), Is.EqualTo(ForkExtra.SteerTests), cmd);
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.SteerTests), Is.False, cmd);
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.FieldTools), Is.True, cmd + ", another extra off");
+        }
+        foreach (var cmd in new[] { "linetune.stop", "linetune.discard", "sim.toggle10x", "wizard.next" })
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.SteerTests), Is.True, cmd);
+    }
+
+    [Test]
     public void Only_the_virtual_terminal_waits_for_the_next_start()
     {
         Assert.That(ForkExtras.All.Where(x => x.AtNextStart).Select(x => x.Extra), Is.EqualTo(new[] { ForkExtra.VirtualTerminal }));
@@ -126,7 +139,8 @@ public class ForkExtrasTests
     public void The_extras_that_change_the_steering_are_switched_only_with_AutoSteer_off()
     {
         Assert.That(ForkExtras.All.Where(x => x.OnlyWithAutoSteerOff).Select(x => x.Extra),
-            Is.EqualTo(new[] { ForkExtra.FrontImplementBends, ForkExtra.SideStepBesideHardFence, ForkExtra.Obstacles, ForkExtra.UTurnExtras }));
+            Is.EqualTo(new[] { ForkExtra.FrontImplementBends, ForkExtra.SideStepBesideHardFence, ForkExtra.Obstacles, ForkExtra.UTurnExtras,
+                ForkExtra.SteerTests }));
     }
 
     [Test]

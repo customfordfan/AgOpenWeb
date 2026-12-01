@@ -942,7 +942,7 @@
         <!-- Right-pane action buttons -->
         <div class="as-actions">
           <button id="as-smartwas" class="as-actbtn blue"><img src="/icons/Chart.png" alt="">Smart WAS</button>
-          <button id="as-linetune" class="as-actbtn blue"><img src="/icons/LineTune.png" alt="">Tune on Line</button>
+          <button id="as-linetune" class="as-actbtn blue" data-fx="steerTests"><img src="/icons/LineTune.png" alt="">Tune on Line</button>
           <button id="as-reset" class="as-actbtn red"><img src="/icons/Reset_Default.png" alt="">Defaults</button>
           <button id="as-sendsave" class="as-actbtn blue rn-gated" data-cmd="autosteer.sendSave"><img src="/icons/OK64.png" alt="">Send+Save</button>
           <button id="as-apply" class="as-actbtn green rn-gated" data-cmd="autosteer.sendSave"><img src="/icons/ToolAcceptChange.png" alt="">OK</button>
@@ -1878,7 +1878,7 @@
   <!-- Tune on the line (fork): AutoSteer on a line; the host moves the line 30 cm and back for
        each value tried and measures how the tractor gets onto it (LineTuneViewModel). State
        rides the Status frame (lineTune); the buttons are gated linetune.* commands. -->
-  <div id="linetune" class="ln-panel sw-panel">
+  <div id="linetune" class="ln-panel sw-panel" data-fx="steerTests">
     <div class="ln-hdr"><button class="ln-x" id="lt-back" title="Back">←</button><span class="ln-hdr-title">Tune on the Line</span><button class="ln-x ln-closex" id="lt-x" title="Close">✕</button></div>
     <div class="sw-status">Status: <b id="lt-status">Ready</b> <span id="lt-mode" class="lt-mode"></span></div>
     <div class="sw-card">
@@ -1987,7 +1987,7 @@
       <!-- Bench test: on, AutoSteer on the simulator makes the steer module steer. Off (the
            default), the module is never asked to steer on the simulator. Shown only with the
            simulator on and a steer module answering; asked before it goes on. -->
-      <button id="sim-drive" class="sim-toggle sim-drive" title="Bench test: the simulator moves the real steering">Bench</button>
+      <button id="sim-drive" class="sim-toggle sim-drive" data-fx="steerTests" title="Bench test: the simulator moves the real steering">Bench</button>
       <span class="sim-sep"></span>
       <button id="sim-reverse" class="sim-btn" data-cmd="sim.reverseDir" title="Reverse direction (flip 180°)">⇅</button>
       <button id="sim-close" class="sim-btn sim-closebtn" title="Close">✕</button>

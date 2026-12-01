@@ -138,6 +138,18 @@ public class ForkExtrasPageTests
         });
     }
 
+    [Test]
+    public void With_the_steering_tests_off_tune_on_line_and_bench_are_hidden()
+    {
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(html, Does.Contain("<button id=\"as-linetune\" class=\"as-actbtn blue\" data-fx=\"steerTests\">"), "Tune on Line");
+            Assert.That(html, Does.Contain("<div id=\"linetune\" class=\"ln-panel sw-panel\" data-fx=\"steerTests\">"), "its panel");
+            Assert.That(html, Does.Contain("<button id=\"sim-drive\" class=\"sim-toggle sim-drive\" data-fx=\"steerTests\""), "Bench");
+        });
+    }
+
     // Where the div that opens at the index closes.
     private static int Closes(string html, int open)
     {

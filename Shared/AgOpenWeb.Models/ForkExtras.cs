@@ -91,6 +91,14 @@ public enum ForkExtra : uint
     /// looked at is cleared. A headland already made along the passes stays the field's headland.
     /// </summary>
     FieldTools = 65536,
+    /// <summary>
+    /// The fork's steering tests: the Steer Wizard's Tune steering step (<c>TuneSteeringStepViewModel</c>), the AutoSteer
+    /// page's Tune on Line (<c>linetune.*</c>) and the sim bar's Bench (<c>sim.driveSteering</c>: the simulator moves the
+    /// real steering). Off, as official has none of them: the step is left out of the wizard, the page hides the two
+    /// buttons, the host takes no start of either, and a line tune running stops and Bench goes off. Switched only with
+    /// AutoSteer off.
+    /// </summary>
+    SteerTests = 131072,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -120,6 +128,8 @@ public static class ForkExtras
             OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.UTurnExtras, "uTurnExtras", "The U-turn tab's extras", OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.FieldTools, "fieldTools", "Field tools: move the field, Along the Passes, unpainted in an area"),
+        new ForkExtraInfo(ForkExtra.SteerTests, "steerTests", "Steering tests: Tune steering, Tune on Line, Bench",
+            OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),
@@ -142,6 +152,7 @@ public static class ForkExtras
     public static ForkExtra OwnerOf(string cmd) => cmd switch
     {
         "field.move" or "headland.alongPasses" or "area.select" => ForkExtra.FieldTools,
+        "linetune.start" or "linetune.accept" or "sim.driveSteering" => ForkExtra.SteerTests,
         _ => ForkExtra.None,
     };
 

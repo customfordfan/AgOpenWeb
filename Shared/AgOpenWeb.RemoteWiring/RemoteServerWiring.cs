@@ -116,8 +116,15 @@ public static partial class RemoteServerWiring
                                 // Before the switched features' gate: it is how they are switched back on.
                                 case "extras.set":
                                     if (forkExtras?.Set(arg, vm.IsSimulatorSpeed10x) is { } say) server.ShowToast(say);
-                                    // The field tools switched off: an area being looked at goes with them, as official has none.
+                                    // What goes with an extra switched off, as official has none of it: an area being
+                                    // looked at; a line tune running (its panel hidden, it would go on when AutoSteer is
+                                    // on again) and the simulator moving the real steering.
                                     if (forkExtras?.IsOn(AgOpenWeb.Models.ForkExtra.FieldTools) == false) vm.SetAreaSelection(null);
+                                    if (forkExtras?.IsOn(AgOpenWeb.Models.ForkExtra.SteerTests) == false)
+                                    {
+                                        if (vm.LineTuneViewModel is { Active: true } tuning) tuning.StopCommand.Execute(null);
+                                        vm.IsSimulatorDrivingSteering = false;
+                                    }
                                     return;
                             }
                             // A feature switched off (VT, web cards, AgShare) takes no

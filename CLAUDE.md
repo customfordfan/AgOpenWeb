@@ -1005,6 +1005,11 @@ command to its extra, asked by `RemoteServerWiring` through `ForkExtrasService.T
 an old page or a second screen can't reach them. Switched off, the area being looked at is cleared (the wiring's
 `extras.set`) and one being drawn ends (`js/fork-extras.js`). A headland already made along the passes stays the field's
 headland.
+*Steering tests: Tune steering, Tune on Line, Bench* (`steerTests`, switched only with AutoSteer off): off, the Steer
+Wizard leaves out its Tune steering step (`TuneSteeringStepViewModel.ShouldSkip`), the page hides Tune on Line (its button
+and panel) and the sim bar's Bench, and `ForkExtras.OwnerOf` refuses `linetune.start`, `linetune.accept` and
+`sim.driveSteering` (stop and discard are still taken). Switched off, a line tune running stops and Bench goes off (the
+wiring's `extras.set`). Tests: `SteerTestsExtraTests` (ViewModels).
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is
