@@ -30,3 +30,15 @@ body.fx-off-obstacles .bm-row .bm-none { grid-column: span 2; }
 
 /* The U-turn tab's extras, switched off: the tab as official's (style, extension, smoothing, radius, distance). */
 body.fx-off-uTurnExtras [data-fx="uTurnExtras"] { display: none !important; }
+
+/* The field tools, switched off: Move the field instead, Along the Passes, Unpainted in an area and its panel. */
+body.fx-off-fieldTools [data-fx="fieldTools"] { display: none !important; }
+
+/* The steering tests, switched off: Tune on Line (its button and panel) and the sim bar's Bench. */
+body.fx-off-steerTests [data-fx="steerTests"] { display: none !important; }
+
+/* The map drawings, switched off: the picture, colour, painted area, machine brand, wheels and rolling wheels settings. */
+body.fx-off-mapDrawings [data-fx="mapDrawings"] { display: none !important; }
+
+/* The bug report, switched off: Take Screenshot, the background image choice and who the report goes to. */
+body.fx-off-bugReport [data-fx="bugReport"] { display: none !important; }

@@ -121,6 +121,78 @@ public class ForkExtrasPageTests
         });
     }
 
+    [Test]
+    public void With_the_field_tools_off_their_buttons_are_hidden_and_an_area_being_drawn_ends()
+    {
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(html, Does.Contain("<button id=\"fc-area\" class=\"fc-bnd\" data-fx=\"fieldTools\">"), "Unpainted in an area");
+            Assert.That(html, Does.Contain("<div id=\"area-panel\" data-fx=\"fieldTools\">"), "its panel");
+            Assert.That(html, Does.Contain("<div class=\"of-move\" data-fx=\"fieldTools\">"), "Move the field instead");
+            int along = html.IndexOf("id=\"fb-hl-alongpasses\"", StringComparison.Ordinal);
+            int row = html.LastIndexOf("<div", along, StringComparison.Ordinal);
+            Assert.That(html[row..along], Does.Contain("data-fx=\"fieldTools\""), "Along the Passes");
+            Assert.That(js, Does.Contain("if ((off & FX.FIELD_TOOLS) && areaDraw) endAreaDraw();"));
+        });
+    }
+
+    [Test]
+    public void With_the_steering_tests_off_tune_on_line_and_bench_are_hidden()
+    {
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(html, Does.Contain("<button id=\"as-linetune\" class=\"as-actbtn blue\" data-fx=\"steerTests\">"), "Tune on Line");
+            Assert.That(html, Does.Contain("<div id=\"linetune\" class=\"ln-panel sw-panel\" data-fx=\"steerTests\">"), "its panel");
+            Assert.That(html, Does.Contain("<button id=\"sim-drive\" class=\"sim-toggle sim-drive\" data-fx=\"steerTests\""), "Bench");
+        });
+    }
+
+    [Test]
+    public void With_the_map_drawings_off_the_map_is_drawn_as_official_and_their_settings_are_hidden()
+    {
+        var draw = File.ReadAllText(Path.Combine(WwwRoot(), "js", "map-draw.js"));
+        var layers = File.ReadAllText(Path.Combine(WwwRoot(), "js", "map-layers.js"));
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(draw, Does.Contain("if (!tl || !veh || !extraOn(FX.MAP_DRAWINGS)) return false;"), "no implement picture: the section bars");
+            Assert.That(draw, Does.Contain("if (!extraOn(FX.MAP_DRAWINGS)) return null; // Fork Extras"), "the vehicle picture as it is: no colour, its own lights and links");
+            Assert.That(draw, Does.Contain("return extraOn(FX.MAP_DRAWINGS) && !!(config"), "no rolling wheels");
+            Assert.That(draw, Does.Contain("veh && extraOn(FX.MAP_DRAWINGS) ? Math.max(0, Math.min(2, veh.dualWheels | 0)) : 0"), "no dual wheels");
+            Assert.That(draw, Does.Contain("const cols = extraOn(FX.MAP_DRAWINGS) ? ART_SINGLE : [0, 256];"), "the articulated halves whole");
+            Assert.That(layers, Does.Contain("drawnByCpu() || !extraOn(FX.MAP_DRAWINGS)) return null;"), "the plain coverage colour");
+            foreach (var setting in new[] { "data-key=\"display.rollingWheels\" data-fx=\"mapDrawings\"",
+                         "<div class=\"cfg-label\" data-fx=\"mapDrawings\">Machine brand</div>",
+                         "<div class=\"cfg-label\" data-fx=\"mapDrawings\">Wheels</div>",
+                         "<div class=\"cfg-label\" data-fx=\"mapDrawings\">Picture on the map</div>",
+                         "data-key=\"tool.picture\" data-fx=\"mapDrawings\"",
+                         "<div id=\"tc-piccolrow\" data-fx=\"mapDrawings\" hidden>" })
+                Assert.That(html, Does.Contain(setting), setting);
+        });
+    }
+
+    [Test]
+    public void With_the_bug_report_extra_off_the_report_is_made_and_sent_as_official()
+    {
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        var menu = File.ReadAllText(Path.Combine(WwwRoot(), "js", "app-menu.js"));
+        var extras = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(html, Does.Contain("<label class=\"nio-cklbl\" data-fx=\"bugReport\"><input type=\"checkbox\" id=\"br-bgimage\">"), "the image choice hidden");
+            Assert.That(menu, Does.Contain("const bg = !extraOn(FX.BUG_REPORT) || document.getElementById('br-bgimage').checked ? '1' : '0';"),
+                "and the image always in");
+            Assert.That(html, Does.Contain("id=\"br-screenshot\" style=\"margin-top:4px\" data-fx=\"bugReport\">"), "no Take Screenshot");
+            Assert.That(html, Does.Contain("<div class=\"ln-seg cfg-seg-full\" id=\"br-to\" data-fx=\"bugReport\">"), "no choice of who it goes to");
+            Assert.That(menu, Does.Contain("function brToNow() { return extraOn(FX.BUG_REPORT) ? brTo : 'official'; }"), "Send Report to the official maintainers");
+            Assert.That(menu, Does.Not.Contain("\nbrShowTo();"), "app-menu.js loads before extraOn: no recipient shown while it loads");
+            Assert.That(extras, Does.EndWith("brShowTo();\n"), "shown once fork-extras.js has loaded");
+        });
+    }
+
     // Where the div that opens at the index closes.
     private static int Closes(string html, int open)
     {

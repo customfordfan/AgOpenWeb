@@ -110,12 +110,12 @@
         <div class="gc-row"><span class="gc-k">Trip area:</span><span class="gc-v" id="fc-triparea">—</span></div>
         <div class="gc-row"><span class="gc-k">Trip distance:</span><span class="gc-v" id="fc-tripdist">—</span></div>
         <button id="fc-reset">Reset trip</button>
-        <button id="fc-area" class="fc-bnd">Unpainted in an area</button>
+        <button id="fc-area" class="fc-bnd" data-fx="fieldTools">Unpainted in an area</button>
       </div>
       <!-- An area selected on the map (fork): its ground inside the field, how much of it is still to
            paint and the time to paint it, from the host, counted again as the work goes on. In the
            field card's place, which "Unpainted in an area" closes. -->
-      <div id="area-panel">
+      <div id="area-panel" data-fx="fieldTools">
         <div class="gc-ll">Selected area</div>
         <div class="gc-rule"></div>
         <div class="gc-row"><span class="gc-k">In the field:</span><span class="gc-v" id="ap-inside">…</span></div>
@@ -308,7 +308,7 @@
       <button class="sa-tgl" data-key="display.fieldTextureVisible"><img class="sa-ic" src="/icons/ConD_FloorTexture.png" alt="">Field Texture</button>
       <button class="sa-tgl" data-key="display.fieldTextureMoveable"><img class="sa-ic" src="/icons/ConD_FloorTexture.png" alt="">Texture Moves</button>
       <button class="sa-tgl" data-key="display.svennArrowVisible"><img class="sa-ic" src="/icons/ConD_SvennArrow.png" alt="">Svenn Arrow</button>
-      <button class="sa-tgl" data-key="display.rollingWheels">Rolling Wheels</button>
+      <button class="sa-tgl" data-key="display.rollingWheels" data-fx="mapDrawings">Rolling Wheels</button>
       <button class="sa-tgl" data-key="display.headlandDistanceVisible"><img class="sa-ic" src="/icons/ConD_HeadlandDistance.png" alt="">Next Boundary Dist</button>
       <button class="sa-tgl" data-key="display.lineSmoothEnabled">Smoothing</button>
       <button class="sa-tgl" data-key="display.autoDayNight"><img class="sa-ic" src="/icons/ConD_AutoDayNight.png" alt="">Auto Day/Night</button>
@@ -411,13 +411,13 @@
         <button class="cfg-typebtn vc-typecard" data-key="vehicle.type" data-val="1"><img src="/icons/vehiclePageHarvester.png" alt=""><span>Harvester</span></button>
         <button class="cfg-typebtn vc-typecard" data-key="vehicle.type" data-val="2"><img src="/icons/vehiclePageArticulated.png" alt=""><span>Articulated</span></button>
       </div>
-      <div class="cfg-label">Machine brand</div>
-      <div class="vc-colourrow">
+      <div class="cfg-label" data-fx="mapDrawings">Machine brand</div>
+      <div class="vc-colourrow" data-fx="mapDrawings">
         <select class="cfg-sel" id="vc-colorsel" aria-label="Machine brand"></select>
         <input id="vc-color" class="cfg-color" type="color" title="Any colour" aria-label="Any colour">
       </div>
-      <div class="cfg-label">Wheels</div>
-      <div class="vc-colourrow">
+      <div class="cfg-label" data-fx="mapDrawings">Wheels</div>
+      <div class="vc-colourrow" data-fx="mapDrawings">
         <select class="cfg-sel" id="vc-wheelsel" aria-label="Wheels"></select>
       </div>
       <div class="vc-2col">
@@ -543,10 +543,10 @@
           <button class="cfg-typebtn vc-typecard" data-key="tool.type" data-val="tbt" data-active="2"><img src="/icons/ToolChkTBT.png" alt=""><span>TBT</span></button>
           <button class="cfg-typebtn vc-typecard" data-key="tool.type" data-val="trailing" data-active="3"><img src="/icons/ToolChkTrailing.png" alt=""><span>Trailing</span></button>
         </div>
-        <div class="cfg-label">Picture on the map</div>
-        <select class="cfg-isel" id="tc-picsel" data-key="tool.picture"></select>
-        <div class="sa-hint" id="tc-pichint"></div>
-        <div id="tc-piccolrow" hidden>
+        <div class="cfg-label" data-fx="mapDrawings">Picture on the map</div>
+        <select class="cfg-isel" id="tc-picsel" data-key="tool.picture" data-fx="mapDrawings"></select>
+        <div class="sa-hint" id="tc-pichint" data-fx="mapDrawings"></div>
+        <div id="tc-piccolrow" data-fx="mapDrawings" hidden>
           <div class="cfg-label">Colour on the map</div>
           <div class="vc-colourrow">
             <select class="cfg-sel" id="tc-piccolsel" aria-label="Colour on the map"></select>
@@ -942,7 +942,7 @@
         <!-- Right-pane action buttons -->
         <div class="as-actions">
           <button id="as-smartwas" class="as-actbtn blue"><img src="/icons/Chart.png" alt="">Smart WAS</button>
-          <button id="as-linetune" class="as-actbtn blue"><img src="/icons/LineTune.png" alt="">Tune on Line</button>
+          <button id="as-linetune" class="as-actbtn blue" data-fx="steerTests"><img src="/icons/LineTune.png" alt="">Tune on Line</button>
           <button id="as-reset" class="as-actbtn red"><img src="/icons/Reset_Default.png" alt="">Defaults</button>
           <button id="as-sendsave" class="as-actbtn blue rn-gated" data-cmd="autosteer.sendSave"><img src="/icons/OK64.png" alt="">Send+Save</button>
           <button id="as-apply" class="as-actbtn green rn-gated" data-cmd="autosteer.sendSave"><img src="/icons/ToolAcceptChange.png" alt="">OK</button>
@@ -1535,12 +1535,12 @@
         <button class="fb-addbtn" data-fbhl="whole"><span class="fb-bigtxt">◯</span><span>Whole Boundary</span></button>
       </div>
       <!-- Fork only: wide where the active line's passes end, narrow at the sides. -->
-      <div class="fb-sublbl">Along the Passes — wide where the passes end, for the U-turns, narrow at the sides</div>
-      <div class="fb-offrow">
+      <div class="fb-sublbl" data-fx="fieldTools">Along the Passes — wide where the passes end, for the U-turns, narrow at the sides</div>
+      <div class="fb-offrow" data-fx="fieldTools">
         <label>Ends</label><input id="fb-hl-ends" class="cfg-num" data-unit="m" type="number" step="0.5" min="0.5"><span class="u" data-unit="m"></span>
         <label>Sides</label><input id="fb-hl-sides" class="cfg-num" data-unit="m" type="number" step="0.5" min="0.5"><span class="u" data-unit="m"></span>
       </div>
-      <div class="fb-addrow">
+      <div class="fb-addrow" data-fx="fieldTools">
         <button id="fb-hl-alongpasses" class="fb-addbtn"><span class="fb-bigtxt">⇅</span><span>Along the Passes</span></button>
       </div>
     </div>
@@ -1608,7 +1608,7 @@
     <div class="of-hint">1 cm per click</div>
     <!-- Keep the offset in the field: its drawing moves by the opposite and the offset goes back
          to 0 (fork only). For a field drawn on a photo that is off the ground the GPS sees. -->
-    <div class="of-move">
+    <div class="of-move" data-fx="fieldTools">
       <div class="rc-row"><span>Move the tracks too</span><button class="rc-tgl on" id="of-mv-tracks">On</button></div>
       <button class="fo-btn of-mvbtn" id="of-mv">Move the field instead</button>
       <div class="of-hint">For a field drawn on a photo: keeps this offset in the field and puts the offset back to 0</div>
@@ -1810,18 +1810,18 @@
     <input class="cfg-num fj-tx" id="br-title" placeholder="Short summary">
     <div class="cfg-label" style="margin-top:8px">Description</div>
     <textarea class="fj-notes" id="br-desc" style="height:135px" placeholder="What were you doing? What happened? What did you expect?"></textarea>
-    <label class="nio-cklbl"><input type="checkbox" id="br-bgimage"> Include the field's background image (can be 10 MB or more)</label>
+    <label class="nio-cklbl" data-fx="bugReport"><input type="checkbox" id="br-bgimage"> Include the field's background image (can be 10 MB or more)</label>
     <button class="cfg-act cfg-actwide fj-primary" id="br-submit" style="margin-top:10px">Create Bug Report</button>
     <div class="sa-hint" id="br-status" style="margin-top:6px"></div>
     <div id="br-sendbox" style="display:none">
       <!-- Fork only: this build is Renato's version, so who the report goes to is chosen
            (app-menu.js brShowTo): Renato, saved and sent in a Telegram chat, or the official
            maintainers' service, said plainly. -->
-      <div class="cfg-label" style="margin-top:8px">Send the report to</div>
-      <div class="ln-seg cfg-seg-full" id="br-to"><button class="ln-segbtn" data-to="fork">Renato (this version)</button><button class="ln-segbtn" data-to="official">Official maintainers</button></div>
+      <div class="cfg-label" style="margin-top:8px" data-fx="bugReport">Send the report to</div>
+      <div class="ln-seg cfg-seg-full" id="br-to" data-fx="bugReport"><button class="ln-segbtn" data-to="fork">Renato (this version)</button><button class="ln-segbtn" data-to="official">Official maintainers</button></div>
       <div class="sa-hint br-fork">This AgOpenWeb is Renato's version (renatorgr/AgOpenWeb), with changes the official one does not have. Save the report, then send the zip to Renato in a Telegram chat.</div>
       <div class="sa-hint br-official">Send Report sends this report to the AgOpenWeb maintainers.</div>
-      <div class="sa-hint br-official" style="margin-top:4px">That is the official project (an issue on AgOpenGPS-Official/AgOpenWeb), not Renato. This is Renato's version: a problem with one of his changes is not theirs to fix.</div>
+      <div class="sa-hint br-official" style="margin-top:4px" data-fx="bugReport">That is the official project (an issue on AgOpenGPS-Official/AgOpenWeb), not Renato. This is Renato's version: a problem with one of his changes is not theirs to fix.</div>
       <div class="br-official">
         <div class="cfg-label" style="margin-top:8px">GitHub username</div>
         <input class="cfg-num fj-tx" id="br-ghuser" autocapitalize="off" autocomplete="off" spellcheck="false">
@@ -1831,7 +1831,7 @@
       </div>
       <div class="cfg-label" style="margin-top:8px">Screenshots or files (optional)</div>
       <div id="br-files"></div>
-      <button class="cfg-act cfg-actwide" id="br-screenshot" style="margin-top:4px">Take Screenshot</button>
+      <button class="cfg-act cfg-actwide" id="br-screenshot" style="margin-top:4px" data-fx="bugReport">Take Screenshot</button>
       <button class="cfg-act cfg-actwide" id="br-attach" style="margin-top:4px">Add Screenshot or File</button>
       <input type="file" id="br-file" multiple hidden>
       <div class="sa-hint" id="br-attachstatus" style="margin-top:4px">Like the rest of the report, attachments go only to the maintainers.</div>
@@ -1878,7 +1878,7 @@
   <!-- Tune on the line (fork): AutoSteer on a line; the host moves the line 30 cm and back for
        each value tried and measures how the tractor gets onto it (LineTuneViewModel). State
        rides the Status frame (lineTune); the buttons are gated linetune.* commands. -->
-  <div id="linetune" class="ln-panel sw-panel">
+  <div id="linetune" class="ln-panel sw-panel" data-fx="steerTests">
     <div class="ln-hdr"><button class="ln-x" id="lt-back" title="Back">←</button><span class="ln-hdr-title">Tune on the Line</span><button class="ln-x ln-closex" id="lt-x" title="Close">✕</button></div>
     <div class="sw-status">Status: <b id="lt-status">Ready</b> <span id="lt-mode" class="lt-mode"></span></div>
     <div class="sw-card">
@@ -1987,7 +1987,7 @@
       <!-- Bench test: on, AutoSteer on the simulator makes the steer module steer. Off (the
            default), the module is never asked to steer on the simulator. Shown only with the
            simulator on and a steer module answering; asked before it goes on. -->
-      <button id="sim-drive" class="sim-toggle sim-drive" title="Bench test: the simulator moves the real steering">Bench</button>
+      <button id="sim-drive" class="sim-toggle sim-drive" data-fx="steerTests" title="Bench test: the simulator moves the real steering">Bench</button>
       <span class="sim-sep"></span>
       <button id="sim-reverse" class="sim-btn" data-cmd="sim.reverseDir" title="Reverse direction (flip 180°)">⇅</button>
       <button id="sim-close" class="sim-btn sim-closebtn" title="Close">✕</button>

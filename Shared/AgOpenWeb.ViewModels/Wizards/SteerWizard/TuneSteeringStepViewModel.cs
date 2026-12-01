@@ -299,7 +299,8 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         "slowly on open ground. The wheels move by themselves for one to two minutes: small moves first, then swings " +
         "of up to 15°. Nothing is kept until you press Use these values. You can also leave this step out with Next.";
 
-    public override bool ShouldSkip => _hardwareStep?.HardwareLevel == 0;
+    // Left out with GPS only, and with Fork Extras › Steering tests off (the official wizard has no such step).
+    public override bool ShouldSkip => _hardwareStep?.HardwareLevel == 0 || !ConfigService.Store.ForkExtras.IsOn(ForkExtra.SteerTests);
 
     public void SetHardwareStep(HardwareInstalledStepViewModel step) => _hardwareStep = step;
 

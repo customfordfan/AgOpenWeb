@@ -717,6 +717,7 @@ const VEH_LINKS = { tractor: [98, 206, 158, 239] };
 // Without its own tail lights (VEH_LIGHTS) and, with `noLinks`, without its 3-point linkage (VEH_LINKS).
 // Made once per colour, roll and links; null when it would be the picture as it is.
 function vehicleTinted(img, kind, roll, noLinks) {
+  if (!extraOn(FX.MAP_DRAWINGS)) return null; // Fork Extras › Map drawings off: the picture as it is, as official
   const c = config && config.vehicle && typeof config.vehicle.color === 'number' ? config.vehicle.color & 0xFFFFFF : 0xFFFFFF;
   const spec = c === 0xFFFFFF ? null : VEH_TINT[kind], tyres = roll ? VEH_TYRES[kind] : null;
   const lightBox = VEH_LIGHTS[kind], linkBox = noLinks ? VEH_LINKS[kind] : null;
@@ -860,7 +861,7 @@ function vehTyreBoxes(spec, key) {
 }
 // The big tyres' tread is needed by every vehicle; the front wheels roll only once their own (treadPaint(TREADS.f)).
 function vehRolling() {
-  return !!(config && config.display && config.display.rollingWheels) && treadPaint(TREADS.l) && treadPaint(TREADS.r);
+  return extraOn(FX.MAP_DRAWINGS) && !!(config && config.display && config.display.rollingWheels) && treadPaint(TREADS.l) && treadPaint(TREADS.r);
 }
 // The treads the rolling tyres are drawn with, each one period (p rows) of a picture's tyre, repeating along the
 // tyre (src: its first column, first row and last column in the picture's own pixels; w = its width): the
@@ -965,7 +966,7 @@ const VEH_DUAL = {
 };
 const DUAL_GAP = 0.08, ART_SINGLE = [41, 215];
 let dualSrcL = null, dualSrcR = null;
-function vehDualWheels(veh) { return veh ? Math.max(0, Math.min(2, veh.dualWheels | 0)) : 0; }
+function vehDualWheels(veh) { return veh && extraOn(FX.MAP_DRAWINGS) ? Math.max(0, Math.min(2, veh.dualWheels | 0)) : 0; }
 // The dual tyre in the vehicle frame (+Y forward) from x0 to x1 and from yBack to yFront; left: the left one.
 function dualTyreSk(canvas, x0, x1, yBack, yFront, left) {
   const img = skSprite(artRearSpr);
@@ -1024,7 +1025,9 @@ function artHalfSk(canvas, img, cx, cy, hx, hy, rotDeg, duals, roll, kind, id) {
     if (roll) bodyTyresSk(canvas, kind, hx, hy, hy, at);
     canvas.restore();
   }
-  drawVehSpriteCols(canvas, img, cx, cy, hx, hy, rotDeg, ART_SINGLE[0], ART_SINGLE[1]);
+  // Map drawings off: the whole picture, its own dual tyres touching, as official.
+  const cols = extraOn(FX.MAP_DRAWINGS) ? ART_SINGLE : [0, 256];
+  drawVehSpriteCols(canvas, img, cx, cy, hx, hy, rotDeg, cols[0], cols[1]);
 }
 // drawVehSprite with only the picture's columns c0 to c1 (of 256) drawn, where they are in the whole picture.
 function drawVehSpriteCols(canvas, sk, cx, cy, hx, hy, rotDeg, c0, c1) {
@@ -1313,7 +1316,7 @@ function implementPictureSk(canvas) {
   implOwnLinks = false;
   try { implWorkLeft(); } catch (e) { } // the way the work goes, followed with no picture shown too; never the map
   const tl = config && config.tool, veh = config && config.vehicle;
-  if (!tl || !veh) return false;
+  if (!tl || !veh || !extraOn(FX.MAP_DRAWINGS)) return false; // Map drawings off: the section bars, as official
   const pic = IMPLEMENT_PICTURES.find(q => q.id === (tl.picture | 0));
   if (!pic || pic.type !== (tl.type | 0) || !pic.vehicles.includes(veh.type | 0)) return false;
   // A picture that fails is left out (the section bars instead), never the whole map: a throw in the frame's

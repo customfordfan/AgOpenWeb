@@ -998,6 +998,27 @@ pass still to do is chosen from the headland (`UpdateLineEntry`), a dead end has
 turn and every manual turn and way too) and no teardrop is made (`TeardropOn`). A turn planned and not yet driven is
 planned again when it changes (the plan's reach and swing stamps, `EndKey` with `ForkExtras.Off`). The page hides those
 settings (`data-fx="uTurnExtras"`).
+*Field tools: move the field, Along the Passes, unpainted in an area* (`fieldTools`): off, the page hides Offset Fix ›
+*Move the field instead*, Headland › *Along the Passes* and the field card's *Unpainted in an area* with its panel, and the
+host takes none of their commands: **an extra's commands are refused at one door** (`ForkExtras.OwnerOf`, the map of a
+command to its extra, asked by `RemoteServerWiring` through `ForkExtrasService.Takes` beside `FeatureSwitches.Allows`), so
+an old page or a second screen can't reach them. Switched off, the area being looked at is cleared (the wiring's
+`extras.set`) and one being drawn ends (`js/fork-extras.js`). A headland already made along the passes stays the field's
+headland.
+*Steering tests: Tune steering, Tune on Line, Bench* (`steerTests`, switched only with AutoSteer off): off, the Steer
+Wizard leaves out its Tune steering step (`TuneSteeringStepViewModel.ShouldSkip`), the page hides Tune on Line (its button
+and panel) and the sim bar's Bench, and `ForkExtras.OwnerOf` refuses `linetune.start`, `linetune.accept` and
+`sim.driveSteering` (stop and discard are still taken). Switched off, a line tune running stops and Bench goes off (the
+wiring's `extras.set`). Tests: `SteerTestsExtraTests` (ViewModels).
+*Map drawings: implement pictures, colours, texture, wheels and lights* (`mapDrawings`, the page only): off, the map is
+drawn as official's: `implementPictureSk` draws no picture (the section bars and the hitch line, no links of its own),
+`vehicleTinted` gives the picture as it is (no colour, the tractor's own tail lights and links, so `tailLightsSk` draws
+no brake lights), `vehRolling` and `vehDualWheels` say none, an articulated half is drawn whole (`artHalfSk`) and the
+painted area has the plain colour (`coverageWork` in `js/map-layers.js`). Their settings are hidden and kept.
+*Bug report: screenshot, field image, send to Renato* (`bugReport`, the page only): off, the bug report panel is
+official's: no Take Screenshot, the field's background image always in (`app.bugReport`'s third field 1), and Send Report
+to the official maintainers' service (`brToNow` in `js/app-menu.js`; the browser's choice of who it goes to is kept).
+`brShowTo` is first called by `js/fork-extras.js`, which loads after `app-menu.js`.
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is

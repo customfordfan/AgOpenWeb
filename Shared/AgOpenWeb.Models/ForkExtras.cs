@@ -84,6 +84,37 @@ public enum ForkExtra : uint
     /// tractor, no teardrop; the page hides them.
     /// </summary>
     UTurnExtras = 32768,
+    /// <summary>
+    /// The field tools of the fork: Offset Fix › Move the field instead (<c>field.move</c>), Field Builder › Headland ›
+    /// Along the Passes (<c>headland.alongPasses</c>) and the field card's Unpainted in an area (<c>area.select</c>).
+    /// Off, as official has none of them: the page hides them, the host takes none of their commands and an area being
+    /// looked at is cleared. A headland already made along the passes stays the field's headland.
+    /// </summary>
+    FieldTools = 65536,
+    /// <summary>
+    /// The fork's steering tests: the Steer Wizard's Tune steering step (<c>TuneSteeringStepViewModel</c>), the AutoSteer
+    /// page's Tune on Line (<c>linetune.*</c>) and the sim bar's Bench (<c>sim.driveSteering</c>: the simulator moves the
+    /// real steering). Off, as official has none of them: the step is left out of the wizard, the page hides the two
+    /// buttons, the host takes no start of either, and a line tune running stops and Bench goes off. Switched only with
+    /// AutoSteer off.
+    /// </summary>
+    SteerTests = 131072,
+    /// <summary>
+    /// The fork's map drawings: the implement's picture (<c>ToolConfig.Picture</c>) and its colour, the painted area's
+    /// texture (<c>ToolConfig.PaintedArea</c>), the vehicle's colour (<c>VehicleConfig.Color</c>), dual wheels
+    /// (<c>VehicleConfig.DualWheels</c>), rolling wheels (<c>DisplayConfig.RollingWheels</c>), the tractor's tail and
+    /// brake lights on its mudguards and the 3-point links drawn to an implement's pins. Off, as official draws the map:
+    /// the section bars, the plain coverage colour and the vehicle pictures as they are. The page only (nothing the host
+    /// does changes); the settings are hidden and kept.
+    /// </summary>
+    MapDrawings = 262144,
+    /// <summary>
+    /// The fork's bug report: Take Screenshot, the choice to leave the field's background image out (off by default)
+    /// and who the report goes to (Renato: saved and sent in a Telegram chat, or the official maintainers). Off, as
+    /// official: no screenshot button, the background image always in, and Send Report to the official maintainers'
+    /// service. The page only; the choice of who it goes to is kept in the browser.
+    /// </summary>
+    BugReport = 524288,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -112,6 +143,11 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.Obstacles, "obstacles", "Go around, low obstacles and the obstacle tools",
             OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.UTurnExtras, "uTurnExtras", "The U-turn tab's extras", OnlyWithAutoSteerOff: true),
+        new ForkExtraInfo(ForkExtra.FieldTools, "fieldTools", "Field tools: move the field, Along the Passes, unpainted in an area"),
+        new ForkExtraInfo(ForkExtra.SteerTests, "steerTests", "Steering tests: Tune steering, Tune on Line, Bench",
+            OnlyWithAutoSteerOff: true),
+        new ForkExtraInfo(ForkExtra.MapDrawings, "mapDrawings", "Map drawings: implement pictures, colours, texture, wheels and lights"),
+        new ForkExtraInfo(ForkExtra.BugReport, "bugReport", "Bug report: screenshot, field image, send to Renato"),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),
@@ -125,6 +161,21 @@ public static class ForkExtras
     /// <summary>The extras that are off until switched on: what a new settings file has off.</summary>
     public static ForkExtra OffByDefault { get; } =
         All.Where(x => x.OffByDefault).Aggregate(ForkExtra.None, (set, x) => set | x.Extra);
+
+    /// <summary>
+    /// The extra a web command belongs to, or <see cref="ForkExtra.None"/>: the command of an extra switched off is not
+    /// taken (its controls are hidden, and an old page or a second screen can't reach it), as
+    /// <see cref="FeatureSwitches.Allows"/> does for the official features.
+    /// </summary>
+    public static ForkExtra OwnerOf(string cmd) => cmd switch
+    {
+        "field.move" or "headland.alongPasses" or "area.select" => ForkExtra.FieldTools,
+        "linetune.start" or "linetune.accept" or "sim.driveSteering" => ForkExtra.SteerTests,
+        _ => ForkExtra.None,
+    };
+
+    /// <summary>Whether the host takes <paramref name="cmd"/> with the extras <paramref name="off"/> switched off.</summary>
+    public static bool Takes(string cmd, ForkExtra off) => (OwnerOf(cmd) & off) == 0;
 
     /// <summary>The extra saved and sent under <paramref name="key"/>, or null for a key no extra has.</summary>
     public static ForkExtraInfo? Find(string key) => All.FirstOrDefault(x => x.Key == key);

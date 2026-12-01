@@ -66,6 +66,12 @@ public sealed class ForkExtrasService
             _logger.LogInformation("[Fork extras] {What}", ForkExtras.Describe(_offAtStart));
     }
 
+    /// <summary>Whether <paramref name="extra"/> is on now.</summary>
+    public bool IsOn(ForkExtra extra) => _config.ForkExtras.IsOn(extra);
+
+    /// <summary>Whether the web command is taken now: not one of an extra switched off (<see cref="ForkExtras.OwnerOf"/>).</summary>
+    public bool Takes(string cmd) => ForkExtras.Takes(cmd, _config.ForkExtras.Off);
+
     /// <summary>
     /// The page's <c>extras.set</c>: <paramref name="arg"/> is <c>key|1</c> (on) or <c>key|0</c> (off). Saves and logs
     /// a change; returns what the operator is told (a change that waits for the next start), or null.
