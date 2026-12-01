@@ -99,6 +99,7 @@ public static class AgOpenGpsSettings
         store.Guidance.UTurnNearCrop = false; // AgOpenGPS turns at the turn line (fork only)
         // AgOpenGPS has no low obstacles: an implement read in keeps out of them (fork only).
         store.Tool.PassesOverLowObstacles = false;
+        store.Tool.TrailingMaxAngle = 0; // AgOpenGPS springs a jackknifed implement back instead (fork only)
 
         // Tool config
         store.Tool.Width = GetDouble(settings, "setVehicle_toolWidth", 6.0);

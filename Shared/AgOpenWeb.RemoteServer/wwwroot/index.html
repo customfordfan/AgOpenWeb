@@ -578,6 +578,9 @@
             <div class="sa-hint" data-show="rigid" id="tc-hitchsum"></div>
             <label data-show="trailtbt">Trailing hitch (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="tool.trailingHitchLength" data-show="trailtbt" type="number" step="0.01">
             <label data-show="tbt">Tank trailing hitch (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="tool.tankTrailingHitchLength" data-show="tbt" type="number" step="0.01">
+            <!-- Where the drawbar touches a rear tyre: the map holds the implement there; 0 = no limit (fork only). -->
+            <label data-show="trailtbt">Largest angle to the tractor (°)</label><input class="cfg-num" data-key="tool.trailingMaxAngle" data-show="trailtbt" type="number" step="1" min="0" max="100">
+            <div class="sa-hint" data-show="trailtbt">The angle at which the drawbar touches a rear tyre. The map holds the implement there, as the tyre pushes it round. 0 = no limit.</div>
             <label>Implement length (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="tool.length" type="number" step="0.01">
           </div>
         </div>

@@ -162,6 +162,7 @@ public static class ToolProfileJsonService
                 PictureColor = store.Tool.PictureColor,
                 PaintedArea = (int)store.Tool.PaintedArea,
                 PassesOverLowObstacles = store.Tool.PassesOverLowObstacles,
+                TrailingMaxAngle = store.Tool.TrailingMaxAngle,
             },
             Sections = new SectionsDto
             {
@@ -271,6 +272,8 @@ public static class ToolProfileJsonService
             ? (PaintedAreaLook)look : PaintedAreaLook.WorkTexture;
         // Passes over low obstacles, a ditch (fork only); missing = off, as every implement before it.
         store.Tool.PassesOverLowObstacles = dto.Tool?.PassesOverLowObstacles ?? false;
+        // A trailed implement's largest angle to the tractor (fork only); missing = 0, no limit, as before it.
+        store.Tool.TrailingMaxAngle = VehicleToolLimits.Hold("tool.trailingMaxAngle", dto.Tool?.TrailingMaxAngle ?? 0, 0);
         // Overlay saved colors onto the full MaxSections-length array so older
         // 16-color profiles keep palette defaults for sections 17–64.
         if (dto.Tool?.SectionColors != null && dto.Tool.SectionColors.Length > 0)
@@ -418,6 +421,8 @@ public static class ToolProfileJsonService
         public int? PaintedArea { get; set; }
         /// <summary>The implement passes over low obstacles (a ditch); fork only, off when missing.</summary>
         public bool? PassesOverLowObstacles { get; set; }
+        /// <summary>A trailed implement's largest angle to the tractor, degrees; fork only, 0 (no limit) when missing.</summary>
+        public double? TrailingMaxAngle { get; set; }
     }
 
     internal class SectionsDto

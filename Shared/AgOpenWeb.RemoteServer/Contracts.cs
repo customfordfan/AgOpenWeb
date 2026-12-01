@@ -577,7 +577,10 @@ public record ToolConfigDto(
     int Picture = 0, int PictureColor = 0xC8322B, int PaintedArea = 0,
     // The implement passes over low obstacles, a ditch (ToolConfig.PassesOverLowObstacles; only a front- or
     // rear-fixed tool does); fork only.
-    bool PassesOverLow = false);
+    bool PassesOverLow = false,
+    // The largest angle a trailed implement makes with the tractor, degrees; 0 = no limit
+    // (ToolConfig.TrailingMaxAngle); fork only.
+    double TrailingMaxAngle = 0);
 
 /// <summary>U-Turn tab (ConfigStore.Guidance). Style: 0 Omega, 1 Sagitta.</summary>
 /// <param name="GoAroundRadius">The tightest a pass bends round a Go around obstacle, m.</param>

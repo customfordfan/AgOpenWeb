@@ -442,6 +442,7 @@ public static class WireCodec
         w.Write(t.PictureColor);       // i32, its colour 0xRRGGBB (fork only)
         w.Write(t.PaintedArea);        // i32, how the painted area looks with it (PaintedAreaLook; fork only)
         w.Write((byte)(t.PassesOverLow ? 1 : 0)); // u8, passes over low obstacles, a ditch (fork only)
+        w.Write(t.TrailingMaxAngle);   // f64, a trailed implement's largest angle to the tractor, degrees; 0 none (fork only)
         // U-Turn tab.
         var u = c.Uturn;
         w.Write(u.Style);              // i32

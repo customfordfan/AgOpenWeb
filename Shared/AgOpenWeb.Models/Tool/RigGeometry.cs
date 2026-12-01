@@ -208,7 +208,28 @@ namespace AgOpenWeb.Models.Tool
             TrailingHitchLength: tool.TrailingHitchLength,
             TrailingToolToPivotLength: tool.TrailingToolToPivotLength,
             TankTrailingHitchLength: tool.TankTrailingHitchLength,
-            Length: tool.Length);
+            Length: tool.Length,
+            MaxAngle: TrailedMaxAngle(tool));
+
+        /// <summary>
+        /// The largest angle a trailed implement (a TBT tool's tank) makes with the tractor, radians; 0 for none
+        /// (<see cref="ToolConfig.TrailingMaxAngle"/>).
+        /// </summary>
+        public static double TrailedMaxAngle(ToolConfig tool) => tool.TrailingMaxAngle * Math.PI / 180.0;
+
+        /// <summary>
+        /// <paramref name="heading"/>, a trailed implement's, held to <paramref name="maxAngle"/> (radians) either side of
+        /// <paramref name="pullHeading"/>, the heading of what pulls it: where its drawbar touches a rear tyre, the tyre
+        /// pushes it round with the tractor. A <paramref name="maxAngle"/> of 0 or less holds nothing. Fork only.
+        /// </summary>
+        public static double HoldTrailedAngle(double heading, double pullHeading, double maxAngle)
+        {
+            if (!(maxAngle > 0)) return heading;
+            double off = Math.IEEERemainder(heading - pullHeading, 2 * Math.PI); // -pi..pi, + to the right
+            if (Math.Abs(off) <= maxAngle) return heading;
+            double held = Math.IEEERemainder(pullHeading + Math.CopySign(maxAngle, off), 2 * Math.PI);
+            return held < 0 ? held + 2 * Math.PI : held;
+        }
 
         /// <summary>
         /// A stamp of every setting that moves the tool relative to the tractor: a value worked out
@@ -216,6 +237,6 @@ namespace AgOpenWeb.Models.Tool
         /// </summary>
         public static int Stamp(VehicleConfig vehicle, ToolConfig tool) => HashCode.Combine(
             Mount(tool), AttachX(vehicle, tool), tool.TrailingHitchLength,
-            tool.TrailingToolToPivotLength, tool.TankTrailingHitchLength, tool.Offset, tool.Length);
+            tool.TrailingToolToPivotLength, tool.TankTrailingHitchLength, tool.Offset, tool.Length, tool.TrailingMaxAngle);
     }
 }

@@ -188,6 +188,9 @@ public static partial class RemoteServerWiring
             // The implement passes over low obstacles, a ditch: 1 or 0, saved with the tool profile; only a front- or
             // rear-fixed tool does (ToolConfig.MayPassOverLowObstacles; fork only).
             case "tool.passesOverLow": tool.PassesOverLowObstacles = B(); return;
+            // The largest angle a trailed implement makes with the tractor, degrees, where its drawbar touches a rear
+            // tyre; 0 = no limit (ToolConfig.TrailingMaxAngle; fork only).
+            case "tool.trailingMaxAngle": if (D(out var maxAngle)) tool.TrailingMaxAngle = maxAngle; return;
             case "tool.workingPointFromHitch": if (D(out var t1)) tool.WorkingPointFromHitch = t1; return;
             case "tool.trailingHitchLength": if (D(out var t2)) tool.TrailingHitchLength = t2; return;
             case "tool.tankTrailingHitchLength": if (D(out var t3)) tool.TankTrailingHitchLength = t3; return;

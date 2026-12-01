@@ -2044,6 +2044,16 @@ tool.trailingHitchLength
   js       trailingHitchLength: map-draw.js; shown in index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService
 
+tool.trailingMaxAngle
+  writes   ToolConfig.TrailingMaxAngle
+  app      RigGeometry (initializer)
+  app      RigGeometry.Stamp
+  app      RigGeometry.TrailedMaxAngle
+  page     SceneProjector.BuildConfig -> TrailingMaxAngle
+  page     SceneProjector.ConfigFingerprint
+  js       trailingMaxAngle: used by no script; shown in index.html
+  save     ToolProfileJsonService
+
 tool.trailingToolToPivotLength
   writes   ToolConfig.TrailingToolToPivotLength
   app      GoAroundPasses.RigBehind
