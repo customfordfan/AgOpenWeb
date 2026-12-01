@@ -44,7 +44,10 @@ public static partial class RemoteServerWiring
             name => ApplyFieldCommand(vm, "field.openOnly", name),
             server.ShowToast,
             services.GetRequiredService<IUiTimerFactory>(),
-            services.GetRequiredService<IGpsSimulationService>());
+            services.GetRequiredService<IGpsSimulationService>(),
+            services.GetRequiredService<IJobService>(),
+            // field \t work type \t notes \t job name, as Field Operations' Start New Job sends it.
+            (name, job, notes) => ApplyFieldCommand(vm, "field.startJob", string.Join('\t', name, "", notes, job)));
     }
 
     /// <summary>

@@ -162,6 +162,49 @@ public class HandTestSetupTests
     }
 
     [Test]
+    public void A_new_job_and_the_U_turn_skip_are_read_in_a_copy_and_none_without_them()
+    {
+        var s = Read("{ " + Copy + "\"job\": \"new\", \"skip\": { \"mode\": \"ignoreWorked\", \"rows\": 2 } }");
+        Assert.That(s.NewJob, Is.True);
+        Assert.That(s.Skip, Is.EqualTo(new HandTestSkip(HandTestSkipMode.IgnoreWorked, 2)));
+        Assert.That((s.Skip!.Value.ModeName, s.Skip.Value.Text), Is.EqualTo(("ignoreWorked", "Ignore worked tracks with 2 rows")));
+        Assert.That(Read("{ " + Copy + "\"skip\": { \"mode\": \"normal\", \"rows\": 0 } }").Skip,
+            Is.EqualTo(new HandTestSkip(HandTestSkipMode.Normal, 0)), "normal may skip no row");
+        Assert.That(Read("{ " + Copy + "\"skip\": { \"mode\": \"alternative\", \"rows\": 1 } }").Skip!.Value.Text,
+            Is.EqualTo("Alternative with 1 row"));
+        var none = Read("{ " + Copy.TrimEnd(',', ' ') + " }");
+        Assert.That((none.NewJob, none.Skip), Is.EqualTo((false, (HandTestSkip?)null)));
+    }
+
+    [TestCase("\"job\": \"old\"", "its job is not \"new\"")]
+    [TestCase("\"job\": true", "its job is not \"new\"")]
+    [TestCase("\"skip\": 1", "its skip is not {mode, rows}")]
+    [TestCase("\"skip\": { \"mode\": \"snake\", \"rows\": 1 }", "its skip is not {mode, rows}")]
+    [TestCase("\"skip\": { \"mode\": \"normal\" }", "its skip is not {mode, rows}")]
+    [TestCase("\"skip\": { \"mode\": \"normal\", \"rows\": 10 }", "its skip is not {mode, rows}")]
+    [TestCase("\"skip\": { \"mode\": \"normal\", \"rows\": 1.5 }", "its skip is not {mode, rows}")]
+    [TestCase("\"skip\": { \"mode\": \"alternative\", \"rows\": 0 }", "its skip mode skips at least 1 row")]
+    [TestCase("\"skip\": { \"mode\": \"ignoreWorked\", \"rows\": 0 }", "its skip mode skips at least 1 row")]
+    [TestCase("\"skip\": { \"mode\": \"normal\", \"rows\": 1, \"side\": \"left\" }", "its skip asks for something this AgOpenWeb does not do (side)")]
+    public void A_job_or_skip_written_wrong_refuses_the_pack_and_says_why(string part, string why)
+    {
+        var (pack, refusal) = Parse("{ " + Copy + part + " }");
+        Assert.That(pack, Is.Null);
+        Assert.That(refusal, Does.StartWith("Test 9: "));
+        Assert.That(refusal, Does.Contain(why));
+    }
+
+    [TestCase("""{ "field": "F", "job": "new" }""", "a new job is started only in a copy of the field")]
+    [TestCase("""{ "job": "new" }""", "a new job is started only in a copy of the field")]
+    [TestCase("""{ "field": "F", "skip": { "mode": "normal", "rows": 1 } }""", "the U-turn skip is set only in a copy of the field")]
+    public void A_new_job_or_a_skip_outside_a_copy_refuses_the_pack_so_the_field_itself_is_never_changed(string setup, string why)
+    {
+        var (pack, refusal) = Parse(setup);
+        Assert.That(pack, Is.Null);
+        Assert.That(refusal, Does.Contain(why));
+    }
+
+    [Test]
     public void Too_many_obstacles_or_tracks_are_refused()
     {
         var obstacles = string.Join(",", Enumerable.Repeat("{ \"circle\": [0,0,5] }", HandTestSetup.MaxObstacles + 1));

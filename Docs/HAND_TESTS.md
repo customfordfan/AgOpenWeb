@@ -58,9 +58,14 @@ sets it up himself.
    Field Operations. **Nothing is ever drawn in a real field**, and the field the copy is made from is only read.
 4. **Opens the field** (the copy, or `field` when there is no copy), as Field Operations › Open does, and waits
    for it: a field not open within 20 s (the screen asking something first) stops the setup, which says to answer
-   it and Prepare again.
-5. **Chooses the track** (`track`) by its name, as the tracks list does.
-6. **Puts the simulator at the test's start** (`start`), standing, the wheels straight, facing the way given, as
+   it and Prepare again. With `job` the copy is opened **with a new job** at every Prepare, as Fields and Jobs ›
+   Start New Job does, named *Hand test N* and the time, so the test starts with nothing painted; the jobs before it
+   are kept, and a screen asking whether to save the painted area of a field with no job is answered by the operator.
+5. **Sets the U-turn skip** (`skip`): the mode and the rows, by the skip mode and rows buttons' own commands, in the
+   copy only. With Fork Extras › *U-turn skip kept per field* on it is saved in the copy, as a tap on the buttons
+   saves it; off, the skip in use before the test is **put back when the test ends**.
+6. **Chooses the track** (`track`) by its name, as the tracks list does.
+7. **Puts the simulator at the test's start** (`start`), standing, the wheels straight, facing the way given, as
    the simulator's GPS dialog places it. The operator then drives: the guide never speeds it up or steers.
 
 The first step that cannot be done stops it and says why (*⚠ The field Farm - test 9 did not open...*), with what
@@ -130,6 +135,8 @@ know are left alone.
         ],
         "tracks": [ { "name": "Towards the ditch", "points": [[-400, 100], [-400, 300]] } ],
         "track": "Towards the ditch",
+        "job": "new",
+        "skip": { "mode": "normal", "rows": 1 },
         "start": [-400, 100, 0]
       },
       "steps": [
@@ -186,8 +193,11 @@ The `setup` (every field may be left out):
 | `tracks` | Up to 10, drawn in the copy only: `name` (one per track; it takes the place of a track of that name copied from the field) and `points` (2 to 2000, `[east, north]` in metres): two points are an AB line, more a smooth curve through them (as a curve drawn by taps). |
 | `track` | The track to choose, by its name: one of `tracks`, or one the field has. |
 | `start` | `[east, north, heading]`: where the simulator is put, in field metres, and the way it faces, degrees from north clockwise (0 to 360, as the heading on the screen). Needs `simulator` in `needs` and a `field`. |
+| `job` | `"new"`: the copy is opened with a new job at every Prepare, so nothing is painted. Copy only. |
+| `skip` | `{ "mode": ..., "rows": ... }`: the U-turn skip set in the copy. `mode` is `normal`, `alternative` or `ignoreWorked` (Ignore worked tracks), `rows` 0 to 9, at least 1 in the two skip modes (as the skip button gives them). Copy only. |
 
-Obstacles and tracks need a `copy`, a `copy` and a `track` need a `field`. Unlike the rest of the pack, a key in a
+Obstacles, tracks, `job` and `skip` need a `copy` (a real field's jobs and skip are never written), a `copy` and a
+`track` need a `field`. Unlike the rest of the pack, a key in a
 `setup`, an obstacle or a track that the app does not know is **refused**, not left alone: it would be something a
 later app prepares, and the steps would say it was done. The points are field metres: east and
 north of the field's origin, the numbers the field's own plane uses (a field's `field.geojson` gives its origin; an
@@ -203,7 +213,7 @@ nothing to do, or too much*), so a pack is used as written or not at all. A refu
 | `Models/HandTests/HandTestPack.cs` | The pack and its reading (`HandTestPack.Parse`) |
 | `Models/HandTests/HandTestSetup.cs` | A test's setup (version 2) and its reading |
 | `Services/HandTests/HandTestFieldCopy.cs` | The test's copy of a field: made once, marked, built aside and moved into place |
-| `RemoteWiring/HandTestSetupRunner.cs` | Prepare: the checks, the profiles, the copy, the field opened, the track chosen, the simulator put at the start; the profiles put back when the test ends. Host loop, by the paths a screen uses (`ProfilePicker`, `field.openOnly`, `SelectTrackAt`, `SetSimulatorCoordinates`) |
+| `RemoteWiring/HandTestSetupRunner.cs` | Prepare: the checks, the profiles, the copy, the field opened (with a new job), the U-turn skip, the track chosen, the simulator put at the start; the profiles (and the skip, when not kept per field) put back when the test ends. Host loop, by the paths a screen uses (`ProfilePicker`, `field.openOnly`, `field.startJob`, the skip buttons' commands, `SelectTrackAt`, `SetSimulatorCoordinates`) |
 | `Services/Logging/OperatorMessageLog.cs` (`Told`), `RemoteServerWiring.WireHandTests` | Seen by the app: each `[Screen]` line and AutoSteer on and off, posted to the host loop and noted with the test (`HandTestService.Seen`) |
 | `Services/HandTests/HandTestService.cs` | The pack in use, the test being done, the results file, the log lines, `hand_tests.txt`; owned by the host loop, its `Snapshot` read by the broadcaster |
 | `RemoteWiring/RemoteServerWiring.HandTests.cs` | The `handtest.*` commands: `load`, `start`, `step`, `mark`, `note`, `finish`, `stop`, `prepare`, `byHand` |
