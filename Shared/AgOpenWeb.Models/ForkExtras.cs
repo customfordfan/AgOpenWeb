@@ -115,6 +115,12 @@ public enum ForkExtra : uint
     /// service. The page only; the choice of who it goes to is kept in the browser.
     /// </summary>
     BugReport = 524288,
+    /// <summary>
+    /// The map's SIM button (the simulator bar's launcher, shown while the bar is closed) shows only while the simulator
+    /// is on, so a simulator left running is still seen and one tap from its Stop; the bar is opened from the app menu's
+    /// Simulator. Off, as official: the SIM button shows whenever the bar is closed. The page only.
+    /// </summary>
+    SimButtonOnlyWhileSimulatorOn = 1048576,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -149,6 +155,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.MapDrawings, "mapDrawings", "Map drawings: implement pictures, colours, texture, wheels and lights"),
         new ForkExtraInfo(ForkExtra.BugReport, "bugReport", "Bug report: screenshot, field image, send to Renato"),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
+        new ForkExtraInfo(ForkExtra.SimButtonOnlyWhileSimulatorOn, "simButton", "SIM button on the map only while the simulator is on"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),
         new ForkExtraInfo(ForkExtra.KmPerHour, "kmh", "Speeds in km/h"),

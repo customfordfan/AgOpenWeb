@@ -193,6 +193,27 @@ public class ForkExtrasPageTests
         });
     }
 
+    [Test]
+    public void With_the_SIM_button_extra_on_the_map_shows_SIM_only_while_the_simulator_is_on()
+    {
+        // On: the launcher chip (shown while the sim bar is closed) is hidden unless the simulator is on, so the bar is
+        // opened from the app menu's Simulator and a simulator left running is still one tap from its Stop. Off: the
+        // chip shows whenever the bar is closed, as official. Before the first Config frame the body has no fx-off-*
+        // class: as by default, hidden.
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "fork-extras.css"));
+        var bar = File.ReadAllText(Path.Combine(WwwRoot(), "js", "sim-bar.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(css, Does.Contain("body:not(.fx-off-simButton) #sim-launch:not(.sim-on) { display: none !important; }"));
+            Assert.That(bar, Does.Contain("SIM.launch.classList.toggle('sim-on', !!(statusBar && statusBar.simEnabled));"),
+                "marked on every Status frame");
+            Assert.That(bar, Does.Contain("SIM.launch.classList.toggle('show', !open);"), "shown as official while the bar is closed");
+            Assert.That(html, Does.Contain("<button class=\"fo-btn\" id=\"fm-simulator\">Simulator</button>"), "the menu still opens the bar");
+            Assert.That(ForkExtras.Find("simButton")!.Extra, Is.EqualTo(ForkExtra.SimButtonOnlyWhileSimulatorOn));
+        });
+    }
+
     // Where the div that opens at the index closes.
     private static int Closes(string html, int open)
     {

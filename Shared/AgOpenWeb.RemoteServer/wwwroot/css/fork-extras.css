@@ -42,3 +42,7 @@ body.fx-off-mapDrawings [data-fx="mapDrawings"] { display: none !important; }
 
 /* The bug report, switched off: Take Screenshot, the background image choice and who the report goes to. */
 body.fx-off-bugReport [data-fx="bugReport"] { display: none !important; }
+
+/* The SIM button on the map only while the simulator is on (js/sim-bar.js marks it sim-on); the simulator is opened from
+   the app menu's Simulator. Switched off, it shows whenever the sim bar is closed, as official. */
+body:not(.fx-off-simButton) #sim-launch:not(.sim-on) { display: none !important; }
