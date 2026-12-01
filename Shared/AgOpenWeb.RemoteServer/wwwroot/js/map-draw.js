@@ -1341,6 +1341,11 @@ function drawImplPic(canvas, sk, l, t, r, b) {
 // the drawbar pin (Vehicle > Hitch); the drill swings about that pin with the tool's heading (the
 // host's, from the hitch's movement), so the working line (between the coulter banks) is where the
 // map paints. Pictures (DrillBody, DrillHeadstock): metres from the pin, +y backwards.
+// The headstock is a casting: its link balls are DRILL_BALLS_TO_PIN ahead of the pin, DRILL_BALL_SPREAD apart
+// (a tester's own drill, measured). The tractor's lower links are drawn to those balls (iLowerLinks' way, with no
+// top link: a two-point hitch), so they end at the balls wherever Vehicle > Hitch puts the pin: the links in the
+// tractor's picture ended about 1 m behind the axle whatever the hitch (the tester, 1 Dec 2026).
+const DRILL_BALLS_TO_PIN = 0.50, DRILL_BALL_SPREAD = 0.965;
 function seedDrillPictureSk(canvas, tl, veh) {
   const t = renderTool(), p = renderPose();
   if (!t || !p || (!t.e && !t.n)) return null;
@@ -1355,10 +1360,13 @@ function seedDrillPictureSk(canvas, tl, veh) {
   canvas.scale(1, -1);
   drawImplPic(canvas, body, -1.75, -0.25, 1.75, 5.0);
   canvas.restore();
-  beginVehicleFrame(canvas, p);
-  canvas.translate(0, -Math.abs(veh.hitchLength));
-  canvas.scale(1, -1);
-  drawImplPic(canvas, head, -0.70, -0.60, 0.70, 0.15);
+  const pin = Math.abs(veh.hitchLength), balls = pin - DRILL_BALLS_TO_PIN;
+  implTractorFrame(canvas, p);
+  if (balls > 0.35) { // behind the axle housing the links come out from under; a shorter hitch keeps the tractor's own
+    for (const s of [-1, 1]) iBar(canvas, s * 0.25, 0.2, s * DRILL_BALL_SPREAD / 2, balls, IC.dark, 0.08);
+    implOwnLinks = true;
+  }
+  drawImplPic(canvas, head, -0.70, pin - 0.60, 0.70, pin + 0.15);
   canvas.restore();
   return { half: 0.09, ahead: 0 };
 }
@@ -2437,7 +2445,7 @@ function planterTrailedPictureSk(canvas, tl, veh) {
 const IMPLEMENT_PICTURES = [
   { id: 1, type: 3, vehicles: [0], work: 'seeded', draw: seedDrillPictureSk, photo: true,
     name: () => tr('Seed drill, semi-mounted (3 m, 19 rows)'),
-    hint: () => tr('The headstock on the lower links, the drill turning about the drawbar pin (Vehicle hitch), drawn to scale.') },
+    hint: () => tr('The headstock on the lower links, the drill turning about its pin, drawn to scale. Vehicle › Drawbar pin is the rear axle to that pin: 0.5 m behind the link balls.') },
   { id: 2, type: 0, vehicles: [0], work: 'sprayed', draw: frontSprayerPictureSk, photo: true,
     name: () => tr('Front sprayer boom (8 m) + rear tank (600 L)'),
     hint: () => tr('The boom at the working point, its tank on the rear lower links (Vehicle rear 3-point hitch), drawn to scale.') },

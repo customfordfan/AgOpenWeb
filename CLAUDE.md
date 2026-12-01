@@ -728,7 +728,14 @@ simulator's Stop stops at once, so it lights nothing. Drawing only. **The 3-poin
 lower links (`iLowerLinks`: the shapes' headstocks, the front sprayer's rear tank) draws the links from under the
 tractor's axle housing to its own pins, and the tractor is drawn without the links in its picture (`VEH_LINKS`,
 `implOwnLinks`): they ended about 1 m behind the rear axle whatever the Rear 3-point hitch, short of the tank's pins
-at 1.2 m (the tester's sprayer, 26 Nov 2026), and showed beside the shapes' own links.
+at 1.2 m (the tester's sprayer, 26 Nov 2026), and showed beside the shapes' own links. **The seed drill's headstock**
+is a casting: its link balls are 0.50 m ahead of the pin the drill turns about and 0.965 m apart (`DRILL_BALLS_TO_PIN`,
+`DRILL_BALL_SPREAD`, the tester's measures), so Vehicle › *Drawbar pin* (`vehicle.hitchLength`) is the rear axle to that pin
+(the balls plus 0.50 m: 1.70 m with the balls at 1.20 m), and the drill draws the tractor's two lower links to its balls itself (no top link: a two-point
+hitch): the links in the tractor's picture ran on past the balls (the tester's marks, 1 Dec 2026). With a hitch too short
+for links (the balls less than 0.35 m behind the axle) the tractor keeps its own. The drill's picture has his machine's
+handrail the whole width, its beacon at the centre and a GPS antenna on a plate at each top corner (*A GPS on a trailed
+implement*, above); the pictures are made by a generator kept with the tester's files, not in the repository.
 
 **The implement's colour on the map** (Tool › Type › *Colour on the map*, shown with a picture chosen; `ToolConfig.PictureColor`
 0xRRGGBB, red by default (`ToolConfig.DefaultPictureColor`), `tool.pictureColor` as hex, saved with the tool profile, the
