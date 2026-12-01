@@ -76,10 +76,13 @@ public static class HeadlandWaySearch
         long gridMs = clock.ElapsedMilliseconds;
         var rig = new RigFootprint(input.Tool, input.TrackWidth, input.Wheelbase);
 
-        // Where the pass leaves the crop at a slant, half a metre past the crop's end the pivot is still
-        // within the crop's room on the grid, or a corner of the implement over the crop: no step from
-        // there fits. The way starts on along the pass where neither is (every way from four dead ends of
-        // the farm job harness on Tapada da Casa, 1 Dec 2026, stopped at its first pose).
+        // Where the pass leaves the crop at a slant or runs on along its edge, half a metre past the
+        // crop's end the pivot is still within the crop's room on the grid, or an end of the implement
+        // over the crop: no step from there fits. The way starts on along the pass where neither is, as
+        // a U-turn leaves the pass at the turn line, not at the crop's end, and never with the tractor's
+        // wheels nearer the fence than they keep (every search at the dead ends of the farm job harness
+        // on Tapada da Casa, 1 Dec 2026, stopped at its first pose: an 8 m front boom's end was over the
+        // crop for the first 25 m of a pass running on along the crop's edge).
         var start = input.Start;
         int walked = 0;
         double walkedM = 0;
@@ -93,9 +96,14 @@ public static class HeadlandWaySearch
         }
         if (!ClearOfCrop(start))
         {
+            double wheelsKeep = rig.HalfTrack + GridSlack;
             for (int i = 0; i < input.Beyond.Count; i++)
             {
-                if (!ClearOfCrop(input.Beyond[i])) continue;
+                var at = input.Beyond[i];
+                if (grid.FenceClear(at.Easting, at.Northing) < wheelsKeep
+                    || grid.FenceClear(at.Easting + Math.Sin(at.Heading) * rig.Wheelbase,
+                                       at.Northing + Math.Cos(at.Heading) * rig.Wheelbase) < wheelsKeep) break;
+                if (!ClearOfCrop(at)) continue;
                 walked = i + 1;
                 var prev = input.Start;
                 for (int j = 0; j < walked; j++) { walkedM += GeometryMath.Distance(prev, input.Beyond[j]); prev = input.Beyond[j]; }
@@ -170,7 +178,7 @@ public partial class YouTurnCreationService
     private const double HeadlandWayStartClear = 0.5;
 
     /// <summary>The way may start up to this much further on along the pass, where the rig is clear of the crop (m).</summary>
-    private const double HeadlandWayStartWalk = 10.0;
+    private const double HeadlandWayStartWalk = 40.0;
 
     /// <summary>
     /// The search for a way through the headland at a dead end (fork only): no U-turn fits at the end
