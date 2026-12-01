@@ -736,6 +736,11 @@ hitch): the links in the tractor's picture ran on past the balls (the tester's m
 for links (the balls less than 0.35 m behind the axle) the tractor keeps its own. The drill's picture has his machine's
 handrail the whole width, its beacon at the centre and a GPS antenna on a plate at each top corner (*A GPS on a trailed
 implement*, above); the pictures are made by a generator kept with the tester's files, not in the repository.
+**The seed drill's own wheels** are 1.06 m from its middle (`DRILL_WHEEL`), inside its sides, not flush with them (the
+tester, 1 Dec 2026). With *Rolling Wheels* on they are drawn again over the picture as rolling tyres
+(`rollingTyreSk`, `implWheelRoll`: the distance the wheel's place on the ground moved along the drill's heading), and
+they turn only while no section is on (`implSectionOn`: the Tick's codes 1 to 3): sowing, the drill is carried on its
+coulters with the wheels off the ground; lifted, it runs on them, and the tester asked for that as the sign of which it is.
 
 **The implement's colour on the map** (Tool › Type › *Colour on the map*, shown with a picture chosen; `ToolConfig.PictureColor`
 0xRRGGBB, red by default (`ToolConfig.DefaultPictureColor`), `tool.pictureColor` as hex, saved with the tool profile, the
