@@ -214,6 +214,35 @@ public class ForkExtrasPageTests
         });
     }
 
+    [Test]
+    public void With_the_camera_pad_extra_on_the_tilt_and_view_mode_show_only_when_asked_for()
+    {
+        // On: the pad is folded to zoom − and + with the view button between them, which opens the tilt and the camera
+        // mode for 10 s after the last press; open while the map is moved by hand (camera mode 2), so its mode button brings
+        // it back to the tractor. Off: the pad is always open, as official, and the view button is hidden. Before the first
+        // Config frame the pad has no "open" class: as by default, folded.
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "fork-extras.css"));
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "hud-tools.js"));
+        int pad = html.IndexOf("<div id=\"campad\">", StringComparison.Ordinal);
+        var campad = html[pad..Closes(html, pad)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(campad, Does.Contain("id=\"cp-view\" data-fx=\"cameraPad\""), "the view button, hidden with the extra off");
+            Assert.That(css, Does.Contain("#campad:not(.open) :is(#cp-tiltup, #cp-mode, #cp-tiltdown) { display: none; }"),
+                "folded: the tilt and the camera mode hidden, zoom kept");
+            Assert.That(css, Does.Contain("#campad.open #cp-view { display: none; }"), "open: the official cross");
+            Assert.That(js, Does.Contain("const CAMPAD_OPEN_MS = 10000;"));
+            Assert.That(js, Does.Contain(
+                "const open = !extraOn(FX.CAMERA_PAD) || cameraMode === 2 || performance.now() < campadOpenUntil;"),
+                "always open with the extra off, as official; open while the map is moved by hand");
+            Assert.That(js, Does.Contain(
+                "if (campadOpen || e.target.closest('#cp-view')) campadOpenUntil = performance.now() + CAMPAD_OPEN_MS;"),
+                "the view button opens it, and every press while open keeps it open");
+            Assert.That(ForkExtras.Find("cameraPad")!.Extra, Is.EqualTo(ForkExtra.CameraPadFolded));
+        });
+    }
+
     // Where the div that opens at the index closes.
     private static int Closes(string html, int open)
     {

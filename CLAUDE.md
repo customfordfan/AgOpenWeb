@@ -1025,6 +1025,14 @@ Application Menu › *Simulator*. With the simulator on it still shows (`applySi
 Status frame), so a simulator left running is seen and one tap from its Stop. Off, it shows whenever the bar is closed,
 as official. One rule in `css/fork-extras.css` (`body:not(.fx-off-simButton) #sim-launch:not(.sim-on)`): before the
 first Config frame it is hidden, as by default. A tester asked for it (1 Dec 2026).
+*Tilt and view buttons folded away until asked for* (`cameraPad`, the page only): the camera pad (`#campad`, the map's
+lower-right corner) is folded to zoom − and + with a view button between them (`#cp-view`, an eye); the view button opens
+the whole pad, tilt ▲ ▼ and the camera mode H / N / M / C, for 10 s after the last press on it (`CAMPAD_OPEN_MS`,
+`renderCampad` in `js/hud-tools.js`, the class `open`), and the pad stays open while the map is moved by hand (camera mode
+2), so its mode button brings the map back to the tractor. The column lays out again as it folds or opens
+(`placeCorner`): folded, the roll gauge sits lower, and on a 1280 × 800 tablet the two fit under the right nav; open, the
+pad is where it always was. Zoom stays out, as a touch screen has no other zoom (a pinch is swallowed, `js/map-input.js`).
+Off, as official: the pad always open, the view button hidden (`data-fx`). A tester asked for it (1 Dec 2026).
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is

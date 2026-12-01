@@ -46,3 +46,12 @@ body.fx-off-bugReport [data-fx="bugReport"] { display: none !important; }
 /* The SIM button on the map only while the simulator is on (js/sim-bar.js marks it sim-on); the simulator is opened from
    the app menu's Simulator. Switched off, it shows whenever the sim bar is closed, as official. */
 body:not(.fx-off-simButton) #sim-launch:not(.sim-on) { display: none !important; }
+
+/* The camera pad folded (js/hud-tools.js opens it: #campad.open): zoom − and + with the view button between them, the
+   tilt and the camera mode hidden, in one row. Switched off, the whole pad always shows, as official. */
+body.fx-off-cameraPad [data-fx="cameraPad"] { display: none !important; }
+#cp-view { grid-row: 2; grid-column: 2; display: flex; align-items: center; justify-content: center; }
+#campad.open #cp-view { display: none; }
+#campad:not(.open) { grid-template-rows: 44px; }
+#campad:not(.open) > button { grid-row: 1; }
+#campad:not(.open) :is(#cp-tiltup, #cp-mode, #cp-tiltdown) { display: none; }
