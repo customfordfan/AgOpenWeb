@@ -64,6 +64,8 @@ public sealed class YouTurnStateMachine
     // U-turn sound latches (AgOpenGPS turnTooCloseTrigger / isBoundAlarming) (#110).
     // _missedSounded: a missed turn sounds once (#570). Not re-armed by a new plan, which a
     // missed turn is followed by at once: only when a turn starts or U-turn is switched off.
+    // _creationFailSounded: re-armed by a turn still planned when the cycle ends (Tick), not by
+    // one built and dropped within it (fork only, see Tick).
     private bool _creationFailSounded, _approachAlarmed, _missedSounded;
     /// <summary>The AB line heading last logged (rad), so its debug line is written when it changes.</summary>
     private double _loggedAbHeading = double.NaN;
@@ -216,6 +218,15 @@ public sealed class YouTurnStateMachine
         {
             YouTurnLog.HoldInto(null);
             EndRetryLog(turn, effects);
+            // A turn planned when the cycle ends lets the next failure sound and be told again.
+            // Not a turn built and dropped in the cycle: the snake builds a turn onto a pass and then
+            // drops it when it drives across the crop, lands off it or on a worked piece, and the
+            // end tried again every 1.5 s built and dropped it each time. Re-armed when it was taken
+            // (TakeTurnPath), the failure sound and its toast came on every try: the mini PC on
+            // Couto da Ribeira (hand test 60, 1 Dec 2026) sounded every 2.5 s for 40 s with "7
+            // passes still to do, but no room on the next pass at this end" each time, the screen's
+            // log writing it once in 30 s. Fork only.
+            if (turn.TurnPath != null) _creationFailSounded = false;
         }
     }
 
@@ -1167,6 +1178,7 @@ public sealed class YouTurnStateMachine
         _repeatAtEnd.Clear();
         _landings.Clear();
         _failedEnd = null;
+        _snakeEndLogged = null;
     }
 
     /// <summary>
@@ -1188,6 +1200,7 @@ public sealed class YouTurnStateMachine
         _repeatAtEnd.Clear();
         _landings.Clear();
         _failedEnd = null;
+        _snakeEndLogged = null;
     }
 
     /// <summary>
@@ -1380,14 +1393,16 @@ public sealed class YouTurnStateMachine
             // is still to do from its other end, or beyond the obstacle it is turned at. "Field
             // complete" was said with half the field left (TurnLandsOnWorkedPiece's field).
             int left = PassesWithCropLeft(in ctx, track, guidance, turn);
+            bool firstAtThisEnd = FirstTimeAtThisEnd(in ctx, track, guidance, turn, fieldStamp, left);
             if (left > 0)
             {
-                _logger.LogDebug("[YouTurn] Snake: no pass to turn onto at this end, {Left} still to do from elsewhere", left);
+                if (firstAtThisEnd)
+                    _logger.LogDebug("[YouTurn] Snake: no pass to turn onto at this end, {Left} still to do from elsewhere", left);
                 effects.StatusMessage = SnakeNoRoomMessage(left);
             }
             else
             {
-                _logger.LogDebug("[YouTurn] Snake sequence complete — field done");
+                if (firstAtThisEnd) _logger.LogDebug("[YouTurn] Snake sequence complete — field done");
                 effects.StatusMessage = "Field complete — all tracks worked";
             }
             SoundCreationFailed(effects);
@@ -1583,6 +1598,27 @@ public sealed class YouTurnStateMachine
         1 => "1 pass still to do, but no room on the next pass at this end",
         _ => string.Format(CultureInfo.InvariantCulture, "{0} passes still to do, but no room on the next pass at this end", passesLeft),
     };
+
+    // The snake with no pass to turn onto at this end asks again on every GPS cycle while the end is
+    // ahead (nothing is built, so no failed end is remembered: TriedJustNow), and its line was written
+    // on every cycle: 1,289 of a bug report's 2000 lines ("no pass to turn onto"), then 1,992 ("field
+    // done", parked), so each report reached back 20 to 48 s (the mini PC's simulator at 10x, Couto da
+    // Ribeira, 1 Dec 2026; at 1x, 200 s). Written once for each end and passes left. Fork only.
+    private (EndTried End, int Left)? _snakeEndLogged;
+
+    /// <summary>
+    /// Is this the first cycle the snake has no pass to turn onto at this end, with
+    /// <paramref name="left"/> passes still to do? The end is <see cref="EndKey"/>'s: the pass, the
+    /// direction, the order, the field and the settings; a change of any of them says it again.
+    /// </summary>
+    private bool FirstTimeAtThisEnd(in TickContext ctx, Models.Track.Track track, GuidanceWorkingState guidance,
+        YouTurnWorkingState turn, long fieldStamp, int left)
+    {
+        var key = (EndKey(in ctx, track, guidance, turn, fieldStamp), left);
+        if (_snakeEndLogged is { } said && said.Equals(key)) return false;
+        _snakeEndLogged = key;
+        return true;
+    }
 
     // An end where no turn was made onto the order's pass or the nearest open passes (a hard fence
     // the turns don't clear: each build moves the turn back 0.5 m at a time, up to 30 m), and in the
@@ -2829,11 +2865,13 @@ public sealed class YouTurnStateMachine
     {
         _missedSounded = _creationFailSounded = false;
         _failedEnd = null;
+        _snakeEndLogged = null;
     }
 
     /// <summary>
     /// No turn can be made: the turn would not build, or there is no pass to turn onto (the end of
-    /// the field, every pass worked). Sounds once until a turn is built or U-turn is switched off,
+    /// the field, every pass worked). Sounds once until a turn is planned (still planned when the
+    /// cycle ends: one built and dropped does not count, see <see cref="Tick"/>) or U-turn is switched off,
     /// as AgOpenGPS plays sndUTurnTooClose for every FailCreate, the next pass outside the field
     /// included. Before, the end of the field showed only a status line and the tractor drove into
     /// the headland in silence.
@@ -2991,7 +3029,6 @@ public sealed class YouTurnStateMachine
         YouTurnEffects effects)
     {
         if (result.Path == null) return;
-        _creationFailSounded = false;
         _approachAlarmed = false;
         _plannedSameWay = guidance.IsHeadingSameWay;
 
