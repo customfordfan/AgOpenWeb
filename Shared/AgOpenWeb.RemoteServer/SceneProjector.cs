@@ -945,7 +945,7 @@ public sealed class SceneProjector : System.IDisposable
                 t.IsSectionOffWhenOut, t.IsHeadlandSectionControl, t.MinCoverage, t.SlowSpeedCutoff,
                 t.CoverageMargin, t.IsWorkSwitchEnabled, t.IsWorkSwitchActiveLow, t.IsWorkSwitchManualSections,
                 t.IsSteerSwitchEnabled, t.IsSteerSwitchManualSections, _config.ActualToolWidth, (int)t.Picture, t.PictureColor,
-                (int)t.PaintedArea, t.PassesOverLowObstacles),
+                (int)t.PaintedArea, t.PassesOverLowObstacles, t.TrailingMaxAngle),
             new UturnConfigDto(g.UTurnStyle, g.UTurnExtension, g.UTurnSmoothing, g.UTurnRadius, g.UTurnDistanceFromBoundary,
                 g.GoAroundRadius, g.GoAroundMargin, g.UTurnCrossGap, (int)g.LineEntryMode, g.LineEntryStraight,
                 g.UTurnForFrontTool, g.UTurnForTrailedTool, g.UTurnTrailedOpen, (int)g.DeadEndWay, g.UTurnTeardrop,
@@ -1056,6 +1056,7 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + t.PictureColor; // fork only
         h = h * 31 + (int)t.PaintedArea; // fork only
         h = h * 31 + (t.PassesOverLowObstacles ? 1 : 0); // fork only
+        h = h * 31 + t.TrailingMaxAngle.GetHashCode(); // fork only
         foreach (var d in new[] { t.WorkingPointFromHitch, t.TrailingHitchLength, t.TankTrailingHitchLength, t.Length,
                                   t.LookAheadOnSetting, t.LookAheadOffSetting, t.TurnOffDelay, t.Offset, t.Overlap,
                                   t.TrailingToolToPivotLength, t.DefaultSectionWidth, t.SlowSpeedCutoff, t.CoverageMargin,
@@ -1229,7 +1230,7 @@ public sealed class SceneProjector : System.IDisposable
         if (TrailedTool() is { } tt)
         {
             h = h * 31 + (int)tt.Mount;
-            foreach (double v in new[] { tt.AttachX, tt.TrailingHitchLength, tt.TrailingToolToPivotLength, tt.TankTrailingHitchLength, tt.Offset })
+            foreach (double v in new[] { tt.AttachX, tt.TrailingHitchLength, tt.TrailingToolToPivotLength, tt.TankTrailingHitchLength, tt.Offset, tt.MaxAngle })
                 h = h * 31 + System.BitConverter.DoubleToInt64Bits(v);
         }
         else h = h * 31 - 1;

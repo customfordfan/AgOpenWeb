@@ -40,6 +40,8 @@ namespace AgOpenWeb.Models.Tool
     /// is counted separately). 0 collapses the body to the working-centre line
     /// (legacy behaviour).
     /// </param>
+    /// <param name="MaxAngle">The largest angle a trailed tool (a TBT tool's tank) makes with the tractor, radians, as
+    /// the tool position holds it (<see cref="RigGeometry.HoldTrailedAngle"/>); 0 for none. Fork only.</param>
     public readonly record struct ToolGeometry(
         ToolMount Mount,
         double Width,
@@ -48,7 +50,8 @@ namespace AgOpenWeb.Models.Tool
         double TrailingHitchLength,
         double TrailingToolToPivotLength,
         double TankTrailingHitchLength,
-        double Length = 0.0);
+        double Length = 0.0,
+        double MaxAngle = 0.0);
 
     /// <summary>
     /// The implement's swept path along a candidate vehicle-pivot trajectory.
@@ -85,7 +88,8 @@ namespace AgOpenWeb.Models.Tool
     /// trailed pivot toward its tow point), seeded aligned behind the first pose
     /// — appropriate for a turn that begins after driving straight. The live
     /// service's startup-snap, GPS-jump and jackknife guards are intentionally
-    /// omitted: a generated turn path is smooth and glitch-free.
+    /// omitted: a generated turn path is smooth and glitch-free. The largest angle to
+    /// the tractor (<see cref="ToolGeometry.MaxAngle"/>) is held as the service holds it.
     /// </summary>
     public static class ImplementSweptPath
     {
@@ -127,7 +131,7 @@ namespace AgOpenWeb.Models.Tool
                     case ToolMount.Trailing:
                     {
                         if (!seeded) { lastToolPivot = Behind(hitch, heading, geom.TrailingHitchLength); seeded = true; }
-                        toolHeading = DirectionFrom(lastToolPivot, hitch, heading);
+                        toolHeading = RigGeometry.HoldTrailedAngle(DirectionFrom(lastToolPivot, hitch, heading), heading, geom.MaxAngle);
                         attachment = Behind(hitch, toolHeading, geom.TrailingHitchLength);
                         toolCenter = Behind(hitch, toolHeading, geom.TrailingHitchLength + geom.TrailingToolToPivotLength);
                         lastToolPivot = attachment;
@@ -141,7 +145,7 @@ namespace AgOpenWeb.Models.Tool
                             lastToolPivot = Behind(lastTank, heading, geom.TrailingHitchLength);
                             seeded = true;
                         }
-                        double tankHeading = DirectionFrom(lastTank, hitch, heading);
+                        double tankHeading = RigGeometry.HoldTrailedAngle(DirectionFrom(lastTank, hitch, heading), heading, geom.MaxAngle);
                         Vec3 tank = Behind(hitch, tankHeading, geom.TankTrailingHitchLength);
                         toolHeading = DirectionFrom(lastToolPivot, tank, tankHeading);
                         attachment = Behind(tank, toolHeading, geom.TrailingHitchLength);

@@ -113,6 +113,7 @@ public class ToolProfileService : IToolProfileService
         store.Tool.PictureColor = Models.Configuration.ToolConfig.DefaultPictureColor;
         store.Tool.PaintedArea = Models.Configuration.PaintedAreaLook.WorkTexture;
         store.Tool.PassesOverLowObstacles = false; // a new implement keeps out of a ditch (fork only)
+        store.Tool.TrailingMaxAngle = 0; // no limit until it is measured (fork only)
         store.Tool.WorkingPointFromHitch = 0.0;
         store.Tool.TrailingHitchLength = 2.5;
         store.Tool.TankTrailingHitchLength = 3.0;
