@@ -69,8 +69,29 @@ public class BarButtonsPageTests
         {
             Assert.That(js, Does.Contain("el.classList.toggle('bb-hidden', on && !!(hidden & b.bit));"));
             Assert.That(js, Does.Contain("on = extraOn(FX.BAR_BUTTONS)"));
+            Assert.That(Read("js", "core.js"), Does.Contain("    BarButtons.onConfig(c);"),
+                "put in force by every Config frame");
             Assert.That(css, Does.Contain(".bb-hidden { display: none !important; }"));
             Assert.That(ForkExtras.Find("barButtons")!.Extra, Is.EqualTo(ForkExtra.BarButtonsHidden));
+        });
+    }
+
+    [Test]
+    public void A_tap_on_a_row_flips_it_at_once_and_sends_what_it_shows()
+    {
+        // A second tap before the host's Config frame comes back sends the other way, not the same command again
+        // (Sourcery on #427); the icons drawn inline (Web Cards, Network IO) are copied, not left as empty boxes, and
+        // so are the six set by their bar only while it is drawn.
+        var js = Read("js", "bar-buttons.js");
+        Assert.Multiple(() =>
+        {
+            Assert.That(js, Does.Contain("hide = !hide; show();"));
+            Assert.That(js, Does.Contain("transport.send('buttons.hide|' + b.key + '|' + (hide ? '1' : '0'));"));
+            Assert.That(js, Does.Contain("const copy = svg.cloneNode(true);"));
+            // A button whose bar sets its picture only while drawn (no field open yet) has its row's icon.
+            Assert.That(js, Does.Contain("img && b.icon ? '/icons/' + b.icon : ''"));
+            foreach (var icon in Regex.Matches(js, @"icon: '([A-Za-z]+\.png)'").Select(m => m.Groups[1].Value))
+                Assert.That(File.Exists(Path.Combine(WwwRoot(), "icons", icon)), Is.True, icon);
         });
     }
 

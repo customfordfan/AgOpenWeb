@@ -64,6 +64,8 @@ body.fx-off-cameraPad [data-fx="cameraPad"] { display: none !important; }
 .bb-ic { width: 32px; height: 32px; flex: none; object-fit: contain; }
 .bb-txt { display: flex; align-items: center; justify-content: center; font: 700 13px system-ui, sans-serif; color: var(--text-2);
   border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box; }
+.bb-svg { color: var(--text-2); }
+.bb-svg svg { width: 100%; height: 100%; }
 .bb-name { flex: 1; font-size: 13px; font-weight: 700; color: var(--text-2); }
 .bb-off { color: #f59e0b; }
 body:not(.fx-off-barButtons) #bb-off { display: none; }
