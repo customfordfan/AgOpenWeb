@@ -493,10 +493,11 @@ public record NtripSessionDto(
 /// re-sent when the config fingerprint changes. Grows a section per sub-phase;
 /// the wire stays append-only. Vehicle dialog = Vehicle + Gps + Roll; Tool dialog =
 /// Tool + Uturn + Tram + Machine. Fork: <c>ForkExtrasOff</c>, the fork's extras switched off on the
-/// Fork Extras page (<see cref="AgOpenWeb.Models.ForkExtra"/> bits), ends the frame.</summary>
+/// Fork Extras page (<see cref="AgOpenWeb.Models.ForkExtra"/> bits), and <c>BarButtonsHidden</c>, the buttons hidden
+/// on the Bar Buttons page (<see cref="AgOpenWeb.Models.BarButton"/> bits), end the frame.</summary>
 public record ConfigDto(VehicleConfigDto Vehicle, GpsConfigDto Gps, RollConfigDto Roll,
     ToolConfigDto Tool, UturnConfigDto Uturn, TramConfigDto Tram, MachineConfigDto Machine,
-    DisplayConfigDto Display, AutoSteerConfigDto AutoSteer, uint ForkExtrasOff = 0);
+    DisplayConfigDto Display, AutoSteerConfigDto AutoSteer, uint ForkExtrasOff = 0, uint BarButtonsHidden = 0);
 
 /// <summary>AutoSteer config panel (ConfigStore.AutoSteer) — the full native 9-tab
 /// surface. Grouped by tab: Pure-Pursuit/Stanley, Steering-Sensor, Deadzone/Timing,

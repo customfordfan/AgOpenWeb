@@ -182,6 +182,19 @@ public class ConfigurationServiceMappingTests
     }
 
     [Test]
+    public void BarButtons_LoadAndSave_NameTheButtonsHidden()
+    {
+        // The Bar Buttons page (fork): this computer's choice, in AppSettings by key; a key no button has is left out.
+        _settings.BarButtonsHidden = new System.Collections.Generic.List<string> { "tramLines", "flags", "gone" };
+        _service.LoadAppSettings();
+        Assert.That(_service.Store.ForkExtras.HiddenButtons, Is.EqualTo(BarButton.TramLines | BarButton.Flags), "load");
+
+        _service.Store.ForkExtras.HiddenButtons = BarButton.Contour | BarButton.TramLines;
+        _service.SaveAppSettings();
+        Assert.That(_settings.BarButtonsHidden, Is.EqualTo(new[] { "tramLines", "contour" }), "save, in the page's order");
+    }
+
+    [Test]
     public void RoundTrip_Connections_Preserved()
     {
         var c = _service.Store.Connections;

@@ -126,6 +126,9 @@ public static partial class RemoteServerWiring
                                         vm.IsSimulatorDrivingSteering = false;
                                     }
                                     return;
+                                case "buttons.hide": // the Bar Buttons page (fork only)
+                                    forkExtras?.SetButton(arg);
+                                    return;
                             }
                             // A feature switched off (VT, web cards, AgShare) takes no
                             // commands: its controls are gone, and an old page can't reach it.

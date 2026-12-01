@@ -263,13 +263,13 @@
   <!-- Left nav — vertical button bar. Each button opens a non-modal panel to its right. -->
   <div id="leftnav">
     <button id="ln-filemenu" class="ln-btn" title="File / Application Menu"><img class="ln-ic" src="/icons/fileMenu.png" alt="File Menu"></button>
-    <button id="ln-screenalerts" class="ln-btn" title="Screen &amp; Alerts"><img class="ln-ic" src="/icons/NavigationSettings.png" alt="Screen & Alerts"></button>
-    <button id="ln-tools" class="ln-btn" title="Tools"><img class="ln-ic" src="/icons/SpecialFunctions.png" alt="Tools"></button>
-    <button id="ln-vehicle" class="ln-btn" title="Vehicle &amp; Tool Configuration"><img class="ln-ic" src="/icons/Settings48.png" alt="Vehicle & Tool Configuration"></button>
-    <button id="ln-autosteer" class="ln-btn" title="AutoSteer Configuration"><img class="ln-ic" src="/icons/AutoSteerConf.png" alt="AutoSteer Configuration"></button>
-    <button id="ln-fieldops" class="ln-btn" title="Field Operations"><img class="ln-ic" src="/icons/JobActive.png" alt="Field Operations"></button>
-    <button id="ln-fieldtools" class="ln-btn" title="Field Tools"><img class="ln-ic" src="/icons/FieldTools.png" alt="Field Tools"></button>
-    <button id="ln-vt" class="ln-btn" title="Virtual Terminal" style="display:none">
+    <button id="ln-screenalerts" class="ln-btn" data-bb="screenAlerts" title="Screen &amp; Alerts"><img class="ln-ic" src="/icons/NavigationSettings.png" alt="Screen & Alerts"></button>
+    <button id="ln-tools" class="ln-btn" data-bb="tools" title="Tools"><img class="ln-ic" src="/icons/SpecialFunctions.png" alt="Tools"></button>
+    <button id="ln-vehicle" class="ln-btn" data-bb="vehicle" title="Vehicle &amp; Tool Configuration"><img class="ln-ic" src="/icons/Settings48.png" alt="Vehicle & Tool Configuration"></button>
+    <button id="ln-autosteer" class="ln-btn" data-bb="autoSteerConfig" title="AutoSteer Configuration"><img class="ln-ic" src="/icons/AutoSteerConf.png" alt="AutoSteer Configuration"></button>
+    <button id="ln-fieldops" class="ln-btn" data-bb="fieldOps" title="Field Operations"><img class="ln-ic" src="/icons/JobActive.png" alt="Field Operations"></button>
+    <button id="ln-fieldtools" class="ln-btn" data-bb="fieldTools" title="Field Tools"><img class="ln-ic" src="/icons/FieldTools.png" alt="Field Tools"></button>
+    <button id="ln-vt" class="ln-btn" data-bb="vt" title="Virtual Terminal" style="display:none">
       <svg class="ln-ic" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" style="fill:none;stroke:currentColor">
         <rect x="5" y="8" width="29" height="30" rx="2" stroke-width="2.5"/>
         <rect x="37" y="8" width="7" height="6" rx="1" stroke-width="2"/>
@@ -278,7 +278,7 @@
         <text x="19.5" y="28" text-anchor="middle" font-size="12" font-weight="700" font-family="system-ui, sans-serif" style="fill:currentColor;stroke:none">VT</text>
       </svg>
     </button>
-    <button id="ln-web" class="ln-btn" title="Web Cards">
+    <button id="ln-web" class="ln-btn" data-bb="webCards" title="Web Cards">
       <svg class="ln-ic" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" style="fill:none;stroke:currentColor">
         <circle cx="24" cy="24" r="17" stroke-width="2.5"/>
         <ellipse cx="24" cy="24" rx="7.5" ry="17" stroke-width="2"/>
@@ -286,7 +286,7 @@
         <path d="M10 15 H38 M10 33 H38" stroke-width="2"/>
       </svg>
     </button>
-    <button id="ln-network" class="ln-btn" title="Network IO">
+    <button id="ln-network" class="ln-btn" data-bb="network" title="Network IO">
       <svg class="ln-ic" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" style="stroke:currentColor;fill:currentColor">
         <line x1="24" y1="24" x2="24" y2="10" stroke-width="2.5"/>
         <line x1="24" y1="24" x2="11" y2="37" stroke-width="2.5"/>
@@ -1367,6 +1367,7 @@
       <button class="fo-btn" id="fm-logviewer">Log Viewer</button>
       <button class="fo-btn" id="fm-hotkeys">Hotkeys</button>
       <button class="fo-btn" id="fm-forkextras">Fork Extras</button>
+      <button class="fo-btn" id="fm-barbuttons">Bar Buttons</button>
     </div>
     <div class="cfg-label" style="margin-top:10px">Simulator</div>
     <div class="fo-grid">
@@ -1753,6 +1754,15 @@
     <div class="cfg-label" style="margin-top:10px">Always on</div>
     <div class="sa-hint fx-always">The safety stops (hard fence, hard obstacle, end of a pass with no U-turn, a module heard on two network links), the bug fixes and the log lines have no switch. With every extra off this is still not the official app: for that, install the official one.</div>
   </div>
+  <!-- Bar Buttons (fork only, js/bar-buttons.js): the buttons of the map's bars the operator never uses, hidden on
+       this computer. AutoSteer, the section buttons, the U-turn button and this menu always show. -->
+  <div id="barbuttons" class="ln-panel sa-panel">
+    <div class="ln-hdr"><button class="ln-x fm-back" title="Back">←</button><span class="ln-hdr-title">Bar Buttons</span><button class="ln-x ln-closex" title="Close">✕</button></div>
+    <div class="sa-hint">Hide the buttons you never use. AutoSteer, the section buttons, the U-turn button and the File / Application Menu always show. Kept on this computer, for every screen.</div>
+    <div id="bb-off" class="sa-hint bb-off">Fork Extras › Buttons hidden on the Bar Buttons page is off: every button shows.</div>
+    <div id="bb-list"></div>
+    <div class="fo-grid" style="margin-top:10px"><button class="fo-btn" id="bb-showall">Show All</button></div>
+  </div>
   <!-- Language picker. -->
   <div id="language" class="ln-panel fm-panel">
     <div class="ln-hdr"><button class="ln-x fm-back" title="Back">←</button><span class="ln-hdr-title">Language</span><button class="ln-x ln-closex" title="Close">✕</button></div>
@@ -1925,13 +1935,13 @@
     </div>
   </div>
   <div id="rightnav">
-    <button id="rn-contour" class="rn-btn"><img id="rn-contour-i" class="rn-ic" alt="Contour"></button>
-    <button id="rn-contourlock" class="rn-btn" style="display:none"><img id="rn-contourlock-i" class="rn-ic" alt="Contour lock"></button>
+    <button id="rn-contour" class="rn-btn" data-bb="contour"><img id="rn-contour-i" class="rn-ic" alt="Contour"></button>
+    <button id="rn-contourlock" class="rn-btn" data-bb="contour" style="display:none"><img id="rn-contourlock-i" class="rn-ic" alt="Contour lock"></button>
     <!-- Track picking, as AgOpenGPS's right panel (#336): shown with two or more visible
          tracks and an active one, out of contour mode. -->
-    <button id="rn-cycle" class="rn-btn" style="display:none" title="Next track"><img class="rn-ic" src="/icons/ABLineCycle.png" alt="Next track"></button>
-    <button id="rn-cycleback" class="rn-btn" style="display:none" title="Previous track"><img class="rn-ic" src="/icons/ABLineCycleBk.png" alt="Previous track"></button>
-    <button id="rn-autotrack" class="rn-btn" style="display:none" title="Auto track: pick the closest track"><img id="rn-autotrack-i" class="rn-ic" alt="Auto track"></button>
+    <button id="rn-cycle" class="rn-btn" data-bb="nextTrack" style="display:none" title="Next track"><img class="rn-ic" src="/icons/ABLineCycle.png" alt="Next track"></button>
+    <button id="rn-cycleback" class="rn-btn" data-bb="nextTrack" style="display:none" title="Previous track"><img class="rn-ic" src="/icons/ABLineCycleBk.png" alt="Previous track"></button>
+    <button id="rn-autotrack" class="rn-btn" data-bb="autoTrack" style="display:none" title="Auto track: pick the closest track"><img id="rn-autotrack-i" class="rn-ic" alt="Auto track"></button>
     <button id="rn-manual" class="rn-btn"><img id="rn-manual-i" class="rn-ic" alt="Manual"></button>
     <button id="rn-auto" class="rn-btn"><img id="rn-auto-i" class="rn-ic" alt="Sections"></button>
     <button id="rn-isobus" class="rn-btn" style="display:none"><img id="rn-isobus-i" class="rn-ic" alt="ISOBUS section control"></button>
@@ -2064,18 +2074,18 @@
         </div>
       </div>
       <div class="bn-bar">
-        <button class="bn-btn bn-abdep" id="bn-skipcycle" data-cmd="youturn.skipCycle" data-t2 title="U-Turn skip rows (tap to cycle 0–9)"><span id="bn-skipnum">0</span></button>
-        <button class="bn-btn bn-abdep" id="bn-skiptoggle" data-cmd="youturn.skipToggle" data-t2 title="U-Turn skip mode: normal / alternative / skip worked tracks"><img class="bn-ic" id="bn-skip-ic" alt="Skip"></button>
-        <button class="bn-btn" data-cmd="map.cycleColor" title="Section mapping colour"><img class="bn-ic" src="/icons/SectionMapping.png" alt="Mapping colour"></button>
-        <button class="bn-btn" data-cmd="tool.resetHeading" title="Reset tool heading"><img class="bn-ic" src="/icons/ResetTool.png" alt="Reset tool"></button>
-        <button class="bn-btn" id="bn-secheadland" data-cmd="headland.sectionToggle" data-t2 title="Section control in headland"><img class="bn-ic" id="bn-secheadland-ic" alt="Section in headland"></button>
-        <button class="bn-btn" id="bn-headland" data-cmd="headland.toggle" data-t2 title="Headland on/off"><img class="bn-ic" id="bn-headland-ic" alt="Headland"></button>
-        <button class="bn-btn bn-menu" id="bn-flags" title="Flags"><img class="bn-ic" src="/icons/FlagRed.png" alt="Flags"></button>
-        <button class="bn-btn bn-abdep" data-cmd="track.nudgeLeft" data-t2 title="Nudge line left by the snap distance"><img class="bn-ic" src="/icons/SnapLeft.png" alt="Snap L"></button>
-        <button class="bn-btn bn-abdep" data-cmd="track.nudgeRight" data-t2 title="Nudge line right by the snap distance"><img class="bn-ic" src="/icons/SnapRight.png" alt="Snap R"></button>
-        <button class="bn-btn bn-abdep" data-cmd="track.snapPivot" data-t2 title="Snap to pivot"><img class="bn-ic" src="/icons/SnapToPivot.png" alt="Snap pivot"></button>
-        <button class="bn-btn" id="bn-tram" data-cmd="tram.cycle" title="Tram lines display mode"><img class="bn-ic" id="bn-tram-ic" alt="Tram"></button>
-        <button class="bn-btn bn-menu" id="bn-abmenu" title="AB line options"><img class="bn-ic" src="/icons/TrackOn.png" alt="AB line"></button>
+        <button class="bn-btn bn-abdep" id="bn-skipcycle" data-bb="skipRows" data-cmd="youturn.skipCycle" data-t2 title="U-Turn skip rows (tap to cycle 0–9)"><span id="bn-skipnum">0</span></button>
+        <button class="bn-btn bn-abdep" id="bn-skiptoggle" data-bb="skipMode" data-cmd="youturn.skipToggle" data-t2 title="U-Turn skip mode: normal / alternative / skip worked tracks"><img class="bn-ic" id="bn-skip-ic" alt="Skip"></button>
+        <button class="bn-btn" data-cmd="map.cycleColor" data-bb="mappingColour" title="Section mapping colour"><img class="bn-ic" src="/icons/SectionMapping.png" alt="Mapping colour"></button>
+        <button class="bn-btn" data-cmd="tool.resetHeading" data-bb="resetTool" title="Reset tool heading"><img class="bn-ic" src="/icons/ResetTool.png" alt="Reset tool"></button>
+        <button class="bn-btn" id="bn-secheadland" data-bb="sectionsInHeadland" data-cmd="headland.sectionToggle" data-t2 title="Section control in headland"><img class="bn-ic" id="bn-secheadland-ic" alt="Section in headland"></button>
+        <button class="bn-btn" id="bn-headland" data-bb="headland" data-cmd="headland.toggle" data-t2 title="Headland on/off"><img class="bn-ic" id="bn-headland-ic" alt="Headland"></button>
+        <button class="bn-btn bn-menu" id="bn-flags" data-bb="flags" title="Flags"><img class="bn-ic" src="/icons/FlagRed.png" alt="Flags"></button>
+        <button class="bn-btn bn-abdep" data-cmd="track.nudgeLeft" data-bb="nudge" data-t2 title="Nudge line left by the snap distance"><img class="bn-ic" src="/icons/SnapLeft.png" alt="Snap L"></button>
+        <button class="bn-btn bn-abdep" data-cmd="track.nudgeRight" data-bb="nudge" data-t2 title="Nudge line right by the snap distance"><img class="bn-ic" src="/icons/SnapRight.png" alt="Snap R"></button>
+        <button class="bn-btn bn-abdep" data-cmd="track.snapPivot" data-bb="snapToPivot" data-t2 title="Snap to pivot"><img class="bn-ic" src="/icons/SnapToPivot.png" alt="Snap pivot"></button>
+        <button class="bn-btn" id="bn-tram" data-bb="tramLines" data-cmd="tram.cycle" title="Tram lines display mode"><img class="bn-ic" id="bn-tram-ic" alt="Tram"></button>
+        <button class="bn-btn bn-menu" id="bn-abmenu" data-bb="abLineMenu" title="AB line options"><img class="bn-ic" src="/icons/TrackOn.png" alt="AB line"></button>
       </div>
     </div>
   </div>
@@ -2356,6 +2366,7 @@
   <script src="/js/app-menu.js"></script>
   <script src="/js/hand-tests.js"></script>
   <script src="/js/fork-extras.js"></script>
+  <script src="/js/bar-buttons.js"></script>
   <script src="/js/wizards.js"></script>
   <script src="/js/control.js"></script>
   <script src="/js/projection.js"></script>

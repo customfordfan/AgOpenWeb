@@ -1033,6 +1033,18 @@ the whole pad, tilt ▲ ▼ and the camera mode H / N / M / C, for 10 s after th
 (`placeCorner`): folded, the roll gauge sits lower, and on a 1280 × 800 tablet the two fit under the right nav; open, the
 pad is where it always was. Zoom stays out, as a touch screen has no other zoom (a pinch is swallowed, `js/map-input.js`).
 Off, as official: the pad always open, the view button hidden (`data-fx`). A tester asked for it (1 Dec 2026).
+*Buttons hidden on the Bar Buttons page* (`barButtons`, the page shows it; the host keeps the choice): File / Application
+Menu › *Bar Buttons* (`#barbuttons`, `js/bar-buttons.js`) lists the buttons of the map's bottom, right and left bars an
+operator may never use (tram lines, flags, contour, the nudge arrows, the left bar's pages...), each with its own picture
+and Shown / Hidden; `buttons.hide|key|1` hides one, `|0` shows it, `all|0` shows them all (`ForkExtrasService.SetButton`,
+saved as `AppSettings.BarButtonsHidden`, keys, and logged `[Bar buttons] Hidden: ...`). The list is `BarButtons.All`
+(`Shared/AgOpenWeb.Models/BarButtons.cs`, one `BarButton` bit and key each; the page's `BAR_BUTTONS` has the same, and
+each button on the bars is marked `data-bb="key"`, `BarButtonsPageTests`); the store's `ForkExtras.HiddenButtons`
+ends the Config frame (u32 after `ForkExtrasOff`, `config.barButtonsHidden`), so every screen hides the same ones, and
+a bug report's `system_info.txt` names them. **AutoSteer, the section buttons (manual, auto, ISOBUS), the U-turn
+button and File / Application Menu are never in the list**: what starts or stops the machine stays on the screen, and so
+does the way back to the page. Off, every button shows, as official, and the choice is kept. A tester asked for it
+(his tram lines, 1 Dec 2026).
 When the official app takes an extra, its switch goes at that sync. Tests: `ForkExtrasTests` (Models),
 `ForkExtrasServiceTests`, `GoAroundSpeedRigTests` (switched off: no warning, the same steering), `FrontToolCurveTests`
 and `SideStepPipelineTests` (switched off: the wheels of a rear implement on the same lap, and of a move where no S is

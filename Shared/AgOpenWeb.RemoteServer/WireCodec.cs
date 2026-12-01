@@ -522,8 +522,10 @@ public static class WireCodec
         w.Write(a.SideBalance); w.Write(a.SideMinExtra);
         // Fork: how fast the steering turns the wheels, °/s (f64; 0 = not measured).
         w.Write(a.WheelSpeedDegS);
-        // Fork: the extras switched off on the Fork Extras page (ForkExtra bits, i32); the frame's last bytes.
+        // Fork: the extras switched off on the Fork Extras page (ForkExtra bits, i32), then the buttons hidden on the
+        // Bar Buttons page (BarButton bits, i32); the frame's last bytes.
         w.Write((int)c.ForkExtrasOff);
+        w.Write((int)c.BarButtonsHidden);
         return ms.ToArray();
     }
 

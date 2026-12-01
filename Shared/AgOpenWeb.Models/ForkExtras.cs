@@ -128,6 +128,11 @@ public enum ForkExtra : uint
     /// as official: the whole pad always shown. The page only.
     /// </summary>
     CameraPadFolded = 2097152,
+    /// <summary>
+    /// The buttons hidden on the *Bar Buttons* page (<see cref="BarButtons"/>) are hidden from the map's bars. Off, as
+    /// official: every button shows; the choice is kept. The page only.
+    /// </summary>
+    BarButtonsHidden = 4194304,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -164,6 +169,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
         new ForkExtraInfo(ForkExtra.SimButtonOnlyWhileSimulatorOn, "simButton", "SIM button on the map only while the simulator is on"),
         new ForkExtraInfo(ForkExtra.CameraPadFolded, "cameraPad", "Tilt and view buttons folded away until asked for"),
+        new ForkExtraInfo(ForkExtra.BarButtonsHidden, "barButtons", "Buttons hidden on the Bar Buttons page"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",
             OnlyWithSimulator10xOff: true),
         new ForkExtraInfo(ForkExtra.KmPerHour, "kmh", "Speeds in km/h"),

@@ -281,11 +281,13 @@ public class ForkExtrasPageTests
         var codec = File.ReadAllText(Path.Combine(WwwRoot(), "..", "WireCodec.cs"));
         var encode = codec[codec.IndexOf("public static byte[] EncodeConfig(", StringComparison.Ordinal)..];
         encode = encode[..encode.IndexOf("return ms.ToArray();", StringComparison.Ordinal)].TrimEnd();
-        Assert.That(encode, Does.EndWith("w.Write((int)c.ForkExtrasOff);"), "the host writes it last");
+        Assert.That(encode.Replace("\r\n", "\n"), Does.EndWith("w.Write((int)c.ForkExtrasOff);\n        w.Write((int)c.BarButtonsHidden);"),
+            "the host writes the extras off, then the buttons hidden, last");
 
         var transport = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js"));
         var decode = transport[..transport.IndexOf("handlers.onConfig && handlers.onConfig(", StringComparison.Ordinal)].TrimEnd();
-        Assert.That(decode, Does.EndWith("const forkExtrasOff = i32() >>> 0;"), "the page reads it last");
+        Assert.That(decode.Replace("\r\n", "\n"), Does.EndWith("const forkExtrasOff = i32() >>> 0;\n          const barButtonsHidden = i32() >>> 0;"),
+            "the page reads them last, in the same order");
     }
 
     private static string WwwRoot()

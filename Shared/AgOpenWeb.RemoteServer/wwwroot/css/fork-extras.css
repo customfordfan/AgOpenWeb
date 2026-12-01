@@ -55,3 +55,15 @@ body.fx-off-cameraPad [data-fx="cameraPad"] { display: none !important; }
 #campad:not(.open) { grid-template-rows: 44px; }
 #campad:not(.open) > button { grid-row: 1; }
 #campad:not(.open) :is(#cp-tiltup, #cp-mode, #cp-tiltdown) { display: none; }
+
+/* The Bar Buttons page (js/bar-buttons.js): a button the operator hid, while Fork Extras › barButtons is on. */
+.bb-hidden { display: none !important; }
+#bb-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 420px; }
+.bb-bar { margin-top: 8px; }
+.bb-row { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
+.bb-ic { width: 32px; height: 32px; flex: none; object-fit: contain; }
+.bb-txt { display: flex; align-items: center; justify-content: center; font: 700 13px system-ui, sans-serif; color: var(--text-2);
+  border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box; }
+.bb-name { flex: 1; font-size: 13px; font-weight: 700; color: var(--text-2); }
+.bb-off { color: #f59e0b; }
+body:not(.fx-off-barButtons) #bb-off { display: none; }

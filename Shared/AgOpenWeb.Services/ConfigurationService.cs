@@ -510,6 +510,7 @@ public class ConfigurationService(
         store.Display.ImageryVisible = settings.ImageryVisible;
         store.Display.RollingWheels = settings.RollingWheels;
         store.ForkExtras.Off = ForkExtras.FromSaved(settings.ForkExtrasOff, settings.ForkExtrasOn); // fork only
+        store.ForkExtras.HiddenButtons = BarButtons.FromKeys(settings.BarButtonsHidden);
         store.Display.SvennArrowVisible = settings.SvennArrowVisible;
         store.Display.KeyboardEnabled = settings.KeyboardEnabled;
         store.Display.HeadlandDistanceVisible = settings.HeadlandDistanceVisible;
@@ -601,6 +602,7 @@ public class ConfigurationService(
         settings.RollingWheels = store.Display.RollingWheels;
         settings.ForkExtrasOff = ForkExtras.ToSavedOff(store.ForkExtras.Off); // fork only
         settings.ForkExtrasOn = ForkExtras.ToSavedOn(store.ForkExtras.Off);
+        settings.BarButtonsHidden = BarButtons.ToKeys(store.ForkExtras.HiddenButtons);
         settings.SvennArrowVisible = store.Display.SvennArrowVisible;
         settings.KeyboardEnabled = store.Display.KeyboardEnabled;
         settings.HeadlandDistanceVisible = store.Display.HeadlandDistanceVisible;
