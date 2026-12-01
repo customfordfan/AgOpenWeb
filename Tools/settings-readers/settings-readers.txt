@@ -2356,9 +2356,7 @@ uturn.teardrop
   writes   GuidanceConfig.UTurnTeardrop
   app      TurnPathResult (initializer)
   app      YouTurnCreationService (initializer)
-  app      YouTurnCreationService.CreateTurnPathFor
-  app      YouTurnCreationService.TeardropInstead
-  app      YouTurnCreationService.TeardropReach
+  app      YouTurnCreationService.TeardropOn
   app      YouTurnStateMachine (initializer)
   app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> Teardrop
