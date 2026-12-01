@@ -280,6 +280,34 @@ public class ForkExtrasPageTests
     }
 
     [Test]
+    public void With_web_cards_switched_off_the_open_cards_are_closed_and_come_back_when_switched_on()
+    {
+        var fx = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
+        var cards = File.ReadAllText(Path.Combine(WwwRoot(), "js", "web-cards.js")).Replace("\r\n", "\n");
+        var disable = cards[cards.IndexOf("function disable()", StringComparison.Ordinal)..];
+        disable = disable[..disable.IndexOf("\n  }", StringComparison.Ordinal)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(fx, Does.Contain("if (!(off & FX.WEB_CARDS)) WebCards.enable(); else WebCards.disable();"));
+            Assert.That(disable, Does.Contain("c.card.remove(); CardPane.untrack(c.pc);"), "their pages unloaded, hidden or not");
+            Assert.That(disable, Does.Contain("restored = false;"), "enable() opens them again");
+            Assert.That(disable, Does.Not.Contain("save()"), "the cards open kept as this browser saved them");
+        });
+    }
+
+    [Test]
+    public void A_translation_found_by_its_kph_key_says_km_h_and_turns_back_with_the_switch_off()
+    {
+        var i18n = File.ReadAllText(Path.Combine(WwwRoot(), "i18n.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(i18n, Does.Contain("const asKmh = s => s && s.replace(/\\bkph\\b/g, 'km/h');"));
+            Assert.That(i18n, Does.Contain("asKmh(dict[key.replace(/km\\/h/g, 'kph')])"));
+            Assert.That(i18n, Does.Contain("const speedUnit = s => (kph && s.includes('km/h') ? s.replace(/km\\/h/g, 'kph') : s);"));
+        });
+    }
+
+    [Test]
     public void The_sim_bars_speed_is_ten_times_the_speed_set_only_with_the_time_lapse_off()
     {
         var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "overlays.js"));

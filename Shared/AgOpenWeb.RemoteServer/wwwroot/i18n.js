@@ -32,8 +32,10 @@ const I18n = (() => {
 
   const norm = s => s.replace(/\s+/g, ' ').trim();
   // Fork: speeds read "km/h" in the English source, while the translations from Weblate
-  // keep the official "kph" keys; a key with "km/h" not found is asked for as "kph".
-  const lookup = key => (dict && (dict[key] || (key.includes('km/h') && dict[key.replace(/km\/h/g, 'kph')]))) || key;
+  // keep the official "kph" keys; a key with "km/h" not found is asked for as "kph", and a "kph"
+  // left in that translation reads "km/h" too (speedUnit turns it back with the switch off).
+  const asKmh = s => s && s.replace(/\bkph\b/g, 'km/h');
+  const lookup = key => (dict && (dict[key] || (key.includes('km/h') && asKmh(dict[key.replace(/km\/h/g, 'kph')])))) || key;
   // Fork: with "Speeds in km/h" switched off on the Fork Extras page (setKph), every text says "kph", as official.
   let kph = false;
   const speedUnit = s => (kph && s.includes('km/h') ? s.replace(/km\/h/g, 'kph') : s);

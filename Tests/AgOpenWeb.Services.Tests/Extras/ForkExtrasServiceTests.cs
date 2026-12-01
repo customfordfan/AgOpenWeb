@@ -134,6 +134,52 @@ public class ForkExtrasServiceTests
     }
 
     [Test]
+    public void A_value_other_than_0_or_1_switches_nothing()
+    {
+        var s = Service();
+        s.Start();
+        s.Set("kmh|2");
+        s.Set("kmh|");
+        s.Set("kmh|off");
+        s.Set("kmh|0|1");
+        s.SetButton("tramLines|yes");
+        s.SetButton("tramLines|");
+        s.SetButton("all|1");
+        Assert.Multiple(() =>
+        {
+            Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault));
+            Assert.That(_config.ForkExtras.HiddenButtons, Is.EqualTo(BarButton.None));
+            Assert.That(_log.Lines, Is.Empty);
+        });
+        _configService.DidNotReceive().SaveAppSettings();
+    }
+
+    [Test]
+    public void Web_cards_and_AgShare_follow_a_settings_reset_too()
+    {
+        var s = Service();
+        s.Start();
+        s.Set("webCards|0");
+        s.Set("agShare|0");
+        Assert.That(FeatureSwitches.WebCards || FeatureSwitches.AgShare, Is.False);
+
+        // A settings reset or recovery loads the defaults into the store, not through the page's command.
+        _config.ForkExtras.Off = ForkExtras.OffByDefault;
+        Assert.That(FeatureSwitches.WebCards && FeatureSwitches.AgShare, Is.True,
+            "the page shows them again, so the host takes their commands again");
+        _config.ForkExtras.Off = ForkExtras.OffByDefault | ForkExtra.WebCards | ForkExtra.VirtualTerminal;
+        Assert.Multiple(() =>
+        {
+            Assert.That(FeatureSwitches.WebCards, Is.False);
+            Assert.That(FeatureSwitches.VirtualTerminal, Is.True, "the terminal changes only at the next start");
+        });
+
+        s.Stop();
+        _config.ForkExtras.Off = ForkExtras.OffByDefault;
+        Assert.That(FeatureSwitches.WebCards, Is.False, "a stopped backend no longer follows the store");
+    }
+
+    [Test]
     public void Web_cards_and_AgShare_follow_the_switch_at_once()
     {
         var s = Service();
