@@ -161,6 +161,33 @@ public class ObstacleLevelTests
     }
 
     [Test]
+    public async Task Switched_off_on_the_Fork_Extras_page_no_obstacle_is_low_and_nothing_is_told_as_official()
+    {
+        // Fork Extras › Go around, low obstacles and the obstacle tools, off: the official app reads a low obstacle as
+        // hard, so the implement passes over none and the operator is told nothing about them; the level is kept.
+        var tool = ConfigurationStore.Instance.Tool;
+        tool.IsToolRearFixed = false;
+        tool.IsToolFrontFixed = true;
+        tool.PassesOverLowObstacles = true;
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.Obstacles;
+        var vm = _b.Build();
+        var low = LowObstacles(vm);
+        low.Notice += vm.ReportFailure;
+        var told = new List<string>();
+        vm.FailureReported += told.Add;
+        await vm.OpenFieldAsync(_dir, "F");
+        SetLevel(vm, 1, ObstacleLevel.Low); // the ditch
+        low.Tick();
+        Assert.That(told, Is.Empty, "nothing told with the extra off");
+        Assert.That(vm.State.Field.CurrentBoundary!.InnerBoundaries[0].IsLow, Is.True, "the level kept");
+
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.None; // switched on again
+        low.Tick();
+        Assert.That(told, Is.EqualTo(new[] { "This implement passes over the low obstacle Inner 1: the tractor keeps out of it" })
+            .AsCollection);
+    }
+
+    [Test]
     public async Task The_cell_goes_from_hard_to_low_to_soft_and_back_to_hard()
     {
         var vm = _b.Build();

@@ -67,6 +67,14 @@ public enum ForkExtra : uint
     /// Off by default, as official.
     /// </summary>
     DiagnosticsLine = 8192,
+    /// <summary>
+    /// Obstacles chosen as Go around (the pass bent round them), obstacles marked Low (a ditch an implement's profile may
+    /// pass over) and the boundary list's obstacle tools (circles, an obstacle drawn on the map, Round all, Size all,
+    /// ticked to delete together). Off, the choice and the level are kept but not used, as official reads the fork's
+    /// file: a Go around obstacle gets a U-turn before it and a low one is hard (the GPS cycle's door:
+    /// <c>ObstaclesAsOfficial</c>), and the page hides the Go around column, Low, the tools and their settings.
+    /// </summary>
+    Obstacles = 16384,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -91,6 +99,8 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.FrontImplementBends, "frontBends", "A front implement round bends",
             OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.SideStepBesideHardFence, "sideStep", "An S onto a line beside a hard fence",
+            OnlyWithAutoSteerOff: true),
+        new ForkExtraInfo(ForkExtra.Obstacles, "obstacles", "Go around, low obstacles and the obstacle tools",
             OnlyWithAutoSteerOff: true),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
         new ForkExtraInfo(ForkExtra.SimulatorTimeLapse, "timeLapse", "The simulator's 10x is a time-lapse",

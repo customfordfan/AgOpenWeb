@@ -1273,10 +1273,12 @@ function drawImageWorldSk(canvas, img, minE, minN, maxE, maxN, filter, mipMode) 
 }
 
 // The paint of scene ring bi: the outer boundary, or an obstacle by its choice (boundaryKind
-// 1 U-turn, 2 go around, 3 drive through).
+// 1 U-turn, 2 go around, 3 drive through). With Fork Extras › Go around... off a Go around
+// obstacle has a U-turn before it, as official, and is drawn so.
 function boundaryRingPaint(bi) {
   const k = scene.boundaryKind ? scene.boundaryKind[bi] : (scene.boundaryInner[bi] ? 1 : 0);
-  return k === 2 ? SKP.boundaryGoRound : k === 3 ? SKP.boundaryDriveThru : k ? SKP.boundaryInner : SKP.boundary;
+  return k === 2 ? (extraOn(FX.OBSTACLES) ? SKP.boundaryGoRound : SKP.boundaryInner)
+    : k === 3 ? SKP.boundaryDriveThru : k ? SKP.boundaryInner : SKP.boundary;
 }
 // The ring selected in the open boundary menu (the list and the rings share their index), or -1.
 function boundaryMenuSelectedRing() {

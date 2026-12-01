@@ -563,11 +563,11 @@
         </div>
         <!-- A mounted implement high above the ground (a sprayer's boom) may pass over obstacles marked Low, a
              ditch; saved with the tool profile, off by definition. Only for a front- or rear-fixed tool (fork only). -->
-        <div class="cfg-label" data-show="rigid">Low obstacles (ditches)</div>
-        <div class="cfg-grid" data-show="rigid">
+        <div class="cfg-label" data-show="rigid" data-fx="obstacles">Low obstacles (ditches)</div>
+        <div class="cfg-grid" data-show="rigid" data-fx="obstacles">
           <label>Passes over low obstacles</label><button class="cfg-tgl" data-key="tool.passesOverLow">Off</button>
         </div>
-        <div class="sa-hint" data-show="rigid" id="tc-lowhint">On: this implement goes over obstacles marked Low in the boundary list, as a sprayer's boom over a ditch. The tractor's wheels always keep out. Hard obstacles stay hard.</div>
+        <div class="sa-hint" data-show="rigid" data-fx="obstacles" id="tc-lowhint">On: this implement goes over obstacles marked Low in the boundary list, as a sprayer's boom over a ditch. The tractor's wheels always keep out. Hard obstacles stay hard.</div>
       </div>
       <div id="tcs-hitch" class="cfg-body" data-strip="tc-sub" hidden>
         <div class="vc-diagrow">
@@ -719,8 +719,8 @@
       <!-- The teardrop U-turn where an obstacle stops the pass (fork only). -->
       <div class="cfg-grid" style="margin-top:12px"><label>Teardrop U-turn at obstacles</label><button class="cfg-tgl" data-key="uturn.teardrop">Off</button></div>
       <div class="cfg-note">Where an obstacle stops the pass (the turn is made before it, or seated back for it) and the next pass is the one beside: the turn loops the other way first, into the free room beside the obstacle, crosses its own pass behind and comes onto the next one. It reaches only one turn radius past where it leaves the pass, so less of the pass is left before the obstacle; it lands further back on the next pass and drives over the crop on the free side. It is made only where it leaves less of the two passes to do than the usual turn, with the same checks as every turn. With skip worked passes the pass beside is looked at too, when the next pass of the order is further over.</div>
-      <div class="cfg-label" style="margin-top:12px">Going around obstacles</div>
-      <div class="cfg-diaggrid">
+      <div class="cfg-label" style="margin-top:12px" data-fx="obstacles">Going around obstacles</div>
+      <div class="cfg-diaggrid" data-fx="obstacles">
         <div class="vc-diagrow"><img src="/icons/ConU_GoAroundRadius.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Curve radius (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.goAroundRadius" type="number" step="0.5" title="The tightest the pass bends round a Go around obstacle: smaller starts and ends the curve nearer the obstacle"></div></div>
         <div class="vc-diagrow"><img src="/icons/ConU_GoAroundMargin.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Safety margin (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.goAroundMargin" type="number" min="0.3" step="0.1" title="Room kept between the implement and a Go around obstacle (0.3 m at least)"></div></div>
       </div>
@@ -1670,14 +1670,14 @@
          the one in the title ticks them all, or none. -->
     <div class="bm-lhdr"><button id="bm-tickall" class="bm-tick" title="Tick every obstacle, or none"><span class="bm-box"></span></button><span>Boundary</span><span>Size</span>
       <button class="bm-colhdr" data-all="turn" title="Give every obstacle a U-turn"><span class="bm-dot k1"></span>U-turn</button>
-      <button class="bm-colhdr" data-all="goRound" title="Go around every obstacle"><span class="bm-dot k2"></span>Go around</button>
+      <button class="bm-colhdr" data-all="goRound" data-fx="obstacles" title="Go around every obstacle"><span class="bm-dot k2"></span>Go around</button>
       <button class="bm-colhdr" data-all="driveThrough" title="Drive through every obstacle"><span class="bm-dot k3"></span>Drive through</button>
       <span>Hard</span></div>
     <div id="bm-list" class="bm-list"></div>
     <!-- Round obstacles (trees): the diameter is the selected circle's, else the one new circles
          get; new circles are placed by a tap on each tree's centre on the map. "Size all" gives
          every circle up to a tree's size the diameter in the box. -->
-    <div class="bm-circ">
+    <div class="bm-circ" data-fx="obstacles">
       <span id="bm-circ-lbl" class="bm-circlbl">New circles</span>
       <input id="bm-circ-d" class="bm-circin" data-unit="m" type="number" step="0.1" min="0.5" max="100" inputmode="decimal" title="Diameter"><span class="u" data-unit="m"></span>
       <button id="bm-circ-size" class="bm-cbtn" title="Give every circle up to a tree's size the diameter in the box">Size all</button>
@@ -1691,7 +1691,7 @@
     <div id="bm-hint" class="bm-hint">Tap a column title to give every obstacle that choice, or an obstacle on the map to find its row.</div>
     <!-- Shown instead of the hint while obstacles are ticked: the ticked ones are outlined red
          on the map and deleted together, after one confirmation (the trash button too). -->
-    <div id="bm-tickbar" class="bm-tickbar" style="display:none">
+    <div id="bm-tickbar" class="bm-tickbar" style="display:none" data-fx="obstacles">
       <span id="bm-tickcount" class="bm-tickcount"></span>
       <button id="bm-untick" class="bm-cbtn" title="Untick every obstacle">Untick all</button>
       <button id="bm-delticked" class="bm-cbtn bm-danger" title="Delete the ticked obstacles">Delete ticked</button>

@@ -119,6 +119,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private double _headlandDistanceConfig;
     private List<Vec3>? _headlandLine;
     private Boundary? _boundary;
+    private readonly Extras.ObstaclesAsOfficial _obstaclesAsOfficial = new(); // the cycle's, with the obstacles extra off (fork only)
     private double _driftE;
     private double _driftN;
     private bool _hasActiveField;
@@ -782,6 +783,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
             nextUTurnDirectionOverride = _nextUTurnDirectionLeftOverride;
             _nextUTurnDirectionLeftOverride = null;
         }
+        // Fork Extras › Go around, low obstacles and the obstacle tools, switched off: the obstacles as official reads them.
+        if (!config.ForkExtras.IsOn(ForkExtra.Obstacles)) boundary = _obstaclesAsOfficial.For(boundary);
 
         // ── Step 4: the track, the skip pattern, the turn lines, the switches ──
         _uTurnStep.OnTrack(track);

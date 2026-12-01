@@ -90,7 +90,8 @@ public sealed class LowObstacleService
         OwnerThread.Assert(_host, "What the operator was told about low obstacles");
         var inners = _field.CurrentBoundary?.InnerBoundaries;
         var names = new List<string>();
-        if (inners != null)
+        // Fork Extras › Go around, low obstacles and the obstacle tools, switched off: no obstacle is low, as official.
+        if (inners != null && _config.ForkExtras.IsOn(ForkExtra.Obstacles))
             for (int i = 0; i < inners.Count; i++)
                 if (inners[i].IsLow && inners[i].IsValid) names.Add($"Inner {i + 1}");
         bool passes = _config.Tool.MayPassOverLowObstacles;

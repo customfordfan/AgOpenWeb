@@ -17,3 +17,13 @@ body.fx-off-fieldCard #sb-fieldcard { position: absolute; top: calc(100% + 8px);
 /* Ground left and time left: the Pace row is the fork's, Actual remaining the official app's. */
 body.fx-off-fieldLeft #sb-fieldcard .fx-fork-row,
 body:not(.fx-off-fieldLeft) #sb-fieldcard .fx-official-row { display: none; }
+
+/* Go around, low obstacles and the obstacle tools, switched off: the boundary list as official's (U-turn or drive
+   through, hard or soft), no circles, drawing, rounding or ticks, and none of their settings (js/hud-tools.js shows a
+   Go around obstacle as U-turn and a low one as hard). */
+body.fx-off-obstacles [data-fx="obstacles"],
+body.fx-off-obstacles .bm-tick,
+body.fx-off-obstacles .bm-choice.bm-goRound { display: none !important; }
+body.fx-off-obstacles .bm-lhdr,
+body.fx-off-obstacles .bm-row { grid-template-columns: 1fr 0.9fr 0.85fr 0.85fr 0.75fr; }
+body.fx-off-obstacles .bm-row .bm-none { grid-column: span 2; }
