@@ -358,6 +358,37 @@ public class ToolProfileUTurnTramTests
     }
 
     [Test]
+    public void UTurnNearCrop_IsSavedWithTheToolProfile_AndOffInOneSavedBeforeIt()
+    {
+        // Fork only: U-turns near the crop are the implement's choice (a sprayer with its sections off in the
+        // headland), saved with its profile, as the teardrop.
+        var boom = new ConfigurationStore();
+        boom.Guidance.UTurnNearCrop = true;
+        ToolProfileJsonService.Save(_tools, "Boom", boom);
+        ToolProfileJsonService.Save(_tools, "Plough", new ConfigurationStore());
+
+        var d = new ConfigurationStore();
+        Assert.That(ToolProfileJsonService.Load(_tools, "Boom", d), Is.True);
+        Assert.That(d.Guidance.UTurnNearCrop, Is.True, "saved with the profile");
+        Assert.That(ToolProfileJsonService.Load(_tools, "Plough", d), Is.True);
+        Assert.That(d.Guidance.UTurnNearCrop, Is.False, "another implement's profile turns it off");
+
+        // A profile from before the setting: the key is not in the file.
+        string file = Path.Combine(_tools, "Boom.json");
+        string text = File.ReadAllText(file);
+        Assert.That(text, Does.Contain("\"nearCrop\": true"));
+        File.WriteAllText(file, System.Text.RegularExpressions.Regex.Replace(text, "\\s*\"nearCrop\": true,?", ""));
+        d.Guidance.UTurnNearCrop = true;
+        Assert.That(ToolProfileJsonService.Load(_tools, "Boom", d), Is.True);
+        Assert.That(d.Guidance.UTurnNearCrop, Is.False, "off unless the profile says on");
+
+        // An AgOpenGPS profile: AgOpenGPS turns at the turn line.
+        d.Guidance.UTurnNearCrop = true;
+        AgOpenWeb.Services.Profile.AgOpenGpsSettings.ApplyToStore(new System.Collections.Generic.Dictionary<string, string>(), "Imported", "Imported.xml", d);
+        Assert.That(d.Guidance.UTurnNearCrop, Is.False, "an AgOpenGPS profile turns at the turn line");
+    }
+
+    [Test]
     public void UTurnRadiusAndExtension_OutOfRangeOrNoNumberInAFile_AreReadInsideTheirLimits()
     {
         // As the Go around radius above: the settings page holds the radius to 2-100 m and the

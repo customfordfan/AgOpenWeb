@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using AgOpenWeb.Models;
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.State;
@@ -282,5 +283,61 @@ public class LineTuneViewModelTests
         Assert.That(_vm.Stage, Is.EqualTo(LineTuneStage.Waiting));
         Assert.That(_vm.Description, Does.Contain("RTK"));
         _intents.DidNotReceive().RequestGuidanceNudge(Arg.Any<double>());
+    }
+
+    // ------------------------------------------------------------ the calibration history (fork only)
+
+    [Test]
+    public void Every_value_tried_is_kept_in_the_calibration_history_and_what_was_done_with_it()
+    {
+        _store.ActiveVehicleProfileName = "Maxxum";
+        _vm.StartCommand.Execute(null);
+        Run(900);
+        Assume.That(_vm.Stage, Is.EqualTo(LineTuneStage.Result), _vm.ResultText);
+
+        var found = _store.Calibrations.Latest(CalibrationKinds.LineTune)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(found.Outcome, Is.EqualTo(CalibrationOutcomes.Found));
+            Assert.That(found.Vehicle, Is.EqualTo("Maxxum"));
+            Assert.That(found.Get("lookAheadHoldBefore"), Is.EqualTo(4.0));
+            Assert.That(found.Get("lookAheadHold"), Is.Not.EqualTo(4.0));
+            Assert.That(found.Get("speedKmh"), Is.GreaterThan(0));
+            Assert.That(found.Tables["levels"].Rows, Has.Count.EqualTo(_vm.LevelsTried));
+            Assert.That(found.Tables["levels"].Rows.Select(r => r[0]), Does.Contain(4.0));
+            Assert.That(found.Notes, Has.Some.StartsWith("Steer Response 4.0:"));
+        });
+
+        _vm.AcceptCommand.Execute(null);
+
+        var taken = _store.Calibrations.Latest(CalibrationKinds.LineTune)!;
+        Assert.That(taken.Outcome, Is.EqualTo(CalibrationOutcomes.Taken));
+        Assert.That(taken.Get("lookAheadHold"), Is.EqualTo(_store.Guidance.GoalPointLookAheadHold).Within(0.006));
+    }
+
+    [Test]
+    public void A_run_stopped_by_another_vehicle_is_kept_for_the_vehicle_it_was_measured_on()
+    {
+        _store.ActiveVehicleProfileName = "Maxxum";
+        var heard = new List<CalibrationRecord>();
+        _store.Calibrations.Recorded += heard.Add;
+        _vm.StartCommand.Execute(null);
+        Run(60);
+        Assume.That(_vm.Stage, Is.EqualTo(LineTuneStage.Measuring));
+
+        _store.ActiveVehicleProfileName = "Puma";
+
+        Assert.That(heard, Has.Count.EqualTo(1), "what the run had moved is kept");
+        Assert.That(heard[0].Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+        Assert.That(heard[0].Vehicle, Is.EqualTo("Maxxum"), "written to the history of the vehicle it was measured on");
+        Assert.That(_store.Calibrations.Records, Is.Empty, "not shown as the Puma's");
+    }
+
+    [Test]
+    public void A_run_stopped_before_it_moved_the_line_keeps_nothing()
+    {
+        _vm.StartCommand.Execute(null);
+        _vm.StopCommand.Execute(null);
+        Assert.That(_store.Calibrations.Records, Is.Empty);
     }
 }

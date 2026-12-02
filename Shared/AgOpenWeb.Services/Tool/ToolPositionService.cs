@@ -223,6 +223,9 @@ public class ToolPositionService : IToolPositionService
             return;
         }
 
+        // Its drawbar against a rear tyre: held at the largest angle the profile gives (fork only)
+        _toolHeading = RigGeometry.HoldTrailedAngle(_toolHeading, vehicleHeading, RigGeometry.TrailedMaxAngle(tool));
+
         // Calculate tool pivot position - trails behind hitch
         _toolPivotPosition = new Vec3(
             _hitchPosition.Easting - Math.Sin(_toolHeading) * tool.TrailingHitchLength,
@@ -285,6 +288,8 @@ public class ToolPositionService : IToolPositionService
         // The tank jackknifed against the tractor: spring it back behind the hitch (AgOpenGPS)
         if (AngleBetween(tankHeading, vehicleHeading) > TANK_JACKKNIFE)
             tankHeading = vehicleHeading;
+        // The tank's drawbar against a rear tyre: held at the largest angle the profile gives (fork only)
+        tankHeading = RigGeometry.HoldTrailedAngle(tankHeading, vehicleHeading, RigGeometry.TrailedMaxAngle(tool));
 
         // Tank position trails behind hitch
         _tankPosition = new Vec3(

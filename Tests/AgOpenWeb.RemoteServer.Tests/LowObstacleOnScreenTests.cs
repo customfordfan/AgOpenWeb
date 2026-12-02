@@ -82,7 +82,8 @@ public class LowObstacleOnScreenTests
     public void The_list_s_cell_sends_the_next_level_for_an_obstacle_and_the_hard_toggle_for_the_outer_boundary()
     {
         var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "hud-tools.js"));
-        Assert.That(js, Does.Contain("const next = it.low ? 'soft' : it.hard ? 'low' : 'hard';"));
+        // Hard, low, soft; with Fork Extras › Go around, low obstacles... off (fx false) hard and soft only, as official.
+        Assert.That(js, Does.Contain("const next = low ? 'soft' : it.hard ? (fx ? 'low' : 'soft') : 'hard';"));
         Assert.That(js, Does.Contain("transport.send('boundary.level|' + it.index + ':' + next)"));
         Assert.That(js, Does.Contain("transport.send('boundary.hard')"), "the outer boundary is hard or soft");
     }

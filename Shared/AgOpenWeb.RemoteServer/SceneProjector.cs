@@ -292,6 +292,12 @@ public sealed class SceneProjector : System.IDisposable
             _state.FieldTools.AreaSelection?.Select(p => new Vec2Dto(p.Easting, p.Northing)).ToList());
     }
 
+    /// <summary>The simulator's wheel angle as it is driven: held to the tractor's lock (Vehicle &gt; Max Steer
+    /// Angle; fork only), also when the lock is set under an angle already steered (the setting changed, another
+    /// profile loaded), where the simulator turns no further and the view model's angle has not been set again.</summary>
+    private double SimulatorWheels() =>
+        GpsSimulationService.LimitSteerAngle(_state.Simulator.SteerAngle, _config.Vehicle.MaxSteerAngle);
+
     // A front implement's working centre from the pivot: ahead (+) and to the right (+, the
     // tool's offset). Null for any other implement.
     private (double Ahead, double Right)? FrontToolCentre() =>
@@ -442,7 +448,7 @@ public sealed class SceneProjector : System.IDisposable
             // simulator's (AgOpenGPS's CSim writes its angle as the actual one): the module is sent
             // status 0 and its WAS reads a wheel nobody steers. The bench test keeps the WAS.
             (_state.Simulator.IsEnabled && !_state.Simulator.SteersModule
-                ? _state.Simulator.SteerAngle
+                ? SimulatorWheels()
                 : _autoSteer.LastSteerData.ActualSteerAngle) - _state.Guidance.SteerAngle,
             // Diagnostic-chart scalars (mirrors IChartDataService's series sources).
             _state.Guidance.SteerAngle,                  // ChartSetSteer (commanded)
@@ -453,7 +459,7 @@ public sealed class SceneProjector : System.IDisposable
             v.RenderHitchEasting,
             v.RenderHitchNorthing,
             // Front-wheel sprite angle: sim slider when the internal sim drives, else WAS.
-            _state.Simulator.IsEnabled ? _state.Simulator.SteerAngle : _autoSteer.LastSteerData.ActualSteerAngle,
+            _state.Simulator.IsEnabled ? SimulatorWheels() : _autoSteer.LastSteerData.ActualSteerAngle,
             // Interpolation timeline: the pose's COMPUTE time (render-pull), so the client
             // interpolates each position at the instant it corresponds to. Falls back to
             // broadcast-now before the first render-pull (same Stopwatch basis, monotonic).
@@ -523,7 +529,7 @@ public sealed class SceneProjector : System.IDisposable
             v.Hdop,
             _state.Simulator.IsEnabled,
             _state.Simulator.SpeedKph,
-            _state.Simulator.SteerAngle,
+            SimulatorWheels(),
             _state.Simulator.Is10x,
             // AutoSteer live telemetry: smoothed wheel angle + WAS position + free-drive
             // state for the AutoSteer panel's steering-sensor / test-mode tabs. In free
@@ -926,7 +932,7 @@ public sealed class SceneProjector : System.IDisposable
         return new ConfigDto(
             new VehicleConfigDto(v.Name, (int)v.Type, v.HitchType, v.HitchLength, v.ThreePointHitchLength, v.FrontHitchLength, v.Wheelbase,
                 v.TrackWidth, v.AntennaPivot, v.AntennaHeight, v.AntennaOffset,
-                v.ImuPivot, v.ImuHeight, v.ImuOffset, (int)v.Color, v.DualWheels),
+                v.ImuPivot, v.ImuHeight, v.ImuOffset, (int)v.Color, v.DualWheels, v.FrontTyre, v.RearTyre),
             new GpsConfigDto(c.IsDualGps, c.DualHeadingOffset, c.DualReverseDistance, c.AutoDualFix,
                 c.DualSwitchSpeed, c.MinGpsStep, c.FixToFixDistance, c.HeadingFusionWeight,
                 c.ReverseDetection, c.RtkLostAlarm, c.RtkLostAction, c.RtkHold),
@@ -939,16 +945,17 @@ public sealed class SceneProjector : System.IDisposable
                 t.IsSectionOffWhenOut, t.IsHeadlandSectionControl, t.MinCoverage, t.SlowSpeedCutoff,
                 t.CoverageMargin, t.IsWorkSwitchEnabled, t.IsWorkSwitchActiveLow, t.IsWorkSwitchManualSections,
                 t.IsSteerSwitchEnabled, t.IsSteerSwitchManualSections, _config.ActualToolWidth, (int)t.Picture, t.PictureColor,
-                (int)t.PaintedArea, t.PassesOverLowObstacles),
+                (int)t.PaintedArea, t.PassesOverLowObstacles, t.TrailingMaxAngle),
             new UturnConfigDto(g.UTurnStyle, g.UTurnExtension, g.UTurnSmoothing, g.UTurnRadius, g.UTurnDistanceFromBoundary,
                 g.GoAroundRadius, g.GoAroundMargin, g.UTurnCrossGap, (int)g.LineEntryMode, g.LineEntryStraight,
-                g.UTurnForFrontTool, g.UTurnForTrailedTool, g.UTurnTrailedOpen, (int)g.DeadEndWay, g.UTurnTeardrop),
+                g.UTurnForFrontTool, g.UTurnForTrailedTool, g.UTurnTrailedOpen, (int)g.DeadEndWay, g.UTurnTeardrop,
+                g.UTurnNearCrop),
             // Line = the field's actual start pass (tram settings live with the field), 1-based.
             new TramConfigDto(g.TramPasses, g.TramDisplay, _config.Tram.StartPass + 1, _config.Tram.TramWidth,
                 _config.Tram.IsOuterInverted),
             new MachineConfigDto(m.HydraulicLiftEnabled, m.RaiseTime, m.LookAhead, m.LowerTime, m.InvertRelay,
                 m.User1Value, m.User2Value, m.User3Value, m.User4Value, pins),
-            BuildDisplay(), BuildAutoSteer(), (uint)_config.ForkExtras.Off);
+            BuildDisplay(), BuildAutoSteer(), (uint)_config.ForkExtras.Off, (uint)_config.ForkExtras.HiddenButtons);
     }
 
     // AutoSteer config tab — projects the full 9-tab AutoSteer panel. The algorithm /
@@ -1028,6 +1035,7 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + (int)v.Type * 31 + v.HitchType;
         h = h * 31 + (int)v.Color;
         h = h * 31 + v.DualWheels;
+        h = h * 31 + HashCode.Combine(v.FrontTyre, v.RearTyre);
         h = h * 31 + (c.IsDualGps ? 1 : 0) * 7 + (c.AutoDualFix ? 1 : 0) * 11
                    + (c.ReverseDetection ? 1 : 0) * 13 + (c.RtkLostAlarm ? 1 : 0) * 17
                    + c.RtkLostAction * 19 + (a.IsRollInvert ? 1 : 0) * 23 + (c.RtkHold ? 1 : 0) * 29;
@@ -1048,6 +1056,7 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + t.PictureColor; // fork only
         h = h * 31 + (int)t.PaintedArea; // fork only
         h = h * 31 + (t.PassesOverLowObstacles ? 1 : 0); // fork only
+        h = h * 31 + t.TrailingMaxAngle.GetHashCode(); // fork only
         foreach (var d in new[] { t.WorkingPointFromHitch, t.TrailingHitchLength, t.TankTrailingHitchLength, t.Length,
                                   t.LookAheadOnSetting, t.LookAheadOffSetting, t.TurnOffDelay, t.Offset, t.Overlap,
                                   t.TrailingToolToPivotLength, t.DefaultSectionWidth, t.SlowSpeedCutoff, t.CoverageMargin,
@@ -1060,7 +1069,7 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + g.UTurnStyle * 7 + g.UTurnSmoothing * 11 + g.TramPasses * 13 + (g.TramDisplay ? 1 : 0) + g.TramLine * 17;
         h = h * 31 + (int)g.LineEntryMode;
         h = h * 31 + (g.UTurnForFrontTool ? 1 : 0) + (g.UTurnForTrailedTool ? 2 : 0) + (g.UTurnTrailedOpen ? 4 : 0)
-              + (g.UTurnTeardrop ? 8 : 0); // fork only
+              + (g.UTurnTeardrop ? 8 : 0) + (g.UTurnNearCrop ? 16 : 0); // fork only
         h = h * 31 + (int)g.DeadEndWay; // fork only
         h = h * 31 + _config.Tram.StartPass * 19 + _config.Tram.TramWidth.GetHashCode(); // #110
         h = h * 31 + (_config.Tram.IsOuterInverted ? 1 : 0); // #451
@@ -1097,6 +1106,7 @@ public sealed class SceneProjector : System.IDisposable
               + asc.ImuAxisSwap * 43 + asc.ExternalEnable * 47 + asc.LineWidth * 53 + asc.NudgeDistance * 59 + asc.CmPerPixel * 61 + asc.RefNudgeDistance * 67
               + asc.SideBalance * 71 + asc.SideMinExtra * 73;
         h = h * 31 + (int)_config.ForkExtras.Off; // the Fork Extras page (fork only)
+        h = h * 31 + (int)_config.ForkExtras.HiddenButtons; // the Bar Buttons page (fork only)
         foreach (var d in new[] { gdc.GoalPointLookAheadHold, gdc.PurePursuitIntegralGain, gdc.StanleyDistanceErrorGain,
                                   gdc.StanleyHeadingErrorGain, asc.CountsPerDegree, asc.DeadzoneHeading,
                                   gdc.GoalPointLookAheadMult, gdc.GoalPointAcquireFactor, gdc.UTurnCompensation, asc.SideHillCompensation,
@@ -1220,7 +1230,7 @@ public sealed class SceneProjector : System.IDisposable
         if (TrailedTool() is { } tt)
         {
             h = h * 31 + (int)tt.Mount;
-            foreach (double v in new[] { tt.AttachX, tt.TrailingHitchLength, tt.TrailingToolToPivotLength, tt.TankTrailingHitchLength, tt.Offset })
+            foreach (double v in new[] { tt.AttachX, tt.TrailingHitchLength, tt.TrailingToolToPivotLength, tt.TankTrailingHitchLength, tt.Offset, tt.MaxAngle })
                 h = h * 31 + System.BitConverter.DoubleToInt64Bits(v);
         }
         else h = h * 31 - 1;

@@ -476,6 +476,8 @@ public sealed class HandTestService
                         obstacles = su.Obstacles.Select(o => new { name = o.Name, level = o.Level.ToName(), at = o.At.ToName(), tree = o.Circle is not null }),
                         tracks = su.Tracks.Select(x => x.Name),
                         start = su.Start is { } st ? new[] { st.E, st.N, st.Heading } : null,
+                        job = su.NewJob ? "new" : null,
+                        skip = su.Skip is { } sk ? new { mode = sk.ModeName, rows = sk.Rows } : null,
                     },
                 }),
             },

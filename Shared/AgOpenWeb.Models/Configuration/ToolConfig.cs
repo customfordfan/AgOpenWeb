@@ -525,6 +525,25 @@ public class ToolConfig : ObservableObject
     /// </summary>
     public bool MayPassOverLowObstacles => _passesOverLowObstacles && (IsToolFrontFixed || IsToolRearFixed);
 
+    /// <summary>The smallest <see cref="TrailingMaxAngle"/> above 0, degrees.</summary>
+    public const double MinTrailingMaxAngle = 10;
+    /// <summary>The largest <see cref="TrailingMaxAngle"/>, degrees: under AgOpenGPS's jackknife (1.9 rad, 109°).</summary>
+    public const double MaxTrailingMaxAngle = 100;
+    private double _trailingMaxAngle;
+    /// <summary>
+    /// The largest angle a trailed implement makes with the tractor, degrees, saved with the tool profile: where its
+    /// drawbar touches a rear tyre (a TBT tool: its tank). The tool's position holds it there, as the tyre pushes the
+    /// real one round (<c>RigGeometry.HoldTrailedAngle</c>); without it a tractor on full lock folded the drawn drill
+    /// over itself (a tester, 1 Dec 2026). 0, the default, is no limit, as AgOpenGPS; anything above 0 is held to
+    /// <see cref="MinTrailingMaxAngle"/> to <see cref="MaxTrailingMaxAngle"/>. Fork only.
+    /// </summary>
+    public double TrailingMaxAngle
+    {
+        get => _trailingMaxAngle;
+        set => SetProperty(ref _trailingMaxAngle,
+            double.IsFinite(value) && value > 0 ? Math.Clamp(value, MinTrailingMaxAngle, MaxTrailingMaxAngle) : 0);
+    }
+
     /// <summary>
     /// Gets the current tool type as a string for display
     /// </summary>

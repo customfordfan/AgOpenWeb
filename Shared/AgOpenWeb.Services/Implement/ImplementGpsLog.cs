@@ -195,13 +195,13 @@ public sealed class ImplementGpsLog : IDisposable
         }
     }
 
-    /// <summary>The day's file: <c>ImplementGps_yyyy-MM-dd.csv</c>, or <c>..._2.csv</c> (up to <c>_9</c>) when the one
+    /// <summary>The day's file: <c>ImplementGps_yyyy-MM-dd.csv</c>, or <c>..._2.csv</c>, <c>_3</c> and on when the one
     /// before it was begun with other columns (another build's: a row under the wrong names is worse than a second
-    /// file).</summary>
+    /// file). Every one is looked at, the last too: a build of other columns makes one file a day.</summary>
     private string FileOfDay(string day)
     {
         string path = Path.Combine(_folder, "ImplementGps_" + day + ".csv");
-        for (int k = 2; k <= 9 && HasOtherColumns(path); k++)
+        for (int k = 2; HasOtherColumns(path); k++)
             path = Path.Combine(_folder, string.Create(CultureInfo.InvariantCulture, $"ImplementGps_{day}_{k}.csv"));
         return path;
     }

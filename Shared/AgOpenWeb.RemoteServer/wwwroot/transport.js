@@ -471,6 +471,7 @@ window.RemoteTransport = {
             threePointHitchLength: f64(), frontHitchLength: f64(), wheelbase: f64(),
             trackWidth: f64(), antennaPivot: f64(), antennaHeight: f64(), antennaOffset: f64(),
             imuPivot: f64(), imuHeight: f64(), imuOffset: f64(), color: i32(), dualWheels: i32(),
+            frontTyre: str(), rearTyre: str(), // as written on the tyres, '' the picture's (fork only)
           };
           const gps = {
             isDualGps: !!u8(), dualHeadingOffset: f64(), dualReverseDistance: f64(),
@@ -496,13 +497,15 @@ window.RemoteTransport = {
             pictureColor: i32(), // its colour 0xRRGGBB (fork only)
             paintedArea: i32(), // how the painted area looks with it: 0 the work's texture, 1 the colour with its pattern, 2 plain (fork only)
             passesOverLow: !!u8(), // the implement passes over low obstacles, a ditch (fork only)
+            trailingMaxAngle: f64(), // a trailed implement's largest angle to the tractor, degrees; 0 none (fork only)
           };
           const uturn = { style: i32(), extension: f64(), smoothing: i32(), radius: f64(), distanceFromBoundary: f64(),
             goAroundRadius: f64(), goAroundMargin: f64(), crossGap: f64(), entryMode: i32(), entryStraight: f64(),
             frontTool: u8(),     // U-turns planned for a front implement's centre: 0 the tractor, 1 the implement (fork only)
             trailedTool: u8(),   // U-turns for a trailed implement: 0 the tractor, 1 the exit swung wide, 2 the whole turn sized for it (fork only)
             deadEndWay: u8(),  // at a dead end, the way through the headland: 0 off, 1 ask, 2 drive without asking (fork only)
-            teardrop: !!u8() };  // the teardrop U-turn where an obstacle stops the pass (fork only)
+            teardrop: !!u8(),    // the teardrop U-turn where an obstacle stops the pass (fork only)
+            nearCrop: !!u8() };  // U-turns at the field's edge moved towards the crop (fork only)
           const tram = { passes: i32(), display: !!u8(), line: i32(), width: f64(), outerInverted: !!u8() };
           const machine = {
             hydraulicLiftEnabled: !!u8(), raiseTime: i32(), lookAhead: f64(), lowerTime: i32(), invertRelay: !!u8(),
@@ -537,9 +540,11 @@ window.RemoteTransport = {
             // fork: how fast the steering turns the wheels, °/s (0 = not measured; the U-turn slow-down warning)
             wheelSpeed: f64(),
           };
-          // fork: the extras switched off on the Fork Extras page (ForkExtra bits), the frame's last bytes
+          // fork: the extras switched off on the Fork Extras page (ForkExtra bits), then the buttons hidden on the Bar
+          // Buttons page (BarButton bits), the frame's last bytes
           const forkExtrasOff = i32() >>> 0;
-          handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer, forkExtrasOff });
+          const barButtonsHidden = i32() >>> 0;
+          handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer, forkExtrasOff, barButtonsHidden });
           break;
         }
         case TYPE.WIZARD: {

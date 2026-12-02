@@ -55,6 +55,33 @@ public class GuidanceTests
         Assert.That(vm.State.Field.ActiveTrack, Is.SameAs(track));
     }
 
+    // The simulated wheels stop at the tractor's lock (Vehicle > Max Steer Angle; fork only): the slider, the
+    // L / R keys and the number the sim bar shows.
+    [Test]
+    public void SimulatorSteerAngle_IsHeldToTheTractorsLock()
+    {
+        var config = AgOpenWeb.Models.Configuration.ConfigurationStore.Instance;
+        double before = config.Vehicle.MaxSteerAngle;
+        try
+        {
+            config.Vehicle.MaxSteerAngle = 24;
+            var vm = new MainViewModelBuilder().Build();
+
+            vm.SimulatorSteerAngle = -40; // the sim bar's slider at its old end
+            Assert.That(vm.SimulatorSteerAngle, Is.EqualTo(-24));
+            Assert.That(vm.State.Simulator.SteerAngle, Is.EqualTo(-24), "the angle the sim bar shows");
+
+            vm.SimulatorSteerLeftCommand!.Execute(null); // the L key at the lock
+            Assert.That(vm.SimulatorSteerAngle, Is.EqualTo(-24));
+            vm.SimulatorSteerRightCommand!.Execute(null);
+            Assert.That(vm.SimulatorSteerAngle, Is.EqualTo(-23.5));
+
+            vm.SimulatorSteerAngle = 31;
+            Assert.That(vm.SimulatorSteerAngle, Is.EqualTo(24));
+        }
+        finally { config.Vehicle.MaxSteerAngle = before; }
+    }
+
     [Test]
     public void SimulatorSteerAngle_SetWhenAutoSteerEngaged()
     {

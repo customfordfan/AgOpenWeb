@@ -56,7 +56,8 @@ public class DebugDumpService
         string? browsersSummary = null,
         IReadOnlyList<AgOpenWeb.Models.State.SecondLink>? secondLinks = null,
         string? dataQualityReport = null,
-        string? handTestsReport = null)
+        string? handTestsReport = null,
+        string? calibrationsReport = null)
     {
         string? profileName = null;
         try { profileName = configStore.ActiveVehicleProfileName; } catch { }
@@ -68,12 +69,21 @@ public class DebugDumpService
         try { quality = configStore.Display.DisplayResolutionMultiplier; } catch { }
         // The fork's extras switched off on this computer (fork only): a report says which way the app ran.
         string? forkExtras = null;
-        try { forkExtras = ForkExtras.Describe(configStore.ForkExtras.Off); } catch { }
+        try
+        {
+            forkExtras = ForkExtras.Describe(configStore.ForkExtras.Off)
+                + "; bar buttons hidden: " + BarButtons.Describe(configStore.ForkExtras.HiddenButtons);
+        }
+        catch { }
         entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary, browsersSummary, quality, secondLinks, dataQualityReport, forkExtras)));
 
         // The guided hand tests (fork only): the pack, the test being done and the last results.
         if (handTestsReport is not null)
             entries.Add(("hand_tests.txt", handTestsReport));
+
+        // What the calibrations measured on this vehicle, every value and when (fork only).
+        if (calibrationsReport is not null)
+            entries.Add(("calibrations.txt", calibrationsReport));
 
         // 2. App settings
         try
@@ -494,6 +504,7 @@ public class DebugDumpService
                 store.Guidance.UTurnTrailedOpen,
                 store.Guidance.DeadEndWay,
                 store.Guidance.UTurnTeardrop,
+                store.Guidance.UTurnNearCrop,
                 store.Guidance.UTurnStyle,
                 store.Guidance.UTurnSmoothing,
                 store.Guidance.UTurnCompensation,

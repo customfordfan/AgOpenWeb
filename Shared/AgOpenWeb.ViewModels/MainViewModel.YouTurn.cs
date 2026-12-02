@@ -147,7 +147,7 @@ public partial class MainViewModel
     // field that has none), so the last field's doesn't carry over and a restart doesn't lose it.
     private Task OpenUTurnSkip(FieldOpening o)
     {
-        LoadUTurnSkipFromField(o.FieldPath);
+        if (ConfigStore.ForkExtras.IsOn(Models.ForkExtra.UTurnSkipPerField)) LoadUTurnSkipFromField(o.FieldPath); // off: the last choice stays (official)
         return Task.CompletedTask;
     }
 
@@ -164,7 +164,7 @@ public partial class MainViewModel
     private void SaveUTurnSkipToField(Models.Field? field = null)
     {
         var dir = (field ?? ActiveField)?.DirectoryPath;
-        if (string.IsNullOrEmpty(dir)) return;
+        if (string.IsNullOrEmpty(dir) || !ConfigStore.ForkExtras.IsOn(Models.ForkExtra.UTurnSkipPerField)) return; // off: in memory only
         if (!Services.YouTurn.UTurnSkipFileService.Save(dir, CurrentUTurnSkipChoice))
             _logger.LogWarning("[YouTurn] Could not save the U-turn skip choice in {FieldDirectory}", dir);
     }

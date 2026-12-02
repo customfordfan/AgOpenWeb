@@ -97,14 +97,16 @@ public class SnakeTurnAcrossCropTests
     // Every pass worked but 14 and those east of it.
     private static bool Covered(double e, double n) => e < PassX(14) - ToolWidth / 2;
 
+    private YouTurnStateMachine.TickContext Ctx(int pass, double n) => new(
+        new Position { Easting = PassX(pass), Northing = n, Heading = 0, Speed = 2.78 },
+        _track, _boundary, _turnLine,
+        UTurnSkipRows: 1, IsSkipWorkedMode: true,
+        HeadlandCalculatedWidth: Headland, HeadlandDistance: Headland,
+        IsPointCovered: Covered, WorkHeadlandLine: _headland, PassEndLine: _headland);
+
     private (string? Said, YouTurnWorkingState Turn) Tick(int pass, double n)
     {
-        var ctx = new YouTurnStateMachine.TickContext(
-            new Position { Easting = PassX(pass), Northing = n, Heading = 0, Speed = 2.78 },
-            _track, _boundary, _turnLine,
-            UTurnSkipRows: 1, IsSkipWorkedMode: true,
-            HeadlandCalculatedWidth: Headland, HeadlandDistance: Headland,
-            IsPointCovered: Covered, WorkHeadlandLine: _headland, PassEndLine: _headland);
+        var ctx = Ctx(pass, n);
         var guidance = new GuidanceWorkingState { HowManyPathsAway = pass, IsHeadingSameWay = true };
         var turn = new YouTurnWorkingState { IsEnabled = true };
         var effects = _sm.Tick(ctx, guidance, turn);
@@ -123,6 +125,38 @@ public class SnakeTurnAcrossCropTests
 
         Assert.That(turn.TurnPath, Is.Null, $"no turn across the crop onto pass {turn.ReturnPassTargetPath}");
         Assert.That(said, Does.Contain("no room on the next pass at this end"));
+    }
+
+    /// <summary>
+    /// The end is tried again every 1.5 s as the tractor goes on (<c>FailedEndRetryTests</c>), and each
+    /// try builds the turn across the crop and drops it. Its failure sound and its message come once:
+    /// a turn built and dropped is no turn planned, and taking it re-armed them, so on the mini PC
+    /// (Couto da Ribeira, hand test 60, 1 Dec 2026) the sound and "7 passes still to do, but no room on
+    /// the next pass at this end" came on every try, every 2.5 s.
+    /// </summary>
+    [Test]
+    public void A_turn_not_made_across_the_crop_is_sounded_and_told_once_however_often_the_end_is_tried()
+    {
+        Field(spike: true);
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = -10, IsHeadingSameWay = true };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+        int sounds = 0, told = 0, cycles = 0;
+        string? toast = null;
+
+        // Pass -10 heading north into the pocket at 10 km/h, ten GPS cycles a second, from 40 m to
+        // 12 m short of the turn line under the spike.
+        for (double n = -46; n < -18; n += 0.278, cycles++)
+        {
+            var effects = _sm.Tick(Ctx(-10, n), guidance, turn);
+            if (effects.TurnCreationFailedSound) sounds++;
+            if (effects.TellOperator) { told++; toast = effects.StatusMessage; }
+            Assert.That(turn.TurnPath, Is.Null, $"no turn across the crop onto pass {turn.ReturnPassTargetPath} (cycle {cycles})");
+        }
+
+        Assert.That(cycles, Is.GreaterThan(4 * 15), "the end is tried again several times");
+        Assert.That(sounds, Is.EqualTo(1), "the failure sound comes once");
+        Assert.That(told, Is.EqualTo(1), "the message comes once");
+        Assert.That(toast, Does.Contain("no room on the next pass at this end"), "the toast says why there is no turn");
     }
 
     [Test]

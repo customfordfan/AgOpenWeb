@@ -254,6 +254,26 @@ public class NearestOpenPassEntryTests
     }
 
     [Test]
+    public void Switched_off_on_the_Fork_Extras_page_the_pass_under_the_tractor_is_kept_as_official()
+    {
+        // Fork Extras › The U-turn tab's extras off: no pass still to do joined from the headland.
+        _config.ForkExtras.Off = ForkExtra.UTurnExtras;
+        OpenField(skipWorked: true);
+        Paint(-1, 0, 1);
+
+        var first = Engage(PassCentre(0), 0, 90);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_passBefore, Is.AnyOf(0, 1), "a worked pass");
+            Assert.That(first.Guidance!.HowManyPathsAway, Is.EqualTo(_passBefore), "the pass under the tractor");
+            Assert.That(first.LineEntryPath, Is.Null, "the nearest point");
+            Assert.That(first.PassNotice, Is.Null);
+            Assert.That(first.LineEntryNotice, Is.Null);
+        });
+    }
+
+    [Test]
     public void Without_ignore_worked_tracks_the_pass_under_the_tractor_is_kept()
     {
         OpenField(skipWorked: false);

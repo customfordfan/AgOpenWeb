@@ -47,6 +47,12 @@ public class ConfigurationStore : ObservableObject
     /// <summary>The fork's extras switched off on this computer (fork only; AppSettings).</summary>
     public ForkExtrasConfig ForkExtras { get; } = new();
 
+    /// <summary>What the calibrations measured on the vehicle profile in use, kept in its history file by
+    /// <c>CalibrationHistoryService</c> (fork only).</summary>
+    public Calibration.CalibrationLog Calibrations { get; }
+
+    public ConfigurationStore() => Calibrations = new Calibration.CalibrationLog(() => ActiveVehicleProfileName);
+
     // Profile management — split into vehicle and tool sides per the
     // AgOpenGPS 6.8.2-style vehicle/tool split (#346). The pre-split
     // ActiveProfileName/Path used to track a single combined profile and

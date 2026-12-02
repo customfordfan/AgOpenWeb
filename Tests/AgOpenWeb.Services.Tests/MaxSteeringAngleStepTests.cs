@@ -4,6 +4,7 @@
 
 using System.Threading.Tasks;
 using AgOpenWeb.Models;
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.ViewModels.Wizards.SteerWizard;
@@ -411,4 +412,46 @@ public class MaxSteeringAngleStepTests
     private static void SetActive(AgOpenWeb.ViewModels.Wizards.WizardStepViewModel step, bool active) =>
         typeof(AgOpenWeb.ViewModels.Wizards.WizardStepViewModel)
             .GetProperty(nameof(AgOpenWeb.ViewModels.Wizards.WizardStepViewModel.IsActive))!.SetValue(step, active);
+
+    // ── The calibration history (fork only) ──
+
+    [Test]
+    public async Task Both_locks_are_kept_in_the_calibration_history_not_only_the_setting()
+    {
+        // Only 90 % of the smaller lock becomes the setting: both locks as read are kept.
+        _store.Vehicle.MaxSteerAngle = 33;
+        var step = StepWithLocks(right: 36, left: 34);
+        SetActive(step, true);
+        await step.RunMaxAngleMeasurementAsync();
+        SetActive(step, false);
+
+        var set = _store.Calibrations.Latest(CalibrationKinds.MaxSteeringAngle)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(set.Outcome, Is.EqualTo(CalibrationOutcomes.Set));
+            Assert.That(set.Get("rightDeg"), Is.EqualTo(36));
+            Assert.That(set.Get("leftDeg"), Is.EqualTo(-34));
+            Assert.That(set.Get("startDeg"), Is.EqualTo(0));
+            Assert.That(set.Get("maxSteerAngleBefore"), Is.EqualTo(33));
+            Assert.That(set.Get("maxSteerAngle"), Is.EqualTo(30));
+            Assert.That(set.Get("rightStillTurning"), Is.EqualTo(0));
+        });
+    }
+
+    [Test]
+    public async Task Locks_short_of_a_lock_are_kept_though_the_setting_is_not_changed()
+    {
+        _store.Vehicle.MaxSteerAngle = 33;
+        var step = StepWithLocks(right: 14, left: 12);
+        SetActive(step, true);
+        await step.RunMaxAngleMeasurementAsync();
+        SetActive(step, false);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.MaxSteeringAngle)!;
+        Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.NotSet));
+        Assert.That(r.Summary, Does.Contain("stopped short"));
+        Assert.That(r.Get("rightDeg"), Is.EqualTo(14));
+        Assert.That(r.Get("leftDeg"), Is.EqualTo(-12));
+        Assert.That(r.Get("maxSteerAngle"), Is.Null);
+    }
 }

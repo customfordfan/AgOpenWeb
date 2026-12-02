@@ -49,24 +49,31 @@ public class BackendStartStopTests
     }
 
     // The implement's GPS (fork only), the real service on a timer the test can see. Its port stays closed: the
-    // setting is off, and nothing fires the timer.
-    private AgOpenWeb.Services.Implement.ImplementGpsService ImplementGps()
+    // setting is off, and only the stop's own test fires the timer.
+    private static AgOpenWeb.Services.Implement.ImplementGpsService ImplementGps(IUiTimer timer)
     {
         var timers = Substitute.For<IUiTimerFactory>();
-        timers.Create().Returns(_implementTimer);
+        timers.Create().Returns(timer);
         return new AgOpenWeb.Services.Implement.ImplementGpsService(ConfigurationStore.Instance,
-            Substitute.For<IUiDispatcher>(), timers,
+            new AgOpenWeb.Services.Threading.InlineUiDispatcher(), timers,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AgOpenWeb.Services.Implement.ImplementGpsService>.Instance);
     }
 
-    [SetUp] public void SetUp() => ConfigurationStore.SetInstance(new ConfigurationStore());
+    [SetUp]
+    public void SetUp()
+    {
+        ConfigurationStore.SetInstance(new ConfigurationStore());
+        // the substitutes are the fixture's, shared by its tests: each test sees only its own calls
+        foreach (var s in new object[] { _battery, _autoSteer, _pipeline, _controlLoop, _udp, _charts, _renderTimer, _lowObstaclesTimer, _implementTimer })
+            s.ClearReceivedCalls();
+    }
     [TearDown] public void TearDown() => ConfigurationStore.SetInstance(new ConfigurationStore());
 
-    private IServiceProvider Services() => new ServiceCollection()
+    private IServiceProvider Services(IUiTimer? implementTimer = null) => new ServiceCollection()
         .AddSingleton(_battery).AddSingleton(_autoSteer).AddSingleton(_pipeline)
         .AddSingleton(_controlLoop).AddSingleton(_udp).AddSingleton(_charts).AddSingleton(RenderPose())
         .AddSingleton(LowObstacles())
-        .AddSingleton(ImplementGps())
+        .AddSingleton(ImplementGps(implementTimer ?? _implementTimer))
         .BuildServiceProvider();
 
     [Test]
@@ -100,5 +107,17 @@ public class BackendStartStopTests
             _autoSteer.Stop();
             _battery.Stop();
         });
+    }
+
+    [Test]
+    public void The_stop_reaches_the_implements_GPS()
+    {
+        // the real service, on a timer of this test's own: its stop is seen at its next look, which stops its timer
+        // instead of looking on
+        var timer = Substitute.For<IUiTimer>();
+        WebBackend.StopServices(Services(timer), new MainViewModelBuilder().Build());
+        timer.DidNotReceive().Stop();
+        timer.Tick += Raise.Event();
+        timer.Received(1).Stop();
     }
 }

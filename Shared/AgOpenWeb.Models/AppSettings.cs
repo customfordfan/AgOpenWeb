@@ -21,6 +21,12 @@ namespace AgOpenWeb.Models
         /// <summary>The keys of the fork's extras switched off on this computer (<see cref="ForkExtras"/>; fork
         /// only). Only the ones off are named, so an extra added later starts on.</summary>
         public List<string> ForkExtrasOff { get; set; } = new();
+        /// <summary>The keys of the fork's extras off by default (<see cref="ForkExtraInfo.OffByDefault"/>) switched on
+        /// on this computer (fork only).</summary>
+        public List<string> ForkExtrasOn { get; set; } = new();
+        /// <summary>The keys of the buttons hidden from the map's bars on this computer (<see cref="BarButtons"/>; fork
+        /// only).</summary>
+        public List<string> BarButtonsHidden { get; set; } = new();
         public bool SvennArrowVisible { get; set; } = false;
         public bool KeyboardEnabled { get; set; } = false;
         public bool HeadlandDistanceVisible { get; set; } = true;

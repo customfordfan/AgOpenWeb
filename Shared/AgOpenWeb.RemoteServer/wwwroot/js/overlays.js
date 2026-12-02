@@ -656,12 +656,12 @@ function renderStatusBar() {
     SB.gcRoll.textContent = (tick && typeof tick.roll === 'number') ? tick.roll.toFixed(1) + '°' : '—';
     SB.gcFps.textContent = fps.toFixed(0);
   }
-  // Dev diagnostics line (marker-gated). DOM text only — no canvas overlay — so reading FPS
+  // Dev diagnostics line (the marker, or Fork Extras › Diagnostics line, fork only). DOM text only — no canvas overlay — so reading FPS
   // doesn't perturb the frame loop (an overlay/dialog did, hence the status-line approach).
   // Throttled to ~4 Hz; that tick also fires the link probe. FPS = client render rate; LINK =
   // server↔client round-trip (ms, from diag.ping/PONG); CTRL = backend→AiO control-loop
   // latency (GPS receive → PGN send, ms).
-  if (s.devOverlay) {
+  if (s.devOverlay || extraOn(FX.DIAG_LINE)) {
     if (SB.diagRow.style.display !== 'flex') SB.diagRow.style.display = 'flex';
     const nowMs = performance.now();
     if (nowMs - _diagT0 >= 250) {
@@ -692,13 +692,13 @@ function renderSimBar() {
   SIM.drive.classList.toggle('on', !!s.simDrivesSteering);
   // Steer: reflect the host value unless the user is mid-drag (don't fight them).
   if (!_steerDragging) {
-    const deg = s.simSteerAngle || 0;
+    const lock = applySimSteerLock(), deg = Math.max(-lock, Math.min(lock, s.simSteerAngle || 0));
     SIM.steer.value = deg;
     SIM.steerVal.textContent = deg.toFixed(1) + '°';
   }
   // Speed readout, formatted per units (mirrors SimulatorSpeedDisplay). 10x is time-lapse:
-  // the speed shown is the speed driven (fork only).
-  SIM.speedVal.textContent = fmtUnit(s.simSpeedKph || 0, 'kmh', 1);
+  // the speed shown is the speed driven (fork only); switched off on the Fork Extras page, ten times the speed set.
+  SIM.speedVal.textContent = fmtUnit((s.simSpeedKph || 0) * (s.sim10x && !extraOn(FX.TIME_LAPSE) ? 10 : 1), 'kmh', 1);
   // GPS (teleport) only while sim disabled.
   SIM.gps.disabled = !!s.simEnabled;
   SIM.gps.style.opacity = s.simEnabled ? '0.4' : '1';

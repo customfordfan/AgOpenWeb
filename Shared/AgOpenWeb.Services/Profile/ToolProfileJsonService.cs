@@ -162,6 +162,7 @@ public static class ToolProfileJsonService
                 PictureColor = store.Tool.PictureColor,
                 PaintedArea = (int)store.Tool.PaintedArea,
                 PassesOverLowObstacles = store.Tool.PassesOverLowObstacles,
+                TrailingMaxAngle = store.Tool.TrailingMaxAngle,
             },
             Sections = new SectionsDto
             {
@@ -195,6 +196,7 @@ public static class ToolProfileJsonService
                 TrailedOpen = store.Guidance.UTurnTrailedOpen,
                 DeadEndWay = (int)store.Guidance.DeadEndWay,
                 Teardrop = store.Guidance.UTurnTeardrop,
+                NearCrop = store.Guidance.UTurnNearCrop,
                 Style = store.Guidance.UTurnStyle,
                 Smoothing = store.Guidance.UTurnSmoothing,
                 GoAroundRadius = store.Guidance.GoAroundRadius,
@@ -270,6 +272,8 @@ public static class ToolProfileJsonService
             ? (PaintedAreaLook)look : PaintedAreaLook.WorkTexture;
         // Passes over low obstacles, a ditch (fork only); missing = off, as every implement before it.
         store.Tool.PassesOverLowObstacles = dto.Tool?.PassesOverLowObstacles ?? false;
+        // A trailed implement's largest angle to the tractor (fork only); missing = 0, no limit, as before it.
+        store.Tool.TrailingMaxAngle = VehicleToolLimits.Hold("tool.trailingMaxAngle", dto.Tool?.TrailingMaxAngle ?? 0, 0);
         // Overlay saved colors onto the full MaxSections-length array so older
         // 16-color profiles keep palette defaults for sections 17–64.
         if (dto.Tool?.SectionColors != null && dto.Tool.SectionColors.Length > 0)
@@ -341,6 +345,7 @@ public static class ToolProfileJsonService
         store.Guidance.DeadEndWay = dto.YouTurn?.DeadEndWay is int dw && Enum.IsDefined(typeof(DeadEndWayMode), dw)
             ? (DeadEndWayMode)dw : dg.DeadEndWay;
         store.Guidance.UTurnTeardrop = dto.YouTurn?.Teardrop ?? dg.UTurnTeardrop;
+        store.Guidance.UTurnNearCrop = dto.YouTurn?.NearCrop ?? dg.UTurnNearCrop;
         store.Guidance.UTurnStyle = dto.YouTurn?.Style ?? dg.UTurnStyle;
         store.Guidance.UTurnSmoothing = dto.YouTurn?.Smoothing ?? dg.UTurnSmoothing;
         store.Guidance.GoAroundRadius = GuidanceConfig.InRange(dto.YouTurn?.GoAroundRadius ?? dg.GoAroundRadius, dg.GoAroundRadius, GuidanceConfig.MinGoAroundRadius, GuidanceConfig.MaxGoAroundRadius);
@@ -416,6 +421,8 @@ public static class ToolProfileJsonService
         public int? PaintedArea { get; set; }
         /// <summary>The implement passes over low obstacles (a ditch); fork only, off when missing.</summary>
         public bool? PassesOverLowObstacles { get; set; }
+        /// <summary>A trailed implement's largest angle to the tractor, degrees; fork only, 0 (no limit) when missing.</summary>
+        public double? TrailingMaxAngle { get; set; }
     }
 
     internal class SectionsDto
@@ -446,6 +453,8 @@ public static class ToolProfileJsonService
         public int? DeadEndWay { get; set; }
         // The teardrop U-turn where an obstacle stops the pass (fork only).
         public bool? Teardrop { get; set; }
+        // U-turns at the field's edge moved towards the crop, with the sections off in the headland (fork only).
+        public bool? NearCrop { get; set; }
         public int? Style { get; set; }
         public int? Smoothing { get; set; }
     }

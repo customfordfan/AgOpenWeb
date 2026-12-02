@@ -493,10 +493,11 @@ public record NtripSessionDto(
 /// re-sent when the config fingerprint changes. Grows a section per sub-phase;
 /// the wire stays append-only. Vehicle dialog = Vehicle + Gps + Roll; Tool dialog =
 /// Tool + Uturn + Tram + Machine. Fork: <c>ForkExtrasOff</c>, the fork's extras switched off on the
-/// Fork Extras page (<see cref="AgOpenWeb.Models.ForkExtra"/> bits), ends the frame.</summary>
+/// Fork Extras page (<see cref="AgOpenWeb.Models.ForkExtra"/> bits), and <c>BarButtonsHidden</c>, the buttons hidden
+/// on the Bar Buttons page (<see cref="AgOpenWeb.Models.BarButton"/> bits), end the frame.</summary>
 public record ConfigDto(VehicleConfigDto Vehicle, GpsConfigDto Gps, RollConfigDto Roll,
     ToolConfigDto Tool, UturnConfigDto Uturn, TramConfigDto Tram, MachineConfigDto Machine,
-    DisplayConfigDto Display, AutoSteerConfigDto AutoSteer, uint ForkExtrasOff = 0);
+    DisplayConfigDto Display, AutoSteerConfigDto AutoSteer, uint ForkExtrasOff = 0, uint BarButtonsHidden = 0);
 
 /// <summary>AutoSteer config panel (ConfigStore.AutoSteer) — the full native 9-tab
 /// surface. Grouped by tab: Pure-Pursuit/Stanley, Steering-Sensor, Deadzone/Timing,
@@ -576,7 +577,10 @@ public record ToolConfigDto(
     int Picture = 0, int PictureColor = 0xC8322B, int PaintedArea = 0,
     // The implement passes over low obstacles, a ditch (ToolConfig.PassesOverLowObstacles; only a front- or
     // rear-fixed tool does); fork only.
-    bool PassesOverLow = false);
+    bool PassesOverLow = false,
+    // The largest angle a trailed implement makes with the tractor, degrees; 0 = no limit
+    // (ToolConfig.TrailingMaxAngle); fork only.
+    double TrailingMaxAngle = 0);
 
 /// <summary>U-Turn tab (ConfigStore.Guidance). Style: 0 Omega, 1 Sagitta.</summary>
 /// <param name="GoAroundRadius">The tightest a pass bends round a Go around obstacle, m.</param>
@@ -589,9 +593,11 @@ public record ToolConfigDto(
 /// <param name="TrailedOpen">With <paramref name="ForTrailedTool"/>: the whole turn is sized for the trailed implement where the passes are far enough apart (fork only).</param>
 /// <param name="DeadEndWay">At a dead end, the way through the headland to a pass still to do: 0 off, 1 ask, 2 drive without asking (fork only).</param>
 /// <param name="Teardrop">The teardrop U-turn where an obstacle stops the pass, when it leaves less to do (fork only).</param>
+/// <param name="NearCrop">U-turns at the field's edge moved towards the crop, with the sections off in the headland (fork only).</param>
 public record UturnConfigDto(int Style, double Extension, int Smoothing, double Radius, double DistanceFromBoundary,
     double GoAroundRadius, double GoAroundMargin, double CrossGap, int EntryMode = 0, double EntryStraight = 3.0,
-    bool ForFrontTool = false, bool ForTrailedTool = false, bool TrailedOpen = false, int DeadEndWay = 1, bool Teardrop = false);
+    bool ForFrontTool = false, bool ForTrailedTool = false, bool TrailedOpen = false, int DeadEndWay = 1, bool Teardrop = false,
+    bool NearCrop = false);
 
 /// <summary>Tram Lines tab (ConfigStore.Guidance tram fields).</summary>
 public record TramConfigDto(int Passes, bool Display, int Line, double Width, bool OuterInverted);
@@ -658,7 +664,9 @@ public record VehicleConfigDto(
     double ImuHeight,
     double ImuOffset,
     int Color = 0xFFFFFF,          // the vehicle's colour on the map, 0xRRGGBB (fork only)
-    int DualWheels = 0);           // dual wheels on the map: 0 single, 1 drive axle, 2 both (fork only)
+    int DualWheels = 0,            // dual wheels on the map: 0 single, 1 drive axle, 2 both (fork only)
+    string FrontTyre = "",         // a tractor's tyres as written on them ("540/65R38"), "" the picture's (fork only)
+    string RearTyre = "");
 
 /// <summary>Data Sources → GPS tab (ConfigStore.Connections).</summary>
 public record GpsConfigDto(

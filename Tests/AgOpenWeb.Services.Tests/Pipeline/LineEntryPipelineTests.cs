@@ -241,6 +241,32 @@ public class LineEntryPipelineTests
         _audio.DidNotReceive().Play(SoundEffect.YouTurnApproach);
     }
 
+    [TestCase(LineEntryMode.PassStart)]
+    [TestCase(LineEntryMode.Ask)]
+    public void Switched_off_on_the_Fork_Extras_page_the_nearest_point_as_official(LineEntryMode mode)
+    {
+        // Fork Extras › The U-turn tab's extras off: the operator's choice is kept and not used.
+        _config.ForkExtras.Off = ForkExtra.UTurnExtras;
+        OpenField(mode);
+        var first = Cycle(0, 0, 70 * Math.PI / 180);
+        Assert.Multiple(() =>
+        {
+            Assert.That(first.LineEntryPath, Is.Null, "no way planned");
+            Assert.That(first.LineEntryOfferPass, Is.Null, "none offered");
+        });
+
+        var track = Drive(70);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(track.Where(InCrop).Max(p => Math.Abs(p.Easting - _passLineE)), Is.GreaterThan(0.5),
+                "joined at the nearest point, into the crop off the pass");
+            Assert.That(Math.Abs(track[^1].Easting - _passLineE), Is.LessThan(0.5), "and on the line");
+            Assert.That(_config.Guidance.LineEntryMode, Is.EqualTo(mode), "the choice is kept");
+        });
+        _audio.DidNotReceive().Play(SoundEffect.YouTurnApproach);
+    }
+
     [Test]
     public void Ask_offers_the_way_and_the_operator_takes_it()
     {

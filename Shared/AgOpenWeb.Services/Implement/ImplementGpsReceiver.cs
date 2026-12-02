@@ -47,6 +47,8 @@ public sealed class ImplementGpsReceiver : IDisposable
     // the WORK input on the last sentence of the sender followed, with when: its arrival (ms) * 4 + the input, one
     // value so the host loop never reads the input of one sentence with the time of another; -1 none yet
     private long _work = -1;
+    // the receiver's time on the sentence that input was taken from (hundredths of a second; -1 none): Take only
+    private int _workTimeCs = -1;
     // read and written by Take only (the receive loop, one thread)
     private IPAddress? _followed;
     private long _followedMs;          // its last sentence, with a position or without
@@ -105,11 +107,11 @@ public sealed class ImplementGpsReceiver : IDisposable
             datagram = nl < 0 ? ReadOnlySpan<byte>.Empty : datagram[(nl + 1)..];
             if (line.Length < 2) continue;
             Interlocked.Increment(ref _sentences);
-            if (!ImplementGpsSentence.TryParse(line, out var fix, out var workWithNoPosition))
+            if (!ImplementGpsSentence.TryParse(line, out var fix, out var workWithNoPosition, out int timeCs))
             {
                 Interlocked.Increment(ref _refused);
                 // the board's own sentence with no position: nothing to draw, and its WORK input is read all the same
-                if (workWithNoPosition is { } w && Follows(from, nowMs, position: false)) KeepWork(w, nowMs);
+                if (workWithNoPosition is { } w && Follows(from, nowMs, position: false)) KeepWork(w, timeCs, nowMs);
                 continue;
             }
             if (!Follows(from, nowMs, position: true))
@@ -119,7 +121,7 @@ public sealed class ImplementGpsReceiver : IDisposable
                 Interlocked.Increment(ref _fromOthers);
                 continue;
             }
-            KeepWork(fix.WorkInput, nowMs);
+            KeepWork(fix.WorkInput, fix.TimeCentiseconds, nowMs);
             // the same fix again (the datagram came by two links)
             if (fix.TimeCentiseconds >= 0 && fix.TimeCentiseconds == _lastTimeCs && fix.IsPaogi == _lastPaogi
                 && fix.Latitude == _lastLat && fix.Longitude == _lastLon)
@@ -151,6 +153,7 @@ public sealed class ImplementGpsReceiver : IDisposable
         bool givesPositions = heard && _followedGavePosition && nowMs - _followedPositionMs <= SenderHoldMs;
         if (!heard || (position && !givesPositions && !from.Equals(_followed)))
         {
+            if (!from.Equals(_followed)) _workTimeCs = -1;   // another board's clock: its sentences are not compared
             _followed = from;
             _followedGavePosition = false;
         }
@@ -161,7 +164,23 @@ public sealed class ImplementGpsReceiver : IDisposable
         return true;
     }
 
-    private void KeepWork(ImplementWorkInput input, long nowMs) => Interlocked.Exchange(ref _work, nowMs * 4 + (long)input);
+    // A copy that came late (the datagram heard by a second network link, up to 2 s after it): the receiver's time on it
+    // is older than on the sentence the input was taken from, and what it says is what the implement did a moment ago.
+    // It is not taken, or the sections would go off and on again at each lowering and lifting. A time more than
+    // LateCopyCs back is not a copy (a receiver that set its clock) and is taken; a sentence with no time always is.
+    private void KeepWork(ImplementWorkInput input, int timeCs, long nowMs)
+    {
+        if (timeCs >= 0 && _workTimeCs >= 0)
+        {
+            int back = (_workTimeCs - timeCs + DayCs) % DayCs;   // across midnight too
+            if (back > 0 && back <= LateCopyCs) return;
+        }
+        if (timeCs >= 0) _workTimeCs = timeCs;
+        Interlocked.Exchange(ref _work, nowMs * 4 + (long)input);
+    }
+
+    private const int DayCs = 24 * 360000;
+    private const int LateCopyCs = 1000;   // 10 s: the late copies measured came 1.5-1.7 s after
 
     /// <summary>The board's WORK input as the sender followed last said it, with a position or without one; Unknown
     /// when its firmware does not send it, and once nothing was heard from it for <paramref name="silentMs"/>.</summary>
@@ -193,7 +212,7 @@ public sealed class ImplementGpsReceiver : IDisposable
         => _otherSender is { } o && nowMs - Interlocked.Read(ref _otherMs) <= SenderHoldMs ? o : null;
     /// <summary>Fixes not taken: more than <see cref="MaxPerSecond"/> a second, or the host loop left them 10 s.</summary>
     public long Lost => Interlocked.Read(ref _lost);
-    /// <summary>The address followed: where the last fix taken came from.</summary>
+    /// <summary>The address followed: where the last sentence taken came from, with a position or without one.</summary>
     public string? Sender => _sender;
     /// <summary>Why the port is not open; null when it is.</summary>
     public string? Error => _error;

@@ -221,6 +221,7 @@ public static class SettingsSweep
         new("machine.lookAhead", "", "", Probe.None, Effect.Pgn, "hydraulic lift look-ahead: needs a headland"),
         new("tool.length", "", "", Probe.None, Effect.Steer, "hard-boundary U-turn clearance: needs a hard boundary"),
         new("tool.passesOverLow", "", "", Probe.None, Effect.Status, "the implement over a low obstacle (a ditch): needs one in the field"),
+        new("tool.trailingMaxAngle", "", "", Probe.None, Effect.Sections, "a trailed implement held at its drawbar's angle to a tyre: needs a turn on full lock"),
         new("tram.passes", "", "", Probe.None, Effect.Pgn, "needs tram lines"),
         new("tram.display", "", "", Probe.None, Effect.Pgn, "needs tram lines"),
         new("tram.line", "", "", Probe.None, Effect.Pgn, "needs tram lines"),
@@ -233,6 +234,8 @@ public static class SettingsSweep
         new("tool.paintedArea", "", "", Probe.None, Effect.None, "the painted area's texture on the map: drawing only"),
         new("vehicle.color", "", "", Probe.None, Effect.None, "the vehicle's colour on the map: drawing only"),
         new("vehicle.dualWheels", "", "", Probe.None, Effect.None, "dual wheels on the map: drawing only"),
+        new("vehicle.frontTyre", "", "", Probe.None, Effect.None, "a tractor's tyre sizes on the map: drawing only"),
+        new("vehicle.rearTyre", "", "", Probe.None, Effect.None, "a tractor's tyre sizes on the map: drawing only"),
     };
 
     /// <summary>Settings of the device, the screen, the network and the units: not guidance or

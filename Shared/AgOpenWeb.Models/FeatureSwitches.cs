@@ -40,11 +40,16 @@ public static class FeatureSwitches
 
     private static SwitchedFeature? _enabled;
 
-    /// <summary>The features on in this process (the default, plus <c>AGOPENWEB_FEATURES</c>), read once.</summary>
+    /// <summary>
+    /// The features on in this process: the default, plus <c>AGOPENWEB_FEATURES</c>, read when first asked. In this fork
+    /// it changes while the app runs: <c>ForkExtrasService</c> sets it at each backend start (the environment read
+    /// again) and when the Fork Extras page's choice changes (web cards and AgShare at once, the virtual terminal at the
+    /// next start), from the host loop; the web server's threads read it per command (one byte, the old value or the new).
+    /// </summary>
     public static SwitchedFeature Enabled
     {
         get => _enabled ??= Default | Parse(Environment.GetEnvironmentVariable(EnvironmentVariable));
-        set => _enabled = value; // tests
+        set => _enabled = value; // tests, and the fork's ForkExtrasService
     }
 
     public static bool VirtualTerminal => (Enabled & SwitchedFeature.VirtualTerminal) != 0;

@@ -717,6 +717,7 @@ const VEH_LINKS = { tractor: [98, 206, 158, 239] };
 // Without its own tail lights (VEH_LIGHTS) and, with `noLinks`, without its 3-point linkage (VEH_LINKS).
 // Made once per colour, roll and links; null when it would be the picture as it is.
 function vehicleTinted(img, kind, roll, noLinks) {
+  if (!extraOn(FX.MAP_DRAWINGS)) return null; // Fork Extras › Map drawings off: the picture as it is, as official
   const c = config && config.vehicle && typeof config.vehicle.color === 'number' ? config.vehicle.color & 0xFFFFFF : 0xFFFFFF;
   const spec = c === 0xFFFFFF ? null : VEH_TINT[kind], tyres = roll ? VEH_TYRES[kind] : null;
   const lightBox = VEH_LIGHTS[kind], linkBox = noLinks ? VEH_LINKS[kind] : null;
@@ -860,7 +861,7 @@ function vehTyreBoxes(spec, key) {
 }
 // The big tyres' tread is needed by every vehicle; the front wheels roll only once their own (treadPaint(TREADS.f)).
 function vehRolling() {
-  return !!(config && config.display && config.display.rollingWheels) && treadPaint(TREADS.l) && treadPaint(TREADS.r);
+  return extraOn(FX.MAP_DRAWINGS) && !!(config && config.display && config.display.rollingWheels) && treadPaint(TREADS.l) && treadPaint(TREADS.r);
 }
 // The treads the rolling tyres are drawn with, each one period (p rows) of a picture's tyre, repeating along the
 // tyre (src: its first column, first row and last column in the picture's own pixels; w = its width): the
@@ -965,7 +966,7 @@ const VEH_DUAL = {
 };
 const DUAL_GAP = 0.08, ART_SINGLE = [41, 215];
 let dualSrcL = null, dualSrcR = null;
-function vehDualWheels(veh) { return veh ? Math.max(0, Math.min(2, veh.dualWheels | 0)) : 0; }
+function vehDualWheels(veh) { return veh && extraOn(FX.MAP_DRAWINGS) ? Math.max(0, Math.min(2, veh.dualWheels | 0)) : 0; }
 // The dual tyre in the vehicle frame (+Y forward) from x0 to x1 and from yBack to yFront; left: the left one.
 function dualTyreSk(canvas, x0, x1, yBack, yFront, left) {
   const img = skSprite(artRearSpr);
@@ -1012,6 +1013,47 @@ function bodyDualsSk(canvas, spec, hx, yTop, hy, roll) {
   dualTyreSk(canvas, x0, x1, yBack, yFront, true);
   dualTyreSk(canvas, -x1, -x0, yBack, yFront, false);
 }
+// Vehicle > Wheels › Tyres (vehicle.frontTyre, vehicle.rearTyre: "540/65R38" as the host keeps it, '' for the picture's
+// own; fork only): a tractor's tyres drawn as wide and as tall as they are. The picture's tyres were drawn the size the
+// picture gives them whatever the tractor: on a 1.81 m track and a 2.7 m wheelbase the rear ones 0.69 m wide and 2.05 m
+// tall and the front ones 0.34 m by 0.89 m, where the tester's 540/65R38 and 440/65R28 are 0.54 by 1.67 and 0.44 by
+// 1.28 (the rear too wide, the front too small beside them: the tester, 1 Dec 2026). Each is drawn as the rolling tyres
+// are, under its picture, which leaves its own out; still while Rolling Wheels is off. The width and outside diameter
+// in metres of a size the host keeps, null for '' (and the picture's tyres, as before).
+const tyreSizes = {};
+function tyreMetres(code) {
+  if (!code) return null;
+  if (code in tyreSizes) return tyreSizes[code];
+  const m = /^(\d+)\/(\d+)R(\d+(?:\.\d+)?)$/.exec(code);
+  return (tyreSizes[code] = m ? { w: +m[1] / 1000, d: +m[3] * 0.0254 + 2 * m[1] * m[2] / 100000 } : null);
+}
+// The tractor's tyres to draw at their size: { front, rear }, each { w, d } or null for the picture's own (none set,
+// Fork Extras › Map drawings off, or their tread's picture not loaded yet).
+function tractorTyres(veh) {
+  if (!veh || !extraOn(FX.MAP_DRAWINGS)) return { front: null, rear: null };
+  const front = tyreMetres(veh.frontTyre), rear = tyreMetres(veh.rearTyre);
+  return {
+    front: front && treadPaint(TREADS.f) ? front : null,
+    rear: rear && treadPaint(TREADS.l) && treadPaint(TREADS.r) ? rear : null,
+  };
+}
+// The rear tyres at their size t ({ w, d }): each centred half the track out and on the rear axle (y 0), with the
+// dual tyres a DUAL_GAP further out and their spacers when duals. Rolling with roll ({ id, cx, cy, dir } as
+// bodyTyresSk, the same wheel names), else still where they stopped.
+function sizedRearTyresSk(canvas, track, t, duals, roll) {
+  const xc = track / 2, R = t.d / 2;
+  const tyre = (x, name, tread) => rollingTyreSk(canvas, x - t.w / 2, x + t.w / 2, -R, R,
+    roll ? rollAt(roll.id + name, x, 0, roll) : (rollDistance['t' + name] || 0), tread);
+  if (duals) {
+    const xo = xc + t.w / 2, xd = xo + DUAL_GAP + t.w / 2;
+    dualSpacerSk(canvas, -xo - DUAL_GAP, -xo, 0);
+    dualSpacerSk(canvas, xo, xo + DUAL_GAP, 0);
+    tyre(-xd, 'l2', TREADS.l);
+    tyre(xd, 'r2', TREADS.r);
+  }
+  tyre(-xc, 'l', TREADS.l);
+  tyre(xc, 'r', TREADS.r);
+}
 // An articulated half: its picture without the outer tyres (ART_SINGLE), with the dual tyres beside it when duals and
 // its tyres rolling under it when roll (the picture is then the one without its tyres; kind and id name the half).
 function artHalfSk(canvas, img, cx, cy, hx, hy, rotDeg, duals, roll, kind, id) {
@@ -1024,7 +1066,9 @@ function artHalfSk(canvas, img, cx, cy, hx, hy, rotDeg, duals, roll, kind, id) {
     if (roll) bodyTyresSk(canvas, kind, hx, hy, hy, at);
     canvas.restore();
   }
-  drawVehSpriteCols(canvas, img, cx, cy, hx, hy, rotDeg, ART_SINGLE[0], ART_SINGLE[1]);
+  // Map drawings off: the whole picture, its own dual tyres touching, as official.
+  const cols = extraOn(FX.MAP_DRAWINGS) ? ART_SINGLE : [0, 256];
+  drawVehSpriteCols(canvas, img, cx, cy, hx, hy, rotDeg, cols[0], cols[1]);
 }
 // drawVehSprite with only the picture's columns c0 to c1 (of 256) drawn, where they are in the whole picture.
 function drawVehSpriteCols(canvas, sk, cx, cy, hx, hy, rotDeg, c0, c1) {
@@ -1116,14 +1160,17 @@ function vehicleSk(canvas, p) {
       const bH = veh.wheelbase / (SPR_FRONT - SPR_REAR);
       const half = bW / 2, top = (1 - SPR_REAR) * bH, bot = -SPR_REAR * bH;
       beginVehicleFrame(canvas, p);
-      const duals = vehDualWheels(veh), roll = vehRolling();
+      const duals = vehDualWheels(veh), roll = vehRolling(), tyres = tractorTyres(veh);
       const at = roll && { id: 't', cx: 0, cy: 0, dir: 0 };
-      if (duals) bodyDualsSk(canvas, VEH_DUAL.tractor, half, top, bH / 2, at);
-      if (roll) bodyTyresSk(canvas, 'tractor', half, top, bH / 2, at);
+      if (tyres.rear) sizedRearTyresSk(canvas, veh.trackWidth, tyres.rear, duals > 0, at);
+      else {
+        if (duals) bodyDualsSk(canvas, VEH_DUAL.tractor, half, top, bH / 2, at);
+        if (roll) bodyTyresSk(canvas, 'tractor', half, top, bH / 2, at);
+      }
       // Body sprite (scale 1,-1 = bitmap rows top-down → world N up).
       canvas.save();
       canvas.scale(1, -1);
-      const body = vehicleTinted(tractorImg, 'tractor', roll, implOwnLinks) || skTractor;
+      const body = vehicleTinted(tractorImg, 'tractor', roll || !!tyres.rear, implOwnLinks) || skTractor;
       canvas.drawImageRectOptions(body,
         CK.LTRBRect(0, 0, body.width(), body.height()),
         CK.LTRBRect(-half, -top, half, -bot),
@@ -1136,30 +1183,34 @@ function vehicleSk(canvas, p) {
       if (frontWheelReady && (skFrontWheel || (skFrontWheel = CK.MakeImageFromCanvasImageSource(frontWheelImg)))) {
         const steerDeg = -(tick ? tick.vehicleSteerAngle : 0); // tick angle already in degrees, +right
         const woX = veh.trackWidth / 2, woY = veh.wheelbase - 0.05;
-        const ww = FW_W, wh = FW_H;
+        // The wheel's picture at its size, or stretched so its tyre (VEH_TYRES.frontWheel, in the picture's 256
+        // units) is the front tyres' size (tractorTyres).
+        const ft = VEH_TYRES.frontWheel.tyre, sized = tyres.front;
+        const ww = sized ? sized.w * 256 / (ft[2] - ft[0]) : FW_W, wh = sized ? sized.d * 256 / (ft[3] - ft[1]) : FW_H;
+        const fw = sized ? sized.w : 0.378; // the tyre's width (FrontTireWidth)
         const wsrc = CK.LTRBRect(0, 0, skFrontWheel.width(), skFrontWheel.height());
         const wdst = CK.LTRBRect(-ww / 2, -wh / 2, ww / 2, wh / 2);
-        // Dual front wheels: the same wheel again, a tyre's width (FrontTireWidth 0.378) and a gap further out,
-        // turned with it about the inner wheel's middle; the spacer first, half FrontTireWidth out, then the gap.
+        // Dual front wheels: the same wheel again, a tyre's width and a gap further out, turned with it about the
+        // inner wheel's middle; the spacer first, half a tyre's width out, then the gap.
         if (duals === 2) for (const sx of [1, -1]) {
           canvas.save();
           canvas.translate(sx * woX, woY);
           canvas.rotate(steerDeg, 0, 0);
-          dualSpacerSk(canvas, sx * 0.189, sx * (0.189 + DUAL_GAP), 0);
+          dualSpacerSk(canvas, sx * fw / 2, sx * (fw / 2 + DUAL_GAP), 0);
           canvas.restore();
         }
-        // Rolling: the tyre (VEH_TYRES.frontWheel, in the picture's 256 units) rolls under the picture without it.
-        const wheelRoll = roll && treadPaint(TREADS.f);
-        const wheel = (wheelRoll && vehicleTinted(frontWheelImg, 'frontWheel', true)) || skFrontWheel;
-        const ft = VEH_TYRES.frontWheel.tyre;
+        // Rolling, or at its size: the tyre is drawn under the picture without it (still when not rolling).
+        const wheelRoll = roll && treadPaint(TREADS.f), ownTyre = wheelRoll || !!sized;
+        const wheel = (ownTyre && vehicleTinted(frontWheelImg, 'frontWheel', true)) || skFrontWheel;
         for (const sx of duals === 2 ? [1, -1, 2, -2] : [1, -1]) {
           canvas.save();
           canvas.translate(Math.sign(sx) * woX, woY);
           canvas.rotate(steerDeg, 0, 0);
-          const out = Math.abs(sx) === 2 ? Math.sign(sx) * (0.378 + DUAL_GAP) : 0;
+          const out = Math.abs(sx) === 2 ? Math.sign(sx) * (fw + DUAL_GAP) : 0;
           if (out) canvas.translate(out, 0);
-          if (wheelRoll) {
-            const dist = rollAt('f' + sx, out, 0, { cx: Math.sign(sx) * woX, cy: woY, dir: -steerDeg });
+          if (ownTyre) {
+            const dist = wheelRoll ? rollAt('f' + sx, out, 0, { cx: Math.sign(sx) * woX, cy: woY, dir: -steerDeg })
+              : (rollDistance['f' + sx] || 0);
             rollingTyreSk(canvas, -ww / 2 + ft[0] / 256 * ww, -ww / 2 + ft[2] / 256 * ww,
               wh / 2 - ft[3] / 256 * wh, wh / 2 - ft[1] / 256 * wh, dist, TREADS.f);
           }
@@ -1273,10 +1324,12 @@ function drawImageWorldSk(canvas, img, minE, minN, maxE, maxN, filter, mipMode) 
 }
 
 // The paint of scene ring bi: the outer boundary, or an obstacle by its choice (boundaryKind
-// 1 U-turn, 2 go around, 3 drive through).
+// 1 U-turn, 2 go around, 3 drive through). With Fork Extras › Go around... off a Go around
+// obstacle has a U-turn before it, as official, and is drawn so.
 function boundaryRingPaint(bi) {
   const k = scene.boundaryKind ? scene.boundaryKind[bi] : (scene.boundaryInner[bi] ? 1 : 0);
-  return k === 2 ? SKP.boundaryGoRound : k === 3 ? SKP.boundaryDriveThru : k ? SKP.boundaryInner : SKP.boundary;
+  return k === 2 ? (extraOn(FX.OBSTACLES) ? SKP.boundaryGoRound : SKP.boundaryInner)
+    : k === 3 ? SKP.boundaryDriveThru : k ? SKP.boundaryInner : SKP.boundary;
 }
 // The ring selected in the open boundary menu (the list and the rings share their index), or -1.
 function boundaryMenuSelectedRing() {
@@ -1311,7 +1364,7 @@ function implementPictureSk(canvas) {
   implOwnLinks = false;
   try { implWorkLeft(); } catch (e) { } // the way the work goes, followed with no picture shown too; never the map
   const tl = config && config.tool, veh = config && config.vehicle;
-  if (!tl || !veh) return false;
+  if (!tl || !veh || !extraOn(FX.MAP_DRAWINGS)) return false; // Map drawings off: the section bars, as official
   const pic = IMPLEMENT_PICTURES.find(q => q.id === (tl.picture | 0));
   if (!pic || pic.type !== (tl.type | 0) || !pic.vehicles.includes(veh.type | 0)) return false;
   // A picture that fails is left out (the section bars instead), never the whole map: a throw in the frame's
@@ -1336,6 +1389,37 @@ function drawImplPic(canvas, sk, l, t, r, b) {
 // the drawbar pin (Vehicle > Hitch); the drill swings about that pin with the tool's heading (the
 // host's, from the hitch's movement), so the working line (between the coulter banks) is where the
 // map paints. Pictures (DrillBody, DrillHeadstock): metres from the pin, +y backwards.
+// The headstock is a casting: its link balls are DRILL_BALLS_TO_PIN ahead of the pin, DRILL_BALL_SPREAD apart
+// (a tester's own drill, measured). The tractor's lower links are drawn to those balls (iLowerLinks' way, with no
+// top link: a two-point hitch), so they end at the balls wherever Vehicle > Hitch puts the pin: the links in the
+// tractor's picture ended about 1 m behind the axle whatever the hitch (the tester, 1 Dec 2026).
+const DRILL_BALLS_TO_PIN = 0.50, DRILL_BALL_SPREAD = 0.965;
+// The drill's own wheels, where DrillBody.png has them: x from the middle to a wheel's centre (inside the drill's
+// sides, just outside the two bars that carry the axle: the tester's photo, 1 Dec 2026), y behind the pin, the
+// tyre's width and diameter, metres. With the map's rolling wheels on they are drawn again over the picture's as
+// rolling tyres, and they turn only while no section is on: sowing, the drill is carried on its coulters with the
+// wheels off the ground; lifted, it runs on them (the tester asked for it as the sign of which it is).
+const DRILL_WHEEL = { x: 1.06, y: 4.15, w: 0.52, d: 0.79 };
+// How far an implement's own wheel has rolled (rollDistance, by its name): the move of its place on the ground (e, n)
+// since the last frame, along the implement's heading h, counted only while the wheel is on the ground. A jump (a new
+// position, the simulator reset) is not rolled.
+const implWheelAt = {};
+function implWheelRoll(id, e, n, h, onGround) {
+  const last = implWheelAt[id];
+  implWheelAt[id] = { e, n };
+  let d = rollDistance[id] || 0;
+  if (last && onGround) {
+    const de = e - last.e, dn = n - last.n;
+    if (Math.hypot(de, dn) < 5) d += de * Math.sin(h) + dn * Math.cos(h);
+  }
+  return (rollDistance[id] = d);
+}
+// Is any section on? The Tick's colour codes: 1 on by hand, 2 on in Auto, 3 on and turning off.
+function implSectionOn() {
+  const secs = (tick && tick.sections) || [];
+  for (let i = 0; i < secs.length; i++) if (secs[i] >= 1 && secs[i] <= 3) return true;
+  return false;
+}
 function seedDrillPictureSk(canvas, tl, veh) {
   const t = renderTool(), p = renderPose();
   if (!t || !p || (!t.e && !t.n)) return null;
@@ -1346,14 +1430,28 @@ function seedDrillPictureSk(canvas, tl, veh) {
   canvas.save();
   canvas.concat(perspM);
   canvas.translate(pe - camE, pn - camN);
-  canvas.rotate(-t.heading * 180 / Math.PI, 0, 0); // the tool's frame: +Y forward
+  canvas.rotate(-t.heading * 180 / Math.PI, 0, 0); // the tool's frame: +X right, +Y forward
+  canvas.save();
   canvas.scale(1, -1);
   drawImplPic(canvas, body, -1.75, -0.25, 1.75, 5.0);
   canvas.restore();
-  beginVehicleFrame(canvas, p);
-  canvas.translate(0, -Math.abs(veh.hitchLength));
-  canvas.scale(1, -1);
-  drawImplPic(canvas, head, -0.70, -0.60, 0.70, 0.15);
+  if (vehRolling()) {
+    const w = DRILL_WHEEL, sh = Math.sin(t.heading), ch = Math.cos(t.heading), onWheels = !implSectionOn();
+    for (const s of [-1, 1]) {
+      const e = pe + ch * s * w.x - sh * w.y, n = pn - sh * s * w.x - ch * w.y; // the wheel's place on the ground
+      const dist = implWheelRoll('drill' + s, e, n, t.heading, onWheels);
+      rollingTyreSk(canvas, s * w.x - w.w / 2, s * w.x + w.w / 2, -w.y - w.d / 2, -w.y + w.d / 2, dist,
+        s < 0 ? TREADS.l : TREADS.r);
+    }
+  }
+  canvas.restore();
+  const pin = Math.abs(veh.hitchLength), balls = pin - DRILL_BALLS_TO_PIN;
+  implTractorFrame(canvas, p);
+  if (balls > 0.35) { // behind the axle housing the links come out from under; a shorter hitch keeps the tractor's own
+    for (const s of [-1, 1]) iBar(canvas, s * 0.25, 0.2, s * DRILL_BALL_SPREAD / 2, balls, IC.dark, 0.08);
+    implOwnLinks = true;
+  }
+  drawImplPic(canvas, head, -0.70, pin - 0.60, 0.70, pin + 0.15);
   canvas.restore();
   return { half: 0.09, ahead: 0 };
 }
@@ -2432,7 +2530,7 @@ function planterTrailedPictureSk(canvas, tl, veh) {
 const IMPLEMENT_PICTURES = [
   { id: 1, type: 3, vehicles: [0], work: 'seeded', draw: seedDrillPictureSk, photo: true,
     name: () => tr('Seed drill, semi-mounted (3 m, 19 rows)'),
-    hint: () => tr('The headstock on the lower links, the drill turning about the drawbar pin (Vehicle hitch), drawn to scale.') },
+    hint: () => tr('The headstock on the lower links, the drill turning about its pin, drawn to scale. Vehicle › Drawbar pin is the rear axle to that pin: 0.5 m behind the link balls.') },
   { id: 2, type: 0, vehicles: [0], work: 'sprayed', draw: frontSprayerPictureSk, photo: true,
     name: () => tr('Front sprayer boom (8 m) + rear tank (600 L)'),
     hint: () => tr('The boom at the working point, its tank on the rear lower links (Vehicle rear 3-point hitch), drawn to scale.') },

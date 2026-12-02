@@ -32,6 +32,7 @@ public class ConfigurationService(
 
     public event EventHandler<string>? ProfileLoaded;
     public event EventHandler<string>? ProfileSaved;
+    public event EventHandler<VehicleProfileRename>? VehicleProfileRenamed;
 
     /// <summary>
     /// Recovery summary from the most recent <see cref="LoadProfiles"/>, or
@@ -267,6 +268,7 @@ public class ConfigurationService(
             settingsService.Settings.LastUsedVehicleProfile = newName;
             settingsService.Save();
         }
+        VehicleProfileRenamed?.Invoke(this, new VehicleProfileRename(oldName, newName));
         return true;
     }
 
@@ -507,7 +509,8 @@ public class ConfigurationService(
         store.Display.StartFullscreen = settings.StartFullscreen;
         store.Display.ImageryVisible = settings.ImageryVisible;
         store.Display.RollingWheels = settings.RollingWheels;
-        store.ForkExtras.Off = ForkExtras.FromKeys(settings.ForkExtrasOff); // fork only
+        store.ForkExtras.Off = ForkExtras.FromSaved(settings.ForkExtrasOff, settings.ForkExtrasOn); // fork only
+        store.ForkExtras.HiddenButtons = BarButtons.FromKeys(settings.BarButtonsHidden);
         store.Display.SvennArrowVisible = settings.SvennArrowVisible;
         store.Display.KeyboardEnabled = settings.KeyboardEnabled;
         store.Display.HeadlandDistanceVisible = settings.HeadlandDistanceVisible;
@@ -597,7 +600,9 @@ public class ConfigurationService(
         settings.StartFullscreen = store.Display.StartFullscreen;
         settings.ImageryVisible = store.Display.ImageryVisible;
         settings.RollingWheels = store.Display.RollingWheels;
-        settings.ForkExtrasOff = ForkExtras.ToKeys(store.ForkExtras.Off); // fork only
+        settings.ForkExtrasOff = ForkExtras.ToSavedOff(store.ForkExtras.Off); // fork only
+        settings.ForkExtrasOn = ForkExtras.ToSavedOn(store.ForkExtras.Off);
+        settings.BarButtonsHidden = BarButtons.ToKeys(store.ForkExtras.HiddenButtons);
         settings.SvennArrowVisible = store.Display.SvennArrowVisible;
         settings.KeyboardEnabled = store.Display.KeyboardEnabled;
         settings.HeadlandDistanceVisible = store.Display.HeadlandDistanceVisible;

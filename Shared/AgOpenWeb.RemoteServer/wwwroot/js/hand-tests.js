@@ -99,7 +99,12 @@ const HandTests = (() => {
         ? tr('Make the field {copy} from {field} (once), with: {drawn}', { copy: su.copy, field: su.field, drawn: drawn.join(', ') })
         : tr('Make the field {copy} from {field} (once)', { copy: su.copy, field: su.field }));
     }
-    if (su.copy || su.field) lines.push(tr('Open the field {name}', { name: su.copy || su.field }));
+    if (su.job === 'new') lines.push(tr('Open the field {name} with a new job, so nothing is painted (the jobs before it are kept)', { name: su.copy }));
+    else if (su.copy || su.field) lines.push(tr('Open the field {name}', { name: su.copy || su.field }));
+    if (su.skip) {
+      const mode = { normal: tr('Normal'), alternative: tr('Alternative'), ignoreWorked: tr('Ignore worked tracks') };
+      lines.push(tr('Set the U-turn skip to {mode}, rows {rows}', { mode: mode[su.skip.mode] || su.skip.mode, rows: su.skip.rows }));
+    }
     if (su.track) lines.push(tr('Choose the track {name}', { name: su.track }));
     if (su.start) lines.push(tr('Put the simulator at the test\'s start, standing, facing {deg}°', { deg: Math.round(su.start[2]) }));
     if (su.vehicle || su.tool) lines.push(tr('Put your profiles back when the test ends'));

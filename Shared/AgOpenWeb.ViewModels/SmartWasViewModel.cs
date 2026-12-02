@@ -6,6 +6,7 @@ using System;
 using System.Globalization;
 using System.Windows.Input;
 
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Services.AutoSteer;
 using AgOpenWeb.Services.Interfaces;
 
@@ -210,7 +211,20 @@ public partial class SmartWasViewModel : ObservableObject
         if (cpd <= 0) return;
 
         int offsetCounts = (int)Math.Round(snap.RecommendedOffset * cpd);
+        int before = autoSteer.WasOffset;
         autoSteer.WasOffset += offsetCounts;
+        _configService.Store.Calibrations.Add(new CalibrationRecord(CalibrationKinds.SmartWas, CalibrationOutcomes.Set,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Applied {snap.RecommendedOffset:F2}° from {snap.SampleCount} samples: WAS offset {before} -> {autoSteer.WasOffset}."))
+            .Value("samples", snap.SampleCount)
+            .Value("meanDeg", snap.Mean)
+            .Value("medianDeg", snap.Median)
+            .Value("stdDevDeg", snap.StdDev)
+            .Value("recommendedOffsetDeg", snap.RecommendedOffset)
+            .Value("confidence", snap.Confidence)
+            .Value("countsPerDegree", cpd)
+            .Value("wasOffsetBefore", before)
+            .Value("wasOffset", autoSteer.WasOffset));
         _configService.Store.MarkChanged();
 
         // Shift the buffer so the next analysis recommends ~0°

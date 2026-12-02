@@ -135,6 +135,13 @@ public partial class YouTurnCreationService
         /// the snake's turn onto the pass beside against its turn onto another. NaN otherwise. Fork only.
         /// </summary>
         public double UnworkedAtEnds { get; init; } = double.NaN;
+
+        /// <summary>
+        /// With the setting <see cref="GuidanceConfig.UTurnNearCrop"/> and a <see cref="Path"/> moved towards the
+        /// crop (<see cref="NearCropInstead"/>): how much earlier it leaves its pass than the turn planned, m; 0
+        /// otherwise. Fork only.
+        /// </summary>
+        public double NearCropGain { get; init; }
     }
 
     /// <summary>
@@ -175,14 +182,17 @@ public partial class YouTurnCreationService
         YouTurnWorkingState turn,
         int uTurnSkipRows,
         double headlandCalculatedWidth,
-        double headlandDistance) =>
+        double headlandDistance,
+        IReadOnlyList<Vec3>? cropLine = null) =>
         StartTurnBuild(currentPosition, selectedTrack, headingRadians, abHeading, boundary, headlandLine,
-            guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance).RunToEnd();
+            guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, cropLine).RunToEnd();
 
     /// <summary>
     /// <see cref="CreateTurnPath"/>'s tries, one step each (null), then its result: planned for a
     /// front implement's centre, sized for a trailed implement or for the pivot (<see cref="CreatePlannedTurnPath"/>),
-    /// then, where an obstacle stops the pass, the teardrop when it leaves less to do (fork only).
+    /// then, at the field's edge with the sections off in the headland, moved towards the crop
+    /// (<paramref name="cropLine"/>, <see cref="NearCropInstead"/>), and where an obstacle stops the pass,
+    /// the teardrop when it leaves less to do (fork only).
     /// </summary>
     private IEnumerable<TurnPathResult?> CreateTurnPathSteps(
         Position currentPosition,
@@ -195,11 +205,18 @@ public partial class YouTurnCreationService
         YouTurnWorkingState turn,
         int uTurnSkipRows,
         double headlandCalculatedWidth,
-        double headlandDistance)
+        double headlandDistance,
+        IReadOnlyList<Vec3>? cropLine)
     {
         TurnPathResult made = default;
         foreach (var step in CreatePlannedTurnPath(currentPosition, selectedTrack, headingRadians, abHeading, boundary,
             headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance))
+        {
+            if (step is { } result) made = result;
+            else yield return null;
+        }
+        foreach (var step in NearCropInstead(made, cropLine, currentPosition, selectedTrack, headingRadians, abHeading,
+            boundary, headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance))
         {
             if (step is { } result) made = result;
             else yield return null;
@@ -332,11 +349,13 @@ public partial class YouTurnCreationService
     /// A try with the turn lines moved in that was walked far back along the pass, where the turn
     /// was seated along the pass instead (CreateTurnPathFor): the loop's state at that
     /// try, to go on from it with the lines moved in when no turn is seated along the pass. Fork only.
+    /// With <c>AlongPass</c>, a turn seated along the pass from the first try (a turn moved towards the
+    /// crop, <see cref="NearCropInstead"/>): the tries are its, and what they refuse is detail, not a warning.
     /// </summary>
     private readonly record struct SlidTry(
         double ExtraSetback, bool ObstacleSetback, int SetbackObstacle, int TurnLineEnd, bool OmegaOnly,
         List<Vec3> FirstPass, int FirstLocation, int ObstacleAtEnd, double WallIntrusion, double FirstArcBack,
-        Func<Vec3, int>? TurnAreaAsItIs);
+        Func<Vec3, int>? TurnAreaAsItIs, bool AlongPass = false);
 
     // Set when a try with the turn lines moved in was walked far back and the turn was seated along
     // the pass instead. Fork only.
@@ -371,7 +390,9 @@ public partial class YouTurnCreationService
         // A turn sized for a trailed implement that is not made is planned again without that (the
         // caller): why it was not made is for the log's detail, not a warning of no turn.
         // The teardrop is tried beside a turn already planned (YouTurnCreationService.Teardrop.cs): the same.
-        var refused = open.On || teardrop ? LogLevel.Debug : LogLevel.Warning;
+        // A turn moved towards the crop is tried beside a turn already planned (YouTurnCreationService.NearCrop.cs): the same.
+        var refused = open.On || teardrop || resume?.AlongPass == true ? LogLevel.Debug : LogLevel.Warning;
+        _madeEnd = null;
 
         _logger.LogDebug("[YouTurn] Creating turn: direction={Dir}, sameWay={SameWay}, pathsAway={Away}",
             turnLeft ? "LEFT" : "RIGHT", guidance.IsHeadingSameWay, guidance.HowManyPathsAway);
@@ -458,6 +479,7 @@ public partial class YouTurnCreationService
             wallIntrusion = slid.WallIntrusion;
             firstArcBack = slid.FirstArcBack;
             turnAreaAsItIs = slid.TurnAreaAsItIs;
+            alongPass = slid.AlongPass;
         }
 
         var obstacles = EmptyObstacles;
@@ -931,6 +953,9 @@ public partial class YouTurnCreationService
                     path.Count, netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI, extraSetback,
                     atObstacle ? $", before obstacle {obstacle!.InnerIndex + 1}" : "");
                 if (!plan.On) workPath = path;
+                // Where this turn found the end of its pass, for the turn moved towards the crop (NearCropInstead).
+                if (turnLineEnd != null && firstPass != null && turnAreaAsItIs != null)
+                    _madeEnd = new MadeEnd(plan, open, firstPass, turnLineEnd.Value, firstLocation, turnAreaAsItIs, omegaOnly);
                 yield return new TurnPathResult(path, UsedFallback: false)
                 {
                     ExitSwing = swing, OpenRadius = open.On ? open.Radius : 0, OpenShape = open.Shape,
@@ -938,7 +963,7 @@ public partial class YouTurnCreationService
                     AtObstacle = atObstacle, AtObstacleIndex = atObstacle ? obstacle!.InnerIndex : -1,
                     ObstacleSetback = obstacleSetback ? extraSetback : 0, SetbackObstacleIndex = obstacleSetback ? setbackObstacle : -1,
                     Teardrop = teardrop,
-                    UnworkedAtEnds = config.Guidance.UTurnTeardrop
+                    UnworkedAtEnds = TeardropOn(config)
                         ? UnworkedAtEnds(workPath, toolLeavesPass ?? leavesPass, input.GuidancePoints, _bentDestination, turnAreaAsItIs)
                         : double.NaN,
                 };
@@ -1354,7 +1379,8 @@ public partial class YouTurnCreationService
             BoundaryTurnLines = boundaryTurnLines,
             IsPointInsideTurnArea = isPointInsideTurnArea,
             IsPointBlockedForTurn = blockedForTurn,
-            MaxGapCrossing = config.Guidance.UTurnCrossGap,
+            // Fork Extras › The U-turn tab's extras, off: turned at the first crossing, as official.
+            MaxGapCrossing = config.ForkExtras.IsOn(ForkExtra.UTurnExtras) ? config.Guidance.UTurnCrossGap : 0,
             IsPointInHeadlandStrip = isPointInHeadlandStrip,
             IsPointDrivenThrough = isPointDrivenThrough,
             RigFitsBetween = PassEnds.RigFits(boundary.OuterBoundary, rig.Mirrored),

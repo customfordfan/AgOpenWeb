@@ -384,6 +384,8 @@ public static class WireCodec
         w.Write(v.ImuOffset);
         w.Write(v.Color);              // i32, 0xRRGGBB (fork only)
         w.Write(v.DualWheels);         // i32, 0 single, 1 drive axle, 2 both (fork only)
+        WriteStr(w, v.FrontTyre);      // a tractor's tyres as written on them, "" the picture's (fork only)
+        WriteStr(w, v.RearTyre);
         var g = c.Gps;
         w.Write((byte)(g.IsDualGps ? 1 : 0));
         w.Write(g.DualHeadingOffset);  // f64
@@ -442,6 +444,7 @@ public static class WireCodec
         w.Write(t.PictureColor);       // i32, its colour 0xRRGGBB (fork only)
         w.Write(t.PaintedArea);        // i32, how the painted area looks with it (PaintedAreaLook; fork only)
         w.Write((byte)(t.PassesOverLow ? 1 : 0)); // u8, passes over low obstacles, a ditch (fork only)
+        w.Write(t.TrailingMaxAngle);   // f64, a trailed implement's largest angle to the tractor, degrees; 0 none (fork only)
         // U-Turn tab.
         var u = c.Uturn;
         w.Write(u.Style);              // i32
@@ -458,6 +461,7 @@ public static class WireCodec
         w.Write((byte)(u.ForTrailedTool ? (u.TrailedOpen ? 2 : 1) : 0)); // u8 — fork only: 0 the tractor, 1 the exit swung wide, 2 the whole turn sized for the implement
         w.Write((byte)u.DeadEndWay);   // u8 — fork only: the way through the headland at a dead end, 0 off, 1 ask, 2 drive
         w.Write((byte)(u.Teardrop ? 1 : 0)); // u8 — fork only: the teardrop where an obstacle stops the pass
+        w.Write((byte)(u.NearCrop ? 1 : 0)); // u8 — fork only: U-turns at the field's edge moved towards the crop
         // Tram tab.
         var tr = c.Tram;
         w.Write(tr.Passes);            // i32
@@ -522,8 +526,10 @@ public static class WireCodec
         w.Write(a.SideBalance); w.Write(a.SideMinExtra);
         // Fork: how fast the steering turns the wheels, °/s (f64; 0 = not measured).
         w.Write(a.WheelSpeedDegS);
-        // Fork: the extras switched off on the Fork Extras page (ForkExtra bits, i32); the frame's last bytes.
+        // Fork: the extras switched off on the Fork Extras page (ForkExtra bits, i32), then the buttons hidden on the
+        // Bar Buttons page (BarButton bits, i32); the frame's last bytes.
         w.Write((int)c.ForkExtrasOff);
+        w.Write((int)c.BarButtonsHidden);
         return ms.ToArray();
     }
 

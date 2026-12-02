@@ -493,7 +493,10 @@ namespace AgOpenWeb.Services.YouTurn
             double sagittaPullback = input.TurnRadius * 2.0 - Math.Abs(turnOffset);
             bool isTurningRight = !input.ArcTurnLeft;
 
-            isOutOfBounds = true;
+            // The teardrop (fork only) seats a few shapes along the pass and keeps the one that leaves
+            // least of the two passes to do (YouTurnCreationService.Teardrop.cs).
+            if (teardrop && !SeatTeardrop(input, turnOffset, isTurningRight, count, ref curveIndex)) return false;
+            isOutOfBounds = !teardrop;
             int stopIfWayOut = 0;
             double head = 0;
             List<Vec3>? bendNextPass = null; // the next pass, for arcs seated on a Go around bend
@@ -514,11 +517,6 @@ namespace AgOpenWeb.Services.YouTurn
                     if (open != null)
                     {
                         FailCreate("the open turn for the trailed implement fits nowhere along the pass");
-                        return false;
-                    }
-                    if (teardrop)
-                    {
-                        FailCreate("the teardrop fits nowhere along the pass");
                         return false;
                     }
                     // Nowhere along the pass. The sagitta's lead-in swings to the outside of the turn
@@ -549,12 +547,6 @@ namespace AgOpenWeb.Services.YouTurn
                 // the pass, and lands on the next pass at its own (fork only).
                 if (OnGoAroundBend(input, curveIndex, count, out var bendSeat))
                 {
-                    // The teardrop starts on a straight stretch of the pass: further back.
-                    if (teardrop)
-                    {
-                        isOutOfBounds = true;
-                        continue;
-                    }
                     if (open != null)
                     {
                         FailCreate("the open turn for the trailed implement would start on a bend round an obstacle");
@@ -568,11 +560,8 @@ namespace AgOpenWeb.Services.YouTurn
                     break;
                 }
 
-                if (teardrop) _teardropTotalTurn = TeardropTurnGeometry.TotalTurn(input.TurnRadius, Math.Abs(turnOffset));
                 ytList = open != null
                     ? Models.Tool.TrailedOpenTurn.Build(currentPos, head, isTurningRight, open, pointSpacing)
-                    : teardrop
-                    ? TeardropTurnGeometry.Build(currentPos, head, isTurningRight, input.TurnRadius, Math.Abs(turnOffset))
                     : keyhole
                     ? SagittaTurnGeometry.BuildKeyhole(currentPos, head, isTurningRight, input.TurnRadius, Math.Abs(turnOffset))
                     : SagittaTurnGeometry.BuildOffsetArc(currentPos, head, isTurningRight, input.TurnRadius, sagittaPullback, Math.PI);
@@ -875,7 +864,8 @@ namespace AgOpenWeb.Services.YouTurn
                     // The turn line is walked with its outside corners rounded to the turn radius
                     // (WalkedTurnLine): walked corner to corner, a tip of the field turned the path
                     // 135° in 2 m, which no tractor follows (the farm job harness, 30 Nov 2026).
-                    var walked = WalkedTurnLine(input, inClosestTurnPt.TurnLineNum);
+                    var walked = WalkedTurnLine(input, ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt,
+                        ytList2[cnt2 - 1], ytList2[0].Heading + Math.PI, outClosestTurnPt, isFirstTurnLineSameWay);
                     FindInnerTurnPoints(ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt, isFirstTurnLineSameWay, walked);
                     TurnClosePoint startClosestTurnPt = new TurnClosePoint(closestTurnPt);
 
@@ -1722,30 +1712,57 @@ namespace AgOpenWeb.Services.YouTurn
         /// rounded to the turn radius (<see cref="IPolygonOffsetService.RoundOutsideCorners"/>), so
         /// the walk bends no tighter than a turn of that radius, and it only ever moves inward, into
         /// the turn area. Null for an obstacle's turn line (walked as it is: its corners are the
-        /// area's inside corners) and where the rounding is not one ring (a part of the turn area
-        /// narrower than twice the radius): the turn line as it is then. Kept for the line and the
-        /// radius it was made for: a turn is built many times over in one plan.
+        /// area's inside corners). Where a part of the turn area narrower than twice the radius (a
+        /// neck) cuts the rounding in pieces, the piece both arcs are across from, the nearest to
+        /// them; null when no piece is across from both (the turn line as it is then). Taken as
+        /// null for any neck, the whole field was walked corner to corner: a tester's field with a
+        /// neck somewhere had the turn round its tip at 135° in 3 m as before the rounding (the farm
+        /// job harness, R36, night of 30 Nov 2026). The pieces are kept for the line and the radius
+        /// they were made for: a turn is built many times over in one plan.
         /// </summary>
-        private List<Vec3>? WalkedTurnLine(YouTurnCreationInput input, int turnLineNum)
+        private List<Vec3>? WalkedTurnLine(YouTurnCreationInput input, Vec3 firstArcEnd, double firstHeading,
+            TurnClosePoint inPt, Vec3 secondArcEnd, double secondHeading, TurnClosePoint outPt, bool firstSameWay)
         {
+            int turnLineNum = inPt.TurnLineNum;
             if (turnLineNum != 0 || input.BoundaryTurnLines.Count == 0) return null;
             var line = input.BoundaryTurnLines[0].Points;
             if (line.Count < 3 || input.TurnRadius < 0.5) return null;
-            if (ReferenceEquals(line, _walkedFor) && _walkedCount == line.Count && _walkedRadius == input.TurnRadius)
-                return _walked;
-            _walkedFor = line;
-            _walkedCount = line.Count;
-            _walkedRadius = input.TurnRadius;
-            var rounded = _polygonOffsetService.RoundOutsideCorners(
-                line.Select(p => new Vec2(p.Easting, p.Northing)).ToList(), input.TurnRadius);
-            _walked = rounded is { Count: >= 3 } ? _polygonOffsetService.CalculatePointHeadings(rounded) : null;
-            return _walked;
+            if (!ReferenceEquals(line, _walkedFor) || _walkedCount != line.Count || _walkedRadius != input.TurnRadius)
+            {
+                _walkedFor = line;
+                _walkedCount = line.Count;
+                _walkedRadius = input.TurnRadius;
+                _walked.Clear();
+                foreach (var piece in _polygonOffsetService.RoundOutsideCorners(
+                    line.Select(p => new Vec2(p.Easting, p.Northing)).ToList(), input.TurnRadius))
+                {
+                    if (piece.Count >= 3) _walked.Add(_polygonOffsetService.CalculatePointHeadings(piece));
+                }
+                if (_walked.Count != 1)
+                    _logger.LogDebug("[YouTurn] The turn line rounded to {R:F1} m is {N} pieces (a neck narrower than twice the radius)",
+                        input.TurnRadius, _walked.Count);
+            }
+            if (_walked.Count == 1) return _walked[0];
+
+            List<Vec3>? best = null;
+            double nearest = double.PositiveInfinity;
+            foreach (var piece in _walked)
+            {
+                FindInnerTurnPoints(firstArcEnd, firstHeading, inPt, firstSameWay, piece);
+                if (closestTurnPt.TurnLineIndex < 0) continue;
+                double d = Distance(firstArcEnd, closestTurnPt.ClosePt);
+                FindInnerTurnPoints(secondArcEnd, secondHeading, outPt, !firstSameWay, piece);
+                if (closestTurnPt.TurnLineIndex < 0) continue;
+                d += Distance(secondArcEnd, closestTurnPt.ClosePt);
+                if (d < nearest) { nearest = d; best = piece; }
+            }
+            return best;
         }
 
         private List<Vec3>? _walkedFor;
         private int _walkedCount;
         private double _walkedRadius;
-        private List<Vec3>? _walked;
+        private readonly List<List<Vec3>> _walked = new();
 
         /// <summary>
         /// Which way to walk a closed turn line from <paramref name="from"/> to <paramref name="to"/>

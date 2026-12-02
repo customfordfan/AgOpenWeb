@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 
 using AgOpenWeb.Models;
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services.Interfaces;
 
@@ -258,6 +259,15 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     private readonly List<double> _reactionMs = new();
     private readonly List<string> _measured = new();
 
+    /// <summary>
+    /// What this run measured, for the vehicle's calibration history (fork only): every first movement, each PWM's
+    /// wheel speed each way, the left / right check and each gain tried, kept whatever the run ends in (found,
+    /// stopped); null between runs. <see cref="KeepRun"/> adds it.
+    /// </summary>
+    private CalibrationRecord? _record;
+    private static readonly string[] WheelSpeedColumns = { "pwm", "rightDegS", "leftDegS" };
+    private static readonly string[] GainColumns = { "kp", "stepDeg", "bad", "settleS", "overshootDeg", "shortDeg" };
+
     /// <summary>A test stopped for a reason the operator has to read.</summary>
     private sealed class TuneAbort(string message) : Exception(message);
 
@@ -289,7 +299,8 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         "slowly on open ground. The wheels move by themselves for one to two minutes: small moves first, then swings " +
         "of up to 15°. Nothing is kept until you press Use these values. You can also leave this step out with Next.";
 
-    public override bool ShouldSkip => _hardwareStep?.HardwareLevel == 0;
+    // Left out with GPS only, and with Fork Extras › Steering tests off (the official wizard has no such step).
+    public override bool ShouldSkip => _hardwareStep?.HardwareLevel == 0 || !ConfigService.Store.ForkExtras.IsOn(ForkExtra.SteerTests);
 
     public void SetHardwareStep(HardwareInstalledStepViewModel step) => _hardwareStep = step;
 
@@ -578,6 +589,13 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         TuneCompleted = false;
         _reactionMs.Clear();
         _measured.Clear();
+        var record = new CalibrationRecord(CalibrationKinds.TuneSteering, CalibrationOutcomes.Found, "")
+            .Value("minPwmBefore", _origMin).Value("maxPwmBefore", _origMax).Value("kpBefore", _origKp)
+            .Value("sideBalanceBefore", _origBalance).Value("sideMinExtraBefore", _origExtra)
+            .Value("wheelSpeedBeforeDegS", a.WheelSpeedDegS)
+            .Value("targetWheelSpeedDegS", TargetWheelSpeed).Value("speedKmh", _speedKmh)
+            .Value("pwmCap", PwmCap).Value("danfoss", a.DanfossEnabled);
+        _record = record;
         PhaseResult = "";
         var token = NewTestToken();
         Stage = TuneStage.Running;
@@ -585,6 +603,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         try
         {
             _anchor = CurrentWasAngle;
+            record.Value("startAngleDeg", _anchor);
             LogLines(string.Create(Inv, $"Measuring: wheels at {_anchor:F1}°, {_speedKmh:F1} km/h, the test stays at or under PWM {PwmCap}."));
             var (right, left, notes) = await MeasureMinToMoveAsync(token);
             int lower = Math.Min(right, left);
@@ -641,6 +660,11 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             if (gainNote.Length > 0) notes.Add(gainNote);
             await CentreAsync(token);
 
+            record.Value("rightFirstMovementPwm", right).Value("leftFirstMovementPwm", left)
+                .Value("maxLimitMeasuredPwm", measuredMax).Value("sidesTaken", sidesTaken)
+                .Value("checkSettleS", check.SettleSeconds).Value("checkOvershootDeg", check.OvershootDeg)
+                .Value("checkShortDeg", check.ShortDeg).Value("checkBad", check.Bad);
+            if (balance != 0 || ratio != 1) record.Value("rightToLeftSpeedRatio", ratio);
             MinRightPwm = right;
             MinLeftPwm = left;
             FoundMinPwm = min;
@@ -668,6 +692,10 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
                 (notes.Count > 0 ? "\n" + string.Join("\n", notes) : "") +
                 "\nNot in use yet: press Use these values, or Keep the old values." +
                 MeasuredHeader + string.Join("\n", _measured);
+            record.Value("reactionS", _reactionMs.Count > 0 ? SteerTuneMath.Median(_reactionMs) / 1000 : double.NaN);
+            foreach (var n in notes) record.Note(n);
+            KeepRun(CalibrationOutcomes.Found, string.Create(Inv,
+                $"Found {MinText(min, extra)}, Max Limit {max} ({speed:F0}°/s), Proportional Gain {kp}{BalanceText(balance)}."));
             next = TuneStage.Result;
         }
         catch (OperationCanceledException)
@@ -695,8 +723,35 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             PutOperatorValuesBack();
             PhaseDescription = "";
             Stage = next;
+            // A run that did not end with values found: what it measured until then, and why it stopped.
+            if (_record != null)
+                KeepRun(CalibrationOutcomes.Stopped, PhaseResult.Split('\n')[0]);
         }
     }
+
+    /// <summary>
+    /// The run's record in the vehicle's calibration history, with every measurement line the page shows (fork only).
+    /// </summary>
+    private void KeepRun(string outcome, string summary)
+    {
+        if (_record is not { } record)
+            return;
+        _record = null;
+        record.Outcome = outcome;
+        record.Summary = summary;
+        foreach (var line in _measured)
+            record.Note(line);
+        ConfigService.Store.Calibrations.Add(record);
+    }
+
+    /// <summary>The operator's answer to the values found, in the calibration history: what was taken, or kept.</summary>
+    private void KeepAnswer(string outcome, string summary) =>
+        ConfigService.Store.Calibrations.Add(new CalibrationRecord(CalibrationKinds.TuneSteering, outcome, summary)
+            .Value("minPwm", Config.MinPwm).Value("maxPwm", Config.MaxPwm).Value("kp", Config.ProportionalGain)
+            .Value("sideBalance", Config.SideBalance).Value("sideMinExtra", Config.SideMinExtra)
+            .Value("foundMinPwm", FoundMinPwm).Value("foundMaxPwm", FoundMaxPwm).Value("foundKp", FoundKp)
+            .Value("foundSideBalance", FoundSideBalance).Value("foundSideMinExtra", FoundSideMinExtra)
+            .Value("foundWheelSpeedDegS", FoundWheelSpeed));
 
     /// <summary>
     /// The operator's own values back in the settings, once per run: the run's finally does it,
@@ -742,6 +797,8 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         // Fork: the wheel speed at that Max Limit, for the warning to slow down before a U-turn (UTurnSpeedWarning).
         if (FoundWheelSpeed > 0) a.WheelSpeedDegS = FoundWheelSpeed;
         ConfigService.Store.MarkChanged();
+        KeepAnswer(CalibrationOutcomes.Taken, string.Create(Inv,
+            $"Taken: {MinText(FoundMinPwm, FoundSideMinExtra)}, Max Limit {FoundMaxPwm}, Proportional Gain {FoundKp}{BalanceText(FoundSideBalance)}."));
         PhaseResult = string.Create(Inv,
             $"In use now: {MinText(FoundMinPwm, FoundSideMinExtra)}, Max Limit {FoundMaxPwm}, Proportional Gain {FoundKp}{BalanceText(FoundSideBalance)}, wheel speed {a.WheelSpeedDegS:F0}°/s. " +
             $"Finish saves them with the vehicle. Next, on a line with AutoSteer on, set Steer Response on the AutoSteer page.");
@@ -763,6 +820,8 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     {
         if (Stage != TuneStage.Result)
             return;
+        KeepAnswer(CalibrationOutcomes.KeptOld, string.Create(Inv,
+            $"Kept the old values: {MinText(Config.MinPwm, Config.SideMinExtra)}, Max Limit {Config.MaxPwm}, Proportional Gain {Config.ProportionalGain}{BalanceText(Config.SideBalance)}."));
         PhaseResult = string.Create(Inv,
             $"The old values stay: {MinText(Config.MinPwm, Config.SideMinExtra)}, Max Limit {Config.MaxPwm}, Proportional Gain {Config.ProportionalGain}{BalanceText(Config.SideBalance)}.");
         Stage = TuneStage.Idle;
@@ -824,6 +883,9 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
                 still -= Math.Max(1, (int)Math.Round(still * 0.03));
             }
             sides[dir] = still + 1;
+            _record?.Value(side + "QuickPwm", quick.Value).Value(side + "QuickRatePwmS", quickRate)
+                .Value(side + "SlowPwm", slow.Value).Value(side + "SlowRatePwmS", slowRate)
+                .Value(side + "StillPwm", still).Value(side + "StillChecked", holds < HoldTries);
             _measured.Add(string.Create(Inv,
                 $"first movement {side}: PWM {quick.Value} rising {quickRate:F0}/s, {slow.Value} rising {slowRate:F0}/s, still when held at {still}{(holds >= HoldTries ? " (not checked further)" : "")}"));
             guess = sides[dir];
@@ -1019,6 +1081,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             double s1 = await DriveAsync(first, token);
             double s2 = await DriveAsync(-first, token);
             _maxSides.Add((pwm, first > 0 ? s1 : s2, first > 0 ? s2 : s1));
+            _record?.Row("wheelSpeed", WheelSpeedColumns, pwm, first > 0 ? s1 : s2, first > 0 ? s2 : s1);
             levels = _maxLevels = LevelSpeeds();
             double speed = levels[^1].Speed;
             _measured.Add(string.Create(Inv, $"PWM {pwm}: {s1:F1} and {s2:F1} deg/s ({(first > 0 ? "right first" : "left first")})"));
@@ -1185,6 +1248,10 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         double expected = Math.Log(SteerTuneMath.SidePct(balance, true) / (double)SteerTuneMath.SidePct(balance, false));
         bool taken = right > 0.5 && left > 0.5 && wasRight > 0.5 && wasLeft > 0.5
             && Math.Log(right / left / (wasRight / wasLeft)) * Math.Sign(expected) >= Math.Abs(expected) / 2;
+        _record?.Value("sideCheckBalance", balance).Value("sideCheckPwm", max)
+            .Value("sideCheckRightDegS", right).Value("sideCheckLeftDegS", left)
+            .Value("sideCheckRightWithoutDegS", wasRight).Value("sideCheckLeftWithoutDegS", wasLeft)
+            .Value("sideCheckTaken", taken);
         _measured.Add(string.Create(Inv,
             $"left / right check at PWM {max}, balance {SteerTuneMath.Side(balance)}: {right:F1} deg/s right, {left:F1} left (without it {wasRight:F1} and {wasLeft:F1}){(taken ? "" : ": not taken")}"));
         return taken;
@@ -1223,6 +1290,8 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         int seen = SteerTuneMath.Median(pwms);
         int without = (int)Math.Floor(ProbeKp * SideCheckDeg) + min;
         bool taken = seen >= without + Math.Abs(extra) / 2.0;
+        _record?.Value("sideCheckMinExtra", extra).Value("sideCheckPwmSeen", seen)
+            .Value("sideCheckPwmWithout", without).Value("sideCheckTaken", taken);
         _measured.Add(string.Create(Inv,
             $"left / right check, Minimum To Move {SteerTuneMath.Side(extra)} more: the module asked PWM {seen} {SideCheckDeg:F1} deg off ({without} without it, {without + Math.Abs(extra)} with it){(taken ? "" : ": not taken")}"));
         return taken;
@@ -1238,6 +1307,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             PhaseDescription = string.Create(Inv, $"Proportional Gain: small turns at {kp}…");
             var r = await RunLevelAsync(kp, max, min, SmallStepDeg, OvershootLimitDeg, token);
             tried.Add(r);
+            KeepGain(r, SmallStepDeg);
             _measured.Add(Describe(r, SmallStepDeg));
             return r;
         }
@@ -1296,6 +1366,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         {
             PhaseDescription = string.Create(Inv, $"Checking: {BigStepDeg:F0}° turns with Proportional Gain {pick}…");
             check = await RunLevelAsync(pick, max, min, BigStepDeg, BigOvershootLimitDeg, token);
+            KeepGain(check, BigStepDeg);
             _measured.Add(Describe(check, BigStepDeg));
             int lower = NextLowerGain(pick);
             if (!check.Bad || attempt >= 2 || lower == pick)
@@ -1315,6 +1386,9 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
 
     /// <summary>The PWM a degree of error adds on one side: the gain, cut to that side's share by the balance.</summary>
     private double SideGain(int kp, bool toRight) => kp * SteerTuneMath.SidePct(_runBalance, toRight) / 100.0;
+
+    private void KeepGain(LevelResult r, double stepDeg) =>
+        _record?.Row("gains", GainColumns, r.Kp, stepDeg, r.Bad ? 1 : 0, r.SettleSeconds, r.OvershootDeg, r.ShortDeg);
 
     private static string Describe(LevelResult r, double stepDeg) => string.Create(Inv,
         $"gain {r.Kp}, {stepDeg:F0} deg turns: {(r.Bad ? "swings or too far past" : "calm")}, {r.OvershootDeg:F2} past, {r.ShortDeg:F2} short, settles in {r.SettleSeconds:F2} s");

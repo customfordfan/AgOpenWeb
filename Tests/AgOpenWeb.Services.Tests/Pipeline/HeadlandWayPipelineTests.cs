@@ -332,6 +332,21 @@ public class HeadlandWayPipelineTests
         AssertStoppedAtTheEndOfThePass(run);
     }
 
+    [TestCase(DeadEndWayMode.Ask)]
+    [TestCase(DeadEndWayMode.Drive)]
+    public void Switched_off_on_the_Fork_Extras_page_the_end_of_the_pass_is_as_official(DeadEndWayMode mode)
+    {
+        // Fork Extras › The U-turn tab's extras off: the operator's choice is kept and not used.
+        _config.ForkExtras.Off = ForkExtra.UTurnExtras;
+        OpenField(mode);
+        var run = Drive(answer: true);
+
+        Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.False);
+        Assert.That(_log, Has.None.Contains("[HeadlandWay]"));
+        Assert.That(_config.Guidance.DeadEndWay, Is.EqualTo(mode), "the choice is kept");
+        AssertStoppedAtTheEndOfThePass(run);
+    }
+
     [Test]
     public void With_no_way_through_the_operator_is_told_and_AutoSteer_goes_off_at_the_end()
     {

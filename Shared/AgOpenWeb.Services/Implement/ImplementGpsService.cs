@@ -311,6 +311,9 @@ public sealed class ImplementGpsService : IDisposable
         OwnerThread.Assert(_dispatcher, "The implement GPS");
         SyncListener();
         if (_stopping) _statusTimer.Stop();   // the backend went: what was heard is written, nothing more to look at
+        // the input not looked at as the work switch (the option or the listener off, Tool › Switches › Work switch off):
+        // when it is again, it starts afresh, and a board not heard yet then is not told as one lost in work
+        if (!OwnsWorkSwitch || !_configStore.Tool.IsWorkSwitchEnabled) _workWasInWork = false;
         var r = _receiver;
         if (r == null) return;
         Drain();

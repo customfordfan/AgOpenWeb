@@ -6,7 +6,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using AgOpenWeb.Models;
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.State;
@@ -77,12 +79,15 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
         if (Active)
             return;
         var g = Guidance;
-        _run = new LineTuneRun(this,
+        var run = new LineTuneRun(this,
             new GuidanceGainsOverride(g.GoalPointLookAheadHold, g.StanleyDistanceErrorGain, g.StanleyHeadingErrorGain),
             g.IsStanley, g.GoalPointLookAheadMult, g.GoalPointAcquireFactor, g.MinLookAheadDistance)
         {
             Log = Log,
         };
+        string vehicle = _configService.Store.ActiveVehicleProfileName;
+        run.Ended = () => KeepRun(run, vehicle);
+        _run = run;
         _run.Start();
     }
 
@@ -126,6 +131,7 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
         string values = _run.Stanley
             ? string.Create(Inv, $"Aggressiveness {f.StanleyDistanceGain:0.0#}, Overshoot Reduction {f.StanleyHeadingGain:0.0#}")
             : string.Create(Inv, $"Steer Response {f.LookAheadHold:0.0#}");
+        KeepAnswer(_run, CalibrationOutcomes.Taken, $"Taken: {values}.");
         _run.MarkAccepted($"In use now{saved}: {values}.");
     }
 
@@ -133,7 +139,81 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
     {
         if (_run is not { Stage: LineTuneStage.Result })
             return;
+        KeepAnswer(_run, CalibrationOutcomes.KeptOld, "Kept the old values.");
         _run.MarkAccepted("The old values stay.");
+    }
+
+    private static readonly string[] LevelColumns =
+    {
+        "value", "headingTrial", "finished", "good",
+        "outSizeM", "outRiseS", "outSettleS", "outOvershootM", "outSwings", "outOffsetM", "outSettled",
+        "backSizeM", "backRiseS", "backSettleS", "backOvershootM", "backSwings", "backOffsetM", "backSettled",
+    };
+
+    /// <summary>
+    /// A run that tried a value, in the vehicle's calibration history (fork only): each value tried with how the
+    /// tractor came onto the line moved out and back, the gains it started with and the ones found, whatever it ended in.
+    /// A value being tried when the run stopped is kept with the moves it made (finished 0). A run that never moved the
+    /// line measured nothing, and keeps nothing.
+    /// </summary>
+    private void KeepRun(LineTuneRun run, string vehicle)
+    {
+        var levels = run.Levels.Select(l => (Level: l, Finished: true)).ToList();
+        if (run.Unfinished is { Out: not null } unfinished)
+            levels.Add((unfinished, false));
+        if (levels.Count == 0)
+            return;
+        string outcome = run.Stage switch
+        {
+            LineTuneStage.Result => CalibrationOutcomes.Found,
+            LineTuneStage.Failed => CalibrationOutcomes.NotSet,
+            _ => CalibrationOutcomes.Stopped,
+        };
+        var g = Guidance;
+        var record = Gains(new CalibrationRecord(CalibrationKinds.LineTune, outcome, FirstSentence(run.ResultText)), run)
+            .Value("speedKmh", run.RunSpeedKmh)
+            .Value("stepM", LineTuneRun.StepM)
+            .Value("lookAheadMult", g.GoalPointLookAheadMult)
+            .Value("acquireFactor", g.GoalPointAcquireFactor)
+            .Value("minLookAheadM", g.MinLookAheadDistance);
+        record.Vehicle = vehicle;
+        foreach (var (l, finished) in levels)
+        {
+            var o = l.Out;
+            var b = l.Back;
+            record.Row("levels", LevelColumns, l.Value, l.HeadingTrial ? 1 : 0, finished ? 1 : 0, l.Good(LineTuneRun.StepM) ? 1 : 0,
+                o?.SizeM ?? double.NaN, o?.RiseS ?? double.NaN, o?.SettleS ?? double.NaN, o?.OvershootM ?? double.NaN,
+                o?.Swings ?? 0, o?.OffsetM ?? double.NaN, o is { Settled: true } ? 1 : 0,
+                b?.SizeM ?? double.NaN, b?.RiseS ?? double.NaN, b?.SettleS ?? double.NaN, b?.OvershootM ?? double.NaN,
+                b?.Swings ?? 0, b?.OffsetM ?? double.NaN, b is { Settled: true } ? 1 : 0);
+        }
+        record.Note(run.ResultText).Note(run.Measurements);
+        _configService.Store.Calibrations.Add(record);
+    }
+
+    /// <summary>The operator's answer to the value found, in the calibration history.</summary>
+    private void KeepAnswer(LineTuneRun run, string outcome, string summary) =>
+        _configService.Store.Calibrations.Add(
+            Gains(new CalibrationRecord(CalibrationKinds.LineTune, outcome, summary), run));
+
+    private static CalibrationRecord Gains(CalibrationRecord record, LineTuneRun run)
+    {
+        var o = run.Operator;
+        record.Value("stanley", run.Stanley)
+            .Value("lookAheadHoldBefore", o.LookAheadHold)
+            .Value("stanleyDistanceGainBefore", o.StanleyDistanceGain)
+            .Value("stanleyHeadingGainBefore", o.StanleyHeadingGain);
+        if (run.Found is { } f)
+            record.Value("lookAheadHold", f.LookAheadHold)
+                .Value("stanleyDistanceGain", f.StanleyDistanceGain)
+                .Value("stanleyHeadingGain", f.StanleyHeadingGain);
+        return record;
+    }
+
+    private static string FirstSentence(string text)
+    {
+        int end = text.IndexOf(". ", StringComparison.Ordinal);
+        return end < 0 ? text : text[..(end + 1)];
     }
 
     /// <summary>The browser holding control went away: AutoSteer goes off, and the run ends.</summary>

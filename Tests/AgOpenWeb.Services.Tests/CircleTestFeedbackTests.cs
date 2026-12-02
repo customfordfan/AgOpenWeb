@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using AgOpenWeb.Models;
+using AgOpenWeb.Models.Calibration;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.ViewModels.Wizards;
@@ -390,5 +391,76 @@ public class CircleTestFeedbackTests
 
         Assert.That(step.TestResult, Does.Contain("right-hand circle").And.Contain("Ackermann not changed"));
         Assert.That(_store.AutoSteer.Ackermann, Is.EqualTo(100));
+    }
+
+    // ── The calibration history (fork only): every circle kept, set or not ──
+
+    [Test]
+    public void Cpd_circle_is_kept_in_the_calibration_history()
+    {
+        var step = new CpdCircleTestStepViewModel(_configService, _autoSteer);
+        SetActive(step, true);
+        Publish(fixQuality: 4, speedMs: 1.5);
+
+        step.StartRecordingAt(100, 200);
+        DriveCircle(step.ProcessGpsUpdate);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.CpdCircle)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Set));
+            Assert.That(r.Get("diameterM"), Is.EqualTo(step.Diameter).Within(0.001));
+            Assert.That(r.Get("diameterM"), Is.EqualTo(20).Within(1));
+            Assert.That(r.Get("meanAngleDeg"), Is.EqualTo(15));
+            Assert.That(r.Get("minAngleDeg"), Is.EqualTo(15));
+            Assert.That(r.Get("pathM"), Is.GreaterThan(30));
+            Assert.That(r.Get("wheelbaseM"), Is.EqualTo(2.5));
+            Assert.That(r.Get("cpdBefore"), Is.EqualTo(100));
+            Assert.That(r.Get("cpd"), Is.EqualTo(_store.AutoSteer.CountsPerDegree));
+            Assert.That(r.Get("calculatedAngleDeg"), Is.Not.Null);
+            Assert.That(r.Get("rtkFixedThroughout"), Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Cpd_circle_refused_is_kept_too()
+    {
+        SetSensorAngle(0.3);
+        var step = new CpdCircleTestStepViewModel(_configService, _autoSteer);
+        SetActive(step, true);
+
+        step.StartRecordingAt(100, 200);
+        DriveCircle(step.ProcessGpsUpdate);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.CpdCircle)!;
+        Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.NotSet));
+        Assert.That(r.Summary, Does.StartWith("Couldn't calculate"));
+        Assert.That(r.Get("meanAngleDeg"), Is.EqualTo(0.3));
+        Assert.That(r.Get("diameterM"), Is.EqualTo(20).Within(1));
+        Assert.That(r.Get("cpd"), Is.Null);
+    }
+
+    [Test]
+    public void Ackermann_circle_is_kept_with_the_value_the_operator_had()
+    {
+        _store.AutoSteer.Ackermann = 80;
+        SetSensorAngle(-18.0);
+        var step = new AckermannTestStepViewModel(_configService, _autoSteer);
+        SetActive(step, true);
+        Publish(fixQuality: 4, speedMs: 1.5);
+
+        step.StartRecordingAt(100, 200, startAngle: -18.0);
+        DriveCircle(step.ProcessGpsUpdate);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.AckermannCircle)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Set));
+            Assert.That(r.Get("ackermannBefore"), Is.EqualTo(80), "not the 100 Record holds while it measures");
+            Assert.That(r.Get("ackermann"), Is.EqualTo(_store.AutoSteer.Ackermann));
+            Assert.That(r.Get("startAngleDeg"), Is.EqualTo(-18));
+            Assert.That(r.Get("diameterM"), Is.EqualTo(20).Within(1));
+            Assert.That(r.Get("countsPerDegree"), Is.EqualTo(100));
+        });
     }
 }

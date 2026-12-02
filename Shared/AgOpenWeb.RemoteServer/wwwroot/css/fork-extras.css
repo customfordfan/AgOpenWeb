@@ -8,6 +8,8 @@
 .fx-what.cur { color: var(--text-2); }
 .fx-wait:empty { display: none; }
 .fx-wait { font-size: 11px; color: #f59e0b; margin-top: 3px; }
+.fx-note:empty { display: none; }
+.fx-note { font-size: 11px; color: var(--text-muted); font-style: italic; margin-top: 3px; }
 .fx-always { max-width: 420px; }
 
 /* Field card beside the buttons, switched off: under the fix readout, as official. */
@@ -15,3 +17,55 @@ body.fx-off-fieldCard #sb-fieldcard { position: absolute; top: calc(100% + 8px);
 /* Ground left and time left: the Pace row is the fork's, Actual remaining the official app's. */
 body.fx-off-fieldLeft #sb-fieldcard .fx-fork-row,
 body:not(.fx-off-fieldLeft) #sb-fieldcard .fx-official-row { display: none; }
+
+/* Go around, low obstacles and the obstacle tools, switched off: the boundary list as official's (U-turn or drive
+   through, hard or soft), no circles, drawing, rounding or ticks, and none of their settings (js/hud-tools.js shows a
+   Go around obstacle as U-turn and a low one as hard). */
+body.fx-off-obstacles [data-fx="obstacles"],
+body.fx-off-obstacles .bm-tick,
+body.fx-off-obstacles .bm-choice.bm-goRound { display: none !important; }
+body.fx-off-obstacles .bm-lhdr,
+body.fx-off-obstacles .bm-row { grid-template-columns: 1fr 0.9fr 0.85fr 0.85fr 0.75fr; }
+body.fx-off-obstacles .bm-row .bm-none { grid-column: span 2; }
+
+/* The U-turn tab's extras, switched off: the tab as official's (style, extension, smoothing, radius, distance). */
+body.fx-off-uTurnExtras [data-fx="uTurnExtras"] { display: none !important; }
+
+/* The field tools, switched off: Move the field instead, Along the Passes, Unpainted in an area and its panel. */
+body.fx-off-fieldTools [data-fx="fieldTools"] { display: none !important; }
+
+/* The steering tests, switched off: Tune on Line (its button and panel) and the sim bar's Bench. */
+body.fx-off-steerTests [data-fx="steerTests"] { display: none !important; }
+
+/* The map drawings, switched off: the picture, colour, painted area, machine brand, wheels and rolling wheels settings. */
+body.fx-off-mapDrawings [data-fx="mapDrawings"] { display: none !important; }
+
+/* The bug report, switched off: Take Screenshot, the background image choice and who the report goes to. */
+body.fx-off-bugReport [data-fx="bugReport"] { display: none !important; }
+
+/* The SIM button on the map only while the simulator is on (js/sim-bar.js marks it sim-on); the simulator is opened from
+   the app menu's Simulator. Switched off, it shows whenever the sim bar is closed, as official. */
+body:not(.fx-off-simButton) #sim-launch:not(.sim-on) { display: none !important; }
+
+/* The camera pad folded (js/hud-tools.js opens it: #campad.open): zoom − and + with the view button between them, the
+   tilt and the camera mode hidden, in one row. Switched off, the whole pad always shows, as official. */
+body.fx-off-cameraPad [data-fx="cameraPad"] { display: none !important; }
+#cp-view { grid-row: 2; grid-column: 2; display: flex; align-items: center; justify-content: center; }
+#campad.open #cp-view { display: none; }
+#campad:not(.open) { grid-template-rows: 44px; }
+#campad:not(.open) > button { grid-row: 1; }
+#campad:not(.open) :is(#cp-tiltup, #cp-mode, #cp-tiltdown) { display: none; }
+
+/* The Bar Buttons page (js/bar-buttons.js): a button the operator hid, while Fork Extras › barButtons is on. */
+.bb-hidden { display: none !important; }
+#bb-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 420px; }
+.bb-bar { margin-top: 8px; }
+.bb-row { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
+.bb-ic { width: 32px; height: 32px; flex: none; object-fit: contain; }
+.bb-txt { display: flex; align-items: center; justify-content: center; font: 700 13px system-ui, sans-serif; color: var(--text-2);
+  border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box; }
+.bb-svg { color: var(--text-2); }
+.bb-svg svg { width: 100%; height: 100%; }
+.bb-name { flex: 1; font-size: 13px; font-weight: 700; color: var(--text-2); }
+.bb-off { color: #f59e0b; }
+body:not(.fx-off-barButtons) #bb-off { display: none; }

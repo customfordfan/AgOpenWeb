@@ -7,6 +7,7 @@
 
 autosteer.ackermann
   writes   AutoSteerConfig.Ackermann
+  app      AckermannTestStepViewModel.AckermannBefore
   app      AckermannTestStepViewModel.OnEntering
   app      AckermannTestStepViewModel.StartRecording
   app      PgnBuilder.BuildSteerSettingsPgn
@@ -19,6 +20,7 @@ autosteer.ackermann
 autosteer.acquireFactor
   writes   GuidanceConfig.GoalPointAcquireFactor
   app      GoalLookAheadDistance.For
+  app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> AcquireFactor
   page     SceneProjector.ConfigFingerprint
@@ -44,7 +46,9 @@ autosteer.cmPerPixel
 
 autosteer.countsPerDegree
   writes   AutoSteerConfig.CountsPerDegree
+  app      AckermannTestStepViewModel.Keep
   app      AutoSteerConfigViewModel.InitializeTab2Commands
+  app      CpdCircleTestStepViewModel.Keep
   app      CpdCircleTestStepViewModel.OnEntering
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      CpdCircleTestStepViewModel.ReloadFromStore
@@ -91,6 +95,7 @@ autosteer.danfossEnabled
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting1Byte)
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.RampAsync
+  app      TuneSteeringStepViewModel.RunTuningAsync
   app      TuneSteeringStepViewModel.SideMinTakenAsync
   page     SceneProjector.BuildAutoSteer -> DanfossEnabled
   page     SceneProjector.ConfigFingerprint
@@ -180,6 +185,7 @@ autosteer.invertWas
   app      AutoSteerConfigViewModel.InitializeTab2Commands
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting0Byte)
   app      PgnBuilder.BuildSteerSettingsPgn
+  app      SmartWasViewModel.Apply
   app      SteerSettingsLog.AutoSteerSettings
   app      WasCalibrationStepViewModel.OnEntering
   app      WasCalibrationStepViewModel.OnStoreChanged
@@ -248,6 +254,7 @@ autosteer.maxPwm
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MaxPwm
@@ -263,17 +270,21 @@ autosteer.maxSteerAngle
   app      GpsPipelineService.PlanSideStep  (via VehicleConfig.MinTurningRadius)
   app      GpsPipelineService.RunCycle
   app      GpsPipelineService.UpdateHeadlandWay  (via VehicleConfig.MinTurningRadius)
+  app      GpsSimulationService.Tick
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
   app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
+  app      MainViewModel.SimulatorSteerAngle
+  app      MaxSteeringAngleStepViewModel.Keep
   app      MaxSteeringAngleStepViewModel.OnEntering
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      SteerSettingsLog.VehicleSettings
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
+  page     SceneProjector.SimulatorWheels
   report   DebugDumpService.BuildConfigSnapshot
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
@@ -298,6 +309,7 @@ autosteer.minPwm
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MinPwm
@@ -317,6 +329,7 @@ autosteer.minPwmLeft
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MinPwm
@@ -338,6 +351,7 @@ autosteer.minPwmRight
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> MinPwm
@@ -425,6 +439,7 @@ autosteer.proportionalGain
   app      SteeringGainsStepViewModel.ReloadFromStore
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> ProportionalGain
@@ -448,6 +463,7 @@ autosteer.sideBalance
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.ApplyAsync
   app      TuneSteeringStepViewModel.Discard
+  app      TuneSteeringStepViewModel.KeepAnswer
   app      TuneSteeringStepViewModel.RunStopCheckAsync
   app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> SideBalance
@@ -470,6 +486,7 @@ autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
   app      GoalLookAheadDistance.For
   app      GuidanceStep.CalculateTrackGuidance
+  app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> SpeedFactor
   page     SceneProjector.ConfigFingerprint
@@ -568,6 +585,7 @@ autosteer.wasOffset
   writes   AutoSteerConfig.WasOffset
   app      AutoSteerConfigViewModel.InitializeTab2Commands
   app      PgnBuilder.BuildSteerSettingsPgn
+  app      SmartWasViewModel.Apply
   app      SteerSettingsLog.AutoSteerSettings
   app      WasCalibrationStepViewModel.OnEntering
   app      WasCalibrationStepViewModel.OnStoreChanged
@@ -583,6 +601,7 @@ autosteer.wheelSpeed
   app      GuidanceStep.CheckUTurnSpeed
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.Accept
+  app      TuneSteeringStepViewModel.RunTuningAsync
   page     SceneProjector.BuildAutoSteer -> WheelSpeedDegS
   page     SceneProjector.ConfigFingerprint
   js       wheelSpeedDegS: not decoded by transport.js under this name
@@ -1112,6 +1131,7 @@ roll.isRollInvert
   app      MainViewModel.SteeringGeometry
   app      NmeaParserServiceFast.ApplyAhrsRollCalibration
   app      RollCalibrationStepViewModel.OnEntering
+  app      RollCalibrationStepViewModel.ZeroRoll
   page     SceneProjector.BuildConfig -> IsRollInvert
   page     SceneProjector.ConfigFingerprint
   js       isRollInvert: hud-tools.js, left-nav.js, wizards.js; shown in index.html
@@ -1348,6 +1368,9 @@ tool.isHeadlandSectionControl
   writes   ToolConfig.IsHeadlandSectionControl
   app      MainViewModel.IsSectionControlInHeadland
   app      SectionControlService.IsPointInHeadland
+  app      YouTurnCreationService (initializer)
+  app      YouTurnCreationService.NearCropOn
+  app      YouTurnStateMachine.EndKey
   app      YouTurnStateMachine.SnakeArea
   page     SceneProjector.BuildConfig -> IsHeadlandSectionControl
   page     SceneProjector.BuildTick -> SectionInHeadland
@@ -1415,6 +1438,7 @@ tool.isWorkSwitchActiveLow
 tool.isWorkSwitchEnabled
   writes   ToolConfig.IsWorkSwitchEnabled
   app      ImplementGpsService.PublishView
+  app      ImplementGpsService.StatusTick
   app      ImplementGpsService.WorkSwitchHigh
   app      MainViewModel.UpdateModuleSwitches
   app      ModuleCommunicationService.IsWorkSwitchEnabled
@@ -2024,6 +2048,16 @@ tool.trailingHitchLength
   js       trailingHitchLength: map-draw.js; shown in index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService
 
+tool.trailingMaxAngle
+  writes   ToolConfig.TrailingMaxAngle
+  app      RigGeometry (initializer)
+  app      RigGeometry.Stamp
+  app      RigGeometry.TrailedMaxAngle
+  page     SceneProjector.BuildConfig -> TrailingMaxAngle
+  page     SceneProjector.ConfigFingerprint
+  js       trailingMaxAngle: used by no script; shown in index.html
+  save     ToolProfileJsonService
+
 tool.trailingToolToPivotLength
   writes   ToolConfig.TrailingToolToPivotLength
   app      GoAroundPasses.RigBehind
@@ -2230,8 +2264,11 @@ uturn.entryMode
 uturn.entryStraight
   writes   GuidanceConfig.LineEntryStraight
   app      GpsPipelineService.UpdateHeadlandWay
+  app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.EntryWay
+  app      YouTurnCreationService.NearCropInstead
   app      YouTurnCreationService.PrepareHeadlandWay
+  app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> EntryStraight
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -2281,6 +2318,18 @@ uturn.goAroundRadius
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   js       goAroundRadius: used by no script; shown in index.html
+  save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
+
+uturn.nearCrop
+  writes   GuidanceConfig.UTurnNearCrop
+  app      TurnPathResult (initializer)
+  app      YouTurnCreationService (initializer)
+  app      YouTurnCreationService.NearCropOn
+  app      YouTurnStateMachine.EndKey
+  page     SceneProjector.BuildConfig -> NearCrop
+  page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
+  js       nearCrop: used by no script; shown in index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 uturn.radius
@@ -2340,6 +2389,7 @@ uturn.style
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreatePlannedTurnPath
+  app      YouTurnCreationService.NearCropInstead
   app      YouTurnCreationService.PlannedTurnRadius
   app      YouTurnCreationService.TeardropInstead
   app      YouTurnCreationService.TeardropReach
@@ -2356,9 +2406,7 @@ uturn.teardrop
   writes   GuidanceConfig.UTurnTeardrop
   app      TurnPathResult (initializer)
   app      YouTurnCreationService (initializer)
-  app      YouTurnCreationService.CreateTurnPathFor
-  app      YouTurnCreationService.TeardropInstead
-  app      YouTurnCreationService.TeardropReach
+  app      YouTurnCreationService.TeardropOn
   app      YouTurnStateMachine (initializer)
   app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> Teardrop
@@ -2469,6 +2517,13 @@ vehicle.frontHitchLength
   js       frontHitchLength: map-draw.js; shown in config-panels.js, index.html, settings-panels.js
   save     AgOpenGpsSettings, HitchMigration, VehicleProfileJsonService
 
+vehicle.frontTyre
+  writes   VehicleConfig.FrontTyre
+  page     SceneProjector.BuildConfig -> FrontTyre
+  page     SceneProjector.ConfigFingerprint
+  js       frontTyre: map-draw.js; shown in settings-panels.js
+  save     VehicleProfileJsonService
+
 vehicle.hitchLength
   writes   VehicleConfig.HitchLength
   app      GoAroundPasses.Margin
@@ -2511,6 +2566,13 @@ vehicle.imuPivot
   js       imuPivot: used by no script; shown in index.html
   save     VehicleProfileJsonService
 
+vehicle.rearTyre
+  writes   VehicleConfig.RearTyre
+  page     SceneProjector.BuildConfig -> RearTyre
+  page     SceneProjector.ConfigFingerprint
+  js       rearTyre: map-draw.js; shown in settings-panels.js
+  save     VehicleProfileJsonService
+
 vehicle.threePointHitchLength
   writes   VehicleConfig.ThreePointHitchLength
   app      JobRig.From
@@ -2525,7 +2587,9 @@ vehicle.threePointHitchLength
 
 vehicle.trackWidth
   writes   VehicleConfig.TrackWidth
+  app      AckermannTestStepViewModel.Keep
   app      AckermannTestStepViewModel.ProcessGpsUpdate
+  app      CpdCircleTestStepViewModel.Keep
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      GoAroundPasses.GrownForAhead
   app      GoAroundPasses.KeepOut
@@ -2586,9 +2650,11 @@ vehicle.type
 
 vehicle.wheelbase
   writes   VehicleConfig.Wheelbase
+  app      AckermannTestStepViewModel.Keep
   app      AckermannTestStepViewModel.ProcessGpsUpdate
   app      ContourStep.ContourParamsFor
   app      ContourStep.ProcessContour
+  app      CpdCircleTestStepViewModel.Keep
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      GoAroundPasses.Radius  (via VehicleConfig.MinTurningRadius)
   app      GoAroundPasses.TractorOffLineOnBend

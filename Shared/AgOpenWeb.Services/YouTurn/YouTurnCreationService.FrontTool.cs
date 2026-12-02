@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Tool;
@@ -107,7 +108,8 @@ public partial class YouTurnCreationService
     /// </summary>
     internal static FrontToolPlan FrontToolPlanFor(ConfigurationStore config, bool kTurn = false)
     {
-        if (!config.Guidance.UTurnForFrontTool || kTurn) return default;
+        // Fork Extras › The U-turn tab's extras, off: planned for the tractor, as official.
+        if (!config.Guidance.UTurnForFrontTool || kTurn || !config.ForkExtras.IsOn(ForkExtra.UTurnExtras)) return default;
         double reach = RigGeometry.FrontToolReach(config.Vehicle, config.Tool);
         double radius = config.Guidance.UTurnRadius;
         return double.IsFinite(reach) && reach >= MinFrontToolReach && double.IsFinite(radius) && radius > 0

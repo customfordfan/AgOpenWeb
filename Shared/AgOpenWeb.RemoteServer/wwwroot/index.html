@@ -110,12 +110,12 @@
         <div class="gc-row"><span class="gc-k">Trip area:</span><span class="gc-v" id="fc-triparea">—</span></div>
         <div class="gc-row"><span class="gc-k">Trip distance:</span><span class="gc-v" id="fc-tripdist">—</span></div>
         <button id="fc-reset">Reset trip</button>
-        <button id="fc-area" class="fc-bnd">Unpainted in an area</button>
+        <button id="fc-area" class="fc-bnd" data-fx="fieldTools">Unpainted in an area</button>
       </div>
       <!-- An area selected on the map (fork): its ground inside the field, how much of it is still to
            paint and the time to paint it, from the host, counted again as the work goes on. In the
            field card's place, which "Unpainted in an area" closes. -->
-      <div id="area-panel">
+      <div id="area-panel" data-fx="fieldTools">
         <div class="gc-ll">Selected area</div>
         <div class="gc-rule"></div>
         <div class="gc-row"><span class="gc-k">In the field:</span><span class="gc-v" id="ap-inside">…</span></div>
@@ -263,13 +263,13 @@
   <!-- Left nav — vertical button bar. Each button opens a non-modal panel to its right. -->
   <div id="leftnav">
     <button id="ln-filemenu" class="ln-btn" title="File / Application Menu"><img class="ln-ic" src="/icons/fileMenu.png" alt="File Menu"></button>
-    <button id="ln-screenalerts" class="ln-btn" title="Screen &amp; Alerts"><img class="ln-ic" src="/icons/NavigationSettings.png" alt="Screen & Alerts"></button>
-    <button id="ln-tools" class="ln-btn" title="Tools"><img class="ln-ic" src="/icons/SpecialFunctions.png" alt="Tools"></button>
-    <button id="ln-vehicle" class="ln-btn" title="Vehicle &amp; Tool Configuration"><img class="ln-ic" src="/icons/Settings48.png" alt="Vehicle & Tool Configuration"></button>
-    <button id="ln-autosteer" class="ln-btn" title="AutoSteer Configuration"><img class="ln-ic" src="/icons/AutoSteerConf.png" alt="AutoSteer Configuration"></button>
-    <button id="ln-fieldops" class="ln-btn" title="Field Operations"><img class="ln-ic" src="/icons/JobActive.png" alt="Field Operations"></button>
-    <button id="ln-fieldtools" class="ln-btn" title="Field Tools"><img class="ln-ic" src="/icons/FieldTools.png" alt="Field Tools"></button>
-    <button id="ln-vt" class="ln-btn" title="Virtual Terminal" style="display:none">
+    <button id="ln-screenalerts" class="ln-btn" data-bb="screenAlerts" title="Screen &amp; Alerts"><img class="ln-ic" src="/icons/NavigationSettings.png" alt="Screen & Alerts"></button>
+    <button id="ln-tools" class="ln-btn" data-bb="tools" title="Tools"><img class="ln-ic" src="/icons/SpecialFunctions.png" alt="Tools"></button>
+    <button id="ln-vehicle" class="ln-btn" data-bb="vehicle" title="Vehicle &amp; Tool Configuration"><img class="ln-ic" src="/icons/Settings48.png" alt="Vehicle & Tool Configuration"></button>
+    <button id="ln-autosteer" class="ln-btn" data-bb="autoSteerConfig" title="AutoSteer Configuration"><img class="ln-ic" src="/icons/AutoSteerConf.png" alt="AutoSteer Configuration"></button>
+    <button id="ln-fieldops" class="ln-btn" data-bb="fieldOps" title="Field Operations"><img class="ln-ic" src="/icons/JobActive.png" alt="Field Operations"></button>
+    <button id="ln-fieldtools" class="ln-btn" data-bb="fieldTools" title="Field Tools"><img class="ln-ic" src="/icons/FieldTools.png" alt="Field Tools"></button>
+    <button id="ln-vt" class="ln-btn" data-bb="vt" title="Virtual Terminal" style="display:none">
       <svg class="ln-ic" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" style="fill:none;stroke:currentColor">
         <rect x="5" y="8" width="29" height="30" rx="2" stroke-width="2.5"/>
         <rect x="37" y="8" width="7" height="6" rx="1" stroke-width="2"/>
@@ -278,7 +278,7 @@
         <text x="19.5" y="28" text-anchor="middle" font-size="12" font-weight="700" font-family="system-ui, sans-serif" style="fill:currentColor;stroke:none">VT</text>
       </svg>
     </button>
-    <button id="ln-web" class="ln-btn" title="Web Cards">
+    <button id="ln-web" class="ln-btn" data-bb="webCards" title="Web Cards">
       <svg class="ln-ic" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" style="fill:none;stroke:currentColor">
         <circle cx="24" cy="24" r="17" stroke-width="2.5"/>
         <ellipse cx="24" cy="24" rx="7.5" ry="17" stroke-width="2"/>
@@ -286,7 +286,7 @@
         <path d="M10 15 H38 M10 33 H38" stroke-width="2"/>
       </svg>
     </button>
-    <button id="ln-network" class="ln-btn" title="Network IO">
+    <button id="ln-network" class="ln-btn" data-bb="network" title="Network IO">
       <svg class="ln-ic" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" style="stroke:currentColor;fill:currentColor">
         <line x1="24" y1="24" x2="24" y2="10" stroke-width="2.5"/>
         <line x1="24" y1="24" x2="11" y2="37" stroke-width="2.5"/>
@@ -308,7 +308,7 @@
       <button class="sa-tgl" data-key="display.fieldTextureVisible"><img class="sa-ic" src="/icons/ConD_FloorTexture.png" alt="">Field Texture</button>
       <button class="sa-tgl" data-key="display.fieldTextureMoveable"><img class="sa-ic" src="/icons/ConD_FloorTexture.png" alt="">Texture Moves</button>
       <button class="sa-tgl" data-key="display.svennArrowVisible"><img class="sa-ic" src="/icons/ConD_SvennArrow.png" alt="">Svenn Arrow</button>
-      <button class="sa-tgl" data-key="display.rollingWheels">Rolling Wheels</button>
+      <button class="sa-tgl" data-key="display.rollingWheels" data-fx="mapDrawings">Rolling Wheels</button>
       <button class="sa-tgl" data-key="display.headlandDistanceVisible"><img class="sa-ic" src="/icons/ConD_HeadlandDistance.png" alt="">Next Boundary Dist</button>
       <button class="sa-tgl" data-key="display.lineSmoothEnabled">Smoothing</button>
       <button class="sa-tgl" data-key="display.autoDayNight"><img class="sa-ic" src="/icons/ConD_AutoDayNight.png" alt="">Auto Day/Night</button>
@@ -411,14 +411,19 @@
         <button class="cfg-typebtn vc-typecard" data-key="vehicle.type" data-val="1"><img src="/icons/vehiclePageHarvester.png" alt=""><span>Harvester</span></button>
         <button class="cfg-typebtn vc-typecard" data-key="vehicle.type" data-val="2"><img src="/icons/vehiclePageArticulated.png" alt=""><span>Articulated</span></button>
       </div>
-      <div class="cfg-label">Machine brand</div>
-      <div class="vc-colourrow">
+      <div class="cfg-label" data-fx="mapDrawings">Machine brand</div>
+      <div class="vc-colourrow" data-fx="mapDrawings">
         <select class="cfg-sel" id="vc-colorsel" aria-label="Machine brand"></select>
         <input id="vc-color" class="cfg-color" type="color" title="Any colour" aria-label="Any colour">
       </div>
-      <div class="cfg-label">Wheels</div>
-      <div class="vc-colourrow">
+      <div class="cfg-label" data-fx="mapDrawings">Wheels</div>
+      <div class="vc-colourrow" data-fx="mapDrawings">
         <select class="cfg-sel" id="vc-wheelsel" aria-label="Wheels"></select>
+      </div>
+      <div class="cfg-label" data-fx="mapDrawings" data-vshow="tractor">Tyres, as written on them</div>
+      <div class="vc-colourrow" data-fx="mapDrawings" data-vshow="tractor">
+        <label class="vc-tyre">Front <input id="vc-fronttyre" class="cfg-text" type="text" autocomplete="off" spellcheck="false" placeholder="440/65R28"></label>
+        <label class="vc-tyre">Rear <input id="vc-reartyre" class="cfg-text" type="text" autocomplete="off" spellcheck="false" placeholder="540/65R38"></label>
       </div>
       <div class="vc-2col">
         <div>
@@ -543,10 +548,10 @@
           <button class="cfg-typebtn vc-typecard" data-key="tool.type" data-val="tbt" data-active="2"><img src="/icons/ToolChkTBT.png" alt=""><span>TBT</span></button>
           <button class="cfg-typebtn vc-typecard" data-key="tool.type" data-val="trailing" data-active="3"><img src="/icons/ToolChkTrailing.png" alt=""><span>Trailing</span></button>
         </div>
-        <div class="cfg-label">Picture on the map</div>
-        <select class="cfg-isel" id="tc-picsel" data-key="tool.picture"></select>
-        <div class="sa-hint" id="tc-pichint"></div>
-        <div id="tc-piccolrow" hidden>
+        <div class="cfg-label" data-fx="mapDrawings">Picture on the map</div>
+        <select class="cfg-isel" id="tc-picsel" data-key="tool.picture" data-fx="mapDrawings"></select>
+        <div class="sa-hint" id="tc-pichint" data-fx="mapDrawings"></div>
+        <div id="tc-piccolrow" data-fx="mapDrawings" hidden>
           <div class="cfg-label">Colour on the map</div>
           <div class="vc-colourrow">
             <select class="cfg-sel" id="tc-piccolsel" aria-label="Colour on the map"></select>
@@ -563,11 +568,11 @@
         </div>
         <!-- A mounted implement high above the ground (a sprayer's boom) may pass over obstacles marked Low, a
              ditch; saved with the tool profile, off by definition. Only for a front- or rear-fixed tool (fork only). -->
-        <div class="cfg-label" data-show="rigid">Low obstacles (ditches)</div>
-        <div class="cfg-grid" data-show="rigid">
+        <div class="cfg-label" data-show="rigid" data-fx="obstacles">Low obstacles (ditches)</div>
+        <div class="cfg-grid" data-show="rigid" data-fx="obstacles">
           <label>Passes over low obstacles</label><button class="cfg-tgl" data-key="tool.passesOverLow">Off</button>
         </div>
-        <div class="sa-hint" data-show="rigid" id="tc-lowhint">On: this implement goes over obstacles marked Low in the boundary list, as a sprayer's boom over a ditch. The tractor's wheels always keep out. Hard obstacles stay hard.</div>
+        <div class="sa-hint" data-show="rigid" data-fx="obstacles" id="tc-lowhint">On: this implement goes over obstacles marked Low in the boundary list, as a sprayer's boom over a ditch. The tractor's wheels always keep out. Hard obstacles stay hard.</div>
       </div>
       <div id="tcs-hitch" class="cfg-body" data-strip="tc-sub" hidden>
         <div class="vc-diagrow">
@@ -578,6 +583,9 @@
             <div class="sa-hint" data-show="rigid" id="tc-hitchsum"></div>
             <label data-show="trailtbt">Trailing hitch (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="tool.trailingHitchLength" data-show="trailtbt" type="number" step="0.01">
             <label data-show="tbt">Tank trailing hitch (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="tool.tankTrailingHitchLength" data-show="tbt" type="number" step="0.01">
+            <!-- Where the drawbar touches a rear tyre: the map holds the implement there; 0 = no limit (fork only). -->
+            <label data-show="trailtbt">Largest angle to the tractor (°)</label><input class="cfg-num" data-key="tool.trailingMaxAngle" data-show="trailtbt" type="number" step="1" min="0" max="100">
+            <div class="sa-hint" data-show="trailtbt">The angle at which the drawbar touches a rear tyre. The map holds the implement there, as the tyre pushes it round. 0 = no limit.</div>
             <label>Implement length (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="tool.length" type="number" step="0.01">
           </div>
         </div>
@@ -678,8 +686,10 @@
         <div class="vc-diagrow"><img src="/icons/ConU_UturnSmooth.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Smoothing</label><input class="cfg-num" data-key="uturn.smoothing" type="number" step="1"></div></div>
         <div class="vc-diagrow"><img src="/icons/ConU_UturnRadius.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Radius (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.radius" type="number" step="0.1"></div></div>
         <div class="vc-diagrow"><img src="/icons/ConU_UturnDistance.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Distance from boundary (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.distanceFromBoundary" type="number" min="0" step="0.1"></div></div>
-        <div class="vc-diagrow"><img src="/icons/HeadlandSectionOff.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Drive across a headland gap up to (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.crossGap" type="number" step="1" min="0"></div></div>
+        <div class="vc-diagrow" data-fx="uTurnExtras"><img src="/icons/HeadlandSectionOff.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Drive across a headland gap up to (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.crossGap" type="number" step="1" min="0"></div></div>
       </div>
+      <!-- The fork's U-turn settings: hidden with Fork Extras › The U-turn tab's extras off (data-fx). -->
+      <div data-fx="uTurnExtras">
       <div class="cfg-note">Where a pass leaves the turn area and comes back within this distance across the headland only (a narrow tip of the field, a notch in its edge), it is driven on with the sections off and the turn is planned beyond. 0 turns at the first crossing.</div>
       <div class="cfg-label" style="margin-top:12px">Joining a new line in the headland</div>
       <div class="ln-seg cfg-seg-full">
@@ -719,8 +729,12 @@
       <!-- The teardrop U-turn where an obstacle stops the pass (fork only). -->
       <div class="cfg-grid" style="margin-top:12px"><label>Teardrop U-turn at obstacles</label><button class="cfg-tgl" data-key="uturn.teardrop">Off</button></div>
       <div class="cfg-note">Where an obstacle stops the pass (the turn is made before it, or seated back for it) and the next pass is the one beside: the turn loops the other way first, into the free room beside the obstacle, crosses its own pass behind and comes onto the next one. It reaches only one turn radius past where it leaves the pass, so less of the pass is left before the obstacle; it lands further back on the next pass and drives over the crop on the free side. It is made only where it leaves less of the two passes to do than the usual turn, with the same checks as every turn. With skip worked passes the pass beside is looked at too, when the next pass of the order is further over.</div>
-      <div class="cfg-label" style="margin-top:12px">Going around obstacles</div>
-      <div class="cfg-diaggrid">
+      <!-- U-turns near the crop, with the sections off in the headland (fork only). -->
+      <div class="cfg-grid" style="margin-top:12px"><label>U-turns near the crop</label><button class="cfg-tgl" data-key="uturn.nearCrop">Off</button></div>
+      <div class="cfg-note">Only with a headland and the sections off in it (Tool › Sections › Off in headland): the headland is not worked on the passes, so the U-turn at the field's edge is made as near the crop as the implement allows, not at the turn line. The implement is off the crop before it turns off its pass, keeps off it through the turn, and is straight on the next pass the straight before the headland line set above (and half a metre) before it comes onto the crop again. Each turn is checked as every turn is; where it does not fit, the turn is made at the turn line as before. Not at obstacles.</div>
+      </div>
+      <div class="cfg-label" style="margin-top:12px" data-fx="obstacles">Going around obstacles</div>
+      <div class="cfg-diaggrid" data-fx="obstacles">
         <div class="vc-diagrow"><img src="/icons/ConU_GoAroundRadius.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Curve radius (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.goAroundRadius" type="number" step="0.5" title="The tightest the pass bends round a Go around obstacle: smaller starts and ends the curve nearer the obstacle"></div></div>
         <div class="vc-diagrow"><img src="/icons/ConU_GoAroundMargin.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Safety margin (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.goAroundMargin" type="number" min="0.3" step="0.1" title="Room kept between the implement and a Go around obstacle (0.3 m at least)"></div></div>
       </div>
@@ -939,7 +953,7 @@
         <!-- Right-pane action buttons -->
         <div class="as-actions">
           <button id="as-smartwas" class="as-actbtn blue"><img src="/icons/Chart.png" alt="">Smart WAS</button>
-          <button id="as-linetune" class="as-actbtn blue"><img src="/icons/LineTune.png" alt="">Tune on Line</button>
+          <button id="as-linetune" class="as-actbtn blue" data-fx="steerTests"><img src="/icons/LineTune.png" alt="">Tune on Line</button>
           <button id="as-reset" class="as-actbtn red"><img src="/icons/Reset_Default.png" alt="">Defaults</button>
           <button id="as-sendsave" class="as-actbtn blue rn-gated" data-cmd="autosteer.sendSave"><img src="/icons/OK64.png" alt="">Send+Save</button>
           <button id="as-apply" class="as-actbtn green rn-gated" data-cmd="autosteer.sendSave"><img src="/icons/ToolAcceptChange.png" alt="">OK</button>
@@ -1364,6 +1378,7 @@
       <button class="fo-btn" id="fm-logviewer">Log Viewer</button>
       <button class="fo-btn" id="fm-hotkeys">Hotkeys</button>
       <button class="fo-btn" id="fm-forkextras">Fork Extras</button>
+      <button class="fo-btn" id="fm-barbuttons">Bar Buttons</button>
     </div>
     <div class="cfg-label" style="margin-top:10px">Simulator</div>
     <div class="fo-grid">
@@ -1532,12 +1547,12 @@
         <button class="fb-addbtn" data-fbhl="whole"><span class="fb-bigtxt">◯</span><span>Whole Boundary</span></button>
       </div>
       <!-- Fork only: wide where the active line's passes end, narrow at the sides. -->
-      <div class="fb-sublbl">Along the Passes — wide where the passes end, for the U-turns, narrow at the sides</div>
-      <div class="fb-offrow">
+      <div class="fb-sublbl" data-fx="fieldTools">Along the Passes — wide where the passes end, for the U-turns, narrow at the sides</div>
+      <div class="fb-offrow" data-fx="fieldTools">
         <label>Ends</label><input id="fb-hl-ends" class="cfg-num" data-unit="m" type="number" step="0.5" min="0.5"><span class="u" data-unit="m"></span>
         <label>Sides</label><input id="fb-hl-sides" class="cfg-num" data-unit="m" type="number" step="0.5" min="0.5"><span class="u" data-unit="m"></span>
       </div>
-      <div class="fb-addrow">
+      <div class="fb-addrow" data-fx="fieldTools">
         <button id="fb-hl-alongpasses" class="fb-addbtn"><span class="fb-bigtxt">⇅</span><span>Along the Passes</span></button>
       </div>
     </div>
@@ -1605,7 +1620,7 @@
     <div class="of-hint">1 cm per click</div>
     <!-- Keep the offset in the field: its drawing moves by the opposite and the offset goes back
          to 0 (fork only). For a field drawn on a photo that is off the ground the GPS sees. -->
-    <div class="of-move">
+    <div class="of-move" data-fx="fieldTools">
       <div class="rc-row"><span>Move the tracks too</span><button class="rc-tgl on" id="of-mv-tracks">On</button></div>
       <button class="fo-btn of-mvbtn" id="of-mv">Move the field instead</button>
       <div class="of-hint">For a field drawn on a photo: keeps this offset in the field and puts the offset back to 0</div>
@@ -1670,14 +1685,14 @@
          the one in the title ticks them all, or none. -->
     <div class="bm-lhdr"><button id="bm-tickall" class="bm-tick" title="Tick every obstacle, or none"><span class="bm-box"></span></button><span>Boundary</span><span>Size</span>
       <button class="bm-colhdr" data-all="turn" title="Give every obstacle a U-turn"><span class="bm-dot k1"></span>U-turn</button>
-      <button class="bm-colhdr" data-all="goRound" title="Go around every obstacle"><span class="bm-dot k2"></span>Go around</button>
+      <button class="bm-colhdr" data-all="goRound" data-fx="obstacles" title="Go around every obstacle"><span class="bm-dot k2"></span>Go around</button>
       <button class="bm-colhdr" data-all="driveThrough" title="Drive through every obstacle"><span class="bm-dot k3"></span>Drive through</button>
       <span>Hard</span></div>
     <div id="bm-list" class="bm-list"></div>
     <!-- Round obstacles (trees): the diameter is the selected circle's, else the one new circles
          get; new circles are placed by a tap on each tree's centre on the map. "Size all" gives
          every circle up to a tree's size the diameter in the box. -->
-    <div class="bm-circ">
+    <div class="bm-circ" data-fx="obstacles">
       <span id="bm-circ-lbl" class="bm-circlbl">New circles</span>
       <input id="bm-circ-d" class="bm-circin" data-unit="m" type="number" step="0.1" min="0.5" max="100" inputmode="decimal" title="Diameter"><span class="u" data-unit="m"></span>
       <button id="bm-circ-size" class="bm-cbtn" title="Give every circle up to a tree's size the diameter in the box">Size all</button>
@@ -1691,7 +1706,7 @@
     <div id="bm-hint" class="bm-hint">Tap a column title to give every obstacle that choice, or an obstacle on the map to find its row.</div>
     <!-- Shown instead of the hint while obstacles are ticked: the ticked ones are outlined red
          on the map and deleted together, after one confirmation (the trash button too). -->
-    <div id="bm-tickbar" class="bm-tickbar" style="display:none">
+    <div id="bm-tickbar" class="bm-tickbar" style="display:none" data-fx="obstacles">
       <span id="bm-tickcount" class="bm-tickcount"></span>
       <button id="bm-untick" class="bm-cbtn" title="Untick every obstacle">Untick all</button>
       <button id="bm-delticked" class="bm-cbtn bm-danger" title="Delete the ticked obstacles">Delete ticked</button>
@@ -1750,6 +1765,15 @@
     <div class="cfg-label" style="margin-top:10px">Always on</div>
     <div class="sa-hint fx-always">The safety stops (hard fence, hard obstacle, end of a pass with no U-turn, a module heard on two network links), the bug fixes and the log lines have no switch. With every extra off this is still not the official app: for that, install the official one.</div>
   </div>
+  <!-- Bar Buttons (fork only, js/bar-buttons.js): the buttons of the map's bars the operator never uses, hidden on
+       this computer. AutoSteer, the section buttons, the U-turn button and this menu always show. -->
+  <div id="barbuttons" class="ln-panel sa-panel">
+    <div class="ln-hdr"><button class="ln-x fm-back" title="Back">←</button><span class="ln-hdr-title">Bar Buttons</span><button class="ln-x ln-closex" title="Close">✕</button></div>
+    <div class="sa-hint">Hide the buttons you never use. AutoSteer, the section buttons, the U-turn button and the File / Application Menu always show. Kept on this computer, for every screen.</div>
+    <div id="bb-off" class="sa-hint bb-off">Fork Extras › Buttons hidden on the Bar Buttons page is off: every button shows.</div>
+    <div id="bb-list"></div>
+    <div class="fo-grid" style="margin-top:10px"><button class="fo-btn" id="bb-showall">Show All</button></div>
+  </div>
   <!-- Language picker. -->
   <div id="language" class="ln-panel fm-panel">
     <div class="ln-hdr"><button class="ln-x fm-back" title="Back">←</button><span class="ln-hdr-title">Language</span><button class="ln-x ln-closex" title="Close">✕</button></div>
@@ -1807,18 +1831,18 @@
     <input class="cfg-num fj-tx" id="br-title" placeholder="Short summary">
     <div class="cfg-label" style="margin-top:8px">Description</div>
     <textarea class="fj-notes" id="br-desc" style="height:135px" placeholder="What were you doing? What happened? What did you expect?"></textarea>
-    <label class="nio-cklbl"><input type="checkbox" id="br-bgimage"> Include the field's background image (can be 10 MB or more)</label>
+    <label class="nio-cklbl" data-fx="bugReport"><input type="checkbox" id="br-bgimage"> Include the field's background image (can be 10 MB or more)</label>
     <button class="cfg-act cfg-actwide fj-primary" id="br-submit" style="margin-top:10px">Create Bug Report</button>
     <div class="sa-hint" id="br-status" style="margin-top:6px"></div>
     <div id="br-sendbox" style="display:none">
       <!-- Fork only: this build is Renato's version, so who the report goes to is chosen
            (app-menu.js brShowTo): Renato, saved and sent in a Telegram chat, or the official
            maintainers' service, said plainly. -->
-      <div class="cfg-label" style="margin-top:8px">Send the report to</div>
-      <div class="ln-seg cfg-seg-full" id="br-to"><button class="ln-segbtn" data-to="fork">Renato (this version)</button><button class="ln-segbtn" data-to="official">Official maintainers</button></div>
+      <div class="cfg-label" style="margin-top:8px" data-fx="bugReport">Send the report to</div>
+      <div class="ln-seg cfg-seg-full" id="br-to" data-fx="bugReport"><button class="ln-segbtn" data-to="fork">Renato (this version)</button><button class="ln-segbtn" data-to="official">Official maintainers</button></div>
       <div class="sa-hint br-fork">This AgOpenWeb is Renato's version (renatorgr/AgOpenWeb), with changes the official one does not have. Save the report, then send the zip to Renato in a Telegram chat.</div>
       <div class="sa-hint br-official">Send Report sends this report to the AgOpenWeb maintainers.</div>
-      <div class="sa-hint br-official" style="margin-top:4px">That is the official project (an issue on AgOpenGPS-Official/AgOpenWeb), not Renato. This is Renato's version: a problem with one of his changes is not theirs to fix.</div>
+      <div class="sa-hint br-official" style="margin-top:4px" data-fx="bugReport">That is the official project (an issue on AgOpenGPS-Official/AgOpenWeb), not Renato. This is Renato's version: a problem with one of his changes is not theirs to fix.</div>
       <div class="br-official">
         <div class="cfg-label" style="margin-top:8px">GitHub username</div>
         <input class="cfg-num fj-tx" id="br-ghuser" autocapitalize="off" autocomplete="off" spellcheck="false">
@@ -1828,7 +1852,7 @@
       </div>
       <div class="cfg-label" style="margin-top:8px">Screenshots or files (optional)</div>
       <div id="br-files"></div>
-      <button class="cfg-act cfg-actwide" id="br-screenshot" style="margin-top:4px">Take Screenshot</button>
+      <button class="cfg-act cfg-actwide" id="br-screenshot" style="margin-top:4px" data-fx="bugReport">Take Screenshot</button>
       <button class="cfg-act cfg-actwide" id="br-attach" style="margin-top:4px">Add Screenshot or File</button>
       <input type="file" id="br-file" multiple hidden>
       <div class="sa-hint" id="br-attachstatus" style="margin-top:4px">Like the rest of the report, attachments go only to the maintainers.</div>
@@ -1875,7 +1899,7 @@
   <!-- Tune on the line (fork): AutoSteer on a line; the host moves the line 30 cm and back for
        each value tried and measures how the tractor gets onto it (LineTuneViewModel). State
        rides the Status frame (lineTune); the buttons are gated linetune.* commands. -->
-  <div id="linetune" class="ln-panel sw-panel">
+  <div id="linetune" class="ln-panel sw-panel" data-fx="steerTests">
     <div class="ln-hdr"><button class="ln-x" id="lt-back" title="Back">←</button><span class="ln-hdr-title">Tune on the Line</span><button class="ln-x ln-closex" id="lt-x" title="Close">✕</button></div>
     <div class="sw-status">Status: <b id="lt-status">Ready</b> <span id="lt-mode" class="lt-mode"></span></div>
     <div class="sw-card">
@@ -1922,13 +1946,13 @@
     </div>
   </div>
   <div id="rightnav">
-    <button id="rn-contour" class="rn-btn"><img id="rn-contour-i" class="rn-ic" alt="Contour"></button>
-    <button id="rn-contourlock" class="rn-btn" style="display:none"><img id="rn-contourlock-i" class="rn-ic" alt="Contour lock"></button>
+    <button id="rn-contour" class="rn-btn" data-bb="contour"><img id="rn-contour-i" class="rn-ic" alt="Contour"></button>
+    <button id="rn-contourlock" class="rn-btn" data-bb="contour" style="display:none"><img id="rn-contourlock-i" class="rn-ic" alt="Contour lock"></button>
     <!-- Track picking, as AgOpenGPS's right panel (#336): shown with two or more visible
          tracks and an active one, out of contour mode. -->
-    <button id="rn-cycle" class="rn-btn" style="display:none" title="Next track"><img class="rn-ic" src="/icons/ABLineCycle.png" alt="Next track"></button>
-    <button id="rn-cycleback" class="rn-btn" style="display:none" title="Previous track"><img class="rn-ic" src="/icons/ABLineCycleBk.png" alt="Previous track"></button>
-    <button id="rn-autotrack" class="rn-btn" style="display:none" title="Auto track: pick the closest track"><img id="rn-autotrack-i" class="rn-ic" alt="Auto track"></button>
+    <button id="rn-cycle" class="rn-btn" data-bb="nextTrack" style="display:none" title="Next track"><img class="rn-ic" src="/icons/ABLineCycle.png" alt="Next track"></button>
+    <button id="rn-cycleback" class="rn-btn" data-bb="nextTrack" style="display:none" title="Previous track"><img class="rn-ic" src="/icons/ABLineCycleBk.png" alt="Previous track"></button>
+    <button id="rn-autotrack" class="rn-btn" data-bb="autoTrack" style="display:none" title="Auto track: pick the closest track"><img id="rn-autotrack-i" class="rn-ic" alt="Auto track"></button>
     <button id="rn-manual" class="rn-btn"><img id="rn-manual-i" class="rn-ic" alt="Manual"></button>
     <button id="rn-auto" class="rn-btn"><img id="rn-auto-i" class="rn-ic" alt="Sections"></button>
     <button id="rn-isobus" class="rn-btn" style="display:none"><img id="rn-isobus-i" class="rn-ic" alt="ISOBUS section control"></button>
@@ -1936,7 +1960,7 @@
     <button id="rn-steer" class="rn-btn"><img id="rn-steer-i" class="rn-ic" alt="AutoSteer"></button>
     <div id="rn-readonly"></div>
   </div>
-  <!-- Lower-right: roll gauge (SVG) + camera pad. -->
+  <!-- Lower-right: roll gauge (SVG) + camera pad (folded to − and + with Fork Extras › cameraPad, fork only). -->
   <div id="lowerright">
     <svg id="rollgauge" width="200" height="80" viewBox="0 0 200 80">
       <path fill="none" stroke="#E91E90" stroke-width="2.5" stroke-linecap="round"
@@ -1953,6 +1977,11 @@
       <button class="cp-center" id="cp-mode" title="Camera mode: Heading-Up / North-Up / Map / Center">M</button>
       <button class="cp-right" id="cp-zoomin" title="Zoom in">+</button>
       <button class="cp-down" id="cp-tiltdown" title="Tilt toward horizon (3D)">▼</button>
+      <!-- Fork Extras › cameraPad (fork only): with the pad folded to − and +, this opens the tilt and the camera mode. -->
+      <button class="cp-view" id="cp-view" data-fx="cameraPad" title="Tilt and view mode buttons"><svg viewBox="0 0 24 24"
+        width="24" height="24" aria-hidden="true"><path d="M1.5 12s4-6.5 10.5-6.5S22.5 12 22.5 12 18.5 18.5 12 18.5 1.5 12 1.5 12z"
+        fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.5"
+        fill="currentColor"/></svg></button>
     </div>
   </div>
   <div id="clock">--:--:--</div>
@@ -1984,7 +2013,7 @@
       <!-- Bench test: on, AutoSteer on the simulator makes the steer module steer. Off (the
            default), the module is never asked to steer on the simulator. Shown only with the
            simulator on and a steer module answering; asked before it goes on. -->
-      <button id="sim-drive" class="sim-toggle sim-drive" title="Bench test: the simulator moves the real steering">Bench</button>
+      <button id="sim-drive" class="sim-toggle sim-drive" data-fx="steerTests" title="Bench test: the simulator moves the real steering">Bench</button>
       <span class="sim-sep"></span>
       <button id="sim-reverse" class="sim-btn" data-cmd="sim.reverseDir" title="Reverse direction (flip 180°)">⇅</button>
       <button id="sim-close" class="sim-btn sim-closebtn" title="Close">✕</button>
@@ -2056,18 +2085,18 @@
         </div>
       </div>
       <div class="bn-bar">
-        <button class="bn-btn bn-abdep" id="bn-skipcycle" data-cmd="youturn.skipCycle" data-t2 title="U-Turn skip rows (tap to cycle 0–9)"><span id="bn-skipnum">0</span></button>
-        <button class="bn-btn bn-abdep" id="bn-skiptoggle" data-cmd="youturn.skipToggle" data-t2 title="U-Turn skip mode: normal / alternative / skip worked tracks"><img class="bn-ic" id="bn-skip-ic" alt="Skip"></button>
-        <button class="bn-btn" data-cmd="map.cycleColor" title="Section mapping colour"><img class="bn-ic" src="/icons/SectionMapping.png" alt="Mapping colour"></button>
-        <button class="bn-btn" data-cmd="tool.resetHeading" title="Reset tool heading"><img class="bn-ic" src="/icons/ResetTool.png" alt="Reset tool"></button>
-        <button class="bn-btn" id="bn-secheadland" data-cmd="headland.sectionToggle" data-t2 title="Section control in headland"><img class="bn-ic" id="bn-secheadland-ic" alt="Section in headland"></button>
-        <button class="bn-btn" id="bn-headland" data-cmd="headland.toggle" data-t2 title="Headland on/off"><img class="bn-ic" id="bn-headland-ic" alt="Headland"></button>
-        <button class="bn-btn bn-menu" id="bn-flags" title="Flags"><img class="bn-ic" src="/icons/FlagRed.png" alt="Flags"></button>
-        <button class="bn-btn bn-abdep" data-cmd="track.nudgeLeft" data-t2 title="Nudge line left by the snap distance"><img class="bn-ic" src="/icons/SnapLeft.png" alt="Snap L"></button>
-        <button class="bn-btn bn-abdep" data-cmd="track.nudgeRight" data-t2 title="Nudge line right by the snap distance"><img class="bn-ic" src="/icons/SnapRight.png" alt="Snap R"></button>
-        <button class="bn-btn bn-abdep" data-cmd="track.snapPivot" data-t2 title="Snap to pivot"><img class="bn-ic" src="/icons/SnapToPivot.png" alt="Snap pivot"></button>
-        <button class="bn-btn" id="bn-tram" data-cmd="tram.cycle" title="Tram lines display mode"><img class="bn-ic" id="bn-tram-ic" alt="Tram"></button>
-        <button class="bn-btn bn-menu" id="bn-abmenu" title="AB line options"><img class="bn-ic" src="/icons/TrackOn.png" alt="AB line"></button>
+        <button class="bn-btn bn-abdep" id="bn-skipcycle" data-bb="skipRows" data-cmd="youturn.skipCycle" data-t2 title="U-Turn skip rows (tap to cycle 0–9)"><span id="bn-skipnum">0</span></button>
+        <button class="bn-btn bn-abdep" id="bn-skiptoggle" data-bb="skipMode" data-cmd="youturn.skipToggle" data-t2 title="U-Turn skip mode: normal / alternative / skip worked tracks"><img class="bn-ic" id="bn-skip-ic" alt="Skip"></button>
+        <button class="bn-btn" data-cmd="map.cycleColor" data-bb="mappingColour" title="Section mapping colour"><img class="bn-ic" src="/icons/SectionMapping.png" alt="Mapping colour"></button>
+        <button class="bn-btn" data-cmd="tool.resetHeading" data-bb="resetTool" title="Reset tool heading"><img class="bn-ic" src="/icons/ResetTool.png" alt="Reset tool"></button>
+        <button class="bn-btn" id="bn-secheadland" data-bb="sectionsInHeadland" data-cmd="headland.sectionToggle" data-t2 title="Section control in headland"><img class="bn-ic" id="bn-secheadland-ic" alt="Section in headland"></button>
+        <button class="bn-btn" id="bn-headland" data-bb="headland" data-cmd="headland.toggle" data-t2 title="Headland on/off"><img class="bn-ic" id="bn-headland-ic" alt="Headland"></button>
+        <button class="bn-btn bn-menu" id="bn-flags" data-bb="flags" title="Flags"><img class="bn-ic" src="/icons/FlagRed.png" alt="Flags"></button>
+        <button class="bn-btn bn-abdep" data-cmd="track.nudgeLeft" data-bb="nudge" data-t2 title="Nudge line left by the snap distance"><img class="bn-ic" src="/icons/SnapLeft.png" alt="Snap L"></button>
+        <button class="bn-btn bn-abdep" data-cmd="track.nudgeRight" data-bb="nudge" data-t2 title="Nudge line right by the snap distance"><img class="bn-ic" src="/icons/SnapRight.png" alt="Snap R"></button>
+        <button class="bn-btn bn-abdep" data-cmd="track.snapPivot" data-bb="snapToPivot" data-t2 title="Snap to pivot"><img class="bn-ic" src="/icons/SnapToPivot.png" alt="Snap pivot"></button>
+        <button class="bn-btn" id="bn-tram" data-bb="tramLines" data-cmd="tram.cycle" title="Tram lines display mode"><img class="bn-ic" id="bn-tram-ic" alt="Tram"></button>
+        <button class="bn-btn bn-menu" id="bn-abmenu" data-bb="abLineMenu" title="AB line options"><img class="bn-ic" src="/icons/TrackOn.png" alt="AB line"></button>
       </div>
     </div>
   </div>
@@ -2348,6 +2377,7 @@
   <script src="/js/app-menu.js"></script>
   <script src="/js/hand-tests.js"></script>
   <script src="/js/fork-extras.js"></script>
+  <script src="/js/bar-buttons.js"></script>
   <script src="/js/wizards.js"></script>
   <script src="/js/control.js"></script>
   <script src="/js/projection.js"></script>

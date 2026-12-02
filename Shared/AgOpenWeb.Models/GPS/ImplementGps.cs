@@ -63,9 +63,17 @@ public static class ImplementGpsSentence
     /// and so is its WORK input: the one that sentence ends with (Unknown from a firmware that does not send it);
     /// null for a sentence with a position and for anything that is not the board's.</summary>
     public static bool TryParse(ReadOnlySpan<byte> data, out ImplementGpsFix fix, out ImplementWorkInput? workWithNoPosition)
+        => TryParse(data, out fix, out workWithNoPosition, out _);
+
+    /// <summary>As above, with <paramref name="timeCentiseconds"/>: the receiver's time of day on the board's sentence,
+    /// with a position or without one (hundredths of a second; -1 none, or not the board's sentence). The receiver
+    /// reads it to know a copy that came late from the sentence after it.</summary>
+    public static bool TryParse(ReadOnlySpan<byte> data, out ImplementGpsFix fix, out ImplementWorkInput? workWithNoPosition,
+        out int timeCentiseconds)
     {
         fix = default;
         workWithNoPosition = null;
+        timeCentiseconds = -1;
         int end = data.Length;
         while (end > 0 && (data[end - 1] == '\r' || data[end - 1] == '\n' || data[end - 1] == ' ' || data[end - 1] == 0)) end--;
         data = data[..end];
@@ -97,13 +105,20 @@ public static class ImplementGpsSentence
         if (!paogi && !type.SequenceEqual("PANDA"u8)) return false;
 
         int time = ParseTime(F(1, body, starts, ends));
-        double lat = ParseLatLon(F(2, body, starts, ends));
-        double lon = ParseLatLon(F(4, body, starts, ends));
-        if (double.IsNaN(lat) || double.IsNaN(lon))
+        var latField = F(2, body, starts, ends);
+        var lonField = F(4, body, starts, ends);
+        if (latField.Length == 0 || lonField.Length == 0)
         {
             workWithNoPosition = WorkField(body, starts, ends, n);
+            timeCentiseconds = time;
             return false;
         }
+        // a position that does not read is not the board's sentence with no position: nothing is taken from it, its
+        // WORK input neither (a right checksum on a field that is not a number is a fault, not a receiver with no sky)
+        double lat = ParseLatLon(latField);
+        double lon = ParseLatLon(lonField);
+        if (double.IsNaN(lat) || double.IsNaN(lon)) return false;
+        timeCentiseconds = time;
         var ns = F(3, body, starts, ends);
         var ew = F(5, body, starts, ends);
         if (ns.Length > 0 && ns[0] == 'S') lat = -lat;

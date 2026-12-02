@@ -190,6 +190,7 @@ public static class ProfileJsonServiceV1
                 TrailedOpen = store.Guidance.UTurnTrailedOpen,
                 DeadEndWay = (int)store.Guidance.DeadEndWay,
                 Teardrop = store.Guidance.UTurnTeardrop,
+                NearCrop = store.Guidance.UTurnNearCrop,
                 Style = store.Guidance.UTurnStyle,
                 Smoothing = store.Guidance.UTurnSmoothing,
                 GoAroundRadius = store.Guidance.GoAroundRadius,
@@ -225,10 +226,12 @@ public static class ProfileJsonServiceV1
         store.Vehicle.Wheelbase = dto.Vehicle?.Wheelbase ?? 2.5;
         store.Vehicle.TrackWidth = dto.Vehicle?.TrackWidth ?? 1.8;
         store.Vehicle.Type = (VehicleType)(dto.Vehicle?.Type ?? 0);
-        // This format is older than the vehicle's colour and wheels on the map (fork only): the picture as
-        // drawn and single wheels, not the ones of the vehicle open before.
+        // This format is older than the vehicle's colour, wheels and tyres on the map (fork only): the picture as
+        // drawn, single wheels and its own tyres, not the ones of the vehicle open before.
         store.Vehicle.Color = VehicleConfig.DefaultColor;
         store.Vehicle.DualWheels = 0;
+        store.Vehicle.FrontTyre = "";
+        store.Vehicle.RearTyre = "";
         store.Vehicle.MaxSteerAngle = dto.Vehicle?.MaxSteerAngle ?? 35.0;
         store.Vehicle.MaxAngularVelocity = dto.Vehicle?.MaxAngularVelocity ?? 35.0;
 
@@ -262,6 +265,7 @@ public static class ProfileJsonServiceV1
         store.Guidance.DeadEndWay = dto.YouTurn?.DeadEndWay is int dw && Enum.IsDefined(typeof(DeadEndWayMode), dw)
             ? (DeadEndWayMode)dw : GuidanceConfig.DefaultDeadEndWay;
         store.Guidance.UTurnTeardrop = dto.YouTurn?.Teardrop ?? false;
+        store.Guidance.UTurnNearCrop = dto.YouTurn?.NearCrop ?? false;
         store.Guidance.UTurnStyle = dto.YouTurn?.Style ?? (int)Models.YouTurn.YouTurnType.SagittaStyle;
         store.Guidance.UTurnSmoothing = dto.YouTurn?.Smoothing ?? 14;
         var dgo = new GuidanceConfig();
@@ -272,6 +276,7 @@ public static class ProfileJsonServiceV1
         store.Tool.Width = dto.Tool?.Width ?? 6.0;
         store.Tool.Overlap = dto.Tool?.Overlap ?? 0.0;
         store.Tool.Offset = dto.Tool?.Offset ?? 0.0;
+        store.Tool.TrailingMaxAngle = 0; // v1 had no largest angle to the tractor: no limit (fork only)
         // v1 stored one hitch length under Tool: the tractor's hitch, and a fixed tool's working
         // point at it. It is the vehicle's drawbar and 3-point; the tool's distance is converted
         // after its type (below).
@@ -484,6 +489,8 @@ public static class ProfileJsonServiceV1
         public int? DeadEndWay { get; set; }
         // The teardrop U-turn where an obstacle stops the pass (fork only).
         public bool? Teardrop { get; set; }
+        // U-turns at the field's edge moved towards the crop, with the sections off in the headland (fork only).
+        public bool? NearCrop { get; set; }
         public int Style { get; set; }
         public int Smoothing { get; set; }
     }

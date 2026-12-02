@@ -52,6 +52,8 @@ public static class VehicleToolLimits
         ["tool.trailingHitchLength"] = new(0.1, 30, Unit.Metre, "Trailing hitch"),
         ["tool.tankTrailingHitchLength"] = new(0.1, 30, Unit.Metre, "Tank trailing hitch"),
         ["tool.trailingToolToPivotLength"] = new(-20, 20, Unit.Metre, "Pivot distance"),
+        // 0 is no limit; above it, 10 to 100° (ToolConfig.TrailingMaxAngle; fork only).
+        ["tool.trailingMaxAngle"] = new(0, ToolConfig.MaxTrailingMaxAngle, Unit.Degree, "Largest angle to the tractor"),
         ["tool.length"] = new(0, 50, Unit.Metre, "Implement length"),
         ["tool.offset"] = new(-25, 25, Unit.Metre, "Tool offset"),
         ["tool.overlap"] = new(-10, 10, Unit.Metre, "Overlap / gap"),
@@ -119,6 +121,11 @@ public static class VehicleToolLimits
     /// </summary>
     public static string? Check(string key, string value, ConfigurationStore store)
     {
+        // A tyre size is a text: refused when it is not one, so the setting keeps what it had (fork only).
+        if (key is "vehicle.frontTyre" or "vehicle.rearTyre")
+            return TyreSize.Normalise(value) is null
+                ? $"Not a tyre size: {value.Trim()}. Type it as it is written on the tyre, for example 540/65R38"
+                : null;
         if (key == "tool.type")
             return ToolTypes.Contains(value.ToLowerInvariant()) ? null
                 : "Implement type must be front, rear, trailing or TBT";
@@ -147,6 +154,10 @@ public static class VehicleToolLimits
             if (unit.Length > 0 && unit != "°" && unit != "%") unit = " " + unit;
             return $"{r.Name} must be {Show(r.Min, r.Unit, metric)} to {Show(r.Max, r.Unit, metric)}{unit} (not {Show(v, r.Unit, metric)}{unit})";
         }
+
+        // Under 10° is no trailed implement's, and not "no limit" either: a slip (fork only).
+        if (key == "tool.trailingMaxAngle" && v > 0 && v < ToolConfig.MinTrailingMaxAngle)
+            return $"{r.Name} must be 0 (no limit) or {Show(ToolConfig.MinTrailingMaxAngle, r.Unit, metric)} to {Show(r.Max, r.Unit, metric)}°";
 
         if (key == "autosteer.proportionalGain" && v != Math.Floor(v))
             return r.Name + " must be a whole number";

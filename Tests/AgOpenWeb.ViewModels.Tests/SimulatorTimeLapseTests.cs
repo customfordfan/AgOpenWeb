@@ -58,6 +58,28 @@ public class SimulatorTimeLapseTests
     }
 
     [Test]
+    public void Switched_off_on_the_Fork_Extras_page_ten_x_drives_ten_times_faster_as_official()
+    {
+        ConfigurationStore.Instance.ForkExtras.Off = Models.ForkExtra.SimulatorTimeLapse;
+        _vm.IsSimulatorEnabled = true;
+        _vm.SimulatorSpeedKph = 10;
+        _vm.IsSimulatorSpeed10x = true;
+
+        Assert.That(_b.SimulatorService.StepDistance, Is.EqualTo(100 / 40.0), "the tractor drives at 100 km/h");
+        Assert.That(_vm.SimulatorSpeedDisplay, Does.StartWith("100.0"), "the speed shown is the speed driven");
+        Assert.That(MotionClock.Scale, Is.EqualTo(1.0), "time runs at its own pace");
+        _b.GpsPipelineService.DidNotReceive().SetSimulatorTimeLapse(true);
+
+        _vm.SimulatorSpeedKph = 12;
+        Assert.That(_b.SimulatorService.StepDistance, Is.EqualTo(120 / 40.0), "a speed set is driven ten times faster too");
+
+        _vm.IsSimulatorSpeed10x = false;
+        Assert.That(_b.SimulatorService.StepDistance, Is.EqualTo(12 / 40.0), "10x off: the speed set");
+        Assert.That(_vm.SimulatorSpeedDisplay, Does.StartWith("12.0"));
+        Assert.That(MotionClock.Scale, Is.EqualTo(1.0));
+    }
+
+    [Test]
     public void Off_again_back_to_real_time()
     {
         _vm.IsSimulatorEnabled = true;

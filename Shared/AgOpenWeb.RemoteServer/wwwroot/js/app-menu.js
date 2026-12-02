@@ -330,12 +330,14 @@ document.getElementById('br-download').addEventListener('pointerdown', e => {
 const FORK_AUTHOR_TELEGRAM = 'renato_rgr';
 let brTo = 'fork';
 try { if (localStorage.getItem('agopenweb.bugReportTo') === 'official') brTo = 'official'; } catch (_) { }
+// Fork Extras › Bug report off: the official way, Send Report to the official maintainers (the choice kept here).
+function brToNow() { return extraOn(FX.BUG_REPORT) ? brTo : 'official'; }
 function brAttachHint() {
-  return brTo === 'fork' ? tr('Attachments go into the zip with the rest of the report.')
+  return brToNow() === 'fork' ? tr('Attachments go into the zip with the rest of the report.')
     : tr('Like the rest of the report, attachments go only to the maintainers.');
 }
 function brShowTo() {
-  document.getElementById('bugreport').classList.toggle('br-tofork', brTo === 'fork');
+  document.getElementById('bugreport').classList.toggle('br-tofork', brToNow() === 'fork');
   for (const b of document.querySelectorAll('#br-to .ln-segbtn')) b.classList.toggle('active', b.dataset.to === brTo);
   document.getElementById('br-attachstatus').textContent = brAttachHint();
 }
@@ -346,7 +348,7 @@ for (const b of document.querySelectorAll('#br-to .ln-segbtn'))
     try { localStorage.setItem('agopenweb.bugReportTo', brTo); } catch (_) { }
     brShowTo();
   });
-brShowTo();
+// Shown first by js/fork-extras.js, which loads after this file: the recipient depends on its extraOn.
 // What was last written into the report's notes. Pressed again with nothing changed, Save opens
 // the download in the press itself: after waiting for the host, a browser outside the app may
 // refuse to open it, and "press again" then always works.
@@ -390,7 +392,8 @@ document.getElementById('br-submit').addEventListener('pointerdown', e => {
   // No title needed: the point is to capture the moment. The host names it "untitled".
   // The background image stays out unless ticked: it can be 10 MB or more and is rarely the bug.
   const desc = document.getElementById('br-desc').value.replace(/\t/g, ' ');
-  const bg = document.getElementById('br-bgimage').checked ? '1' : '0';
+  // Fork Extras › Bug report off: the image always in, as official.
+  const bg = !extraOn(FX.BUG_REPORT) || document.getElementById('br-bgimage').checked ? '1' : '0';
   document.getElementById('br-status').textContent = tr('Creating bug report…');
   sendClientDiag(); // this browser's GPU and frame rate as they are now, into the dump
   transport.send('app.bugReport|' + brOne('br-title') + '\t' + desc + '\t' + bg);

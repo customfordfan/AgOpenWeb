@@ -136,6 +136,9 @@ public static partial class RemoteServerWiring
             case "vehicle.color": if (uint.TryParse(val, System.Globalization.NumberStyles.HexNumber, inv, out var vcol)) veh.Color = vcol; return;
             // Dual wheels on the map: 0 single, 1 on the drive axle, 2 on both (fork only).
             case "vehicle.dualWheels": if (I(out var dw)) veh.DualWheels = dw; return;
+            // A tractor's tyres as written on them, "" for the picture's (fork only; VehicleToolLimits refuses the rest).
+            case "vehicle.frontTyre": veh.FrontTyre = val; return;
+            case "vehicle.rearTyre": veh.RearTyre = val; return;
             case "vehicle.hitchLength": if (D(out var d1)) veh.HitchLength = d1; return;
             case "vehicle.threePointHitchLength": if (D(out var d1b)) veh.ThreePointHitchLength = d1b; return;
             case "vehicle.frontHitchLength": if (D(out var d1c)) veh.FrontHitchLength = d1c; return;
@@ -188,6 +191,9 @@ public static partial class RemoteServerWiring
             // The implement passes over low obstacles, a ditch: 1 or 0, saved with the tool profile; only a front- or
             // rear-fixed tool does (ToolConfig.MayPassOverLowObstacles; fork only).
             case "tool.passesOverLow": tool.PassesOverLowObstacles = B(); return;
+            // The largest angle a trailed implement makes with the tractor, degrees, where its drawbar touches a rear
+            // tyre; 0 = no limit (ToolConfig.TrailingMaxAngle; fork only).
+            case "tool.trailingMaxAngle": if (D(out var maxAngle)) tool.TrailingMaxAngle = maxAngle; return;
             case "tool.workingPointFromHitch": if (D(out var t1)) tool.WorkingPointFromHitch = t1; return;
             case "tool.trailingHitchLength": if (D(out var t2)) tool.TrailingHitchLength = t2; return;
             case "tool.tankTrailingHitchLength": if (D(out var t3)) tool.TankTrailingHitchLength = t3; return;
@@ -250,6 +256,7 @@ public static partial class RemoteServerWiring
                 return;
             // The teardrop U-turn where an obstacle stops the pass (fork only).
             case "uturn.teardrop": gd.UTurnTeardrop = B(); return;
+            case "uturn.nearCrop": gd.UTurnNearCrop = B(); return;
             // --- Tram (ConfigStore.Guidance + Tram.TramWidth; saved with the tool profile, #330) ---
             case "tram.passes": if (I(out var tp)) gd.TramPasses = tp; return;
             case "tram.display": gd.TramDisplay = B(); return;
@@ -692,7 +699,8 @@ public static partial class RemoteServerWiring
                         browsersSummary: browsersSummary?.Invoke(),
                         secondLinks: services.GetService<IUdpCommunicationService>()?.GetSecondLinks(),
                         dataQualityReport: vm.DataQualityReport(),
-                        handTestsReport: services.GetService<AgOpenWeb.Services.HandTests.HandTestService>()?.Report());
+                        handTestsReport: services.GetService<AgOpenWeb.Services.HandTests.HandTestService>()?.Report(),
+                        calibrationsReport: services.GetService<AgOpenWeb.Services.Calibration.CalibrationHistoryService>()?.Report());
                 }
                 catch (Exception ex) { state.BugReportStatus = "Error: " + ex.Message; return; }
                 var job = ActiveJobForDump(services, state);

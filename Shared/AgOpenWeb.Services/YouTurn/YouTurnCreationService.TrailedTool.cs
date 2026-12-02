@@ -48,7 +48,8 @@ public partial class YouTurnCreationService
     /// </summary>
     internal static bool SwingsExitForTrailedTool(ConfigurationStore config, bool kTurn = false)
     {
-        if (!config.Guidance.UTurnForTrailedTool || kTurn) return false;
+        // Fork Extras › The U-turn tab's extras, off: planned for the tractor, as official.
+        if (!config.Guidance.UTurnForTrailedTool || kTurn || !config.ForkExtras.IsOn(ForkExtra.UTurnExtras)) return false;
         double radius = config.Guidance.UTurnRadius;
         return RigGeometry.Mount(config.Tool) is ToolMount.Trailing or ToolMount.TBT
             && double.IsFinite(radius) && radius > 0;

@@ -186,5 +186,14 @@ public interface IConfigurationService
     /// </summary>
     event EventHandler<string>? ProfileSaved;
 
+    /// <summary>
+    /// Raised when a vehicle profile was renamed (its file moved, the active pointer followed): what is kept per
+    /// vehicle beside the profile goes with it (the calibration history; fork only).
+    /// </summary>
+    event EventHandler<VehicleProfileRename>? VehicleProfileRenamed;
+
     #endregion
 }
+
+/// <summary>A vehicle profile's old and new name (<see cref="IConfigurationService.VehicleProfileRenamed"/>).</summary>
+public sealed record VehicleProfileRename(string OldName, string NewName);

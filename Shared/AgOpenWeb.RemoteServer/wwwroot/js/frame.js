@@ -5,6 +5,9 @@
 // The frame: renderSkia, the frame loop and its DOM updates, start.
 
 function renderSkia(canvas, rp) {
+  // A frame that threw (skFrame catches it) left its saves on this canvas: start from none, or the next frame's scale
+  // and every transform after it would come on top of them (fork only).
+  canvas.restoreToCount(1);
   canvas.clear(ckColor(mapIsDay ? MAP_CLEAR.day : MAP_CLEAR.night));
   canvas.save();
   canvas.scale(dpr, dpr); // work in CSS px so w2s + stroke widths match
@@ -21,8 +24,9 @@ function renderSkia(canvas, rp) {
     for (let bi = 0; bi < scene.boundaries.length; bi++) {
       if (ticked && ticked.has(bi)) strokeFixedPtsSk(canvas, scene.boundaries[bi], true, SKP.boundaryTicked);
       if (bi === selRing) strokeFixedPtsSk(canvas, scene.boundaries[bi], true, SKP.boundarySel);
-      // A low obstacle (a ditch): dark dashes over its colour, so it is told from a hard one (fork only).
-      const low = !outOfBounds && scene.boundaryLow && scene.boundaryLow[bi];
+      // A low obstacle (a ditch): dark dashes over its colour, so it is told from a hard one (fork only; with
+      // Fork Extras › Go around... off it is hard, as official).
+      const low = !outOfBounds && scene.boundaryLow && scene.boundaryLow[bi] && extraOn(FX.OBSTACLES);
       strokeFixedPtsSk(canvas, scene.boundaries[bi], true,
         outOfBounds ? SKP.boundaryOut : low ? [boundaryRingPaint(bi), SKP.boundaryLow] : boundaryRingPaint(bi));
     }

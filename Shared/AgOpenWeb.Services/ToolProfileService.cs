@@ -113,6 +113,7 @@ public class ToolProfileService : IToolProfileService
         store.Tool.PictureColor = Models.Configuration.ToolConfig.DefaultPictureColor;
         store.Tool.PaintedArea = Models.Configuration.PaintedAreaLook.WorkTexture;
         store.Tool.PassesOverLowObstacles = false; // a new implement keeps out of a ditch (fork only)
+        store.Tool.TrailingMaxAngle = 0; // no limit until it is measured (fork only)
         store.Tool.WorkingPointFromHitch = 0.0;
         store.Tool.TrailingHitchLength = 2.5;
         store.Tool.TankTrailingHitchLength = 3.0;
@@ -160,6 +161,7 @@ public class ToolProfileService : IToolProfileService
         store.Guidance.SetUTurnForTrailedTool(dg.UTurnForTrailedTool, dg.UTurnTrailedOpen);
         store.Guidance.DeadEndWay = dg.DeadEndWay;
         store.Guidance.UTurnTeardrop = dg.UTurnTeardrop;
+        store.Guidance.UTurnNearCrop = dg.UTurnNearCrop;
         store.Guidance.UTurnStyle = dg.UTurnStyle; // Sagitta (Twol parity; no Dubins loop)
         store.Guidance.UTurnSmoothing = dg.UTurnSmoothing;
         store.Guidance.GoAroundRadius = dg.GoAroundRadius;
