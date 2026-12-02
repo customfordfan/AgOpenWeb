@@ -48,6 +48,13 @@ public class FarmRandomJobTests
             Assert.That(draws.Count(d => !d.StartAtEdge), Is.InRange(50, 90));
             // One obstacle in four: 297 obstacles drawn, about 74 swapped.
             Assert.That(draws.Sum(d => d.Swap.Count(x => x)), Is.InRange(45, 105));
+            // The U-turn tab: every choice comes up over a night, and never Ask.
+            Assert.That(draws.Select(d => d.Turns.Style).Distinct().Count(), Is.EqualTo(4));
+            Assert.That(draws.Count(d => d.Turns.Teardrop), Is.InRange(25, 55));
+            Assert.That(draws.Count(d => d.Turns.NearCrop), Is.InRange(25, 55));
+            Assert.That(draws.Count(d => d.Turns.ForImplement), Is.InRange(30, 70));
+            Assert.That(draws.Select(d => d.Turns.DeadEndWay).Distinct().OrderBy(x => x), Is.EqualTo(new[] { 0, 2 }));
+            Assert.That(draws.Select(d => d.Turns.EntryMode).Distinct().OrderBy(x => x), Is.EqualTo(new[] { 0, 2 }));
         });
     }
 

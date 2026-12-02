@@ -14,7 +14,11 @@ namespace AgOpenWeb.FieldJobScenarios.Tests;
 /// what changed from one night to the next; these find what no fixed job reaches. A job draws, in this order: the
 /// field, the rig (1-6; the spreader's width 10-28 m), the AB line's angle (the field's own, or turned by up to 90°
 /// about its middle), the start (the first pass from the edge, as the fixed jobs, or any pass a start can be made
-/// on, either way), the skip button, and for each obstacle whether its U-turn / Go around choice is swapped.
+/// on, either way), the skip button, for each obstacle whether its U-turn / Go around choice is swapped, and
+/// the U-turn tab's choices (<see cref="TurnDraw"/>: the style, the teardrop at obstacles, U-turns near the crop,
+/// the turn planned for the implement, a way through the headland at a dead end, the way onto a new line), so the
+/// fork's turns are driven on the farm's fields in the ways the fixed jobs, which keep the farmer's profile, never
+/// take. They are drawn last, so the draws before them are what they were for a seed of an earlier night.
 /// The changes are made in a copy of the field folder (never in the farmer's own). The seed is in the job's title
 /// and story: AGOPENWEB_JOB_RANDOM_SEEDS=seed runs that job again, the same in every way.
 /// <list type="bullet">
@@ -59,7 +63,42 @@ public static partial class FarmJobs
     /// <summary>What one seed drew. <see cref="Skip"/> null: the field's own skip button (or AGOPENWEB_JOB_SKIP).
     /// <see cref="Swap"/>: one per obstacle, in the field's order: its U-turn / Go around choice swapped.</summary>
     public sealed record RandomDraw(int Seed, int FieldIndex, int RigDigit, double SpreaderWidth, int AngleDeg,
-        bool StartAtEdge, double StartFraction, bool StartAgainst, (int Mode, int Rows)? Skip, IReadOnlyList<bool> Swap);
+        bool StartAtEdge, double StartFraction, bool StartAgainst, (int Mode, int Rows)? Skip, IReadOnlyList<bool> Swap,
+        TurnDraw Turns);
+
+    /// <summary>
+    /// The U-turn tab as one seed drew it, typed on the job after the rig's own settings (the farmer's profile) and
+    /// before AGOPENWEB_JOB_TYPED. <see cref="Style"/> null keeps the rig's (0 Sagitta, 1 K-turn, 2 Keyhole).
+    /// <see cref="ForImplement"/>: the turn planned for a front implement's centre, or for a trailed one (with
+    /// <see cref="TrailedWhole"/> the whole turn, else the wide exit); the app takes the one that fits the tool.
+    /// <see cref="DeadEndWay"/> and <see cref="EntryMode"/> are never Ask: the harness's operator answers no offer,
+    /// so Ask would be Off and Nearest point.
+    /// </summary>
+    public sealed record TurnDraw(int? Style, bool Teardrop, bool NearCrop, bool ForImplement, bool TrailedWhole,
+        int DeadEndWay, int EntryMode)
+    {
+        /// <summary>The settings typed for it (<c>config.set</c> keys).</summary>
+        public IReadOnlyList<string> Settings()
+        {
+            var x = new List<string>();
+            if (Style is int st) x.Add(JobRun.F($"uturn.style:{st}"));
+            x.Add(JobRun.F($"uturn.teardrop:{(Teardrop ? 1 : 0)}"));
+            x.Add(JobRun.F($"uturn.nearCrop:{(NearCrop ? 1 : 0)}"));
+            x.Add(JobRun.F($"uturn.frontTool:{(ForImplement ? 1 : 0)}"));
+            x.Add(JobRun.F($"uturn.trailedTool:{(ForImplement ? (TrailedWhole ? 2 : 1) : 0)}"));
+            x.Add(JobRun.F($"uturn.deadEndWay:{DeadEndWay}"));
+            x.Add(JobRun.F($"uturn.entryMode:{EntryMode}"));
+            return x;
+        }
+
+        /// <summary>For the job's story.</summary>
+        public string Story() =>
+            "U-turns: " + (Style switch { null => "the rig's style", 0 => "Sagitta", 1 => "K-turn", _ => "Keyhole" })
+            + (Teardrop ? ", teardrop at obstacles" : "") + (NearCrop ? ", near the crop" : "")
+            + (ForImplement ? (TrailedWhole ? ", planned for the implement (a trailed one: the whole turn)" : ", planned for the implement (a trailed one: wide exit)") : ", planned for the tractor")
+            + (DeadEndWay == 2 ? ", a way through the headland at a dead end" : ", no way through the headland")
+            + (EntryMode == 2 ? ", a new line joined at the start of the pass" : ", a new line joined at the nearest point");
+    }
 
     /// <summary>The draw of <paramref name="seed"/>, always in the same order, so a seed is the same job on any
     /// computer and any night (System.Random with a seed is the same sequence on every .NET).</summary>
@@ -80,7 +119,15 @@ public static partial class FarmJobs
             skip = (mode, mode != 0 ? Math.Max(1, rows) : rows);
         }
         var swap = Enumerable.Range(0, obstaclesOf(field)).Select(_ => rnd.NextDouble() < 0.25).ToList();
-        return new RandomDraw(seed, field, rig, width, angle, edge, edge ? 0 : fraction, !edge && against, skip, swap);
+        var turns = new TurnDraw(
+            Style: rnd.NextDouble() < 0.5 ? null : rnd.Next(3),
+            Teardrop: rnd.NextDouble() < 0.4,
+            NearCrop: rnd.NextDouble() < 0.4,
+            ForImplement: rnd.NextDouble() < 0.5,
+            TrailedWhole: rnd.Next(2) == 1,
+            DeadEndWay: rnd.NextDouble() < 0.5 ? 2 : 0,
+            EntryMode: rnd.NextDouble() < 0.3 ? 2 : 0);
+        return new RandomDraw(seed, field, rig, width, angle, edge, edge ? 0 : fraction, !edge && against, skip, swap, turns);
     }
 
     /// <summary>This run's folder for the fields' copies: made new and empty (owner only) in the system's temp folder,
@@ -137,8 +184,9 @@ public static partial class FarmJobs
                     : JobRun.F($"the start {d.StartFraction * 100:0} % of the way across the passes a start can be made on, {(d.StartAgainst ? "against A to B (along it with an implement to one side, which starts on the boundary side)" : "along A to B")}"))
                 + "; " + (d.Skip is { } s ? JobRun.F($"the skip button set to mode {s.Mode}, {s.Rows} row(s)") : skipTyped is { } t ? JobRun.F($"the skip button at AGOPENWEB_JOB_SKIP's mode {t.Mode}, {t.Rows} row(s)") : "the field's own skip button")
                 + "; " + (swapped.Count == 0 ? JobRun.F($"the {field.Inner.Count} obstacle(s) as saved") : "obstacles swapped: " + string.Join(", ", swapped))
+                + "; " + d.Turns.Story()
                 + ".";
-            yield return MakeJob(code, name, copy, track, headland, rig, skip, typed,
+            yield return MakeJob(code, name, copy, track, headland, rig, skip, d.Turns.Settings().Concat(typed).ToList(),
                 drawn + JobRun.F($" The field otherwise as it was saved ({field.Inner.Count} obstacles, headland {headland:0.#} m, its own boundary{(snake ? "; ignore worked tracks" : "")}).") + forThisRun,
                 snake) with
             {
