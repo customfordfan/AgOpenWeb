@@ -3025,8 +3025,59 @@ public sealed class YouTurnStateMachine
             _logger.LogDebug("[YouTurn] The turn would land past the end of pass {Next}'s line - no turn", turn.PlannedNextPath);
             return result with { Path = null, LandsPastLineEnd = true };
         }
+        if (RunAfterLanding(in ctx, track, guidance, turn, result.Path) is var run && run < YouTurnPathingService.MinLandingLength)
+        {
+            // The pass the turn lands on ends again just after it (fork only): no turn.
+            _logger.LogDebug("[YouTurn] The turn onto pass {Next} would land {Run:F1} m before that pass ends again - no turn",
+                turn.PlannedNextPath, run);
+            return result with { Path = null, PassEndsAfterLanding = run };
+        }
         TakeTurnPath(in ctx, result, headingRadians, guidance, turn, effects);
         return result;
+    }
+
+    /// <summary>
+    /// Metres the pass a built turn lands on runs from the turn's last point to where that pass ends
+    /// again, the way it is driven after the turn: its end found as the tractor's own is once it is on
+    /// it (<see cref="PassEnds.Find"/>: the first point outside the turn line, a stretch inside the
+    /// fence driven through only where the rig fits beside a hard fence). <see cref="double.MaxValue"/>
+    /// when it does not end ahead or cannot be told. A turn that lands with less than the landing
+    /// length (<see cref="YouTurnPathingService.MinLandingLength"/>) before that end leaves no room
+    /// for the turn at its other end: on a tester's field (Couto da Ribeira, an 8 m front boom, the
+    /// normal skip mode, the farm job harness on the mini PC, 1 Dec 2026) the turn from pass 6 landed
+    /// on pass 8 in a pocket 15 m long before a bump of the fence the boom does not fit beside, the
+    /// next turn "would start 3.4 m behind the tractor", and AutoSteer went off 0.06 s after the turn
+    /// handed over ("end of the pass and no U-turn here"): 4.6 % of the field sprayed. The landing
+    /// test (<see cref="YouTurnPathingService.LandingLength"/>) reads the crop at this end, not where
+    /// the pass ends after the turn. Beside a hard fence only: a soft one lets a turn land near the
+    /// end of a short pass in a corner and the turn after it be made from there, as before (the wide
+    /// turns of <c>WideTurnOnGraemesFieldTests</c> land 5 to 15 m before such an end). Fork only (the
+    /// rig rule is the fork's).
+    /// </summary>
+    private double RunAfterLanding(in TickContext ctx, Models.Track.Track track, GuidanceWorkingState guidance,
+        YouTurnWorkingState turn, List<Vec3> path)
+    {
+        if (turn.PlannedNextPath is not int next || path.Count < 2) return double.MaxValue;
+        if (ctx.HeadlandLine is not { Count: >= 3 } turnLine) return double.MaxValue;
+        if (ctx.Boundary?.OuterBoundary is not { IsValid: true, IsHard: true } fence) return double.MaxValue;
+        double width = _configStore.ActualToolWidth - _configStore.Tool.Overlap;
+        double offset = Models.Track.PassGeometry.Offset(track, next, width, guidance.NudgeOffset);
+        var pass = YouTurnCreationService.PassForTurn(track, fence.Points, offset).Pass;
+        if (pass.Count < 2) return double.MaxValue;
+        var end = path[^1];
+        int near = PassEnds.NearestIndex(pass, end.Easting, end.Northing);
+        // The way the turn ends, against the pass's own order there.
+        var before = path[Math.Max(0, path.Count - 3)];
+        double hE = end.Easting - before.Easting, hN = end.Northing - before.Northing;
+        int a = Math.Max(0, near - 1), b = Math.Min(pass.Count - 1, near + 1);
+        if (a == b) return double.MaxValue;
+        bool forward = (pass[b].Easting - pass[a].Easting) * hE + (pass[b].Northing - pass[a].Northing) * hN >= 0;
+        var rig = PassEnds.RigSides(_configStore, onToolLine: true);
+        var passEnd = PassEnds.Find(pass, near, forward, q => _headlandIndex.Contains(turnLine, q.Easting, q.Northing), turnLine,
+            q => fence.IsPointInside(q.Easting, q.Northing), rigFits: PassEnds.RigFits(fence, rig));
+        if (passEnd is not { } e) return double.MaxValue;
+        double run = PassEnds.DistanceAlong(pass, near, forward, end.Easting, end.Northing, e);
+        return run >= 0 ? run : double.MaxValue;
     }
 
     /// <summary>
@@ -3120,6 +3171,9 @@ public sealed class YouTurnStateMachine
         // A turn built (the fallback too) that would hand over past the end of the next pass's line.
         if (result.LandsPastLineEnd && effects.StatusMessage == null)
             effects.StatusMessage = "No U-turn: the next pass ends before this end - take over manually";
+        // A turn built onto a piece of the next pass that ends again just after it (fork only).
+        if (result.PassEndsAfterLanding is double run && effects.StatusMessage == null)
+            effects.StatusMessage = PassEndsAfterLandingMessage(run);
         // A turn refused at an obstacle names the obstacle, also when the implement's clearance
         // refused it: "a hard boundary" sent the operator looking at the field's edge.
         if (result.Path == null && result.AtObstacle && effects.StatusMessage == null)
@@ -3149,6 +3203,11 @@ public sealed class YouTurnStateMachine
                 : "No U-turn fits inside the boundary at this end - take over manually";
         SoundCreationFailed(effects);
     }
+
+    /// <summary>No turn: the next pass ends again just after the turn would land on it (<see cref="RunAfterLanding"/>).</summary>
+    public static string PassEndsAfterLandingMessage(double runM) => string.Format(CultureInfo.InvariantCulture,
+        "No U-turn onto the next pass: it ends again {0:0} m after the turn, with no room for the next one - take over manually",
+        Math.Max(runM, 0));
 
     /// <summary>No turn: the tractor is at the turn line or past it (<see cref="TurnFailure.TooLate"/>).</summary>
     public const string TooLateMessage = "Too late for a U-turn at this end - take over manually";
