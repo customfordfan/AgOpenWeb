@@ -50,7 +50,7 @@ public class FarmRandomJobTests
             Assert.That(draws.Sum(d => d.Swap.Count(x => x)), Is.InRange(45, 105));
             // The U-turn tab: every choice comes up over a night, and never Ask.
             // 99 draws: 40 % is 39.6 ± 4.9, a half 49.5 ± 5, 30 % 29.7 ± 4.6; two of those either way.
-            Assert.That(draws.Select(d => d.Turns.Style).Distinct(), Is.EquivalentTo(new int?[] { null, 0, 1, 2 }));
+            Assert.That(draws.Select(d => d.Turns.Style).Distinct(), Is.EquivalentTo(new int?[] { null, 0, 2 }), "never the K-turn: the harness's operator does not back up");
             Assert.That(draws.Count(d => d.Turns.Style is null), Is.InRange(40, 60));
             Assert.That(draws.Count(d => d.Turns.Teardrop), Is.InRange(30, 50));
             Assert.That(draws.Count(d => d.Turns.NearCrop), Is.InRange(30, 50));
