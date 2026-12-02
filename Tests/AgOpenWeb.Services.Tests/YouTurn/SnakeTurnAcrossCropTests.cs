@@ -141,6 +141,7 @@ public class SnakeTurnAcrossCropTests
         var guidance = new GuidanceWorkingState { HowManyPathsAway = -10, IsHeadingSameWay = true };
         var turn = new YouTurnWorkingState { IsEnabled = true };
         int sounds = 0, told = 0, cycles = 0;
+        string? toast = null;
 
         // Pass -10 heading north into the pocket at 10 km/h, ten GPS cycles a second, from 40 m to
         // 12 m short of the turn line under the spike.
@@ -148,13 +149,14 @@ public class SnakeTurnAcrossCropTests
         {
             var effects = _sm.Tick(Ctx(-10, n), guidance, turn);
             if (effects.TurnCreationFailedSound) sounds++;
-            if (effects.TellOperator) told++;
+            if (effects.TellOperator) { told++; toast = effects.StatusMessage; }
             Assert.That(turn.TurnPath, Is.Null, $"no turn across the crop onto pass {turn.ReturnPassTargetPath} (cycle {cycles})");
         }
 
         Assert.That(cycles, Is.GreaterThan(4 * 15), "the end is tried again several times");
         Assert.That(sounds, Is.EqualTo(1), "the failure sound comes once");
         Assert.That(told, Is.EqualTo(1), "the message comes once");
+        Assert.That(toast, Does.Contain("no room on the next pass at this end"), "the toast says why there is no turn");
     }
 
     [Test]

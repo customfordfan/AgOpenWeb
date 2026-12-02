@@ -1178,7 +1178,7 @@ public sealed class YouTurnStateMachine
         _repeatAtEnd.Clear();
         _landings.Clear();
         _failedEnd = null;
-        _snakeEndLogged = null;
+        ForgetSnakeEndsLogged();
     }
 
     /// <summary>
@@ -1200,7 +1200,7 @@ public sealed class YouTurnStateMachine
         _repeatAtEnd.Clear();
         _landings.Clear();
         _failedEnd = null;
-        _snakeEndLogged = null;
+        ForgetSnakeEndsLogged();
     }
 
     /// <summary>
@@ -1604,20 +1604,34 @@ public sealed class YouTurnStateMachine
     // on every cycle: 1,289 of a bug report's 2000 lines ("no pass to turn onto"), then 1,992 ("field
     // done", parked), so each report reached back 20 to 48 s (the mini PC's simulator at 10x, Couto da
     // Ribeira, 1 Dec 2026; at 1x, 200 s). Written once for each end and passes left. Fork only.
-    private (EndTried End, int Left)? _snakeEndLogged;
+    // The last few ends are kept, not only the last one: two ends asked in turn (the pass flickering
+    // between two as the tractor drives along the line between them, turned round and back) wrote the
+    // line at every change (Sourcery on fork #432).
+    private readonly (EndTried End, int Left)?[] _snakeEndsLogged = new (EndTried End, int Left)?[SnakeEndsLoggedKept];
+    private int _snakeEndsLoggedNext;
+    private const int SnakeEndsLoggedKept = 8;
 
     /// <summary>
     /// Is this the first cycle the snake has no pass to turn onto at this end, with
     /// <paramref name="left"/> passes still to do? The end is <see cref="EndKey"/>'s: the pass, the
-    /// direction, the order, the field and the settings; a change of any of them says it again.
+    /// direction, the order, the field and the settings; a change of any of them says it again, unless
+    /// that end, with as many passes left, is one of the last <see cref="SnakeEndsLoggedKept"/> said.
     /// </summary>
     private bool FirstTimeAtThisEnd(in TickContext ctx, Models.Track.Track track, GuidanceWorkingState guidance,
         YouTurnWorkingState turn, long fieldStamp, int left)
     {
         var key = (EndKey(in ctx, track, guidance, turn, fieldStamp), left);
-        if (_snakeEndLogged is { } said && said.Equals(key)) return false;
-        _snakeEndLogged = key;
+        foreach (var said in _snakeEndsLogged)
+            if (said is { } s && s.Equals(key)) return false;
+        _snakeEndsLogged[_snakeEndsLoggedNext] = key;
+        _snakeEndsLoggedNext = (_snakeEndsLoggedNext + 1) % SnakeEndsLoggedKept;
         return true;
+    }
+
+    private void ForgetSnakeEndsLogged()
+    {
+        Array.Clear(_snakeEndsLogged);
+        _snakeEndsLoggedNext = 0;
     }
 
     // An end where no turn was made onto the order's pass or the nearest open passes (a hard fence
@@ -2865,7 +2879,7 @@ public sealed class YouTurnStateMachine
     {
         _missedSounded = _creationFailSounded = false;
         _failedEnd = null;
-        _snakeEndLogged = null;
+        ForgetSnakeEndsLogged();
     }
 
     /// <summary>
