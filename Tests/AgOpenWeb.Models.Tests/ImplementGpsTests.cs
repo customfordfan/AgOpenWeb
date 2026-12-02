@@ -133,6 +133,50 @@ public class ImplementGpsTests
     }
 
     [Test]
+    public void A_position_that_does_not_read_is_refused_and_nothing_is_taken_from_it()
+    {
+        // a right checksum on a latitude that is not a number (an O for a 0): a fault, not a receiver with no sky
+        Assert.Multiple(() =>
+        {
+            foreach (var body in new[]
+            {
+                "PANDA,101530.40,39O7.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,1234,-25,3,0,W1",
+                "PAOGI,101530.40,3907.2345678,N,abc,W,4,30,0.5,85.1,0.8,3.9,271.35,-1.72,0.4,0,W1",
+            })
+            {
+                Assert.That(ImplementGpsSentence.TryParse(Sentence(body), out var f, out var work, out int time), Is.False, body);
+                Assert.That(f, Is.EqualTo(default(ImplementGpsFix)), body);
+                Assert.That(work, Is.Null, "its WORK input is not taken: " + body);
+                Assert.That(time, Is.EqualTo(-1), body);
+            }
+        });
+    }
+
+    [Test]
+    public void The_receivers_time_is_given_with_a_position_and_without_one()
+    {
+        const int at = 10 * 360000 + 15 * 6000 + 3040;   // 10:15:30.40
+        Assert.Multiple(() =>
+        {
+            Assert.That(ImplementGpsSentence.TryParse(Sentence("PAOGI,101530.40,,N,,W,0,0,,,,,,,,0,W1"), out _, out var w, out int t), Is.False);
+            Assert.That(w, Is.EqualTo(ImplementWorkInput.Closed));
+            Assert.That(t, Is.EqualTo(at), "a receiver with time and no position yet");
+
+            Assert.That(ImplementGpsSentence.TryParse(Sentence("PANDA,,,,,,0,00,99.99,,,,65535,0,0,0,W0"), out _, out w, out t), Is.False);
+            Assert.That(w, Is.EqualTo(ImplementWorkInput.Open));
+            Assert.That(t, Is.EqualTo(-1), "no sky since it started: no time either");
+
+            Assert.That(ImplementGpsSentence.TryParse(
+                Sentence("PANDA,101530.40,3907.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,1234,-25,3,0,W1"),
+                out var fix, out _, out t), Is.True);
+            Assert.That(t, Is.EqualTo(at).And.EqualTo(fix.TimeCentiseconds), "a fix's own");
+
+            Assert.That(ImplementGpsSentence.TryParse(Sentence("GNGGA,101530.40,,,,,0,00,99.99,,M,,M,,"), out _, out _, out t), Is.False);
+            Assert.That(t, Is.EqualTo(-1), "not the board's sentence");
+        });
+    }
+
+    [Test]
     public void Anything_else_is_refused()
     {
         var good = Sentence("PANDA,101530.40,3907.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,1234,-25,3,0");

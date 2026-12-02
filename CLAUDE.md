@@ -384,13 +384,18 @@ Network IO › Implement GPS › *Its WORK input is the work switch* (`Connectio
 manual sections) acts on it and nothing else changes; the tractor module's switch is then not used. The rule is
 `ImplementWorkSwitch` (`Services/Implement`, pure): **an input that is not known is never in work**, whatever active low
 or high says: the board silent for 2 s (`SilentMs`), the listener off, or no field in the sentence read as lifted, and
-when that takes the implement out of work the operator is told once (`ReportFailure`). The input is taken as each
-sentence is heard, not when it is paired with a tractor fix: it does not go by the fixes' queue, the receiver keeps
-what the sender followed last said (`ImplementGpsReceiver.WorkInputAt`). **A sentence with no position still gives
-it**: the board sends its `$PANDA` / `$PAOGI` with the latitude and longitude empty while its receiver sees no
+when that takes the implement out of work the operator is told once (`ReportFailure`; not when the input was not the
+work switch just before, the option, the listener or Tool's work switch off: `StatusTick` makes a later look start
+afresh). The input is taken as each sentence is heard, not when it is paired with a tractor fix: it does not go by the
+fixes' queue, the receiver keeps what the sender followed last said (`ImplementGpsReceiver.WorkInputAt`), but not from
+a copy that came late (heard by a second network link up to 2 s after: the receiver's time on it is older than on
+the sentence the input was taken from, `KeepWork`; more than 10 s back is a clock set and is taken, and another board's
+clock is not compared), or the sections went off and on again at each lowering. **A sentence with no position still
+gives it**: the board sends its `$PANDA` / `$PAOGI` with the latitude and longitude empty while its receiver sees no
 satellites (no antenna on a bench, the sky lost), `ImplementGpsSentence.TryParse` refuses those as fixes and its
 `workWithNoPosition` says the input they end with, so the implement's GPS dropping out does not switch the sections
-off (they are placed by the tractor's GPS). Such a sentence keeps its sender followed and never takes the place of
+off (they are placed by the tractor's GPS); a position that is there and does not read is a fault, and nothing is
+taken from that sentence. Such a sentence keeps its sender followed and never takes the place of
 one that is heard; a sender that gives no positions gives way at once to one that does (`Follows`). The Status
 frame's `ImplementGps` ends with `WorkInput` and `WorkUse` (u8 each; `ImplementWorkUse`: what the card says; the card
 reads "Heard, with no position" from `heard` false with a `WorkInput`). With the option on, UDP 9990 can switch the

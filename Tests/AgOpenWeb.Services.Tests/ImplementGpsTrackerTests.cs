@@ -360,6 +360,14 @@ public class ImplementGpsTrackerTests
         });
     }
 
+    // the rows flushed (counted once they are), then the file closed: the test reads it whatever the machine's speed,
+    // not after Dispose's 2 s wait for a writer that may be slower than that
+    private static void WrittenThenClosed(ImplementGpsLog log, long rows)
+    {
+        Assert.That(SpinWait.SpinUntil(() => log.Written >= rows, 30000), Is.True, $"{rows} rows written, {log.Written} are");
+        log.Dispose();
+    }
+
     [Test]
     public void A_days_file_begun_with_other_columns_is_left_alone_and_the_rows_go_to_a_second_one()
     {
@@ -377,13 +385,42 @@ public class ImplementGpsTrackerTests
 
             var log = new ImplementGpsLog(root);
             log.Add(day, "a,1");
-            log.Dispose();   // written and closed
+            WrittenThenClosed(log, 1);
             Assert.That(log.CurrentName, Is.EqualTo(ImplementGpsLog.FolderName + "/" + name + "_2.csv"), "the page is told the file written to");
-            using (var again = new ImplementGpsLog(root)) again.Add(day.AddSeconds(1), "b,2");   // the app started again: the same second file
+            var again = new ImplementGpsLog(root);   // the app started again: the same second file
+            again.Add(day.AddSeconds(1), "b,2");
+            WrittenThenClosed(again, 1);
 
             Assert.That(File.ReadAllLines(old), Is.EqualTo(oldLines), "the older build's file is as it was: no row under the wrong names");
             Assert.That(File.ReadAllLines(Path.Combine(folder, name + "_2.csv")), Is.EqualTo(new[] { ImplementGpsLog.Header, "a,1", "b,2" }));
             Assert.That(Directory.GetFiles(folder), Has.Length.EqualTo(2));
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    [Test]
+    public void Every_file_of_the_day_is_looked_at_and_none_begun_with_other_columns_is_written_to()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "aow-implgps-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // nine files of today, each from a build with other columns (the second to the ninth one's too)
+            var day = new DateTime(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
+            string folder = Path.Combine(root, ImplementGpsLog.FolderName);
+            Directory.CreateDirectory(folder);
+            string name = "ImplementGps_" + day.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var olds = new List<string> { Path.Combine(folder, name + ".csv") };
+            for (int k = 2; k <= 9; k++) olds.Add(Path.Combine(folder, $"{name}_{k}.csv"));
+            for (int k = 0; k < olds.Count; k++) File.WriteAllLines(olds[k], new[] { "time,build_" + k, "old," + k });
+
+            var log = new ImplementGpsLog(root);
+            log.Add(day, "a,1");
+            WrittenThenClosed(log, 1);
+
+            Assert.That(log.CurrentName, Is.EqualTo(ImplementGpsLog.FolderName + "/" + name + "_10.csv"));
+            for (int k = 0; k < olds.Count; k++)
+                Assert.That(File.ReadAllLines(olds[k]), Is.EqualTo(new[] { "time,build_" + k, "old," + k }), "no row under the wrong names: " + olds[k]);
+            Assert.That(File.ReadAllLines(Path.Combine(folder, name + "_10.csv")), Is.EqualTo(new[] { ImplementGpsLog.Header, "a,1" }));
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
     }
@@ -395,12 +432,13 @@ public class ImplementGpsTrackerTests
         try
         {
             var day = new DateTime(2026, 11, 27, 12, 0, 0, DateTimeKind.Utc);
-            using (var log = new ImplementGpsLog(root))
-            {
-                log.Add(day, "a,1");
-                log.Add(day.AddSeconds(1), "b,2");
-            }
-            using (var again = new ImplementGpsLog(root)) again.Add(day.AddSeconds(2), "c,3");   // the app started again
+            var log = new ImplementGpsLog(root);
+            log.Add(day, "a,1");
+            log.Add(day.AddSeconds(1), "b,2");
+            WrittenThenClosed(log, 2);
+            var again = new ImplementGpsLog(root);   // the app started again
+            again.Add(day.AddSeconds(2), "c,3");
+            WrittenThenClosed(again, 1);
             string[] files = Directory.GetFiles(Path.Combine(root, ImplementGpsLog.FolderName));
             Assert.That(files, Has.Length.EqualTo(1));
             Assert.That(Path.GetFileName(files[0]), Does.StartWith("ImplementGps_2026-11-2").And.EndsWith(".csv"));
@@ -430,8 +468,7 @@ public class ImplementGpsTrackerTests
             Assert.That(log.CurrentName, Is.EqualTo(ImplementGpsLog.FolderName + "/" + Path.GetFileName(file)),
                 "the screens get the name in the data folder, not the tablet's whole path");
             log.Add(day.AddSeconds(1), "b,2");
-            Assert.That(SpinWait.SpinUntil(() => log.Written == 2, 5000), Is.True);
-            log.Dispose();
+            WrittenThenClosed(log, 2);
             Assert.That(File.ReadAllLines(file), Is.EqualTo(new[] { ImplementGpsLog.Header, "a,1", "b,2" }));
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
@@ -595,6 +632,49 @@ public class ImplementGpsTrackerTests
         r.Take(NoPosition("W1"), 1400, board);
         r.Take(NoPosition("W0"), 1500, board);
         Assert.That(r.WorkInputAt(1550, silent), Is.EqualTo(ImplementWorkInput.Open));
+    }
+
+    [Test]
+    public void A_copy_that_comes_late_by_a_second_link_does_not_change_the_WORK_input()
+    {
+        const long silent = ImplementWorkSwitch.SilentMs, hold = ImplementGpsReceiver.SenderHoldMs;
+        using var r = new ImplementGpsReceiver();
+        var board = IPAddress.Parse("192.168.5.130");
+        static ImplementWorkInput Now(ImplementGpsReceiver r, long at) => r.WorkInputAt(at, silent);
+
+        // the drill lowered at 10:15:31; its sentence of 10:15:30, lifted, comes again 1.6 s late by the Wi-Fi
+        r.Take(Datagram("101530.00", work: "W0"), 1000, board);
+        r.Take(Datagram("101531.00", "1111", "W1"), 2000, board);
+        r.Take(Datagram("101530.00", work: "W0"), 2600, board);
+        Assert.That(Now(r, 2650), Is.EqualTo(ImplementWorkInput.Closed), "what the drill does now, not a moment ago");
+        // and late with no position in it (the receiver has its time, not its fix yet)
+        r.Take(Encoding.ASCII.GetBytes(Checked("PAOGI,101530.50,,N,,W,0,0,,,,,,,,0,W0")), 2700, board);
+        Assert.That(Now(r, 2750), Is.EqualTo(ImplementWorkInput.Closed));
+        // the same sentence again is the same input; the next one is taken
+        r.Take(Datagram("101531.00", "1111", "W1"), 2800, board);
+        r.Take(Datagram("101531.10", "2222", "W0"), 2900, board);
+        Assert.That(Now(r, 2950), Is.EqualTo(ImplementWorkInput.Open));
+        // a sentence with no time is taken as it comes: nothing to tell it by
+        r.Take(NoPosition("W1"), 3000, board);
+        Assert.That(Now(r, 3050), Is.EqualTo(ImplementWorkInput.Closed));
+
+        // across midnight: 00:00:00.00 is after 23:59:59.90, and a copy of the one before is late
+        r.Take(Datagram("235959.90", "3333", "W1"), 4000, board);
+        r.Take(Datagram("000000.00", "4444", "W0"), 4100, board);
+        r.Take(Datagram("235959.90", "3333", "W1"), 5700, board);
+        Assert.That(Now(r, 5750), Is.EqualTo(ImplementWorkInput.Open));
+
+        // more than 10 s back is not a copy (a receiver that set its clock): taken
+        r.Take(Datagram("120000.00", "5555", "W1"), 6000, board);
+        r.Take(Datagram("115900.00", "6666", "W0"), 6100, board);
+        Assert.That(Now(r, 6150), Is.EqualTo(ImplementWorkInput.Open));
+
+        // another board followed (the first silent for the hold): its own clock, not compared with the first's
+        var other = IPAddress.Parse("192.168.5.131");
+        long t = 6100 + hold + 100;
+        r.Take(Datagram("115859.95", "7777", "W1"), t, other);
+        Assert.That(r.Sender, Is.EqualTo("192.168.5.131"));
+        Assert.That(Now(r, t + 50), Is.EqualTo(ImplementWorkInput.Closed));
     }
 
     [Test]
