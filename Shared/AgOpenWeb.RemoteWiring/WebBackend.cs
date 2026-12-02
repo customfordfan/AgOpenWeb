@@ -166,7 +166,11 @@ public sealed class WebBackend
         sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Stop();
         sp.GetService<Services.Extras.ForkExtrasService>()?.Stop(); // no longer follows the store's choice (fork only)
         sp.GetRequiredService<Services.Implement.ImplementGpsService>().Stop();
-        sp.GetService<Services.Fields.LowObstacleService>()?.Stop();
+        if (sp.GetService<Services.Fields.LowObstacleService>() is { } lowObstacles)
+        {   // its tick stopped and its notice let go of this view model, which StartServices joined it to
+            lowObstacles.Stop();
+            lowObstacles.Notice -= vm.ReportFailure;
+        }
         sp.GetRequiredService<IChartDataService>().Stop();
         sp.GetService<ISteerMachineLoopService>()?.Stop();
         sp.GetRequiredService<IGpsPipelineService>().Stop();

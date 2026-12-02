@@ -10,6 +10,7 @@ using AgOpenWeb.Services.Fields;
 using AgOpenWeb.Services.GeoJson;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Threading;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -70,9 +71,11 @@ public class ObstacleLevelTests
         new(vm.State.Field, ConfigurationStore.Instance, new InlineUiDispatcher(), Substitute.For<IUiTimerFactory>(),
             NullLogger<LowObstacleService>.Instance);
 
-    // The boundary list's Hard cell, as the web wiring sends it (boundary.level|row:level).
+    // The boundary list's Hard cell, as the page sends it (boundary.level|row:level), through the web wiring's command
+    // on a container with the service, as the heads register it.
     private static void SetLevel(MainViewModel vm, int row, ObstacleLevel level) =>
-        vm.RemoteEditObstacle(row, (b, i) => LowObstacles(vm).SetLevel(b, i, level));
+        AgOpenWeb.RemoteWiring.RemoteServerWiring.SetObstacleLevel(vm,
+            new ServiceCollection().AddSingleton(LowObstacles(vm)).BuildServiceProvider(), $"{row}:{level.ToName()}");
 
     private static List<(bool Hard, bool? Low)> InnerFlagsInFile(string dir)
     {
@@ -116,6 +119,18 @@ public class ObstacleLevelTests
         vm.RefreshBoundaryList();
         Assert.That(vm.BoundaryItems[1].HardDisplay, Is.EqualTo("Low"), "after a reopen");
         Assert.That(vm.BoundaryItems[2].HardDisplay, Is.EqualTo("Hard"), "the tree stays hard");
+    }
+
+    [Test]
+    public async Task A_host_without_the_low_obstacles_service_changes_nothing_and_does_not_fail()
+    {
+        // A harness rig wires the web commands with its own list of services, which may leave it out.
+        var vm = _b.Build();
+        await vm.OpenFieldAsync(_dir, "F");
+        Assert.DoesNotThrow(() => AgOpenWeb.RemoteWiring.RemoteServerWiring.SetObstacleLevel(vm,
+            new ServiceCollection().BuildServiceProvider(), "1:low"));
+        Assert.That(OnDisk(_dir).InnerBoundaries.Select(i => i.Level),
+            Is.EqualTo(new[] { ObstacleLevel.Hard, ObstacleLevel.Hard }).AsCollection);
     }
 
     [Test]
