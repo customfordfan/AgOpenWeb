@@ -499,6 +499,33 @@ public class SnakeOpenEndTests
         });
     }
 
+    // Only the last end was kept, so two ends asked in turn wrote the line at every change (Sourcery on
+    // fork #432): the last few are kept.
+    [Test]
+    public void Two_ends_asked_in_turn_are_each_said_once()
+    {
+        var lines = new List<string>();
+        LogInto(lines);
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 8, IsHeadingSameWay = false };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+        var south = BandField(left: null, bandPainted: false);
+        var north = south with { CurrentPosition = new Position { Easting = PassX(8), Northing = 25, Heading = 0, Speed = 2.78 } };
+
+        string? said = null;
+        for (int i = 0; i < 30; i++)
+        {
+            guidance.IsHeadingSameWay = i % 2 == 1;
+            said = _sm.Tick(guidance.IsHeadingSameWay ? north : south, guidance, turn).StatusMessage;
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(said, Is.EqualTo("Field complete — all tracks worked"), "the scenario");
+            Assert.That(lines.Count(l => l.Contains("Snake sequence complete", StringComparison.Ordinal)), Is.EqualTo(2),
+                "each end once, however often they are asked in turn");
+        });
+    }
+
     [Test]
     public void A_manual_u_turn_steps_over_the_passes_the_map_says_are_worked()
     {
