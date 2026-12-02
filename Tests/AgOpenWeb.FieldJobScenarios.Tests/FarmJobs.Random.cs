@@ -69,33 +69,42 @@ public static partial class FarmJobs
     /// <summary>
     /// The U-turn tab as one seed drew it, typed on the job after the rig's own settings (the farmer's profile) and
     /// before AGOPENWEB_JOB_TYPED. <see cref="Style"/> null keeps the rig's (0 Sagitta, 1 K-turn, 2 Keyhole).
-    /// <see cref="ForImplement"/>: the turn planned for a front implement's centre, or for a trailed one (with
-    /// <see cref="TrailedWhole"/> the whole turn, else the wide exit); the app takes the one that fits the tool.
+    /// <see cref="ForImplement"/>: the turn planned for a front implement's centre, or for a trailed or TBT one (with
+    /// <see cref="TrailedWhole"/> the whole turn, else the wide exit), by the rig's tool type; a rear-mounted
+    /// implement has no such plan, so its turns stay planned for the tractor whatever was drawn.
     /// <see cref="DeadEndWay"/> and <see cref="EntryMode"/> are never Ask: the harness's operator answers no offer,
     /// so Ask would be Off and Nearest point.
     /// </summary>
     public sealed record TurnDraw(int? Style, bool Teardrop, bool NearCrop, bool ForImplement, bool TrailedWhole,
         int DeadEndWay, int EntryMode)
     {
-        /// <summary>The settings typed for it (<c>config.set</c> keys).</summary>
-        public IReadOnlyList<string> Settings()
+        private static bool IsFront(string toolType) => toolType == "front";
+        private static bool IsTrailed(string toolType) => toolType is "trailing" or "tbt";
+
+        /// <summary>The settings typed for it (<c>config.set</c> keys), for a tool of <paramref name="toolType"/>
+        /// (<see cref="ToolSpec.Type"/>: front / rear / trailing / tbt).</summary>
+        public IReadOnlyList<string> Settings(string toolType)
         {
+            bool front = ForImplement && IsFront(toolType), trailed = ForImplement && IsTrailed(toolType);
             var x = new List<string>();
             if (Style is int st) x.Add(JobRun.F($"uturn.style:{st}"));
             x.Add(JobRun.F($"uturn.teardrop:{(Teardrop ? 1 : 0)}"));
             x.Add(JobRun.F($"uturn.nearCrop:{(NearCrop ? 1 : 0)}"));
-            x.Add(JobRun.F($"uturn.frontTool:{(ForImplement ? 1 : 0)}"));
-            x.Add(JobRun.F($"uturn.trailedTool:{(ForImplement ? (TrailedWhole ? 2 : 1) : 0)}"));
+            x.Add(JobRun.F($"uturn.frontTool:{(front ? 1 : 0)}"));
+            x.Add(JobRun.F($"uturn.trailedTool:{(trailed ? (TrailedWhole ? 2 : 1) : 0)}"));
             x.Add(JobRun.F($"uturn.deadEndWay:{DeadEndWay}"));
             x.Add(JobRun.F($"uturn.entryMode:{EntryMode}"));
             return x;
         }
 
-        /// <summary>For the job's story.</summary>
-        public string Story() =>
+        /// <summary>For the job's story: what the job runs with, for a tool of <paramref name="toolType"/>.</summary>
+        public string Story(string toolType) =>
             "U-turns: " + (Style switch { null => "the rig's style", 0 => "Sagitta", 1 => "K-turn", _ => "Keyhole" })
             + (Teardrop ? ", teardrop at obstacles" : "") + (NearCrop ? ", near the crop" : "")
-            + (ForImplement ? (TrailedWhole ? ", planned for the implement (a trailed one: the whole turn)" : ", planned for the implement (a trailed one: wide exit)") : ", planned for the tractor")
+            + (!ForImplement ? ", planned for the tractor"
+                : IsFront(toolType) ? ", planned for the front implement's centre"
+                : IsTrailed(toolType) ? (TrailedWhole ? ", planned for the trailed implement: the whole turn" : ", planned for the trailed implement: wide exit")
+                : ", planned for the tractor (a rear-mounted implement has no other plan)")
             + (DeadEndWay == 2 ? ", a way through the headland at a dead end" : ", no way through the headland")
             + (EntryMode == 2 ? ", a new line joined at the start of the pass" : ", a new line joined at the nearest point");
     }
@@ -184,9 +193,9 @@ public static partial class FarmJobs
                     : JobRun.F($"the start {d.StartFraction * 100:0} % of the way across the passes a start can be made on, {(d.StartAgainst ? "against A to B (along it with an implement to one side, which starts on the boundary side)" : "along A to B")}"))
                 + "; " + (d.Skip is { } s ? JobRun.F($"the skip button set to mode {s.Mode}, {s.Rows} row(s)") : skipTyped is { } t ? JobRun.F($"the skip button at AGOPENWEB_JOB_SKIP's mode {t.Mode}, {t.Rows} row(s)") : "the field's own skip button")
                 + "; " + (swapped.Count == 0 ? JobRun.F($"the {field.Inner.Count} obstacle(s) as saved") : "obstacles swapped: " + string.Join(", ", swapped))
-                + "; " + d.Turns.Story()
+                + "; " + d.Turns.Story(rig.T.Type)
                 + ".";
-            yield return MakeJob(code, name, copy, track, headland, rig, skip, d.Turns.Settings().Concat(typed).ToList(),
+            yield return MakeJob(code, name, copy, track, headland, rig, skip, d.Turns.Settings(rig.T.Type).Concat(typed).ToList(),
                 drawn + JobRun.F($" The field otherwise as it was saved ({field.Inner.Count} obstacles, headland {headland:0.#} m, its own boundary{(snake ? "; ignore worked tracks" : "")}).") + forThisRun,
                 snake) with
             {

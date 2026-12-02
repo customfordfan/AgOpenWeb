@@ -369,7 +369,7 @@ across a field. `Farm_jobs_random` (`FarmJobs.Random.cs`) adds a few jobs that d
 - Last, the U-turn tab (`TurnDraw`), typed after the rig's own settings and before `AGOPENWEB_JOB_TYPED`: the
   style (half the rig's, else Sagitta, K-turn or Keyhole), the teardrop at obstacles (40 %), U-turns near the crop
   (40 %), the turn planned for the implement (half: a front implement's centre, or a trailed one's wide exit or
-  whole turn; the app takes the one that fits the tool), a way through the headland at a dead end (half Drive,
+  whole turn, by the rig's tool type; a rear-mounted spreader has no such plan and stays on the tractor's), a way through the headland at a dead end (half Drive,
   else Off) and a new line joined at the start of the pass (30 %, else the nearest point). Never Ask: the
   harness's operator answers no offer. Drawn last, so a seed of a night before them draws the same field, rig,
   line, start, skip and obstacles, now with these choices typed too. The R jobs keep the farmer's profile, so
