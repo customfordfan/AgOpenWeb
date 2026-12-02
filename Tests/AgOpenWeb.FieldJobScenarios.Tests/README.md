@@ -367,7 +367,8 @@ across a field. `Farm_jobs_random` (`FarmJobs.Random.cs`) adds a few jobs that d
   along or against A to B); the skip button (30 % the field's own, else mode 0 to 2 with 0 to 2 rows);
   and for each obstacle, one in four, its U-turn / Go around choice swapped (Drive through stays).
 - Last, the U-turn tab (`TurnDraw`), typed after the rig's own settings and before `AGOPENWEB_JOB_TYPED`: the
-  style (half the rig's, else Sagitta, K-turn or Keyhole), the teardrop at obstacles (40 %), U-turns near the crop
+  style (half the rig's, else Sagitta or Keyhole; never the K-turn, whose second half the operator backs and the
+  harness's operator does not: driven forward to its end it landed 10-12 m beside the pass), the teardrop at obstacles (40 %), U-turns near the crop
   (40 %), the turn planned for the implement (half: a front implement's centre, or a trailed one's wide exit or
   whole turn, by the rig's tool type; a rear-mounted spreader has no such plan and stays on the tractor's), a way through the headland at a dead end (half Drive,
   else Off) and a new line joined at the start of the pass (30 %, else the nearest point). Never Ask: the

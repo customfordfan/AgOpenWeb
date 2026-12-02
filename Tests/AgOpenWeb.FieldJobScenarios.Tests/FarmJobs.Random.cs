@@ -68,7 +68,10 @@ public static partial class FarmJobs
 
     /// <summary>
     /// The U-turn tab as one seed drew it, typed on the job after the rig's own settings (the farmer's profile) and
-    /// before AGOPENWEB_JOB_TYPED. <see cref="Style"/> null keeps the rig's (0 Sagitta, 1 K-turn, 2 Keyhole).
+    /// before AGOPENWEB_JOB_TYPED. <see cref="Style"/> null keeps the rig's, else 0 Sagitta or 2 Keyhole. Never 1, the
+    /// K-turn: AgOpenWeb plans only its forward half (an arc of 2.2 rad and a straight tail) and the operator backs the
+    /// rest, which the harness's operator does not do; driven forward to its end, every exit landed 10-12 m beside
+    /// the pass (seed 2026129903, 2 Dec 2026).
     /// <see cref="ForImplement"/>: the turn planned for a front implement's centre, or for a trailed or TBT one (with
     /// <see cref="TrailedWhole"/> the whole turn, else the wide exit), by the rig's tool type; a rear-mounted
     /// implement has no such plan, so its turns stay planned for the tractor whatever was drawn.
@@ -129,7 +132,8 @@ public static partial class FarmJobs
         }
         var swap = Enumerable.Range(0, obstaclesOf(field)).Select(_ => rnd.NextDouble() < 0.25).ToList();
         var turns = new TurnDraw(
-            Style: rnd.NextDouble() < 0.5 ? null : rnd.Next(3),
+            // One draw for the style as before (Next(2) takes one sample, as Next(3) did), so the draws after it are the same.
+            Style: rnd.NextDouble() < 0.5 ? null : (rnd.Next(2) == 0 ? 0 : 2),
             Teardrop: rnd.NextDouble() < 0.4,
             NearCrop: rnd.NextDouble() < 0.4,
             ForImplement: rnd.NextDouble() < 0.5,
