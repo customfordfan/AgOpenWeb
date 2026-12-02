@@ -184,6 +184,45 @@ public class ImplementWorkSwitchTests
     }
 
     [Test]
+    public void The_option_taken_off_and_put_on_again_before_the_board_is_heard_is_not_told_as_a_loss()
+    {
+        var told = new List<string>();
+        _vm.FailureReported += told.Add;
+        Heard("W0");
+        Heard("W1");
+        Assume.That(_vm.IsSectionMasterOn, Is.True);
+
+        var c = ConfigurationStore.Instance.Connections;
+        c.ImplementGpsWorkSwitch = false;   // the operator takes the option off...
+        StatusTick();
+        Switches();
+        Heard("W1", agoMs: ImplementWorkSwitch.SilentMs + 1000);   // ...the board's last sentence is 3 s old...
+        c.ImplementGpsWorkSwitch = true;    // ...and the option is put on again
+        StatusTick();
+        Switches();
+        Assert.That(_b.ImplementGps.View.WorkUse, Is.EqualTo(ImplementWorkUse.NotKnown));
+        Assert.That(told, Is.Empty, "the input was not the work switch when the board went: nothing was lost in work");
+
+        // the same with Tool › Switches › Work switch taken off and on again
+        Heard("W1");
+        Assume.That(_vm.IsSectionMasterOn, Is.True);
+        var tool = ConfigurationStore.Instance.Tool;
+        tool.IsWorkSwitchEnabled = false;
+        StatusTick();
+        Switches();
+        Heard("W1", agoMs: ImplementWorkSwitch.SilentMs + 1000);
+        tool.IsWorkSwitchEnabled = true;
+        StatusTick();
+        Switches();
+        Assert.That(told, Is.Empty);
+
+        // while it is the work switch, a board gone silent in work is still told
+        Heard("W1");
+        Heard("W1", agoMs: ImplementWorkSwitch.SilentMs + 1000);
+        Assert.That(told, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public void A_board_whose_receiver_has_no_position_still_switches_the_sections()
     {
         // no antenna on the bench: the board's sentences come with no position in them

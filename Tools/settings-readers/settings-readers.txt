@@ -1438,6 +1438,7 @@ tool.isWorkSwitchActiveLow
 tool.isWorkSwitchEnabled
   writes   ToolConfig.IsWorkSwitchEnabled
   app      ImplementGpsService.PublishView
+  app      ImplementGpsService.StatusTick
   app      ImplementGpsService.WorkSwitchHigh
   app      MainViewModel.UpdateModuleSwitches
   app      ModuleCommunicationService.IsWorkSwitchEnabled
