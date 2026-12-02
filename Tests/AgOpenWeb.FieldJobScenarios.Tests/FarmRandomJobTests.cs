@@ -48,6 +48,34 @@ public class FarmRandomJobTests
             Assert.That(draws.Count(d => !d.StartAtEdge), Is.InRange(50, 90));
             // One obstacle in four: 297 obstacles drawn, about 74 swapped.
             Assert.That(draws.Sum(d => d.Swap.Count(x => x)), Is.InRange(45, 105));
+            // The U-turn tab: every choice comes up over a night, and never Ask.
+            // 99 draws: 40 % is 39.6 ± 4.9, a half 49.5 ± 5, 30 % 29.7 ± 4.6; two of those either way.
+            Assert.That(draws.Select(d => d.Turns.Style).Distinct(), Is.EquivalentTo(new int?[] { null, 0, 1, 2 }));
+            Assert.That(draws.Count(d => d.Turns.Style is null), Is.InRange(40, 60));
+            Assert.That(draws.Count(d => d.Turns.Teardrop), Is.InRange(30, 50));
+            Assert.That(draws.Count(d => d.Turns.NearCrop), Is.InRange(30, 50));
+            Assert.That(draws.Count(d => d.Turns.ForImplement), Is.InRange(40, 60));
+            Assert.That(draws.Count(d => d.Turns.DeadEndWay == 2), Is.InRange(40, 60));
+            Assert.That(draws.Count(d => d.Turns.EntryMode == 2), Is.InRange(20, 40));
+            Assert.That(draws.Select(d => d.Turns.DeadEndWay).Distinct().OrderBy(x => x), Is.EqualTo(new[] { 0, 2 }));
+            Assert.That(draws.Select(d => d.Turns.EntryMode).Distinct().OrderBy(x => x), Is.EqualTo(new[] { 0, 2 }));
+        });
+    }
+
+    [Test]
+    public void The_turn_plan_drawn_for_the_implement_follows_the_tool()
+    {
+        var t = new FarmJobs.TurnDraw(null, false, false, ForImplement: true, TrailedWhole: true, 0, 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(t.Settings("front"), Does.Contain("uturn.frontTool:1").And.Contain("uturn.trailedTool:0"));
+            Assert.That(t.Settings("trailing"), Does.Contain("uturn.frontTool:0").And.Contain("uturn.trailedTool:2"));
+            Assert.That(t.Settings("tbt"), Does.Contain("uturn.trailedTool:2"));
+            Assert.That(t.Settings("rear"), Does.Contain("uturn.frontTool:0").And.Contain("uturn.trailedTool:0"));
+            Assert.That(t.Story("front"), Does.Contain("front implement's centre"));
+            Assert.That(t.Story("trailing"), Does.Contain("trailed implement: the whole turn"));
+            Assert.That(t.Story("rear"), Does.Contain("planned for the tractor"));
+            Assert.That((t with { ForImplement = false }).Settings("front"), Does.Contain("uturn.frontTool:0"));
         });
     }
 
