@@ -1981,8 +1981,9 @@ valve can need more PWM to open one way. Two settings of the vehicle profile (`A
 `SideMinExtra`, -50 to 50, 0 by definition; the Config frame's last two i32) go to the module in PGN 251 bytes 10 and
 11, signed, where AgOpenGPS sends 0: +n the right side, -n the left. The Gain tab and the step's rows show Minimum To
 Move Right and Left (`autosteer.minPwmRight` / `minPwmLeft`, `AutoSteerConfig.SetSideMinPwm`: MinPwm is the lower, which
-PGN 252 carries, the extra the difference, the side set held within 50 of the other; Travis found "one side" with an
-arrow hard to read) and Slow the Faster Side (`autosteer.sideBalance`, its readout "Left 12" / "Right 12"). The balance drives that side at (100 - n) % above its Minimum To Move, the extra adds n to
+PGN 252 carries, the extra the difference, the side set held within 50 of the other and the lower at most 200, so the
+other goes to 250, `SideMinPwmRange`; the sliders take that range as the page fills them, `cfgSideRange`, so a dragged
+slider never asks for a value the host would not keep; Travis found "one side" with an arrow hard to read) and Slow the Faster Side (`autosteer.sideBalance`, its readout "Left 12" / "Right 12"). The balance drives that side at (100 - n) % above its Minimum To Move, the extra adds n to
 that side's Minimum To Move; renatorgr/Boards' AiO_WEB (30 Nov 2026, `AutosteerPID.ino` `steerSideMin`,
 `steerSidePct`) reads them, the side being where the wheels go, whatever Invert Motor says; other firmware leaves them
 unread. The step finds both (`SteerTuneMath.Balance`: the median over the Max Limit levels of each side's speed for
