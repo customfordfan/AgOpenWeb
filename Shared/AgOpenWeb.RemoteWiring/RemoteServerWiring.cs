@@ -134,7 +134,7 @@ public static partial class RemoteServerWiring
                             // commands: its controls are gone, and an old page can't reach it.
                             if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;
                             // Nor does an extra switched off on the Fork Extras page (ForkExtras.OwnerOf).
-                            if (forkExtras?.Takes(cmd) == false) return;
+                            if (forkExtras?.Takes(cmd, arg) == false) return;
                             var inv = System.Globalization.CultureInfo.InvariantCulture;
                             // Starting a line or path turns contour off first, like AgOpenGPS's
                             // track / AB+ / draw / record / path Go buttons (#110).

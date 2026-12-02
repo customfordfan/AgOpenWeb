@@ -117,6 +117,36 @@ public class ForkExtrasTests
     }
 
     [Test]
+    public void The_obstacle_tools_and_the_forks_choices_are_not_taken_with_their_extra_off_and_the_official_ones_are()
+    {
+        // The obstacle list's commands carry the official choices too (Sourcery on #424): with the extra off a stale
+        // page could still make an obstacle Go around or Low, or round, move or draw one with the hidden tools.
+        var forks = new (string Cmd, string Arg)[]
+        {
+            ("boundary.atObstacle", "3:goRound"), ("boundary.atObstacleAll", "goRound"), ("boundary.level", "2:low"),
+            ("boundary.circle.add", "1,2,3"), ("boundary.circle.diameter", "1:4"), ("boundary.circle.diameterAll", "4"),
+            ("boundary.circle.move", "1:5,6"), ("boundary.circle.round", "1"), ("boundary.circle.roundAll", ""),
+            ("boundary.obstacle.fromMapPoints", "0,0;10,0;10,10"),
+        };
+        foreach (var (cmd, arg) in forks)
+        {
+            Assert.That(ForkExtras.OwnerOf(cmd, arg), Is.EqualTo(ForkExtra.Obstacles), cmd + "|" + arg);
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.None, arg), Is.True, cmd + "|" + arg + ", on");
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.Obstacles, arg), Is.False, cmd + "|" + arg + ", off");
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.FieldTools, arg), Is.True, cmd + "|" + arg + ", another extra off");
+        }
+        // U-turn, drive through, hard, soft, deleting and driving round an obstacle are the official app's.
+        var officials = new (string Cmd, string Arg)[]
+        {
+            ("boundary.atObstacle", "3:turn"), ("boundary.atObstacle", "3:driveThrough"), ("boundary.atObstacleAll", "turn"),
+            ("boundary.atObstacleAll", "driveThrough"), ("boundary.level", "2:hard"), ("boundary.level", "2:soft"),
+            ("boundary.deleteObstacles", "4:1,2"), ("boundary.driveAroundInner", ""), ("boundary.select", "1"),
+        };
+        foreach (var (cmd, arg) in officials)
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.Obstacles, arg), Is.True, cmd + "|" + arg);
+    }
+
+    [Test]
     public void The_steering_tests_are_not_started_with_their_extra_off_and_can_still_be_stopped()
     {
         foreach (var cmd in new[] { "linetune.start", "linetune.accept", "sim.driveSteering" })

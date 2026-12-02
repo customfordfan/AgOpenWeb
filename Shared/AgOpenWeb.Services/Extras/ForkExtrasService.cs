@@ -104,7 +104,7 @@ public sealed class ForkExtrasService
     public bool IsOn(ForkExtra extra) => _config.ForkExtras.IsOn(extra);
 
     /// <summary>Whether the web command is taken now: not one of an extra switched off (<see cref="ForkExtras.OwnerOf"/>).</summary>
-    public bool Takes(string cmd) => ForkExtras.Takes(cmd, _config.ForkExtras.Off);
+    public bool Takes(string cmd, string? arg = null) => ForkExtras.Takes(cmd, _config.ForkExtras.Off, arg);
 
     /// <summary>
     /// The page's <c>extras.set</c>: <paramref name="arg"/> is <c>key|1</c> (on) or <c>key|0</c> (off). Saves and logs

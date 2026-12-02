@@ -186,17 +186,30 @@ public static class ForkExtras
     /// <summary>
     /// The extra a web command belongs to, or <see cref="ForkExtra.None"/>: the command of an extra switched off is not
     /// taken (its controls are hidden, and an old page or a second screen can't reach it), as
-    /// <see cref="FeatureSwitches.Allows"/> does for the official features.
+    /// <see cref="FeatureSwitches.Allows"/> does for the official features. <paramref name="arg"/> is the command's
+    /// argument: the obstacle list's commands carry the official choices too, and only the fork's (Go around, Low) are
+    /// the extra's.
     /// </summary>
-    public static ForkExtra OwnerOf(string cmd) => cmd switch
+    public static ForkExtra OwnerOf(string cmd, string? arg = null) => cmd switch
     {
         "field.move" or "headland.alongPasses" or "area.select" => ForkExtra.FieldTools,
         "linetune.start" or "linetune.accept" or "sim.driveSteering" => ForkExtra.SteerTests,
+        // The obstacle tools (round obstacles, one drawn on the map) and the fork's two choices. U-turn, drive through,
+        // hard, soft and deleting are the official app's and are taken with the extra off.
+        "boundary.circle.add" or "boundary.circle.diameter" or "boundary.circle.diameterAll" or "boundary.circle.move"
+            or "boundary.circle.round" or "boundary.circle.roundAll" or "boundary.obstacle.fromMapPoints" => ForkExtra.Obstacles,
+        "boundary.atObstacle" when ChoiceOf(arg) == ObstacleActionNames.GoRound => ForkExtra.Obstacles,
+        "boundary.atObstacleAll" when arg == ObstacleActionNames.GoRound => ForkExtra.Obstacles,
+        "boundary.level" when ChoiceOf(arg) == ObstacleLevelNames.Low => ForkExtra.Obstacles,
         _ => ForkExtra.None,
     };
 
-    /// <summary>Whether the host takes <paramref name="cmd"/> with the extras <paramref name="off"/> switched off.</summary>
-    public static bool Takes(string cmd, ForkExtra off) => (OwnerOf(cmd) & off) == 0;
+    /// <summary>The choice in a list row's <c>index:choice</c>, read as the wiring reads it (after the first colon).</summary>
+    private static string? ChoiceOf(string? arg) => arg?[(arg.IndexOf(':') + 1)..];
+
+    /// <summary>Whether the host takes <paramref name="cmd"/> (with <paramref name="arg"/>) with the extras
+    /// <paramref name="off"/> switched off.</summary>
+    public static bool Takes(string cmd, ForkExtra off, string? arg = null) => (OwnerOf(cmd, arg) & off) == 0;
 
     /// <summary>The extra saved and sent under <paramref name="key"/>, or null for a key no extra has.</summary>
     public static ForkExtraInfo? Find(string key) => All.FirstOrDefault(x => x.Key == key);

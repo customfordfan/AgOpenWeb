@@ -1040,7 +1040,9 @@ a copy whose Go around and low obstacles are copies sharing their outline, made 
 obstacle changes (nothing allocated per fix), the field's own boundary and the operator's choices left as they are.
 `LowObstacleService` tells nothing about low obstacles. The page draws them as U-turn and hard (`boundaryRingPaint`,
 the low dashes in `js/frame.js`), lists them so (`renderBoundaryMenu`: no Go around column, Hard or Soft only, no
-ticks) and hides the circles strip, the Go around settings and *Passes over low obstacles*: **an element marked
+ticks) and hides the circles strip, the Go around settings and *Passes over low obstacles*; the host refuses the
+circle and polygon tools and the Go around and Low choices (`ForkExtras.OwnerOf`, by the command's argument: U-turn,
+drive through, hard, soft and deleting are official and still taken). **An element marked
 `data-fx="key"` is hidden while that extra is off**, by its rule in `css/fork-extras.css` (`ForkExtrasPageTests` holds
 every key to an extra and a rule). The view model's doors are lines changed in place: it gets no line.
 *The U-turn tab's extras* (`uTurnExtras`, switched only with AutoSteer off): off, the tab is official's (style,

@@ -179,7 +179,8 @@ public class ForkExtrasPageTests
     {
         var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
         var menu = File.ReadAllText(Path.Combine(WwwRoot(), "js", "app-menu.js"));
-        var extras = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
+        // Line ends read as \n whatever the checkout (a Windows one may give \r\n).
+        var extras = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js")).Replace("\r\n", "\n");
         Assert.Multiple(() =>
         {
             Assert.That(html, Does.Contain("<label class=\"nio-cklbl\" data-fx=\"bugReport\"><input type=\"checkbox\" id=\"br-bgimage\">"), "the image choice hidden");
@@ -291,6 +292,7 @@ public class ForkExtrasPageTests
             Assert.That(fx, Does.Contain("if (!(off & FX.WEB_CARDS)) WebCards.enable(); else WebCards.disable();"));
             Assert.That(disable, Does.Contain("c.card.remove(); CardPane.untrack(c.pc);"), "their pages unloaded, hidden or not");
             Assert.That(disable, Does.Contain("restored = false;"), "enable() opens them again");
+            Assert.That(cards, Does.Contain("return { setBookmarks, render, enable, disable };"), "WebCards.disable is there to call");
             Assert.That(disable, Does.Not.Contain("save()"), "the cards open kept as this browser saved them");
         });
     }
