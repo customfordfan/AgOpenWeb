@@ -5,6 +5,9 @@
 // The frame: renderSkia, the frame loop and its DOM updates, start.
 
 function renderSkia(canvas, rp) {
+  // A frame that threw (skFrame catches it) left its saves on this canvas: start from none, or the next frame's scale
+  // and every transform after it would come on top of them (fork only).
+  canvas.restoreToCount(1);
   canvas.clear(ckColor(mapIsDay ? MAP_CLEAR.day : MAP_CLEAR.night));
   canvas.save();
   canvas.scale(dpr, dpr); // work in CSS px so w2s + stroke widths match
