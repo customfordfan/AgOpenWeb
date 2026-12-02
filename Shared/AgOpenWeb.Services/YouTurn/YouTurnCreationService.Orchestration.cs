@@ -347,10 +347,24 @@ public partial class YouTurnCreationService
         // before it are not made again). Never no turn where there was one.
         _logger.LogDebug("[YouTurn] No turn seated along the pass; the turn with the turn lines moved in {S:F1} m", slid.ExtraSetback);
         yield return null;
+        TurnPathResult resumed = default;
         foreach (var step in CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
             headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open, resume: slid, teardrop))
-            yield return step;
+        {
+            if (step is { } result) resumed = result;
+            else yield return null;
+        }
+        yield return AfterResume(made, resumed);
     }
+
+    /// <summary>
+    /// What a turn walked far back gives (<see cref="SlidTry"/>): the turn with the turn lines moved
+    /// in (<paramref name="resumed"/>), unless it has no path and the try along the pass gave the
+    /// simple fallback (<paramref name="alongPass"/>), which is then kept: thrown away, there was no
+    /// turn where there was one (Sourcery on fork #393, 2 Dec 2026). Fork only.
+    /// </summary>
+    internal static TurnPathResult AfterResume(TurnPathResult alongPass, TurnPathResult resumed) =>
+        resumed.Path == null && alongPass.Path != null ? alongPass : resumed;
 
     /// <summary>
     /// A try with the turn lines moved in that was walked far back along the pass, where the turn
@@ -1155,14 +1169,37 @@ public partial class YouTurnCreationService
     /// first try found) a turn built leaves the pass (its <see cref="YouTurnCreationOutput.ArcStart"/>),
     /// in metres. Null when the turn has no such point. Fork only.
     /// </summary>
-    private static double? ArcBackFromEnd(IReadOnlyList<Vec3> pass, YouTurnCreationOutput output, int end)
+    private static double? ArcBackFromEnd(IReadOnlyList<Vec3> pass, YouTurnCreationOutput output, int end) =>
+        output.ArcStart is { } arc ? AlongPassTo(pass, arc.Easting, arc.Northing, end) : null;
+
+    /// <summary>
+    /// Metres along <paramref name="pass"/> from the point of it nearest (<paramref name="e"/>,
+    /// <paramref name="n"/>), on a stretch between two of its points, to its point
+    /// <paramref name="end"/>. Null when <paramref name="end"/> is not a point of the pass. Taken at the
+    /// nearest point of the pass itself, it was out by up to half a stretch, 10 m on a curve drawn with
+    /// taps 200 m apart (Sourcery on fork #393, 2 Dec 2026). Fork only.
+    /// </summary>
+    internal static double? AlongPassTo(IReadOnlyList<Vec3> pass, double e, double n, int end)
     {
-        if (output.ArcStart is not { } arc || end < 0 || end >= pass.Count) return null;
-        int a = PassEnds.NearestIndex(pass, arc.Easting, arc.Northing);
-        double along = 0;
-        for (int i = Math.Min(a, end); i < Math.Max(a, end); i++)
-            along += Distance(pass[i], pass[i + 1]);
-        return along;
+        if (end < 0 || end >= pass.Count) return null;
+        if (pass.Count == 1) return 0.0;
+        double best = double.MaxValue, at = 0, from = 0;
+        for (int i = 0; i + 1 < pass.Count; i++)
+        {
+            var a = pass[i];
+            var b = pass[i + 1];
+            double de = b.Easting - a.Easting, dn = b.Northing - a.Northing;
+            double len2 = de * de + dn * dn;
+            double t = len2 < 1e-12 ? 0 : Math.Clamp(((e - a.Easting) * de + (n - a.Northing) * dn) / len2, 0, 1);
+            double pe = a.Easting + t * de - e, pn = a.Northing + t * dn - n;
+            double d = pe * pe + pn * pn;
+            double len = Math.Sqrt(len2);
+            if (d < best) { best = d; at = from + t * len; }
+            from += len;
+        }
+        double toEnd = 0;
+        for (int i = 0; i < end; i++) toEnd += Distance(pass[i], pass[i + 1]);
+        return Math.Abs(at - toEnd);
     }
 
     /// <summary>

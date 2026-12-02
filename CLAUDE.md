@@ -1277,7 +1277,9 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   whose turn leaves the pass further back than the first try's by more than the setback, two radii and 4 m
   (`ArcBackFromEnd`, `SlidAllowance`) is not taken: the same setback is tried along the pass instead (`PassSeatWall`,
   every line where it is). Along the pass with no turn, the turn with the lines moved in is planned on from that try
-  (`SlidTry`, the loop's state there; the tries before it are not made again): never no turn where there was one. A
+  (`SlidTry`, the loop's state there; the tries before it are not made again): never no turn where there was one (a simple
+  fallback found along the pass is kept when that turn has no path, `AfterResume`; how far back a turn leaves the pass is
+  measured on the pass's stretch, `AlongPassTo`, not at its nearest point, which was out by up to half a stretch). A
   setback for the implement's clearance alone is left as it was: the fence beside the pass is as near along it, and those
   tries were turns built for nothing. Dropped: going along the pass for good (the boom's first turn on Couto da Ribeira
   found none there, the job fell from 87.7 to 0.5 %), and stopping along the pass at the setback the slid turn came to
