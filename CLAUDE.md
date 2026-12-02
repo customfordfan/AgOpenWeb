@@ -810,9 +810,10 @@ tester's drill in the simulator, 1 Dec 2026). The shader now cuts the painted ar
 (`COV_HALF`, the host's alpha for a cell half painted), smoothed over about one device pixel at the zoom (`covEdgeSoftness`),
 in the texture, the colour with the pattern and the plain colour (mode 2, its own draw), live and in a job opened again. A
 screen that draws on the CPU keeps the bilinear fade (a shader over the painted area costs it frames). Sharp, the edge shows
-the small steps the map painted in a tight turn, which the fade hid. Both shader draws put the canvas and the shader back in a
-`finally` (skFrame draws the next frame on the same canvas after a throw). Tests: `PaintedAreaEdgeTests` (the page's cut is
-the host's half-painted alpha, and the shader cuts there in every look).
+the small steps the map painted in a tight turn, which the fade hid. Both shader draws put the canvas back and delete their shaders in a
+`finally`, and `renderSkia` starts each frame from no saves (skFrame draws the next frame on the same canvas after a throw).
+Tests: `PaintedAreaEdgeTests` (the page's cut is the host's half-painted alpha, and the page's own shader, run in SkiaSharp,
+cuts there in every look).
 **The frame rate test** (`js/fps-test.js`, started by `js/frame.js` only with `?fpstest` in the address, `http://<host>:5174/?fpstest`; fork only): a panel with Start; the camera is moved through seven views (top at 40, 12 and 4 px/m, the whole painted area, tilted 60° and 65°, zooming 2-60 px/m) and each is drawn in the three looks for 5 s, the frame cap off, then the table (fps and draw time per view and look, frames over 50 ms, texture against plain) on the screen, in the log as `[Browser] ... page: FPS test:` lines (`diag.page`, observers too) and as a text file. The look is changed on that page only (a copy of `config`), the camera put back; any screen, a tablet's browser on another machine's host too.
 
 ## Technology Stack

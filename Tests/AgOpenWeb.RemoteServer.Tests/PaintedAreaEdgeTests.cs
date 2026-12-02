@@ -8,6 +8,7 @@ using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services.Coverage;
 using NUnit.Framework;
+using SkiaSharp;
 
 namespace AgOpenWeb.RemoteServer.Tests;
 
@@ -52,25 +53,43 @@ public class PaintedAreaEdgeTests
     }
 
     /// <summary>
-    /// The number above is only half of it: the shader must cut there, in every look. The page's shader (COV_WORK_SKSL)
-    /// takes its alpha from a smoothstep about COV_HALF, every look returns that alpha and not the coverage's own, and both
-    /// draws give it the softness (the plain colour as its mode 2). A cut moved, left out or bypassed fails here.
+    /// The number above is only half of it: the shader must cut there, in every look. The page's own shader
+    /// (COV_WORK_SKSL, COV_HALF put in as the page puts it) is run here in Skia, the same engine the page's CanvasKit is
+    /// built from: a cell painted a little less than half comes out clear, a little more comes out whole, in the texture,
+    /// the colour with the pattern and the plain colour. A cut moved, left out or overwritten fails here, and so does a
+    /// draw that stops giving the shader its softness.
     /// </summary>
-    [Test]
-    public void The_shader_cuts_the_painted_area_at_that_alpha_in_every_look()
+    [TestCase(0, TestName = "The_shader_cuts_the_painted_area_at_that_alpha(texture)")]
+    [TestCase(1, TestName = "The_shader_cuts_the_painted_area_at_that_alpha(colour with pattern)")]
+    [TestCase(2, TestName = "The_shader_cuts_the_painted_area_at_that_alpha(plain colour)")]
+    public void The_shader_cuts_the_painted_area_at_that_alpha(int mode)
     {
-        var js = MapLayersJs();
-        var sksl = Regex.Match(js, @"const COV_WORK_SKSL = `(.*?)`;", RegexOptions.Singleline);
+        double cut = PageCut();
+        var sksl = Regex.Match(MapLayersJs(), @"const COV_WORK_SKSL = `(.*?)`;", RegexOptions.Singleline);
         Assert.That(sksl.Success, "COV_WORK_SKSL in js/map-layers.js");
-        var body = sksl.Groups[1].Value;
-        var looks = Regex.Matches(body, @"return half4\((.*)\);").Select(m => m.Groups[1].Value)
-            .Where(r => r != "0.0").ToList();
+        string source = sksl.Groups[1].Value.Replace("${COV_HALF}", cut.ToString("R", CultureInfo.InvariantCulture));
+        Assert.That(source, Does.Not.Contain("${"), "the shader uses no other value of the page");
+        using var effect = SKRuntimeEffect.CreateShader(source, out string errors);
+        Assert.That(effect, Is.Not.Null, "the page's shader compiles in Skia: " + errors);
+
+        byte below = (byte)Math.Floor((cut - 0.08) * 255), at = (byte)Math.Round(cut * 255), above = (byte)Math.Ceiling((cut + 0.08) * 255);
         Assert.Multiple(() =>
         {
-            Assert.That(body, Does.Contain("half a = smoothstep(half(${COV_HALF}) - s, half(${COV_HALF}) + s, c.a);"),
-                "the alpha is cut where the host says a cell is half painted");
-            Assert.That(looks, Has.Count.EqualTo(3), "the texture, the colour with the pattern and the plain colour");
-            Assert.That(looks, Has.All.EndsWith(", a"), "every look returns the cut alpha");
+            Assert.That(Drawn(effect!, mode, below), Is.EqualTo(0), "a cell painted a little less than half is not drawn");
+            Assert.That(Drawn(effect!, mode, at), Is.InRange(64, 192), "the cut is at the host's half-painted alpha");
+            Assert.That(Drawn(effect!, mode, above), Is.EqualTo(255), "a cell painted a little more than half is drawn whole");
+            Assert.That(Drawn(effect!, mode, 255), Is.EqualTo(255), "a whole cell is drawn whole");
+            Assert.That(Drawn(effect!, mode, 0), Is.EqualTo(0), "an empty cell is not drawn");
+        });
+    }
+
+    /// <summary>Both draws give the shader its softness: the plain colour as its mode 2, the texture as the work's look.</summary>
+    [Test]
+    public void Both_painted_area_draws_go_through_the_cut()
+    {
+        var js = MapLayersJs();
+        Assert.Multiple(() =>
+        {
             Assert.That(js, Does.Contain("covWorkFx.makeShaderWithChildren([2, 1, covEdgeSoftness()]"),
                 "the plain colour is drawn through the cut (mode 2)");
             Assert.That(js, Does.Contain("covWorkFx.makeShaderWithChildren([look.mode, t.luma, covEdgeSoftness()]"),
@@ -78,6 +97,22 @@ public class PaintedAreaEdgeTests
             Assert.That(js, Does.Contain("if (drawCoverageSharpSk(canvas, minE, minN, maxE, maxN)) return;"),
                 "the painted area's draw asks for the sharp one before the bilinear image");
         });
+    }
+
+    // The alpha the shader draws for a coverage cell of this alpha (the coverage colour green, a grey tile), one pixel.
+    private static byte Drawn(SKRuntimeEffect effect, int mode, byte coverageAlpha)
+    {
+        var uniforms = new SKRuntimeEffectUniforms(effect) { ["mode"] = (float)mode, ["luma"] = 0.5f, ["soft"] = 0.02f };
+        using var cov = SKShader.CreateColor(new SKColor(40, 160, 60, coverageAlpha));
+        using var tex = SKShader.CreateColor(new SKColor(128, 128, 128));
+        var children = new SKRuntimeEffectChildren(effect) { ["cov"] = cov, ["tex"] = tex };
+        using var shader = effect.ToShader(uniforms, children);
+        using var surface = SKSurface.Create(new SKImageInfo(1, 1, SKColorType.Rgba8888, SKAlphaType.Premul));
+        surface.Canvas.Clear(SKColors.Transparent);
+        using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src };
+        surface.Canvas.DrawRect(0, 0, 1, 1, paint);
+        using var pixmap = surface.PeekPixels();
+        return pixmap.GetPixelColor(0, 0).Alpha;
     }
 
     private static string MapLayersJs() => File.ReadAllText(Path.Combine(WwwRoot(), "js", "map-layers.js"));

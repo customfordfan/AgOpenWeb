@@ -321,22 +321,24 @@ function drawCoverageSharpSk(canvas, minE, minN, maxE, maxN) {
   if (drawnByCpu() || !covWorkEffect()) return false;
   const img = cov.skImg, w = img.width(), h = img.height();
   if (!covNoTex) covNoTex = CK.Shader.MakeColor(CK.Color(0, 0, 0, 0), CK.ColorSpace.SRGB);
-  const covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
-  const sh = covWorkFx.makeShaderWithChildren([2, 1, covEdgeSoftness()], [covSh, covNoTex]);
-  covSh.delete();
   if (!covPlainPaint) { covPlainPaint = new CK.Paint(); covPlainPaint.setAntiAlias(false); }
-  covPlainPaint.setShader(sh);
-  // The canvas and the shader are put back whatever happens: skFrame catches a throw and draws the next frame on the
-  // same canvas (as drawCoverageEdgeSk).
+  // The canvas, the paint and the shaders are put back whatever happens: skFrame catches a throw and draws the next
+  // frame on the same canvas (as drawCoverageEdgeSk), and a shader not deleted stays in CanvasKit's memory.
   const saves = canvas.getSaveCount();
+  let covSh = null, sh = null;
   try {
+    covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
+    sh = covWorkFx.makeShaderWithChildren([2, 1, covEdgeSoftness()], [covSh, covNoTex]);
+    covPlainPaint.setShader(sh);
     canvas.save();
     canvas.concat(perspM);
     canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
     canvas.drawRect(CK.LTRBRect(0, 0, w, h), covPlainPaint);
   } finally {
     canvas.restoreToCount(saves);
-    covPlainPaint.setShader(null); sh.delete();
+    covPlainPaint.setShader(null);
+    if (sh) sh.delete();
+    if (covSh) covSh.delete();
   }
   return true;
 }
@@ -442,21 +444,24 @@ function drawCoverageWorkSk(canvas, minE, minN, maxE, maxN) {
   const oE = e0 + k * W * nE + j * H * f.dE, oN = n0 + k * W * nN + j * H * f.dN;
   const s = 1 / (ppm * cs);
   const lm = [nE * s, f.dE * s, (oE - minE) / cs, -nN * s, -f.dN * s, (maxN - oN) / cs, 0, 0, 1];
-  const covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
-  const texSh = t.skImg.makeShaderOptions(CK.TileMode.Repeat, CK.TileMode.Repeat, CK.FilterMode.Linear, CK.MipmapMode.Linear, lm);
-  const sh = covWorkFx.makeShaderWithChildren([look.mode, t.luma, covEdgeSoftness()], [covSh, texSh]);
-  covSh.delete(); texSh.delete();
   if (!covWorkPaint) { covWorkPaint = new CK.Paint(); covWorkPaint.setAntiAlias(false); }
-  covWorkPaint.setShader(sh);
   const saves = canvas.getSaveCount(); // put back whatever happens, as in drawCoverageSharpSk
+  let covSh = null, texSh = null, sh = null;
   try {
+    covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
+    texSh = t.skImg.makeShaderOptions(CK.TileMode.Repeat, CK.TileMode.Repeat, CK.FilterMode.Linear, CK.MipmapMode.Linear, lm);
+    sh = covWorkFx.makeShaderWithChildren([look.mode, t.luma, covEdgeSoftness()], [covSh, texSh]);
+    covWorkPaint.setShader(sh);
     canvas.save();
     canvas.concat(perspM);
     canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
     canvas.drawRect(CK.LTRBRect(0, 0, w, h), covWorkPaint);
   } finally {
     canvas.restoreToCount(saves);
-    covWorkPaint.setShader(null); sh.delete();
+    covWorkPaint.setShader(null);
+    if (sh) sh.delete();
+    if (texSh) texSh.delete();
+    if (covSh) covSh.delete();
   }
   covEdgeWork = { mode: look.mode, luma: t.luma, img: t.skImg,
                   lm: [nE / ppm, f.dE / ppm, oE - camE, nN / ppm, f.dN / ppm, oN - camN, 0, 0, 1] };
