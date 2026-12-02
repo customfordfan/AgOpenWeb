@@ -326,12 +326,18 @@ function drawCoverageSharpSk(canvas, minE, minN, maxE, maxN) {
   covSh.delete();
   if (!covPlainPaint) { covPlainPaint = new CK.Paint(); covPlainPaint.setAntiAlias(false); }
   covPlainPaint.setShader(sh);
-  canvas.save();
-  canvas.concat(perspM);
-  canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
-  canvas.drawRect(CK.LTRBRect(0, 0, w, h), covPlainPaint);
-  canvas.restore();
-  covPlainPaint.setShader(null); sh.delete();
+  // The canvas and the shader are put back whatever happens: skFrame catches a throw and draws the next frame on the
+  // same canvas (as drawCoverageEdgeSk).
+  const saves = canvas.getSaveCount();
+  try {
+    canvas.save();
+    canvas.concat(perspM);
+    canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
+    canvas.drawRect(CK.LTRBRect(0, 0, w, h), covPlainPaint);
+  } finally {
+    canvas.restoreToCount(saves);
+    covPlainPaint.setShader(null); sh.delete();
+  }
   return true;
 }
 
@@ -442,12 +448,16 @@ function drawCoverageWorkSk(canvas, minE, minN, maxE, maxN) {
   covSh.delete(); texSh.delete();
   if (!covWorkPaint) { covWorkPaint = new CK.Paint(); covWorkPaint.setAntiAlias(false); }
   covWorkPaint.setShader(sh);
-  canvas.save();
-  canvas.concat(perspM);
-  canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
-  canvas.drawRect(CK.LTRBRect(0, 0, w, h), covWorkPaint);
-  canvas.restore();
-  covWorkPaint.setShader(null); sh.delete();
+  const saves = canvas.getSaveCount(); // put back whatever happens, as in drawCoverageSharpSk
+  try {
+    canvas.save();
+    canvas.concat(perspM);
+    canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
+    canvas.drawRect(CK.LTRBRect(0, 0, w, h), covWorkPaint);
+  } finally {
+    canvas.restoreToCount(saves);
+    covWorkPaint.setShader(null); sh.delete();
+  }
   covEdgeWork = { mode: look.mode, luma: t.luma, img: t.skImg,
                   lm: [nE / ppm, f.dE / ppm, oE - camE, nN / ppm, f.dN / ppm, oN - camN, 0, 0, 1] };
   return true;
