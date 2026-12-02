@@ -943,19 +943,24 @@ namespace AgOpenWeb.Services.YouTurn
                             ytList.Add(ytList2[cnt2 - 1]);
                         }
 
-                        // The two arcs across from two pieces of the rounded line (a neck narrower than
-                        // twice the radius between them): the turn line is walked as it is, which is
-                        // drivable along a straight edge but not round a corner of the neck. Walked
-                        // round a corner tighter than the radius, no wide turn (the omega is tried
-                        // instead), as the rounding keeps the walk from bending tighter elsewhere
-                        // (Sourcery on fork #417). The walk with an arc's last and first point each side.
-                        if (acrossANeck)
+                        // The walk along the outer turn line, with an arc's last and first point each
+                        // side, bending tighter than the radius: no wide turn (the omega is tried
+                        // instead). The rounding keeps the walk itself from bending tighter, but the
+                        // arcs are seated against the turn line as it is, and an arc that reaches into a
+                        // corner the rounding cuts off (its end outside the rounded line) is walked
+                        // from on the line as it is, round that corner (Sourcery on fork #399: a 90°
+                        // tip, a 4 m radius, the arc into the tip and the walk on round it bent at 2 m
+                        // once smoothed). So are two arcs across from two pieces of the rounded line,
+                        // a neck narrower than twice the radius between them (Sourcery on fork #417).
+                        if (startClosestTurnPt.TurnLineNum == 0)
                         {
                             int from = Math.Max(0, cnt1 - 2), to = Math.Min(ytList.Count, walkedTo + 2);
                             double bend = FrontToolLine.TightestBend(ytList.GetRange(from, to - from));
                             if (bend < FrontToolLine.TightestBendShare * input.TurnRadius)
                             {
-                                FailCreate($"wide turn: walked through a neck narrower than twice the radius, it bends at {bend:F1} m");
+                                FailCreate(acrossANeck
+                                    ? $"wide turn: walked through a neck narrower than twice the radius, it bends at {bend:F1} m"
+                                    : $"wide turn: the walk along the turn line from the arcs bends at {bend:F1} m, tighter than the radius");
                                 return false;
                             }
                         }

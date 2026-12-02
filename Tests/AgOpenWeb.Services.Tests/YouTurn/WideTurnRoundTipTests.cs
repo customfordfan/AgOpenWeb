@@ -173,6 +173,70 @@ public class WideTurnRoundTipTests
         }
     }
 
+    // A tip of 90°: the end of the field rises at 35° to the passes' square from the west, and falls at
+    // 55° to the east fence. With the U-turn radius 5.4 m the rounded turn line keeps 2.2 m clear of
+    // the turn line's corner; the first arc out of pass x = -30, seated against the turn line as it is,
+    // reaches into that cut-off corner and ends outside the rounded line.
+    private static List<Vec2> RightAngleTip(bool clockwise)
+    {
+        double toRad = Math.PI / 180;
+        var fence = new List<Vec2>
+        {
+            new(25, 145), new(85, 145 - 60 * Math.Tan(55 * toRad)), new(85, -300), new(-100, -300), new(-100, 145 - 125 * Math.Tan(35 * toRad)),
+        };
+        if (!clockwise) fence.Reverse();
+        return fence;
+    }
+
+    private static YouTurnCreationService.TurnPathResult TurnInto(ListLogger log, List<Vec2> fence, double x)
+    {
+        var creation = NewCreation(log);
+        var field = new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon { Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() },
+        };
+        var turnLine = new PolygonOffsetService().CreateInwardOffset(fence, FromBoundary)!
+            .Select(p => new Vec3(p.Easting, p.Northing, 0)).ToList();
+        double end = -100;
+        while (GeometryMath.IsPointInPolygon(turnLine, new Vec3(x, end, 0))) end += 0.5;
+        double y = end - 40, toEnd = 40;
+        var track = AgOpenWeb.Models.Track.Track.FromABLine("AB", new Vec3(0, -400, 0), new Vec3(0, 400, 0));
+        var guidance = new GuidanceWorkingState { IsHeadingSameWay = true, HowManyPathsAway = (int)Math.Round((x - Width / 2) / Width) };
+        var turn = new YouTurnWorkingState { IsTurnLeft = false, DistanceToHeadland = toEnd };
+        return creation.CreateTurnPath(new Position { Easting = x, Northing = y, Heading = 0 }, track,
+            headingRadians: 0, abHeading: 0, field, turnLine, guidance, turn,
+            uTurnSkipRows: 2, headlandCalculatedWidth: 20, headlandDistance: toEnd);
+    }
+
+    /// <summary>
+    /// The arcs are seated against the turn line as it is. One that reaches into a corner the rounding
+    /// cuts off has its end outside the rounded line, so the line as it is was walked from there, round
+    /// the corner: 1.75 m, smoothed, at a 5.4 m radius (Sourcery on fork #399). Such a walk makes no
+    /// wide turn, and another turn is made in its place.
+    /// </summary>
+    [TestCase(false, TestName = "An arc into a corner the rounding cuts off makes no wide turn round that corner (fence anticlockwise)")]
+    [TestCase(true, TestName = "An arc into a corner the rounding cuts off makes no wide turn round that corner (fence clockwise)")]
+    public void An_arc_into_a_corner_the_rounding_cuts_off(bool clockwise)
+    {
+        var log = new ListLogger();
+        var turn = TurnInto(log, RightAngleTip(clockwise), -30);
+        foreach (var l in log.Lines.Where(l => l.Contains("bends") || l.Contains("omega"))) TestContext.Out.WriteLine(l);
+
+        Assert.That(turn.Path, Is.Not.Null, "a turn is still made");
+        var path = turn.Path!;
+        double tightest = FrontToolLine.TightestBend(path);
+        TestContext.Out.WriteLine($"{path.Count} points, tightest bend {tightest:F2} m, lands ({path[^1].Easting:F1},{path[^1].Northing:F1})");
+        Assert.Multiple(() =>
+        {
+            Assert.That(log.Lines.Any(l => l.Contains("the walk along the turn line from the arcs bends")), Is.True,
+                "the scenario: the wide turn walked round the corner, and was refused");
+            Assert.That(path[^1].Easting, Is.EqualTo(30).Within(0.5), "onto the pass three over");
+            // The smoothing pulls an arc a little tighter than the radius (to about 0.8 of it in these
+            // fields, whatever the walk): the corner walked was a third of it.
+            Assert.That(tightest, Is.GreaterThan(0.75 * Radius), "no bend of the path round the corner");
+        });
+    }
+
     private static bool InsideTurnLine(bool clockwise, bool neck, Vec3 p)
     {
         var line = new PolygonOffsetService().CreateInwardOffset(Wedge(clockwise, neck), FromBoundary - 0.05)!;
