@@ -904,4 +904,20 @@ public static partial class RemoteServerWiring
     /// its own in a bug report's logs.txt, which then reads as something the app wrote.
     /// </summary>
     internal static string OneLine(string text) => AgOpenWeb.Services.Logging.OperatorMessageLog.OneLine(text);
+
+    /// <summary>
+    /// <c>boundary.level|row:soft|low|hard</c>, the boundary list's Hard cell (fork only): the obstacle on that list
+    /// row made soft, low (a ditch) or hard by <see cref="AgOpenWeb.Services.Fields.LowObstacleService.SetLevel"/>,
+    /// the field loaded and saved by the view model (<see cref="AgOpenWeb.ViewModels.MainViewModel.RemoteEditObstacle"/>).
+    /// The heads register the service (<see cref="BackendServices"/>); a host without it (a harness rig's own list)
+    /// changes nothing, as the backend's start leaves it out (<see cref="WebBackend.StartServices"/>).
+    /// </summary>
+    public static void SetObstacleLevel(AgOpenWeb.ViewModels.MainViewModel vm, IServiceProvider services, string arg)
+    {
+        var colon = arg.IndexOf(':');
+        if (colon <= 0 || !int.TryParse(arg[..colon], out var row)
+            || AgOpenWeb.Models.ObstacleLevelNames.Parse(arg[(colon + 1)..]) is not { } level) return;
+        if (services.GetService<AgOpenWeb.Services.Fields.LowObstacleService>() is not { } lowObstacles) return;
+        vm.RemoteEditObstacle(row, (b, i) => lowObstacles.SetLevel(b, i, level));
+    }
 }
