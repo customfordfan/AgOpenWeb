@@ -125,7 +125,11 @@ trailed implement swept through the tree: on the real fields a towed 10 m spraye
 rakes of one, two and four rotors by 0.5 m, and one rake left pointing at a wall 5 m away. Now a
 turn whose last point is more than half a metre off the straight next pass (`LandsOnBend`) is
 seated further back (4 m a step, 30 m at most), and if none lands straight there is no turn; a
-turn whose heading changes by more than 400° in all is malformed (the loops were 480° to 520°). The
+turn whose heading changes by more than 400° in all is malformed (the loops were 480° to 520°). It is judged where the arc lands, not where its exit leg ends (3 Dec 2026): an arc that lands on
+the straight part of the next pass, before the bend leaves it, and joins it no tighter than half
+the turn radius is made where it is, its exit leg following the bent pass round the tree. Judged
+by the exit leg's end, a tree on the next pass 20 m before the turn line seated every turn onto it
+8.5 m back, 20 m of the pass left to do (a tester's field, a 3 m trailed drill). The
 room a turn keeps from a Go around obstacle (`GoAroundRoom`) is half the track plus the larger of
 the Go around margin and the U-turn distance from boundary, the ditch's room, since a turn is driven
 with a metre or more of tracking error in a loop (the rig saw 1.3 m beside a tree in the headland,

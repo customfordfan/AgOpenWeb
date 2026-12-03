@@ -96,8 +96,11 @@ public static class SwathOrderingService
     /// the others. A pass outside the range is put first, followed by the order from
     /// <paramref name="minPath"/> up. Each pass of the range is in it once. The snake order
     /// skipped one row whatever the operator chose (a tester's field, 25 Nov 2026).
+    /// <para><paramref name="way"/> +1 or -1 starts the tractor's lane towards higher or lower
+    /// passes whatever the moves cost: the way a turn the operator sent to the other side with the
+    /// U-turn arrow went, so the turns after it carry on that way (fork only).</para>
     /// </summary>
-    public static List<int> SkipAndFillFrom(int minPath, int maxPath, int current, int step)
+    public static List<int> SkipAndFillFrom(int minPath, int maxPath, int current, int step, int way = 0)
     {
         if (maxPath < minPath) return new List<int> { current };
         // A step as long as the range or longer puts each pass in a lane of its own: the same
@@ -112,6 +115,7 @@ public static class SwathOrderingService
 
         var up = SkipAndFill(minPath, maxPath, current, +1, step);
         var down = SkipAndFill(minPath, maxPath, current, -1, step);
+        if (way != 0) return way > 0 ? up : down;
         int upCost = CrossingCost(up, step), downCost = CrossingCost(down, step);
         if (upCost != downCost) return upCost < downCost ? up : down;
         return ((current - minPath) % step) % 2 == 0 ? up : down;

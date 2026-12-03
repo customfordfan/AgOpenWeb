@@ -105,6 +105,25 @@ public class SnakeSkipRowsTests
         Assert.That(lanePasses, Is.EqualTo(35), "[" + string.Join(", ", order) + "]");
     }
 
+    [Test]
+    public void AWayAskedFor_StartsTheTractorsLaneThatWay()
+    {
+        // From -2 in -13..12, five passes from one to the next: the order's own choice goes down
+        // (back to -7, the pass the arrow had just turned away from on a tester's field); asked for
+        // the way the arrow's turn went, it goes up. Every pass still once.
+        Assert.Multiple(() =>
+        {
+            Assert.That(SwathOrderingService.SkipAndFillFrom(-13, 12, -2, 5).Take(3), Is.EqualTo(new[] { -2, -7, -12 }));
+            Assert.That(SwathOrderingService.SkipAndFillFrom(-13, 12, -2, 5, way: +1).Take(3), Is.EqualTo(new[] { -2, 3, 8 }));
+            Assert.That(SwathOrderingService.SkipAndFillFrom(-13, 12, -2, 5, way: -1).Take(3), Is.EqualTo(new[] { -2, -7, -12 }));
+            for (int step = 2; step <= 6; step++)
+                for (int current = -13; current <= 12; current++)
+                    foreach (int way in new[] { -1, 1 })
+                        Assert.That(SwathOrderingService.SkipAndFillFrom(-13, 12, current, step, way).OrderBy(p => p),
+                            Is.EqualTo(Enumerable.Range(-13, 26)), $"step {step}, from {current}, way {way}");
+        });
+    }
+
     // ── The U-turn ───────────────────────────────────────────────────────
 
     [Test]

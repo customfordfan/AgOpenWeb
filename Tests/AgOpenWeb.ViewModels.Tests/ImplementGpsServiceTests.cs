@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Text;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.State;
 using AgOpenWeb.Services;
 using AgOpenWeb.Services.Implement;
@@ -259,6 +260,48 @@ public class ImplementGpsServiceTests
         _config.Connections.ImplementGpsEnabled = false;
         _service.StatusTick();
         Assert.That(_service.RecentCsv(), Is.EqualTo(csv), "switched off just before the report: what was heard is still in it");
+    }
+
+    [Test]
+    public void The_days_file_has_the_cross_track_and_the_pass_of_the_cycles_guidance()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+
+        // on a line: the cycle says so with HasGuidance (the snapshot's IsGuidanceActive is never set by the cycle)
+        _service.OnCycle(TractorFix(0) with
+        {
+            Guidance = new GuidanceSnapshot { HasGuidance = true, CrossTrackError = 0.123, CurrentLineLabel = "3R" },
+        });
+        BoardFix(0);
+        _service.StatusTick();
+        // no line: both columns empty
+        _service.OnCycle(TractorFix(5) with
+        {
+            Guidance = new GuidanceSnapshot { HasGuidance = false, CrossTrackError = 0.456, CurrentLineLabel = "4R" },
+        });
+        BoardFix(5);
+        _service.StatusTick();
+        _service.Stop();   // the file flushed and closed
+
+        string file = Directory.GetFiles(_dataRoot, "ImplementGps_*.csv", SearchOption.AllDirectories).Single();
+        string[] lines = File.ReadAllLines(file);
+        string[] header = lines[0].Split(',');
+        int xte = Array.IndexOf(header, "xte_cm"), pass = Array.IndexOf(header, "pass");
+        Assume.That(xte, Is.GreaterThan(0));
+        Assume.That(pass, Is.GreaterThan(0));
+        Assert.That(lines, Has.Length.EqualTo(3), "a row for each fix of the board");
+        string[] onLine = lines[1].Split(','), offLine = lines[2].Split(',');
+        Assert.That(onLine[xte], Is.EqualTo("12.3"));
+        Assert.That(onLine[pass], Is.EqualTo("3R"));
+        Assert.That(offLine[xte], Is.Empty);
+        Assert.That(offLine[pass], Is.Empty);
     }
 
 #if DEBUG

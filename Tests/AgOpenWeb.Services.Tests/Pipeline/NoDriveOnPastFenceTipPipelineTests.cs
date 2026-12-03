@@ -198,9 +198,11 @@ public class NoDriveOnPastFenceTipPipelineTests
         return (null, n, said);
     }
 
+    // Go around switched off (Fork Extras): with it on, the pass is bent round the tip (FenceCorners).
     [Test]
     public void No_turn_at_a_tip_of_a_hard_fence_the_implement_does_not_fit_past_is_the_end_of_the_pass()
     {
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.Obstacles;
         Open(hard: true);
         var (off, northing, said) = DrivePass();
 

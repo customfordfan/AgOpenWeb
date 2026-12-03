@@ -634,8 +634,10 @@ public partial class YouTurnCreationService
                 // until it lands before the bend, else there is no turn. Asked before the turn's
                 // shape is judged: such a turn is also 30° or more off a U-turn, and near a hard
                 // fence that refused it at once, without the try further back (a drill on a
-                // tester's field, the farm job harness).
-                if (LandsOnBend(path, out double offStraight))
+                // tester's field, the farm job harness). Judged where the arc lands, not where the
+                // exit leg ends: landed beside the bend, the exit leg follows the bent pass round
+                // the obstacle, as the line is steered after the turn (fork only).
+                if (LandsOnBend(path, output.Landing, input.TurnRadius, out double offStraight, out double endDeviation, out bool exitOnBend))
                 {
                     extraSetback += ObstacleSetbackStep;
                     obstacleSetback = true;
@@ -670,7 +672,8 @@ public partial class YouTurnCreationService
 
                 // A turn that starts on a Go around bend of the pass (the entry leg on the bend, the
                 // arc from its heading: ArcFromBend) turns 180° less that bend's angle to the pass,
-                // and the bend's own turning is the pass's, not the turn's. Fork only.
+                // and the bend's own turning is the pass's, not the turn's. One whose exit leg ends
+                // on a bend of the next pass (LandsOnBend) turns that bend's angle more. Fork only.
                 double startDeviation = 0;
                 int arcFrom = 0;
                 if (input.StraightGuidancePoints != null && dirs.Count >= 2)
@@ -710,7 +713,7 @@ public partial class YouTurnCreationService
                     netIsUTurnLike = Math.Abs(Math.Abs(netHeadingChange) - 2.2) < Math.PI / 6.0;
                 else
                 {
-                    double expected = (input.ArcTurnLeft ? -Math.PI : Math.PI) - startDeviation;
+                    double expected = (input.ArcTurnLeft ? -Math.PI : Math.PI) - startDeviation + endDeviation;
                     double off = netHeadingChange - expected;
                     while (off > Math.PI) off -= 2 * Math.PI;
                     while (off < -Math.PI) off += 2 * Math.PI;
@@ -906,8 +909,21 @@ public partial class YouTurnCreationService
                 double extension = Math.Max(0.0, config.Guidance.UTurnExtension);
                 double exitReach = ExitReachFor(plan,
                     plan.Radius - plan.PivotRadius + Math.Max(plan.MinExitLeg, extension) - plan.Reach - extension);
-                if (boundary != null && !ClearsTurnObstacles(path, boundary, config, out int crossed, exitReach, obstacle?.InnerIndex ?? -1,
-                        obstacles, arcFrom: arcIndex))
+                // Landed before a bend of the next pass (LandsOnBend), the exit leg is that pass as it is
+                // steered, round its Go around obstacle: from the landing on it is held to what the exit
+                // is held to, not to a turn's room (fork only).
+                var turnPart = path;
+                if (exitOnBend && output.Landing is { } landedAt)
+                {
+                    int landIndex = PassEnds.NearestIndex(path, landedAt.Easting, landedAt.Northing);
+                    if (landIndex > arcIndex && landIndex < path.Count - 1)
+                    {
+                        for (int i = landIndex; i < path.Count - 1; i++) exitReach += GeometryMath.Distance(path[i], path[i + 1]);
+                        turnPart = path.GetRange(0, landIndex + 1);
+                    }
+                }
+                if (boundary != null && !ClearsTurnObstacles(turnPart, boundary, config, out int crossed, exitReach, obstacle?.InnerIndex ?? -1,
+                        obstacles, arcFrom: arcIndex, exitAlong: ExitLineFor(path)))
                 {
                     // Seated further back the legs may clear the obstacle, or the exit land with
                     // room before it; then there is no turn.

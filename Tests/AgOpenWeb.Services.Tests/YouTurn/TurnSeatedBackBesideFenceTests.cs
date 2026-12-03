@@ -347,7 +347,7 @@ public class TurnSeatedBackBesideFenceTests
     }
 
     // The pass runs into a hard obstacle across it (Inner 2), and the turn before it lands on the next
-    // pass where that pass bends round a tree (Go around, Inner 3): it is seated 12 m further back. With
+    // pass where that pass bends round a tree (Go around, Inner 3): it is seated further back. With
     // every turn line moved in, the line of the obstacle beside the pass driven (Inner 1, ending 100 m
     // before the turn) moved out over the pass and the tractor and was met first, and Inner 2 was held
     // to its whole turn area: the turn, laid along Inner 2's line, was seated back 4 m more on every
@@ -363,10 +363,7 @@ public class TurnSeatedBackBesideFenceTests
         across.AtObstacle = ObstacleAction.Turn;
         across.IsHard = true;
         field.InnerBoundaries.Add(across);
-        var tree = ObstacleTestField.Circle(NextPass + 3, 8, 1.5);
-        tree.AtObstacle = ObstacleAction.GoRound;
-        tree.IsHard = false;
-        field.InnerBoundaries.Add(tree);
+        field.InnerBoundaries.Add(TreeOnTheNextPass());
 
         var r = TurnLeft(NewCreation(), field, y: -120, x: 4);
 
@@ -380,7 +377,7 @@ public class TurnSeatedBackBesideFenceTests
     }
 
     // The pass runs into a hard obstacle across it (Inner 1) and the turn before it lands on the next
-    // pass where that pass bends round a tree (Go around, Inner 2): it is seated back, 12 m without
+    // pass where that pass bends round a tree (Go around, Inner 2): it is seated back, 4 m without
     // Inner 3. Inner 3 is a hard U-turn obstacle 13 m beyond the next pass, its turn line 5 m from it.
     // With the turn lines moved in, Inner 3's moved out over the next pass for 20 to 40 m, and the
     // turn, walked back along the pass until it fitted, was made 63 m back from the end with a setback
@@ -404,20 +401,19 @@ public class TurnSeatedBackBesideFenceTests
         across.AtObstacle = ObstacleAction.Turn;
         across.IsHard = true;
         field.InnerBoundaries.Add(across);
-        var tree = ObstacleTestField.Circle(NextPass + 3, 8, 1.5);
-        tree.AtObstacle = ObstacleAction.GoRound;
-        tree.IsHard = false;
-        field.InnerBoundaries.Add(tree);
+        field.InnerBoundaries.Add(TreeOnTheNextPass());
         const double BesideE = NextPass - 13, BesideRadius = 2;
         var beside = ObstacleTestField.Circle(BesideE, besideNorthing, BesideRadius);
         beside.AtObstacle = ObstacleAction.Turn;
         beside.IsHard = true;
         field.InnerBoundaries.Add(beside);
 
-        var r = TurnLeft(NewCreation(), field, y: -120, x: 4);
+        var creation = NewCreation();
+        var r = TurnLeft(creation, field, y: -120, x: 4);
 
         Assert.That(r.Path, Is.Not.Null,
             $"no turn (blocked {r.ClearanceBlocked}, at an obstacle {r.AtObstacle}, failure {r.Failure}, fallback {r.UsedFallback})");
+        Assert.That(r.ObstacleSetback, Is.GreaterThan(0), "the scenario: seated back off the bend round the tree");
         Assert.That(r.AtObstacleIndex, Is.EqualTo(0), "the turn is made before the obstacle across the pass");
         Assert.That(r.ObstacleSetback, Is.LessThanOrEqualTo(16));
         // The pass ends at y = 33 (Inner 1's turn line): the turn leaves it at most the setback and
@@ -428,7 +424,30 @@ public class TurnSeatedBackBesideFenceTests
         double nearest = r.Path!.Min(p => Math.Sqrt((p.Easting - BesideE) * (p.Easting - BesideE)
             + (p.Northing - besideNorthing) * (p.Northing - besideNorthing)));
         Assert.That(nearest, Is.GreaterThan(BesideRadius + 2.0 + 4.0 - 0.1), "the turn runs into Inner 3's turn area");
-        Assert.That(r.Path![^1].Easting, Is.EqualTo(NextPass).Within(0.4), "the turn ends beside the next pass");
+        // Landed where the bend round the tree starts, the turn's exit leg follows it.
+        Assert.That(DistanceToLine(creation.LastDestinationPass!, r.Path![^1]), Is.LessThan(0.3), "the turn ends on the next pass as it is steered");
+    }
+
+    // A hard Go around tree 1 m beside the next pass, 21 m before the obstacle across the pass: the
+    // next pass bends round it from about where a turn before that obstacle lands, and the turn is
+    // seated back off the bend. (A tree further from the turn, 8 m before the obstacle 3 m beside the
+    // pass, seated it back too, until a turn was judged where its arc lands: it lands before that
+    // bend, and its exit leg follows the bend.)
+    private static BoundaryPolygon TreeOnTheNextPass()
+    {
+        var tree = ObstacleTestField.Circle(NextPass + 1, 12, 1.5);
+        tree.AtObstacle = ObstacleAction.GoRound;
+        tree.IsHard = true;
+        return tree;
+    }
+
+    private static double DistanceToLine(IReadOnlyList<Vec3> line, Vec3 p)
+    {
+        double best = double.MaxValue;
+        for (int i = 1; i < line.Count; i++)
+            best = Math.Min(best, GeometryMath.PointToSegmentDistance(p.Easting, p.Northing,
+                line[i - 1].Easting, line[i - 1].Northing, line[i].Easting, line[i].Northing));
+        return best;
     }
 
     [Test]

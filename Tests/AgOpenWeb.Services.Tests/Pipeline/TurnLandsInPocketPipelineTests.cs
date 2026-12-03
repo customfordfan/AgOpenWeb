@@ -186,10 +186,12 @@ public class TurnLandsInPocketPipelineTests
     }
 
     // The turn lands on pass -1 at y 122 going south; the implement does not fit past the tip at y 100,
-    // so pass -1 ends again 19 m after the landing. Without the rule the turn was made.
+    // so pass -1 ends again 19 m after the landing. Without the rule the turn was made. Go around
+    // switched off (Fork Extras): with it on, pass -1 is bent round the tip (FenceCorners).
     [Test]
     public void No_turn_lands_on_a_pass_that_ends_again_just_after_it()
     {
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.Obstacles;
         Open(tipNorthing: 100);
         var (notices, started, off) = DrivePass();
 

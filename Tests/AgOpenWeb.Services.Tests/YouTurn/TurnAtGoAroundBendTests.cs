@@ -113,6 +113,15 @@ public class TurnAtGoAroundBendTests
         return (b.Easting - nextX, Math.IEEERemainder(heading - Math.PI, 2 * Math.PI) * 180 / Math.PI);
     }
 
+    private static double DistanceToLine(IReadOnlyList<Vec3> line, Vec3 p)
+    {
+        double best = double.MaxValue;
+        for (int i = 1; i < line.Count; i++)
+            best = Math.Min(best, GeometryMath.PointToSegmentDistance(p.Easting, p.Northing,
+                line[i - 1].Easting, line[i - 1].Northing, line[i].Easting, line[i].Northing));
+        return best;
+    }
+
     private static double NearestToTree(IEnumerable<Vec3> path, double treeE, double treeN) =>
         path.Min(p => Math.Sqrt((p.Easting - treeE) * (p.Easting - treeE) + (p.Northing - treeN) * (p.Northing - treeN)));
 
@@ -175,15 +184,14 @@ public class TurnAtGoAroundBendTests
     }
 
     // A Go around tree near the end of the pass beside it (skip 0, the next pass at x = -4, the tree
-    // 1.5 m beside it): a turn at the fence lands on the bend round the tree or runs into its room, and
-    // is seated back past the tree. 30 m back was the most: with the tree 28 m or more before the turn
-    // line there was no turn, "No room for a U-turn before the obstacle", and the job stopped at every
-    // pass beside it (a tester's field, the farm job harness: a tree 47 m from a hard fence, 9.5 % sprayed).
-    // Up to 60 m back the turn is made before the tree, and the operator is told how much of the
-    // pass is left to do at that end. Fork only.
+    // at x = 1.5, between it and the pass steered): a turn at the fence lands on the bend round the
+    // tree, and is seated back past the tree. 30 m back was the most: with the tree 28 m or more before
+    // the turn line there was no turn, "No room for a U-turn before the obstacle", and the job stopped
+    // at every pass beside it (a tester's field, the farm job harness: a tree 47 m from a hard fence,
+    // 9.5 % sprayed). Up to 60 m back the turn is made before the tree, and the operator is told how
+    // much of the pass is left to do at that end. Fork only.
+    [TestCase(24.0)]
     [TestCase(28.0)]
-    [TestCase(36.0)]
-    [TestCase(44.0)]
     public void A_tree_near_the_end_of_the_next_pass_seats_the_turn_before_it(double gap)
     {
         double treeN = 98 - gap;
@@ -201,14 +209,65 @@ public class TurnAtGoAroundBendTests
         Assert.That(NearestToTree(FromArc(r), 1.5, treeN), Is.GreaterThan(1.6 + room - OutlineSlack), "the turn runs into the tree's room");
     }
 
+    // The same tree further from the turn line: the turn at the fence lands where the bend round the
+    // tree has not yet taken the next pass off the straight one, and its exit leg follows that pass
+    // round the tree, as it is steered after the turn. It is made at the fence. Judged by where its
+    // exit leg ended, on the bend or just before it (the exit past the end looked at straight on, into
+    // the tree), it was seated back 8 to 37 m, and that much of the pass was left to do (a tester's
+    // field, Eucaliptal, 3 Dec 2026: TurnLandsBeforeGoAroundBendTests). Fork only.
+    [TestCase(32.0)]
+    [TestCase(36.0)]
+    [TestCase(44.0)]
+    public void A_tree_further_from_the_end_of_the_next_pass_lets_the_turn_land_before_its_bend(double gap)
+    {
+        double treeN = 98 - gap;
+        var creation = NewCreation(4.5);
+        var r = Turn(creation, Field(1.5, treeN, 0), skip: 0, left: true, y: -120);
+
+        Assert.That(r.Path, Is.Not.Null, $"no turn (blocked {r.ClearanceBlocked}, at an obstacle {r.AtObstacle})");
+        Assert.That(r.SetbackObstacleIndex, Is.EqualTo(-1), "the tree seated the turn back");
+        Assert.That(r.ObstacleSetback, Is.Zero);
+        Assert.That(r.ArcStart!.Value.Northing, Is.GreaterThan(treeN + 1.6), "the turn starts past the tree");
+        var path = r.Path!;
+        var next = creation.LastDestinationPass!;
+        Assert.That(DistanceToLine(next, path[^1]), Is.LessThan(0.3), "the turn ends on the next pass as it is steered");
+
+        // Up to where it lands on the next pass (after the top of the turn) the turn keeps the tree's room
+        // in a turn; after it, the bend's (half the implement and the margin, less how far the path may
+        // be off the bend).
+        double room = creation.GoAroundRoom(ConfigurationStore.Instance);
+        int top = Enumerable.Range(0, path.Count).MaxBy(i => path[i].Northing);
+        int landing = Enumerable.Range(top, path.Count - top).First(i => Math.Abs(path[i].Easting + 4) < 0.3);
+        int arc = path.Count - FromArc(r).Count;
+        var turnPart = path.Skip(arc).Take(landing - arc + 1).ToList();
+        Assert.That(NearestToTree(turnPart, 1.5, treeN), Is.GreaterThan(1.6 + room - OutlineSlack), "the turn runs into the tree's room");
+        Assert.That(NearestToTree(path.Skip(landing), 1.5, treeN), Is.GreaterThan(1.6 + 4.0 + 1.0 - 0.3 - OutlineSlack),
+            "the exit leg runs into the bend's room");
+    }
+
     [Test]
     public void A_turn_seated_back_for_a_tree_never_starts_behind_the_tractor()
     {
-        // The same tree 36 m before the turn line, a soft fence, the tractor already 10 m past where the
-        // turn before the tree would start: no turn, and the operator is told it is the obstacle.
-        var field = Field(1.5, 62, 0);
-        field.OuterBoundary!.IsHard = false;
-        var r = Turn(NewCreation(4.5), field, skip: 0, left: true, y: 35);
+        // A tree 7 m across, its edge 22 m before the turn line, and a soft fence: the turn at the fence
+        // runs into the tree's room and is seated 32 m back, before it. With the tractor already 10 m past
+        // where that turn would start: no turn, and the operator is told it is the obstacle.
+        const double TreeN = 76.1, TreeRadius = 3.5;
+        Boundary NewField()
+        {
+            var field = Field(1.5, TreeN, 0);
+            var big = ObstacleTestField.Circle(1.5, TreeN, TreeRadius);
+            big.AtObstacle = ObstacleAction.GoRound;
+            big.IsHard = true;
+            field.InnerBoundaries[0] = big;
+            field.OuterBoundary!.IsHard = false;
+            return field;
+        }
+        var early = Turn(NewCreation(4.5), NewField(), skip: 0, left: true, y: -120);
+        Assert.That(early.Path, Is.Not.Null, "the scenario: a turn from further back");
+        Assert.That(early.ObstacleSetback, Is.GreaterThan(30), "the scenario: seated back past the fence's 30 m");
+        double late = early.ArcStart!.Value.Northing + 10;
+
+        var r = Turn(NewCreation(4.5), NewField(), skip: 0, left: true, y: late);
 
         Assert.That(r.Path, Is.Null);
         Assert.That(r.AtObstacle, Is.True);
