@@ -31,6 +31,9 @@ namespace AgOpenWeb.Services.Pipeline;
 /// meanwhile is taken instead. Driven, it is the cycle's way onto a line (the pipeline's line-entry
 /// path): on the tractor's own pass until it leaves it, then for the pass it leads to
 /// (<see cref="Action.SwitchPass"/>). Not taken, AutoSteer goes off at the end of the pass as before.
+/// With no way to a pass still to do, the way may lead onto a pass already worked, to drive it back to its
+/// far end and make the U-turn there onto one (phase 2b, <see cref="HeadlandWayFound.Then"/>: the pipeline
+/// tells the U-turn planner, <see cref="YouTurnStateMachine.DriveBackAlong"/>).
 ///
 /// <para><b>Thread.</b> The GPS cycle's worker owns every field: <see cref="Tick"/> runs there. The
 /// search runs on the thread pool on an immutable <see cref="HeadlandWayInput"/> and hands back its
@@ -97,8 +100,11 @@ internal sealed class HeadlandWayStep
         OfferEnded,
         /// <summary>Drive <see cref="Outcome.Way"/> (its path is the way onto a line, for the pass it starts on).</summary>
         Start,
-        /// <summary>The way has left the tractor's pass: it is for <see cref="HeadlandWayFound.Pass"/> now.</summary>
+        /// <summary>The way has left the tractor's pass: it is for <see cref="HeadlandWayFound.Pass"/> now
+        /// (its path cut behind the tractor, <see cref="Trim"/>).</summary>
         SwitchPass,
+        /// <summary>The way's path cut behind the tractor: drive <see cref="Outcome.Way"/>'s path from now.</summary>
+        Trim,
         /// <summary>AutoSteer off with the alarm and <see cref="Outcome.Reason"/>.</summary>
         Stop,
     }
@@ -147,6 +153,7 @@ internal sealed class HeadlandWayStep
 
     private HeadlandWayFound? _driven;     // the way being driven: the pipeline's line-entry path
     private bool _switched;                // it has left the tractor's own pass
+    private int _progress;                 // after that, the point of its path the tractor is at
     private long _drivenObstacles;         // the obstacles it was checked against
 
     /// <summary>A search is running in the background, not yet read by the cycle (the tests; read from
@@ -203,10 +210,12 @@ internal sealed class HeadlandWayStep
             if (!_switched && Along(v.Pivot, driven.Path[driven.PrefixCount]) >= 0)
             {
                 _switched = true;
+                _progress = driven.PrefixCount;
                 _logger.LogInformation("[HeadlandWay] Left pass {From} into the headland for pass {To}",
                     GuidanceStep.PassName(v.Pass), GuidanceStep.PassName(driven.Pass));
-                return new Outcome(Action.SwitchPass, driven);
+                return new Outcome(Action.SwitchPass, CutBehind(driven));
             }
+            if (_switched && GoneOn(v.Pivot)) return new Outcome(Action.Trim, CutBehind(driven));
             return Outcome.Nothing;
         }
 
@@ -250,8 +259,11 @@ internal sealed class HeadlandWayStep
                 _lookedAt = at;
                 var input = prepare();
                 if (input == null) return Outcome.Nothing;
-                _logger.LogInformation("[HeadlandWay] No U-turn at the end of pass {Pass}: looking for a way through the headland to {Passes}",
-                    GuidanceStep.PassName(v.Pass), string.Join(" ", input.Goals.Select(g => g.Pass).Distinct().Select(GuidanceStep.PassName)));
+                _logger.LogInformation("[HeadlandWay] No U-turn at the end of pass {Pass}: looking for a way through the headland to {Passes}{Back}",
+                    GuidanceStep.PassName(v.Pass), string.Join(" ", input.Goals.Select(g => g.Pass).Distinct().Select(GuidanceStep.PassName)),
+                    input.BackAlong is { Count: > 0 } back
+                        ? ", or back along " + string.Join(" ", back.Select(g => $"{GuidanceStep.PassName(g.Pass)} (then {GuidanceStep.PassName(g.Then ?? g.Pass)})"))
+                        : "");
                 _phase = Phase.Searching;
                 if (v.Inline)
                 {
@@ -310,7 +322,7 @@ internal sealed class HeadlandWayStep
                 _foundDrawn = FromCropEnd(way);
                 _phase = Phase.Found;
                 _logger.LogInformation(string.Create(CultureInfo.InvariantCulture,
-                    $"[HeadlandWay] Way through the headland{(way.WorkedLength > 0 ? " and over passes already worked" : "")} from pass {GuidanceStep.PassName(v.Pass)} to pass {GuidanceStep.PassName(way.Pass)}: {way.Length:F0} m, {way.Milliseconds} ms, {why}; {(v.Mode == DeadEndWayMode.Ask ? "offered" : "driven from near the end of the pass")}"));
+                    $"[HeadlandWay] Way through the headland{(way.WorkedLength > 0 ? " and over passes already worked" : "")} from pass {GuidanceStep.PassName(v.Pass)} to pass {GuidanceStep.PassName(way.Pass)}{(way.Then is { } then ? $", already worked, back along it to turn onto pass {GuidanceStep.PassName(then)} at its far end" : "")}: {way.Length:F0} m, {way.Milliseconds} ms, {why}; {(v.Mode == DeadEndWayMode.Ask ? "offered" : "driven from near the end of the pass")}"));
                 if (v.Mode == DeadEndWayMode.Ask)
                 {
                     if (Along(v.Pivot, way.Path[way.PrefixCount]) > OfferEndsAlong(way)) { _phase = Phase.Done; return Outcome.Nothing; }
@@ -378,6 +390,65 @@ internal sealed class HeadlandWayStep
         _drivenObstacles = YouTurnCreationService.ObstacleStamp(boundary);
         _logger.LogInformation("[HeadlandWay] Driving the way through the headland to pass {Pass}", GuidanceStep.PassName(way.Pass));
         return new Outcome(Action.Start, way);
+    }
+
+    /// <summary>How far a way that has left the tractor's pass is driven before its path is cut behind
+    /// the tractor (m), and how much of it is left behind then (m).</summary>
+    private const double CutEvery = 10.0, CutKeep = 3.0;
+
+    /// <summary>How far ahead of the last point the tractor was at it is looked for (m): further than it
+    /// goes in a cycle, shorter than a loop of the way at the tightest radius.</summary>
+    private const double ProgressWindow = 8.0;
+
+    /// <summary>
+    /// The tractor followed along the way (<see cref="_progress"/>, looked for only a little ahead of
+    /// where it was), and whether it has gone <see cref="CutEvery"/> m past the path's first point
+    /// (<see cref="CutKeep"/> m left behind it the last time it was cut).
+    /// </summary>
+    private bool GoneOn(Vec3 pivot)
+    {
+        var path = _driven!.Path;
+        double best = double.MaxValue, walked = 0;
+        int at = _progress;
+        for (int i = _progress; i < path.Count && walked <= ProgressWindow; i++)
+        {
+            if (i > _progress) walked += GeometryMath.Distance(path[i - 1], path[i]);
+            double d = GeometryMath.DistanceSquared(pivot, path[i]);
+            if (d < best) { best = d; at = i; }
+        }
+        _progress = at;
+        double behind = 0;
+        for (int i = 1; i <= _progress && behind <= CutEvery + CutKeep; i++) behind += GeometryMath.Distance(path[i - 1], path[i]);
+        return behind > CutEvery + CutKeep;
+    }
+
+    /// <summary>
+    /// The way's path from <see cref="CutKeep"/> m behind the point the tractor is at (fork only). The
+    /// follower steers to the nearest point of its path, and a way can come back over itself: back along
+    /// a pass already worked (phase 2b), it runs out along the tractor's pass and back down it. Left
+    /// whole, the way's start and the pass before it lay under the tractor coming back, the follower took
+    /// them, and with the goal behind it steered straight on: 4 m off the pass, across the fence (the
+    /// pipeline tests' bay, the way offered 70 m before the end of the pass). A new list each time: the
+    /// screens read the one the cycle gave them.
+    /// </summary>
+    private HeadlandWayFound CutBehind(HeadlandWayFound way)
+    {
+        int from = _progress;
+        double back = 0;
+        while (from > 0 && back < CutKeep)
+        {
+            back += GeometryMath.Distance(way.Path[from - 1], way.Path[from]);
+            from--;
+        }
+        if (from == 0) return way;
+        _progress -= from;
+        _driven = way with
+        {
+            Path = way.Path.GetRange(from, way.Path.Count - from),
+            PrefixCount = Math.Max(0, way.PrefixCount - from),
+            OnPassFrom = Math.Max(0, way.OnPassFrom - from),
+        };
+        return _driven;
     }
 
     /// <summary>The way from where the crop ends on the tractor's pass (<see cref="HeadlandWayFound.ExitToStart"/> before its start).</summary>

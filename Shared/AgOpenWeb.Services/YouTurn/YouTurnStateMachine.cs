@@ -142,6 +142,13 @@ public sealed class YouTurnStateMachine
     private string? _lastStepTrack;
     private int _lastStepPass; // the pass that turn landed on
 
+    // A pass already worked driven back along from a dead end (phase 2b of the way through the
+    // headland; fork only): the U-turn at its far end goes onto Then, still to do, whatever the skip
+    // mode. Failed: that turn was not made there, and the skip mode's is looked for. Kept until a turn
+    // is completed or the tractor is on another pass or track (DriveBackAlong).
+    private readonly record struct BackAlong(Models.Track.Track Track, int Pass, bool SameWay, int Then, bool Failed);
+    private BackAlong? _backAlong;
+
     // The obstacles as they were when the planned turn was made (ObstacleStamp). A turn is
     // planned up to 2 km ahead, so one is nearly always planned: an obstacle changed to U-turn
     // or added after that was driven through, and one changed to drive through still turned.
@@ -410,10 +417,28 @@ public sealed class YouTurnStateMachine
 
         if (!ctx.IsAlternateSkipMode) turn.AltSign = 0; // pattern restarts when re-entered
 
+        // ── BACK ALONG A PASS ALREADY WORKED ────────────────────────────
+        // Off that pass or track, the plan for its far end goes; the operator's U-turn arrow chooses
+        // the side, so the skip mode's turn is made then (fork only).
+        if (_backAlong is { } back
+            && (!ReferenceEquals(back.Track, track) || back.Pass != guidance.HowManyPathsAway
+                || (!back.Failed && turn.NextUTurnDirectionLeftOverride.HasValue)))
+        {
+            bool samePass = ReferenceEquals(back.Track, track) && back.Pass == guidance.HowManyPathsAway;
+            _logger.LogInformation("[YouTurn] Back along pass {Pass}: {Why}, the skip mode's U-turn is made",
+                back.Pass, samePass ? "the U-turn arrow was pressed" : "on another pass or track");
+            _backAlong = samePass ? back with { Failed = true } : null;
+        }
+
         if (turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine)
         {
             _failedEndIdle = 0;
-            if (ctx.IsSkipWorkedMode)
+            if (_backAlong is { Failed: false } backAlong && headingSameWay == backAlong.SameWay)
+            {
+                if (!TriedJustNow(in ctx, track, guidance, turn, EndFieldStamp(in ctx)))
+                    TurnAtEndOfBackAlong(in ctx, track, abHeading, headingRadians, guidance, turn, effects, backAlong);
+            }
+            else if (ctx.IsSkipWorkedMode)
                 HandleSnakeCreation(in ctx, track, abHeading, currentPosition, headingRadians, guidance, turn, effects);
             else if (!TriedJustNow(in ctx, track, guidance, turn, EndFieldStamp(in ctx)))
             {
@@ -917,8 +942,52 @@ public sealed class YouTurnStateMachine
     public HeadlandWayInput? PrepareHeadlandWay(Vec3 pivot, int passNumber, bool sameWayNow,
         Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
         IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why,
-        Coverage.CoverageBits? worked = null) =>
-        _creation.PrepareHeadlandWay(pivot, passNumber, sameWayNow, passFor, stillToDo, headlandLine, boundary, budgetMs, out why, worked);
+        Coverage.CoverageBits? worked = null, bool backAlong = false) =>
+        _creation.PrepareHeadlandWay(pivot, passNumber, sameWayNow, passFor, stillToDo, headlandLine, boundary, budgetMs, out why,
+            worked, backAlong);
+
+    /// <summary>
+    /// The way through the headland led onto <paramref name="pass"/>, already worked, to drive back
+    /// along it (phase 2b; fork only): the U-turn at its far end goes onto <paramref name="then"/>, still
+    /// to do, whatever the skip mode (<see cref="TurnAtEndOfBackAlong"/>). No way from there drives back
+    /// along another pass (<see cref="OnPassDrivenBackAlong"/>): two dead ends would send the tractor
+    /// back and forth over the passes done.
+    /// </summary>
+    public void DriveBackAlong(Models.Track.Track track, int pass, bool sameWay, int then)
+    {
+        _backAlong = new BackAlong(track, pass, sameWay, then, Failed: false);
+        _logger.LogInformation("[YouTurn] Driving back along pass {Pass}, already worked: the U-turn at its far end goes onto pass {Then}",
+            pass, then);
+    }
+
+    /// <summary>The tractor is on a pass the way through the headland led it onto to drive back along
+    /// (phase 2b), until a turn is completed: no way from its far end drives back along another.</summary>
+    public bool OnPassDrivenBackAlong(Models.Track.Track? track, int pass) =>
+        _backAlong is { } b && ReferenceEquals(b.Track, track) && b.Pass == pass;
+
+    /// <summary>
+    /// The U-turn at the far end of a pass driven back along (phase 2b): onto the pass the way chose,
+    /// as the snake aims a turn at a pass (<see cref="CreateTurnToPath"/>). Not made, the skip mode's
+    /// turn is looked for the next time, and with none the way through the headland there, never back
+    /// along another pass.
+    /// </summary>
+    private void TurnAtEndOfBackAlong(in TickContext ctx, Models.Track.Track track, double abHeading, double headingRadians,
+        GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects, BackAlong back)
+    {
+        StartSearch(in ctx, track, guidance, turn, EndFieldStamp(in ctx));
+        CreateTurnToPath(in ctx, track, abHeading, headingRadians, guidance, turn, effects, back.Then, "Back along");
+        if (turn.TurnPath != null || SearchGoesOnNextCycle) return;
+        _logger.LogInformation("[YouTurn] No U-turn onto pass {Then} at the far end of pass {Pass}, driven back along ({Why}): the skip mode's turn is looked for",
+            back.Then, back.Pass, effects.StatusMessage ?? "no turn built");
+        _backAlong = back with { Failed = true };
+        if (turn.NextTrack != null)
+        {
+            turn.NextTrack = null;
+            turn.ReturnPassTargetPath = null;
+            effects.SyncNextTrackToMap = true;
+        }
+        RememberFailedEnd(in ctx, track, guidance, turn, EndFieldStamp(in ctx));
+    }
 
     /// <summary>A way through the headland checked again on the real outlines and the coverage map
     /// (fork only): <see cref="YouTurnCreationService.HeadlandWayFits"/>.</summary>
@@ -1180,6 +1249,7 @@ public sealed class YouTurnStateMachine
         _repeatAtEnd.Clear();
         _landings.Clear();
         _failedEnd = null;
+        _backAlong = null;
         ForgetSnakeEndsLogged();
     }
 
@@ -1202,6 +1272,7 @@ public sealed class YouTurnStateMachine
         _repeatAtEnd.Clear();
         _landings.Clear();
         _failedEnd = null;
+        _backAlong = null;
         ForgetSnakeEndsLogged();
     }
 
@@ -3410,6 +3481,7 @@ public sealed class YouTurnStateMachine
         _lastStep = Math.Sign(guidance.HowManyPathsAway - passBefore);
         _lastStepTrack = ctx.SelectedTrack?.Name;
         _lastStepPass = guidance.HowManyPathsAway;
+        _backAlong = null; // a pass driven back along ends with its turn (fork only)
 
         // Where this turn landed, for the snake not to land there again on ground already worked
         // (TurnRepeatsLanding). A U-turn ends going the other way along the track.
