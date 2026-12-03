@@ -328,6 +328,48 @@ public class DirectionSwapTests
         });
     }
 
+    // Eucaliptal, 3 Dec 2026, four rows skipped: the arrow sent the turn to the other side, off the
+    // snake order, and the order planned again from the pass it landed on went back the way the
+    // operator had turned away from, so the next turn crossed back and the arrow had to be pressed
+    // at every end. The order now goes on the way the arrow's turn went. Fork only.
+    [Test]
+    public void Snake_AfterASwappedTurn_TheNextTurnsGoOnTheWayTheArrowSentIt()
+    {
+        // 6 m passes -17..16 inside the turn line: room for the lanes of five passes.
+        var bench = new Bench(skipRows: 4, skipWorked: true, halfWidth: 120);
+        var (guidance, turn) = bench.OnPass(-7);
+
+        bench.Tick(guidance, turn);
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-12), "the scenario: the order goes on to lower passes");
+        Assert.That(bench.TurnAndComplete(guidance, turn, swap: true), Is.EqualTo(-2), "swapped: five passes the other way");
+        bench.Track.MarkPathWorked(-7);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(bench.TurnAndComplete(guidance, turn), Is.EqualTo(3), "on the way the arrow sent it, not back to -12");
+            Assert.That(turn.SnakeOrderWay, Is.Zero, "used by the order planned from -2, and no more");
+            Assert.That(bench.TurnAndComplete(guidance, turn), Is.EqualTo(8), "and on along that order");
+        });
+    }
+
+    [Test]
+    public void Snake_ATurnTheArrowLeftAsPlanned_KeepsTheOrder()
+    {
+        var bench = new Bench(skipRows: 4, skipWorked: true, halfWidth: 120);
+        var (guidance, turn) = bench.OnPass(-7);
+
+        bench.Tick(guidance, turn);
+        turn.NextUTurnDirectionLeftOverride = turn.IsTurnLeft; // the arrow pointed the way the order goes
+        var sequence = turn.SnakeSequence;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(bench.TurnAndComplete(guidance, turn), Is.EqualTo(-12));
+            Assert.That(turn.SnakeSequence, Is.SameAs(sequence), "on the order: nothing planned again");
+            Assert.That(turn.SnakeOrderWay, Is.Zero);
+        });
+    }
+
     [Test]
     public void Snake_AfterAPlannedTurn_TheSnakeGoesOn()
     {
@@ -574,7 +616,7 @@ public class DirectionSwapTests
 
         public Models.Track.Track Track { get; }
 
-        public Bench(int skipRows, bool skipWorked = false, bool alternate = false)
+        public Bench(int skipRows, bool skipWorked = false, bool alternate = false, double halfWidth = 60)
         {
             ConfigurationStore.SetInstance(new ConfigurationStore());
             var c = ConfigurationStore.Instance;
@@ -593,7 +635,8 @@ public class DirectionSwapTests
             var pathing = new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, c);
             _sm = new YouTurnStateMachine(creation, pathing, NullLogger<YouTurnStateMachine>.Instance, c);
 
-            var outer = new List<Vec2> { new(-60, -60), new(60, -60), new(60, 60), new(-60, 60) };
+            double h = halfWidth;
+            var outer = new List<Vec2> { new(-h, -h), new(h, -h), new(h, h), new(-h, h) };
             _boundary = new Boundary
             {
                 OuterBoundary = new BoundaryPolygon

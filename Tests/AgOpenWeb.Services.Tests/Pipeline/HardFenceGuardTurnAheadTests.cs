@@ -192,9 +192,11 @@ public class HardFenceGuardTurnAheadTests
     // there. With the turn line further in than the pass is from the spike, the pass is outside it for a
     // stretch, and that stretch is the end of the pass where the boom does not fit (PassEnds.RigFits,
     // PassEndAtFenceTipPipelineTests): the U-turn is made before the spike and the guard has nothing to stop.
+    // Go around switched off (Fork Extras): with it on, the pass is bent round the spike (FenceCorners).
     [Test]
     public void A_spike_of_the_fence_beside_the_pass_takes_AutoSteer_off_with_a_turn_planned_ahead()
     {
+        ConfigurationStore.Instance.ForkExtras.Off = ForkExtra.Obstacles;
         ConfigurationStore.Instance.Guidance.UTurnDistanceFromBoundary = 1;
         Open(new[] { new Vec3(20, -12, 0), new Vec3(6.5, 0, 0), new Vec3(20, 6, 0) }, slantedNorth: false);
         var (off, offNorthing, planned, _) = DrivePass();

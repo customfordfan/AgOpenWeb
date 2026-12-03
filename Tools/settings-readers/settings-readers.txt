@@ -22,6 +22,7 @@ autosteer.acquireFactor
   app      GoalLookAheadDistance.For
   app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> AcquireFactor
   page     SceneProjector.ConfigFingerprint
   js       acquireFactor: used by no script; shown in index.html
@@ -205,11 +206,11 @@ autosteer.isStanleyMode
   app      GuidanceStep.CalculateDisplayGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.CalculateTrackGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.CalculateYouTurnGuidance  (via GuidanceConfig.IsStanley)
-  app      GuidanceStep.CheckUTurnSpeed  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.Run  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Stanley  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Start  (via GuidanceConfig.IsStanley)
   app      SteeringGainsStepViewModel.OnEntering  (via GuidanceConfig.IsStanley)
+  app      UTurnSpeed.TractorOf  (via GuidanceConfig.IsStanley)
   page     SceneProjector.BuildAutoSteer -> IsStanleyMode  (via GuidanceConfig.IsStanley)
   page     SceneProjector.ConfigFingerprint  (via GuidanceConfig.IsStanley)
   js       isStanleyMode: wizards.js; shown in config-panels.js
@@ -274,7 +275,6 @@ autosteer.maxSteerAngle
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
   app      MainViewModel.SimulatorSteerAngle
@@ -282,6 +282,7 @@ autosteer.maxSteerAngle
   app      MaxSteeringAngleStepViewModel.OnEntering
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      SteerSettingsLog.VehicleSettings
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   page     SceneProjector.SimulatorWheels
@@ -488,6 +489,7 @@ autosteer.speedFactor
   app      GuidanceStep.CalculateTrackGuidance
   app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> SpeedFactor
   page     SceneProjector.ConfigFingerprint
   js       speedFactor: used by no script; shown in index.html
@@ -497,11 +499,11 @@ autosteer.stanleyAggressiveness
   writes   GuidanceConfig.StanleyDistanceErrorGain
   app      ContourStep.ContourParamsFor
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.StanleyDistanceGain
   app      LineTuneViewModel.Start
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> StanleyAggressiveness
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -512,9 +514,9 @@ autosteer.stanleyOvershootReduction
   writes   GuidanceConfig.StanleyHeadingErrorGain
   app      ContourStep.ContourParamsFor
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.StanleyHeadingGain
   app      LineTuneViewModel.Start
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> StanleyOvershootReduction
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -544,6 +546,7 @@ autosteer.steerResponseHold
   app      LineTuneViewModel.Start
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> SteerResponseHold
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -575,7 +578,7 @@ autosteer.turnSensorEnabled
 autosteer.uTurnCompensation
   writes   GuidanceConfig.UTurnCompensation
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -598,10 +601,10 @@ autosteer.wasOffset
 
 autosteer.wheelSpeed
   writes   AutoSteerConfig.WheelSpeedDegS
-  app      GuidanceStep.CheckUTurnSpeed
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.Accept
   app      TuneSteeringStepViewModel.RunTuningAsync
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> WheelSpeedDegS
   page     SceneProjector.ConfigFingerprint
   js       wheelSpeedDegS: not decoded by transport.js under this name
@@ -1296,6 +1299,8 @@ tool.defaultSectionWidth
   app      YouTurnCreationService.OntoPassLine  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.PlannedTurnOffset  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.PlannedTurnOffset  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnCreationService.PrepareHeadlandWay  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnCreationService.PrepareHeadlandWay  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.SimpleFallback  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.SimpleFallback  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnPathingService.BuildSnakeSequence  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1330,6 +1335,8 @@ tool.defaultSectionWidth
   app      YouTurnStateMachine.EndKey  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.RunAfterLanding  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.RunAfterLanding  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnWarmUp.Rig  (via ToolConfig.SetSectionWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
@@ -1432,17 +1439,20 @@ tool.isWorkSwitchActiveLow
   app      ModuleCommunicationService.IsWorkSwitchActiveLow
   page     SceneProjector.BuildConfig -> IsWorkSwitchActiveLow
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       isWorkSwitchActiveLow: used by no script; shown in config-panels.js, index.html
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService
 
 tool.isWorkSwitchEnabled
   writes   ToolConfig.IsWorkSwitchEnabled
   app      ImplementGpsService.PublishView
+  app      ImplementGpsService.StatusTick
   app      ImplementGpsService.WorkSwitchHigh
   app      MainViewModel.UpdateModuleSwitches
   app      ModuleCommunicationService.IsWorkSwitchEnabled
   page     SceneProjector.BuildConfig -> IsWorkSwitchEnabled
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       isWorkSwitchEnabled: used by no script; shown in config-panels.js, index.html
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService
 
@@ -1451,6 +1461,7 @@ tool.isWorkSwitchManualSections
   app      ModuleCommunicationService.IsWorkSwitchManualSections
   page     SceneProjector.BuildConfig -> IsWorkSwitchManualSections
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       isWorkSwitchManualSections: used by no script; shown in index.html
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService
 
@@ -1462,6 +1473,7 @@ tool.length
   app      YouTurnCreationService.CreateTurnPathFor
   page     SceneProjector.BuildConfig -> Length
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       length: alerts.js, app-menu.js, bars.js, card-pane.js, core.js, field-builder.js, fields.js, fps-test.js, frame.js, hand-tests.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, network.js, osk.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in cfg-controls.js, index.html
   save     ToolProfileJsonService
 
@@ -1605,6 +1617,8 @@ tool.numSections
   app      YouTurnCreationService.OntoPassLine  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.PlannedTurnOffset  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.PlannedTurnOffset  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnCreationService.PrepareHeadlandWay  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      YouTurnCreationService.PrepareHeadlandWay  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.SimpleFallback  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.SimpleFallback  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnPathingService.BuildSnakeSequence  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1639,6 +1653,8 @@ tool.numSections
   app      YouTurnStateMachine.EndKey  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.PassBesideInstead  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.RunAfterLanding  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.RunAfterLanding  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig -> NumSections
   page     SceneProjector.BuildConfig -> TotalWidth  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1763,6 +1779,7 @@ tool.overlap
   app      YouTurnCreationService.ManualArcPathFor
   app      YouTurnCreationService.OntoPassLine
   app      YouTurnCreationService.PlannedTurnOffset
+  app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnPathingService.BuildSnakeSequence
   app      YouTurnPathingService.CheckOffsetLineInsideCultivated
@@ -1780,6 +1797,7 @@ tool.overlap
   app      YouTurnStateMachine.DistanceToPassEnd
   app      YouTurnStateMachine.EndKey
   app      YouTurnStateMachine.PassBesideInstead
+  app      YouTurnStateMachine.RunAfterLanding
   page     SceneProjector.BuildConfig -> Overlap
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -1818,6 +1836,7 @@ tool.overlapSide
   app      YouTurnCreationService.ManualArcPathFor
   app      YouTurnCreationService.OntoPassLine
   app      YouTurnCreationService.PlannedTurnOffset
+  app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnPathingService.BuildSnakeSequence
   app      YouTurnPathingService.CheckOffsetLineInsideCultivated
@@ -1835,6 +1854,7 @@ tool.overlapSide
   app      YouTurnStateMachine.DistanceToPassEnd
   app      YouTurnStateMachine.EndKey
   app      YouTurnStateMachine.PassBesideInstead
+  app      YouTurnStateMachine.RunAfterLanding
   page     SceneProjector.BuildConfig -> Overlap
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -1963,6 +1983,7 @@ tool.sectionWidth
   app      YouTurnCreationService.ManualArcPathFor  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.OntoPassLine  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.PlannedTurnOffset  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnCreationService.PrepareHeadlandWay  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.SimpleFallback  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnPathingService.BuildSnakeSequence  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnPathingService.CheckOffsetLineInsideCultivated  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1980,6 +2001,7 @@ tool.sectionWidth
   app      YouTurnStateMachine.DistanceToPassEnd  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.EndKey  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnStateMachine.PassBesideInstead  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      YouTurnStateMachine.RunAfterLanding  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   page     SceneProjector.BuildConfig  (via ToolConfig.GetSectionWidth)
   page     SceneProjector.BuildConfig -> TotalWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   page     SceneProjector.BuildTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -2054,6 +2076,7 @@ tool.trailingMaxAngle
   app      RigGeometry.TrailedMaxAngle
   page     SceneProjector.BuildConfig -> TrailingMaxAngle
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       trailingMaxAngle: used by no script; shown in index.html
   save     ToolProfileJsonService
 
@@ -2266,6 +2289,7 @@ uturn.entryStraight
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.EntryWay
   app      YouTurnCreationService.NearCropInstead
+  app      YouTurnCreationService.NearCropStamp
   app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> EntryStraight
@@ -2384,7 +2408,7 @@ uturn.smoothing
 uturn.style
   writes   GuidanceConfig.UTurnStyle
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
+  app      UTurnSpeed.TractorOf
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreatePlannedTurnPath
@@ -2664,13 +2688,13 @@ vehicle.wheelbase
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      UTurnSpeed.TractorOf
   app      VehicleDimensionsStepViewModel.OnEntering
   app      VehicleDimensionsStepViewModel.ReloadFromStore
   app      YouTurnCreationService.PrepareHeadlandWay

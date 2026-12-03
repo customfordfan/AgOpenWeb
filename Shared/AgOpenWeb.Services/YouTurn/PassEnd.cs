@@ -200,8 +200,8 @@ public static class PassEnds
     /// the tractor's, where the turn builder plans the turn (the implement runs the offset beside
     /// it). Either way the line is walked the way the tractor drives it; walked the other way (the
     /// next pass of a turn), the sides are <see cref="RigReach.Mirrored"/>. A 6 m implement offset
-    /// 3 m to the right with a 1.9 m track reaches 6 m right and 0.95 m left of the tractor's line,
-    /// 3 m right and 3.95 m left of its own. A measure that is no number counts as 0; never negative.
+    /// 3 m to the right with a 1.9 m track reaches 5.5 m right and 0.95 m left of the tractor's line,
+    /// 2.5 m right and 3.95 m left of its own (half the implement is 3 m, less the guard's 0.5 m). A measure that is no number counts as 0; never negative.
     /// </para>
     /// </summary>
     public static RigReach RigSides(ConfigurationStore config, bool onToolLine)

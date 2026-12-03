@@ -533,8 +533,21 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// When true, ProcessCycle runs synchronously on the calling thread instead
     /// of Task.Run. Eliminates async timing issues in tests: every GPS frame
     /// produces its result before the next frame is sent.
+    /// Switching it on waits for a cycle already running in the background: the scenario rigs
+    /// switch to it after turning off the simulator, whose last fix still had its cycle running,
+    /// and the rig's first fix entered a second cycle (the ISOBUS harness, 1 Dec 2026).
     /// </summary>
-    public bool SynchronousMode { get; set; }
+    public bool SynchronousMode
+    {
+        get => _synchronousMode;
+        set
+        {
+            _synchronousMode = value;
+            if (value && !SpinWait.SpinUntil(() => Volatile.Read(ref _processing) == 0, TimeSpan.FromSeconds(10)))
+                throw new InvalidOperationException("Synchronous mode: the GPS cycle running in the background did not finish in 10 s.");
+        }
+    }
+    private volatile bool _synchronousMode;
 
     /// <summary>
     /// The search for a way through the headland at a dead end runs in the cycle, to its end, so a test
@@ -1475,7 +1488,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             LineEntryPath = _lineEntryPath ?? _lineEntryOffer ?? _sideStepPath ?? _headlandWay.OfferDrawn,
             LineEntryOfferPass = _lineEntryPath == null && _lineEntryOffer != null ? PassName(_lineEntryOfferPass)
                 : _lineEntryPath == null && _lineEntryOffer == null && _sideStepPath == null && _headlandWay.Offer is { } deadEnd
-                    ? DeadEndOfferPrefix + PassName(deadEnd.Pass) : null,
+                    ? DeadEndOffer(deadEnd) : null,
             LineEntryNotice = TakeLineEntryNotice() ?? _headlandWay.TakeNotice(),
             PassNotice = _guidance.TakePassNotice(),
         };
@@ -2068,6 +2081,19 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// end: the web client words its offer box for it (<c>renderEntryOffer</c> in js/bars.js). Fork only.</summary>
     internal const string DeadEndOfferPrefix = "deadend|";
 
+    /// <summary>After the pass's name when the way offered also crosses passes already worked (phase 2):
+    /// the offer box says so.</summary>
+    internal const string DeadEndOverWorked = "|worked";
+
+    /// <summary>Between the pass's name and the next one's when the way offered leads onto a pass already
+    /// worked, to drive back along it and turn at its far end onto the next one (phase 2b): the offer box
+    /// names both.</summary>
+    internal const string DeadEndBackAlong = "|then|";
+
+    /// <summary>The offer's pass, as the web client reads it: the pass, and how the way gets there.</summary>
+    internal static string DeadEndOffer(HeadlandWayFound way) => DeadEndOfferPrefix + PassName(way.Pass)
+        + (way.Then is { } then ? DeadEndBackAlong + PassName(then) : way.WorkedLength > 0 ? DeadEndOverWorked : "");
+
     /// <summary>
     /// The way through the headland at a dead end (fork only, <see cref="HeadlandWayStep"/>): what the
     /// step sees this cycle, and what it does, taken on here. The way driven is the way onto a line
@@ -2098,7 +2124,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         bool sameWay = _guidance.Working.IsHeadingSameWay;
         var pivot = new Vec3(e, n, headingRad);
         var view = new HeadlandWayStep.View(mode, wanted, HeadlandWayInline, track, passNumber, nudgeOffset, sameWay,
-            pivot, speed, headlandLine, boundary, settings, _lineEntryPath);
+            pivot, speed, headlandLine, boundary, settings, _lineEntryPath,
+            _youTurnStateMachine.NoTurnAtThisEnd, _goAround.CurrentBlocked, _isPointCovered);
 
         // The passes still to do, as the snake's tests and AutoSteer engaged in the headland judge them.
         var snakeView = tickCtx with { IsSkipWorkedMode = true };
@@ -2108,7 +2135,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
             var input = _youTurnStateMachine.PrepareHeadlandWay(pivot, pass, sameWay,
                 (p, same) => EntryPassLine(config, track!, p, nudgeOffset, same),
                 (p, at) => _youTurnStateMachine.IsPassToJoin(in snakeView, track!, p, nudgeOffset, at),
-                headlandLine!, boundary!, HeadlandWayStep.SearchBudgetMs, out string why);
+                headlandLine!, boundary!, HeadlandWayStep.SearchBudgetMs, out string why,
+                _coverageMapService.DetectionBits(), // phase 2: the passes already worked, read by the search
+                backAlong: !_youTurnStateMachine.OnPassDrivenBackAlong(track, pass)); // phase 2b, once
             if (input == null && why != YouTurnCreationService.HeadlandWayEndNotNear)
                 _logger.LogDebug("[HeadlandWay] Nothing to look for at the end of pass {Pass}: {Why}", PassName(pass), why);
             return input;
@@ -2135,7 +2164,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 if (mode == DeadEndWayMode.Drive)
                 {
                     _audioService.Play(SoundEffect.YouTurnApproach);
-                    _guidance.TellPass($"No U-turn at this end: AutoSteer drives through the headland to pass {PassName(way.Pass)}");
+                    _guidance.TellPass(way.Then is { } then
+                        ? $"No U-turn at this end: AutoSteer drives through the headland and back along pass {PassName(way.Pass)}, already worked, to turn onto pass {PassName(then)} at its far end"
+                        : way.WorkedLength > 0
+                        ? $"No U-turn at this end: AutoSteer drives through the headland and over passes already worked to pass {PassName(way.Pass)}"
+                        : $"No U-turn at this end: AutoSteer drives through the headland to pass {PassName(way.Pass)}");
                 }
                 break;
             }
@@ -2144,14 +2177,21 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 // Off the tractor's pass: the way is the next pass's way in from here, as the way to
                 // the start of a pass is (its pass, the side of the tool offset, its label).
                 var way = outcome.Way!;
+                _lineEntryPath = way.Path; // cut behind the tractor (HeadlandWayStep.CutBehind)
                 _guidance.Working.HowManyPathsAway = way.Pass;
                 _guidance.Working.IsHeadingSameWay = way.SameWay;
                 passNumber = way.Pass;
                 _lineEntryPass = way.Pass;
                 _guidance.ForgetSteering();
                 _uTurnStep.DiscardPlanned();
+                // Back along a pass already worked (phase 2b): the U-turn at its far end goes onto the
+                // pass still to do the way was found for.
+                if (way.Then is { } then) _youTurnStateMachine.DriveBackAlong(track!, way.Pass, way.SameWay, then);
                 break;
             }
+            case HeadlandWayStep.Action.Trim:
+                _lineEntryPath = outcome.Way!.Path; // the way cut behind the tractor, as it is driven
+                break;
         }
         return outcome;
     }

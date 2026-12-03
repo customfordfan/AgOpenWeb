@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.GPS;
@@ -76,6 +77,10 @@ public sealed record ImplementGpsView(
 public sealed class ImplementGpsService : IDisposable
 {
     private const long BindRetryMs = 5000;
+    private const int RecentMaxRows = 6000;   // RecentSpan at 20 fixes a second
+
+    /// <summary>How far back a bug report's copy of the implement's rows reaches: as far as its GPS log.</summary>
+    public static readonly TimeSpan RecentSpan = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan StatusInterval = TimeSpan.FromMilliseconds(200);
 
     private readonly ConfigurationStore _configStore;
@@ -84,6 +89,8 @@ public sealed class ImplementGpsService : IDisposable
     private readonly IUiTimer _statusTimer;
     private readonly ImplementGpsTracker _tracker = new();
     private readonly List<ImplementGpsSample> _samples = new();
+    // the rows of the last RecentSpan, as written to the day's file, for a bug report (RecentCsv)
+    private readonly Queue<(DateTime Utc, string Row)> _recent = new();
 
     // set by the host loop, read by Stop from any thread
     private volatile ImplementGpsReceiver? _receiver;
@@ -247,11 +254,16 @@ public sealed class ImplementGpsService : IDisposable
 
     /// <summary>Each tractor fix: kept for the implement's fixes of the same instant, then those solved. Nothing with
     /// the listener off.</summary>
+    /// <remarks>A fix the fix checks turn down is kept too, when it has a position: the checks turn a fix down when its
+    /// corrections are older than Max differential age (5 s), and the app goes on steering by it with the line held.
+    /// On a farm with poor mobile signal that is a minute at a time, every time the corrections stop; the file lost the
+    /// tractor for all of it (a tester's field day, 3 Dec 2026: ten times in 34 minutes). Its fix quality goes into the
+    /// file (<c>tractor_fix</c>), so a reader can leave such rows out.</remarks>
     public void OnCycle(GpsCycleResult result)
     {
         OwnerThread.Assert(_dispatcher, "The implement GPS's tractor fixes");
         if (_receiver == null) return;
-        if (result.GpsValid && result.IsToolPositionReady)
+        if ((result.GpsValid || result.FixQuality > 0) && result.IsToolPositionReady)
         {
             var g = result.Guidance;
             _tracker.AddTractor(new TractorEpoch(
@@ -260,8 +272,10 @@ public sealed class ImplementGpsService : IDisposable
                 result.ToolEasting, result.ToolNorthing, result.ToolHeadingRadians,
                 result.Easting, result.Northing, result.Heading * Math.PI / 180.0,
                 result.Speed * 3.6, result.RollDegrees, g?.SteerAngle ?? double.NaN,
-                g is { IsGuidanceActive: true } ? g.CrossTrackError : double.NaN,
-                result.IsAutoSteerEngaged, g is { IsGuidanceActive: true } ? g.CurrentLineLabel : "",
+                // the cycle's guidance flag: the snapshot's IsGuidanceActive is never set by the cycle, so the
+                // file's xte_cm and pass were empty all day (a tester's drill, 3 Dec 2026)
+                g is { HasGuidance: true } ? g.CrossTrackError : double.NaN,
+                result.IsAutoSteerEngaged, g is { HasGuidance: true } ? g.CurrentLineLabel : "",
                 result.DriftEasting, result.DriftNorthing, result.FixQuality, result.RtkHoldM),
                 Environment.TickCount64);
         }
@@ -295,13 +309,41 @@ public sealed class ImplementGpsService : IDisposable
         var log = _log;
         foreach (var s in _samples)
         {
-            log?.Add(utc, ImplementGpsLog.Row(utc, s, fitting));
+            string row = ImplementGpsLog.Row(utc, s, fitting);
+            log?.Add(utc, row);
+            Remember(utc, row);
             _last = s;
             if (s.Pose != null) _lastPoseMs = now;
         }
         var last = _samples[^1];
         _why = last.Pose != null ? null : ImplementGpsLog.NoPoseName(last.NoPose);
         if (!flush) PublishView(now);
+    }
+
+    private void Remember(DateTime utc, string row)
+    {
+        _recent.Enqueue((utc, row));
+        while (_recent.Count > RecentMaxRows || utc - _recent.Peek().Utc > RecentSpan) _recent.Dequeue();
+    }
+
+    /// <summary>The rows of the last <see cref="RecentSpan"/> as the day's file has them, under its header line, for a
+    /// bug report (<c>implement_gps_log.csv</c>); null when none were made then (the setting off, nothing heard). A
+    /// report carried the tractor's GPS log and not the implement's, so the drill's real place, its angle to the
+    /// tractor and its WORK input had to be asked for as a file of their own (a tester's field day, 3 Dec 2026).
+    /// On the host loop, where the bug report reads the app's state.</summary>
+    public string? RecentCsv()
+    {
+        OwnerThread.Assert(_dispatcher, "The implement GPS's recent rows");
+        var from = DateTime.UtcNow - RecentSpan;
+        var sb = new StringBuilder(ImplementGpsLog.Header).Append('\n');
+        int rows = 0;
+        foreach (var (utc, row) in _recent)
+        {
+            if (utc < from) continue;
+            sb.Append(row).Append('\n');
+            rows++;
+        }
+        return rows == 0 ? null : sb.ToString();
     }
 
     /// <summary>5 Hz, on the host loop: the listener opened or closed with the setting, fixes waited out, the rate,
@@ -311,6 +353,9 @@ public sealed class ImplementGpsService : IDisposable
         OwnerThread.Assert(_dispatcher, "The implement GPS");
         SyncListener();
         if (_stopping) _statusTimer.Stop();   // the backend went: what was heard is written, nothing more to look at
+        // the input not looked at as the work switch (the option or the listener off, Tool › Switches › Work switch off):
+        // when it is again, it starts afresh, and a board not heard yet then is not told as one lost in work
+        if (!OwnsWorkSwitch || !_configStore.Tool.IsWorkSwitchEnabled) _workWasInWork = false;
         var r = _receiver;
         if (r == null) return;
         Drain();

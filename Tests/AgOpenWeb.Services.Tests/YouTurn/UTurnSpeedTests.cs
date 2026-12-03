@@ -106,6 +106,81 @@ public class UTurnSpeedTests
     }
 
     [Test]
+    public void A_tractor_under_the_lowest_speed_or_a_K_turn_is_not_driven_in_the_model()
+    {
+        var w = new UTurnSpeedWarning();
+        // Under 2 km/h the model's time (three times the turn's) grows without end, for nothing to warn about.
+        Assert.That(w.Check(new object(), 0, true, Turn(), 0, -10, 0, 1.5, Tractor(12), 2, LookAhead), Is.Null);
+        // A K-turn backs up in the middle, which the model does not drive.
+        var kTurn = Tractor(12) with { UTurnStyle = (int)YouTurnType.KStyle };
+        Assert.That(w.Check(new object(), 0, true, Turn(), 0, -25, 0, 14, kTurn, 2, LookAhead), Is.Null);
+        Assert.That(w.DrivesRun, Is.Zero);
+    }
+
+    [Test]
+    public void A_changed_look_ahead_drives_the_turn_again()
+    {
+        var w = new UTurnSpeedWarning();
+        var path = Turn();
+        var track = new object();
+        var tractor = Tractor(12) with { LookAhead = new UTurnSpeed.LookAheadSettings(4, 0.75, 1, 2) };
+        Assert.That(w.Check(track, 0, true, path, 0, -25, 0, 14, tractor, 2, LookAhead), Is.Not.Null);
+        int runs = w.DrivesRun;
+        Assert.That(w.Check(track, 0, true, path, 0, -24, 0, 14, tractor, 2, LookAhead), Is.Null, "told once");
+        Assert.That(w.DrivesRun, Is.EqualTo(runs), "the same settings: the drives kept");
+        w.Check(track, 0, true, path, 0, -23, 0, 14, tractor with { LookAhead = new UTurnSpeed.LookAheadSettings(3, 0.75, 1, 2) }, 2, LookAhead);
+        Assert.That(w.DrivesRun, Is.GreaterThan(runs), "another look-ahead: driven again");
+    }
+
+    [Test]
+    public void A_turn_planned_again_at_the_same_end_is_told_only_for_a_slower_speed()
+    {
+        var w = new UTurnSpeedWarning();
+        var track = new object();
+        var told = w.Check(track, 0, true, Turn(), 0, -25, 0, 14, Tractor(12), 2, LookAhead);
+        Assert.That(told, Is.Not.Null);
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -24, 0, 14, Tractor(12), 2, LookAhead), Is.Null,
+            "the same turn planned again (a new path): not told again");
+        var tighter = Turn(2.5);
+        int tighterSafe = UTurnSpeed.SafeKmh(v => Run(v, 12, tighter).Fine(UTurnSpeed.Room(2)), 14);
+        Assert.That(tighterSafe, Is.LessThan(told!.Value.SafeKmh), "the tighter turn asks for a slower speed");
+        var again = w.Check(track, 0, true, tighter, 0, -23, 0, 14, Tractor(12), 2, LookAhead);
+        Assert.That(again, Is.Not.Null, "a turn planned again that asks for a slower speed is told");
+        Assert.That(again!.Value.SafeKmh, Is.EqualTo(tighterSafe));
+    }
+
+    [Test]
+    public void The_safe_speed_told_is_the_fastest_whole_km_h_at_or_below_the_speed()
+    {
+        // At every speed from 6 to 16 km/h: no warning when the turn is driven well at the speed (its half km/h) or at
+        // a whole km/h within the tolerance below it; else the fastest whole km/h at or below the speed driven well.
+        var fine = new Dictionary<double, bool>();
+        bool Fine(double kmh) => fine.TryGetValue(kmh, out var f) ? f : fine[kmh] = Run(kmh, 12).Fine(UTurnSpeed.Room(2));
+        bool caught = false;
+        for (int tenths = 60; tenths <= 160; tenths++)
+        {
+            double kmh = tenths / 10.0, bucket = Math.Round(kmh * 2) / 2;
+            int whole = (int)Math.Floor(kmh), safe = 0;
+            for (int s = whole; s >= UTurnSpeed.LowestKmh && safe == 0; s--) if (Fine(s)) safe = s;
+            bool warn = !Fine(bucket) && !(safe > 0 && kmh <= safe + UTurnSpeedWarning.ToleranceKmh);
+            var told = new UTurnSpeedWarning().Check(new object(), 0, true, Turn(), 0, -20, 0, kmh, Tractor(12), 2, LookAhead);
+            Assert.That(told.HasValue, Is.EqualTo(warn), $"{kmh:F1} km/h");
+            if (warn) Assert.That(told!.Value.SafeKmh, Is.EqualTo(safe), $"{kmh:F1} km/h");
+            // The case a search from the speed less the tolerance got wrong: the whole km/h just below is driven well.
+            caught |= !Fine(bucket) && kmh - whole < UTurnSpeedWarning.ToleranceKmh && Fine(whole);
+        }
+        Assert.That(caught, Is.True, "the sweep holds a speed just above a whole km/h driven well");
+    }
+
+    [Test]
+    public void A_bend_and_a_U_turn_told_in_one_cycle_are_both_told()
+    {
+        Assert.That(GuidanceStep.JoinNotices(null, "Slow down to 9 km/h for the U-turn"), Is.EqualTo("Slow down to 9 km/h for the U-turn"));
+        Assert.That(GuidanceStep.JoinNotices("Slow down to 8 km/h for the bend round Inner 2", "Slow down to 9 km/h for the U-turn"),
+            Is.EqualTo("Slow down to 8 km/h for the bend round Inner 2. Slow down to 9 km/h for the U-turn"));
+    }
+
+    [Test]
     public void Not_measured_the_log_says_so()
     {
         var w = new UTurnSpeedWarning();

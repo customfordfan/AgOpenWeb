@@ -134,6 +134,9 @@ internal sealed class GuidanceStep
     /// <summary>The warning to slow down before a Go around bend or a U-turn, once. Fork only.</summary>
     public string? TakeSlowDownNotice() => Interlocked.Exchange(ref _slowDownNotice, null);
 
+    /// <summary>A slow-down notice added to one given earlier in the cycle (a bend and a U-turn both ahead): both told.</summary>
+    internal static string JoinNotices(string? earlier, string notice) => earlier == null ? notice : earlier + ". " + notice;
+
     // ── A line tuning run's gains (fork only) ───────────────────────────
     // A tuning run's gains (Steer Response, Stanley); null = the settings'. One reference,
     // swapped whole, read once per use: no lock on the cycle.
@@ -609,8 +612,9 @@ internal sealed class GuidanceStep
 
             // An automatic U-turn planned ahead and the tractor too fast to drive it well: the speed
             // to slow down to, with a sound (only a warning: nothing steers or slows). A manual turn
-            // starts at once. Fork only; switched off on the Fork Extras page, as official.
-            if (youTurnEnabled && !isYouTurnTriggered && youTurnPath is { Count: > 2 } && !isReverse
+            // starts at once. Not once this cycle took AutoSteer off (no line, a pass that does not fit).
+            // Fork only; switched off on the Fork Extras page, as official.
+            if (autoSteerEngaged && youTurnEnabled && !isYouTurnTriggered && youTurnPath is { Count: > 2 } && !isReverse
                 && _configStore.ForkExtras.IsOn(Models.ForkExtra.UTurnSlowDownWarning))
                 CheckUTurnSpeed(track!, passNumber, youTurnPath, Math.Abs(pos.Speed) * 3.6, driftedEasting, driftedNorthing, headingRad);
             else
@@ -1031,7 +1035,7 @@ internal sealed class GuidanceStep
             if (_goAroundSpeed.Check(track, distAway, bend, currentTrack.Points, driftedEasting, driftedNorthing, headingRad,
                     speedKmh, follower, _goAround.SafetyMargin) is { } slow)
             {
-                _slowDownNotice = slow.Notice;
+                _slowDownNotice = JoinNotices(_slowDownNotice, slow.Notice);
                 _audioService.Play(SoundEffect.GoAroundSlowDown);
                 _logger.LogInformation("[Go around] {Line}", slow.LogLine);
             }
@@ -1487,14 +1491,12 @@ internal sealed class GuidanceStep
         double e, double n, double headingRad)
     {
         var c = _configStore;
-        var tractor = new UTurnSpeed.Tractor(c.Vehicle.Wheelbase, c.Vehicle.MaxSteerAngle, c.AutoSteer.WheelSpeedDegS,
-            c.Guidance.IsStanley, c.Guidance.StanleyHeadingErrorGain, c.Guidance.StanleyDistanceErrorGain,
-            c.Guidance.UTurnCompensation, c.Guidance.UTurnStyle);
+        var tractor = UTurnSpeed.TractorOf(c);
         _uTurnLookAhead ??= (speedKmh, lastXte) => GoalLookAheadDistance.For(_configStore, speedKmh, lastXte);
         if (_uTurnSpeed.Check(track, pass, _guidanceWorking.IsHeadingSameWay, path, e, n, headingRad, kmh, tractor,
                 c.Guidance.UTurnDistanceFromBoundary, _uTurnLookAhead) is { } slow)
         {
-            _slowDownNotice = slow.Notice;
+            _slowDownNotice = JoinNotices(_slowDownNotice, slow.Notice);
             _audioService.Play(SoundEffect.GoAroundSlowDown);
             _logger.LogInformation("[U-turn] {Line}", slow.LogLine);
         }

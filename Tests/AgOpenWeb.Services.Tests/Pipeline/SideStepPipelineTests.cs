@@ -260,10 +260,12 @@ public class SideStepPipelineTests
         Assert.Multiple(() =>
         {
             Assert.That(off.SawS, Is.False, "no S");
-            Assert.That(off.Last.DisengageReason, Is.Not.EqualTo(GpsPipelineService.SideStepNoRoomReason),
-                "no stop for an S with no room");
-            Assert.That(off.Steers.Count, Is.GreaterThan(55), "steered past the move");
-            Assert.That(off.Steers, Is.EqualTo(soft.Steers.Take(off.Steers.Count)).Within(1e-9),
+            // No stop at all, not only none for an S with no room: AutoSteer stays on to the end of
+            // the drive, as where no S is made.
+            Assert.That(off.OffAtN, Is.Null, off.Last.DisengageReason);
+            Assert.That(soft.OffAtN, Is.Null, soft.Last.DisengageReason);
+            Assert.That(off.Steers.Count, Is.EqualTo(300), "steered the whole drive");
+            Assert.That(off.Steers, Is.EqualTo(soft.Steers).Within(1e-9),
                 "the same steering as where no S is made");
             // What the S is for: without it the boom's end swings over the fence as the tractor
             // straightens onto the lap (0.7 m here), under what the fence guard stops for.

@@ -104,12 +104,202 @@ public class WideTurnRoundTipTests
             + $"lands ({path[^1].Easting:F1},{path[^1].Northing:F1})");
         Assert.Multiple(() =>
         {
+            // A real turn, not a chord: TightestBend reads no bend in two points (Sourcery on fork #417).
+            Assert.That(path.Count, Is.GreaterThanOrEqualTo(20), "a turn of many points");
+            Assert.That(Math.Abs(Math.IEEERemainder(path[0].Heading, 2 * Math.PI)), Is.LessThan(0.2), "it starts heading north, along the pass");
+            Assert.That(Math.Abs(Math.IEEERemainder(path[^1].Heading - Math.PI, 2 * Math.PI)), Is.LessThan(0.2), "it ends heading south, along the next pass");
             Assert.That(path[^1].Easting, Is.EqualTo(70).Within(0.5), "the scenario: it lands three passes over");
             Assert.That(path.Max(p => p.Easting), Is.LessThan(75), "the scenario: the wide turn, not round the field");
             // Walked corner to corner, the turn bent round the tip's corner at under a metre.
             Assert.That(tightest, Is.GreaterThan(FrontToolLine.TightestBendShare * Radius),
                 "no bend of the path tighter than the U-turn radius");
             Assert.That(path.All(p => InsideTurnLine(clockwise, neck, p)), Is.True, "inside the turn line all the way");
+        });
+    }
+
+    // Two blocks, west (x -60..30) and east (50..80), joined by a strip 8 m wide across 30..50: along
+    // their north fence (y = 128) with the strip there, the turn line runs straight past it; with the
+    // strip at y = 60..68 the turn line goes down the west block's east side, across the strip and up
+    // the east block's west side. The turn area in the strip (4 m) is narrower than twice the U-turn
+    // radius, so the rounded turn line is two pieces, one per block: the arcs from pass 0 (x = 10) and
+    // onto x = 70 are across from different pieces.
+    private static List<Vec2> TwoBlocks(bool stripAtTheEnd) => stripAtTheEnd
+        ? new List<Vec2> { new(-60, -200), new(30, -200), new(30, 120), new(50, 120), new(50, -200), new(80, -200), new(80, 128), new(-60, 128) }
+        : new List<Vec2> { new(-60, -200), new(30, -200), new(30, 60), new(50, 60), new(50, -200), new(80, -200), new(80, 128), new(50, 128), new(50, 68), new(30, 68), new(30, 128), new(-60, 128) };
+
+    private static YouTurnCreationService.TurnPathResult TurnAcrossTwoBlocks(ListLogger log, bool stripAtTheEnd)
+    {
+        const double x = Width / 2, y = 60;
+        var creation = NewCreation(log);
+        var fence = TwoBlocks(stripAtTheEnd);
+        var field = new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon { Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() },
+        };
+        var turnLine = new PolygonOffsetService().CreateInwardOffset(fence, FromBoundary)!
+            .Select(p => new Vec3(p.Easting, p.Northing, 0)).ToList();
+        var track = AgOpenWeb.Models.Track.Track.FromABLine("AB", new Vec3(0, -300, 0), new Vec3(0, 300, 0));
+        var guidance = new GuidanceWorkingState { IsHeadingSameWay = true, HowManyPathsAway = 0 };
+        double toEnd = 128 - FromBoundary - y;
+        var turn = new YouTurnWorkingState { IsTurnLeft = false, DistanceToHeadland = toEnd };
+        return creation.CreateTurnPath(new Position { Easting = x, Northing = y, Heading = 0 }, track,
+            headingRadians: 0, abHeading: 0, field, turnLine, guidance, turn,
+            uTurnSkipRows: 2, headlandCalculatedWidth: 20, headlandDistance: toEnd);
+    }
+
+    /// <summary>
+    /// Arcs across from two pieces of the rounded turn line: the line is walked as it is, and a wide
+    /// turn is made where that walk is drivable (a straight edge past the neck), not where it goes round
+    /// the neck's corners (Sourcery on fork #417: walked as it is, the turn took them at a right angle).
+    /// </summary>
+    [TestCase(true, TestName = "Across a neck along a straight end of the field the wide turn is still made")]
+    [TestCase(false, TestName = "Across a neck whose turn line goes round corners no turn bends tighter than the U-turn radius")]
+    public void A_wide_turn_across_a_neck(bool stripAtTheEnd)
+    {
+        var log = new ListLogger();
+        var turn = TurnAcrossTwoBlocks(log, stripAtTheEnd);
+        TestContext.Out.WriteLine(turn.Path == null ? "no turn" : $"{turn.Path.Count} points, tightest bend {FrontToolLine.TightestBend(turn.Path):F2} m, max north {turn.Path.Max(p => p.Northing):F1}, lands ({turn.Path[^1].Easting:F1},{turn.Path[^1].Northing:F1})");
+        foreach (var l in log.Lines.Where(l => l.Contains("neck") || l.Contains("not built") || l.Contains("omega"))) TestContext.Out.WriteLine(l);
+        if (stripAtTheEnd)
+        {
+            Assert.That(turn.Path, Is.Not.Null, "a turn");
+            Assert.That(turn.Path![^1].Easting, Is.EqualTo(70).Within(0.5), "onto x = 70");
+            Assert.That(turn.Path.Max(p => p.Easting), Is.LessThan(75), "the wide turn along the end, not round the field");
+        }
+        else if (turn.Path != null)
+        {
+            Assert.That(FrontToolLine.TightestBend(turn.Path), Is.GreaterThan(FrontToolLine.TightestBendShare * Radius),
+                "no bend of the path tighter than the U-turn radius");
+        }
+    }
+
+    // A tip of 90°: the end of the field rises at 35° to the passes' square from the west, and falls at
+    // 55° to the east fence. With the U-turn radius 5.4 m the rounded turn line keeps 2.2 m clear of
+    // the turn line's corner; the first arc out of pass x = -30, seated against the turn line as it is,
+    // reaches into that cut-off corner and ends outside the rounded line.
+    private static List<Vec2> RightAngleTip(bool clockwise)
+    {
+        double toRad = Math.PI / 180;
+        var fence = new List<Vec2>
+        {
+            new(25, 145), new(85, 145 - 60 * Math.Tan(55 * toRad)), new(85, -300), new(-100, -300), new(-100, 145 - 125 * Math.Tan(35 * toRad)),
+        };
+        if (!clockwise) fence.Reverse();
+        return fence;
+    }
+
+    private static YouTurnCreationService.TurnPathResult TurnInto(ListLogger log, List<Vec2> fence, double x)
+    {
+        var creation = NewCreation(log);
+        var field = new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon { Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() },
+        };
+        var turnLine = new PolygonOffsetService().CreateInwardOffset(fence, FromBoundary)!
+            .Select(p => new Vec3(p.Easting, p.Northing, 0)).ToList();
+        double end = -100;
+        while (GeometryMath.IsPointInPolygon(turnLine, new Vec3(x, end, 0))) end += 0.5;
+        double y = end - 40, toEnd = 40;
+        var track = AgOpenWeb.Models.Track.Track.FromABLine("AB", new Vec3(0, -400, 0), new Vec3(0, 400, 0));
+        var guidance = new GuidanceWorkingState { IsHeadingSameWay = true, HowManyPathsAway = (int)Math.Round((x - Width / 2) / Width) };
+        var turn = new YouTurnWorkingState { IsTurnLeft = false, DistanceToHeadland = toEnd };
+        return creation.CreateTurnPath(new Position { Easting = x, Northing = y, Heading = 0 }, track,
+            headingRadians: 0, abHeading: 0, field, turnLine, guidance, turn,
+            uTurnSkipRows: 2, headlandCalculatedWidth: 20, headlandDistance: toEnd);
+    }
+
+    /// <summary>
+    /// The arcs are seated against the turn line as it is. One that reaches into a corner the rounding
+    /// cuts off has its end outside the rounded line, so the line as it is was walked from there, round
+    /// the corner: 1.75 m, smoothed, at a 5.4 m radius (Sourcery on fork #399). Such a walk makes no
+    /// wide turn, and another turn is made in its place.
+    /// </summary>
+    [TestCase(false, TestName = "An arc into a corner the rounding cuts off makes no wide turn round that corner (fence anticlockwise)")]
+    [TestCase(true, TestName = "An arc into a corner the rounding cuts off makes no wide turn round that corner (fence clockwise)")]
+    public void An_arc_into_a_corner_the_rounding_cuts_off(bool clockwise)
+    {
+        var log = new ListLogger();
+        var turn = TurnInto(log, RightAngleTip(clockwise), -30);
+        foreach (var l in log.Lines.Where(l => l.Contains("bends") || l.Contains("omega"))) TestContext.Out.WriteLine(l);
+
+        Assert.That(turn.Path, Is.Not.Null, "a turn is still made");
+        var path = turn.Path!;
+        double tightest = FrontToolLine.TightestBend(path);
+        // The way the path runs over its first and last 2 m, degrees from north.
+        double Way(Vec3 a, Vec3 b) => Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing) * 180 / Math.PI;
+        var near = path.First(p => GeometryMath.Distance(p, path[0]) >= 2);
+        var back = path.Last(p => GeometryMath.Distance(p, path[^1]) >= 2);
+        double length = 0;
+        for (int i = 1; i < path.Count; i++) length += GeometryMath.Distance(path[i - 1], path[i]);
+        TestContext.Out.WriteLine($"{path.Count} points, {length:F1} m, tightest bend {tightest:F2} m, "
+            + $"leaves at {Way(path[0], near):F1}°, lands ({path[^1].Easting:F1},{path[^1].Northing:F1}) at {Way(back, path[^1]):F1}°");
+        Assert.Multiple(() =>
+        {
+            Assert.That(log.Lines.Any(l => l.Contains("the walk along the turn line from the arcs bends")), Is.True,
+                "the scenario: the wide turn walked round the corner, and was refused");
+            // A turn, not a chord across to the pass (on which no bend is measured): it leaves going
+            // north and lands going south, at least half a circle of the radius and the 30 m across long.
+            Assert.That(path.Count, Is.GreaterThan(20), "a turn's points");
+            Assert.That(length, Is.GreaterThan(Math.PI * Radius + 30 - 2 * Radius), "a turn's length, m");
+            Assert.That(Way(path[0], near), Is.EqualTo(0).Within(10), "leaves the pass going north");
+            Assert.That(Math.Abs(Way(back, path[^1])), Is.EqualTo(180).Within(10), "lands going south");
+            Assert.That(path[^1].Easting, Is.EqualTo(30).Within(0.5), "onto the pass three over");
+            // The smoothing pulls an arc a little tighter than the radius (to about 0.8 of it in these
+            // fields, whatever the walk): the corner walked was a third of it.
+            Assert.That(tightest, Is.GreaterThan(0.75 * Radius), "no bend of the path round the corner");
+        });
+    }
+
+    /// <summary>
+    /// An obstacle's turn line is walked as it is. A square obstacle turned on its corner, its lower
+    /// corner between the two passes, has the wide turn's arcs seated against its two lower sides and
+    /// the walk round that corner, 7 points: the joins were measured only on the outer turn line, and
+    /// the turn driven bent at 2.4 m with a 5.4 m radius (Sourcery on fork #455). Such a turn is not
+    /// made; the omega is, and lands on the next pass.
+    /// </summary>
+    [TestCase(40.0, TestName = "A wide turn walked round an obstacle's corner bends no tighter than the U-turn radius")]
+    [TestCase(44.0, TestName = "A wide turn walked round an obstacle's corner off the middle bends no tighter than the U-turn radius")]
+    public void A_wide_turn_round_an_obstacles_corner(double cornerX)
+    {
+        var log = new ListLogger();
+        var creation = NewCreation(log);
+        var fence = new List<Vec2> { new(-150, -300), new(250, -300), new(250, 400), new(-150, 400) };
+        var obstacle = new List<Vec2> { new(cornerX, 10), new(cornerX + 70, 80), new(cornerX, 150), new(cornerX - 70, 80) };
+        var field = new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon { Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() },
+        };
+        field.InnerBoundaries.Add(new BoundaryPolygon
+        {
+            Points = obstacle.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(),
+            AtObstacle = ObstacleAction.Turn,
+        });
+        field.OuterBoundary.UpdateBounds();
+        foreach (var b in field.InnerBoundaries) b.UpdateBounds();
+        var turnLine = new PolygonOffsetService().CreateInwardOffset(fence, FromBoundary)!
+            .Select(p => new Vec3(p.Easting, p.Northing, 0)).ToList();
+        var track = AgOpenWeb.Models.Track.Track.FromABLine("AB", new Vec3(0, -300, 0), new Vec3(0, 300, 0));
+        var guidance = new GuidanceWorkingState { IsHeadingSameWay = true, HowManyPathsAway = 0 };
+        const double toEnd = 30;
+        var turn = new YouTurnWorkingState { IsTurnLeft = false, DistanceToHeadland = toEnd };
+        var made = creation.CreateTurnPath(new Position { Easting = Width / 2, Northing = -20, Heading = 0 }, track,
+            headingRadians: 0, abHeading: 0, field, turnLine, guidance, turn,
+            uTurnSkipRows: 2, headlandCalculatedWidth: 20, headlandDistance: toEnd);
+        foreach (var l in log.Lines.Where(l => l.Contains("wide") || l.Contains("omega"))) TestContext.Out.WriteLine(l);
+
+        Assert.That(made.Path, Is.Not.Null, "a turn is still made");
+        var path = made.Path!;
+        double tightest = FrontToolLine.TightestBend(path);
+        TestContext.Out.WriteLine($"{path.Count} points, tightest bend {tightest:F2} m, lands ({path[^1].Easting:F1},{path[^1].Northing:F1})");
+        Assert.Multiple(() =>
+        {
+            Assert.That(log.Lines.Any(l => l.Contains("joins the arcs bending")), Is.True,
+                "the scenario: the wide turn walked round the obstacle's corner, and was refused");
+            Assert.That(path[^1].Easting, Is.EqualTo(70).Within(0.5), "onto the pass three over");
+            Assert.That(Math.Abs(Math.IEEERemainder(path[^1].Heading - Math.PI, 2 * Math.PI)), Is.LessThan(0.2), "it ends heading south, along the next pass");
+            // The smoothing pulls an arc a little tighter than the radius (about 0.8 of it in these
+            // fields): the walk round the corner was 0.45 of it.
+            Assert.That(tightest, Is.GreaterThan(0.75 * Radius), "no bend of the path round the corner");
         });
     }
 

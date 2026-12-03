@@ -260,6 +260,7 @@ public class ConfigurationService(
     {
         if (!profileService.Rename(oldName, newName))
             return false;
+        MoveAutoSteerConfig(oldName, newName);
 
         if (string.Equals(Store.ActiveVehicleProfileName, oldName, StringComparison.OrdinalIgnoreCase))
         {
@@ -691,6 +692,28 @@ public class ConfigurationService(
     private string GetAutoSteerConfigPath(string profileName)
     {
         return Path.Combine(ProfilesDirectory, $"{profileName}.AutoSteer.json");
+    }
+
+    /// <summary>
+    /// The renamed vehicle's AutoSteer file goes with it (fork; Sourcery on fork #407): left under the
+    /// old name, the renamed profile loaded with no AutoSteer file, the defaults (gains, Minimum To
+    /// Move, the WAS zero and counts, the left / right values), at the next start or whenever it was
+    /// loaded again. A file under the new name is an older profile's that was deleted: the renamed
+    /// profile's own takes its place.
+    /// </summary>
+    private void MoveAutoSteerConfig(string oldName, string newName)
+    {
+        try
+        {
+            var from = GetAutoSteerConfigPath(oldName);
+            var to = GetAutoSteerConfigPath(newName);
+            if (File.Exists(from) && !string.Equals(from, to, StringComparison.Ordinal))
+                File.Move(from, to, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to move AutoSteer config: {ex.Message}");
+        }
     }
 
     /// <summary>

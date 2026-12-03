@@ -611,25 +611,10 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             _leftPwm = left;
             int min = Math.Clamp(lower - Math.Max(2, (int)Math.Round(lower * MinMarginShare)), 1, 200);
 
-            var (max, speed, maxNote) = await MeasureMaxLimitAsync(lower, token);
-            if (maxNote.Length > 0) notes.Add(maxNote);
-            int measuredMax = max;
-            // At least 50 (the module's lowest) and well clear of Minimum To Move, but never above
-            // the operator's own Max Limit.
-            int floor = Math.Max(50, (int)Math.Ceiling(min * 1.3) + 5);
-            max = Math.Min(Math.Max(max, floor), Math.Max(measuredMax, PwmCap));
-            if (max < floor)
-                notes.Add(string.Create(Inv,
-                    $"Max Limit stays at your {max}: {floor} would keep it well clear of Minimum To Move, but the test never goes above the Max Limit you set."));
-            if (max > measuredMax)
-            {
-                // Raised to the lowest Max Limit the module takes, or clear of Minimum To Move: the
-                // wheels turn faster than wanted, so the speed shown is the one at that PWM.
-                speed = Math.Max(speed, SteerTuneMath.SpeedAtPwm(_maxLevels, max, lower));
-                if (speed > TargetWheelSpeed + 1)
-                    notes.Add(string.Create(Inv,
-                        $"Max Limit {max} is the lowest that works here (50 at least, and well above Minimum To Move): the wheels turn about {speed:F0}°/s, faster than the {TargetWheelSpeed:F0}°/s wanted."));
-            }
+            var (measuredMax, speed, maxNote) = await MeasureMaxLimitAsync(lower, token);
+            var maxNotes = new List<string>();
+            int max;
+            (max, speed) = HoldMaxLimit(measuredMax, speed, maxNote, min, lower, maxNotes);
 
             // Fork: each side its own (PGN 251 bytes 10 and 11), when the module shows it takes them.
             int extra = SideExtraFor(right, left);
@@ -640,10 +625,20 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
                 sidesTaken = await CheckSidesAsync(min, max, balance, extra, token);
                 if (!sidesTaken)
                 {
-                    notes.Add(OldFirmwareText);
+                    if (balance != 0)
+                    {
+                        // The levels were judged by the slower side for a balance the module does not
+                        // take: without it both sides get the same Max Limit, so it is judged again by
+                        // the mean of the two, as with no balance (Sourcery on fork #407).
+                        (measuredMax, speed, maxNote) = MaxLimitWithoutBalance(measuredMax, maxNote, lower);
+                        maxNotes.Clear();
+                        (max, speed) = HoldMaxLimit(measuredMax, speed, maxNote, min, lower, maxNotes);
+                    }
                     balance = extra = 0;
                 }
             }
+            notes.AddRange(maxNotes);
+            if (!sidesTaken) notes.Add(OldFirmwareText);
             _runBalance = balance;
             _runExtra = extra;
             if (Math.Abs(right - left) > Math.Max(6, lower / 4) || extra != 0)
@@ -653,8 +648,16 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
                     : string.Create(Inv,
                         $"The two sides differ ({right} right, {left} left): the module has one Minimum To Move, set from the lower side, so the {(right > left ? "right" : "left")} side answers small corrections later."));
             if (balance != 0)
+            {
+                // Capped at AutoSteerConfig.SideLimit, the balance can leave the faster side faster
+                // still (Sourcery on fork #407): then the note says so, not that the sides answer alike.
+                double still = SteerTuneMath.FasterAfterBalance(ratio, balance);
                 notes.Add(string.Create(Inv,
-                    $"The {(balance > 0 ? "right" : "left")} side turns {(balance > 0 ? ratio : 1 / ratio):F2} times as fast as the other for the same PWM: it is driven at {100 - Math.Abs(balance)} % above its Minimum To Move, so both sides answer alike."));
+                    $"The {(balance > 0 ? "right" : "left")} side turns {(balance > 0 ? ratio : 1 / ratio):F2} times as fast as the other for the same PWM: it is driven at {100 - Math.Abs(balance)} % above its Minimum To Move") +
+                    (still > 1 + BalanceThreshold
+                        ? string.Create(Inv, $", the most the module takes, and still turns about {still:F2} times as fast as the other.")
+                        : ", so both sides answer alike."));
+            }
 
             var (kp, check, gainNote) = await FindGainAsync(min, max, token);
             if (gainNote.Length > 0) notes.Add(gainNote);
@@ -1058,7 +1061,6 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     /// </summary>
     private async Task<(int MaxPwm, double Speed, string Note)> MeasureMaxLimitAsync(int startsMovingPwm, CancellationToken token)
     {
-        double wanted = TargetWheelSpeed;
         var levels = _maxLevels = new List<(int Pwm, double Speed)>();
         _maxSides = new List<(int Pwm, double Right, double Left)>();
         int cap = PwmCap;
@@ -1083,35 +1085,91 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             _maxSides.Add((pwm, first > 0 ? s1 : s2, first > 0 ? s2 : s1));
             _record?.Row("wheelSpeed", WheelSpeedColumns, pwm, first > 0 ? s1 : s2, first > 0 ? s2 : s1);
             levels = _maxLevels = LevelSpeeds();
-            double speed = levels[^1].Speed;
             _measured.Add(string.Create(Inv, $"PWM {pwm}: {s1:F1} and {s2:F1} deg/s ({(first > 0 ? "right first" : "left first")})"));
-            PhaseDescription = string.Create(Inv, $"Max Limit: PWM {pwm} turns the wheels {speed:F0}°/s");
+            PhaseDescription = string.Create(Inv, $"Max Limit: PWM {pwm} turns the wheels {levels[^1].Speed:F0}°/s");
 
-            if (speed >= wanted)
-            {
-                int at = SteerTuneMath.PwmForSpeed(levels, wanted, startsMovingPwm);
-                return (at, wanted, "");
-            }
-            // Judged on a whole step only: the last step up to the operator's Max Limit can be a
-            // few PWM, and a few PWM add little speed on any steering.
-            bool wholeStep = levels.Count >= 2 && pwm >= (int)Math.Ceiling(levels[^2].Pwm * LevelRatio);
-            bool flat = wholeStep && levels[^2].Speed > 1 && speed < levels[^2].Speed * WorthwhileGain;
-            if (flat)
-            {
-                var (knee, kneeSpeed, top) = SteerTuneMath.Knee(levels, KneeShare, startsMovingPwm);
-                return (knee, kneeSpeed, string.Create(Inv,
-                    $"Above PWM {knee} the wheels turn hardly any faster: {kneeSpeed:F0}°/s there, {top:F0}°/s at most ({wanted:F0}°/s was wanted). The valve is fully open or the motor at its top speed; more PWM only heats it."));
-            }
-            if (pwm >= cap)
-            {
-                if (speed < 1)
-                    throw new TuneAbort(string.Create(Inv,
-                        $"The wheels hardly move even at PWM {cap}, your Max Limit. Hands on the wheel, the wheels against a stop, low oil pressure, or the motor slipping?"));
-                return (cap, speed, string.Create(Inv,
-                    $"At your Max Limit {cap} the wheels turn {speed:F0}°/s, less than the {wanted:F0}°/s wanted. The test never goes above the Max Limit you set: raise it by hand only if the valve or motor takes more, then run the test again."));
-            }
+            if (MaxLimitFrom(levels, startsMovingPwm, cap) is { } found)
+                return found;
             pwm = Math.Min(cap, (int)Math.Ceiling(pwm * LevelRatio));
         }
+    }
+
+    /// <summary>
+    /// The Max Limit from the levels measured so far (the last one the newest), by the rules of
+    /// <see cref="MeasureMaxLimitAsync"/>; null while one more level is to be measured.
+    /// </summary>
+    private (int MaxPwm, double Speed, string Note)? MaxLimitFrom(List<(int Pwm, double Speed)> levels, int startsMovingPwm, int cap)
+    {
+        double wanted = TargetWheelSpeed;
+        var (pwm, speed) = levels[^1];
+        if (speed >= wanted)
+            return (SteerTuneMath.PwmForSpeed(levels, wanted, startsMovingPwm), wanted, "");
+        // Judged on a whole step only: the last step up to the operator's Max Limit can be a
+        // few PWM, and a few PWM add little speed on any steering.
+        bool wholeStep = levels.Count >= 2 && pwm >= (int)Math.Ceiling(levels[^2].Pwm * LevelRatio);
+        bool flat = wholeStep && levels[^2].Speed > 1 && speed < levels[^2].Speed * WorthwhileGain;
+        if (flat)
+        {
+            var (knee, kneeSpeed, top) = SteerTuneMath.Knee(levels, KneeShare, startsMovingPwm);
+            return (knee, kneeSpeed, string.Create(Inv,
+                $"Above PWM {knee} the wheels turn hardly any faster: {kneeSpeed:F0}°/s there, {top:F0}°/s at most ({wanted:F0}°/s was wanted). The valve is fully open or the motor at its top speed; more PWM only heats it."));
+        }
+        if (pwm >= cap)
+        {
+            if (speed < 1)
+                throw new TuneAbort(string.Create(Inv,
+                    $"The wheels hardly move even at PWM {cap}, your Max Limit. Hands on the wheel, the wheels against a stop, low oil pressure, or the motor slipping?"));
+            return (cap, speed, string.Create(Inv,
+                $"At your Max Limit {cap} the wheels turn {speed:F0}°/s, less than the {wanted:F0}°/s wanted. The test never goes above the Max Limit you set: raise it by hand only if the valve or motor takes more, then run the test again."));
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The Max Limit judged again by the mean of the two ways (fork), when the levels were judged by
+    /// the slower side for a balance the module turned out not to take: without the balance the
+    /// module drives both sides at the same Max Limit, and the faster side went faster than wanted.
+    /// The levels measured, the rules of the run, level by level as the run met them; when the mean
+    /// settles nothing within them (the slower side stopped getting faster first), the Max Limit
+    /// found stays, the lower, with the mean speed there.
+    /// </summary>
+    private (int MaxPwm, double Speed, string Note) MaxLimitWithoutBalance(int found, string note, int startsMovingPwm)
+    {
+        var mean = _maxLevels = _maxSides.Select(x => (x.Pwm, (x.Right + x.Left) / 2)).ToList();
+        var again = (found, SteerTuneMath.SpeedAtPwm(mean, found, startsMovingPwm), note);
+        for (int n = 1; n <= mean.Count; n++)
+            if (MaxLimitFrom(mean.GetRange(0, n), startsMovingPwm, PwmCap) is { } atMean)
+            {
+                again = atMean;
+                break;
+            }
+        _measured.Add(string.Create(Inv,
+            $"Max Limit judged again by the mean of the two sides (the module does not take the balance): PWM {again.Item1}, {again.Item2:F1} deg/s (by the slower side PWM {found})"));
+        return again;
+    }
+
+    /// <summary>
+    /// The Max Limit found, at least 50 (the module's lowest) and well clear of Minimum To Move, but
+    /// never above the operator's own Max Limit; with the speed at it and what the operator is told.
+    /// </summary>
+    private (int Max, double Speed) HoldMaxLimit(int found, double speed, string note, int min, int lower, List<string> notes)
+    {
+        if (note.Length > 0) notes.Add(note);
+        int floor = Math.Max(50, (int)Math.Ceiling(min * 1.3) + 5);
+        int max = Math.Min(Math.Max(found, floor), Math.Max(found, PwmCap));
+        if (max < floor)
+            notes.Add(string.Create(Inv,
+                $"Max Limit stays at your {max}: {floor} would keep it well clear of Minimum To Move, but the test never goes above the Max Limit you set."));
+        if (max > found)
+        {
+            // Raised to the lowest Max Limit the module takes, or clear of Minimum To Move: the
+            // wheels turn faster than wanted, so the speed shown is the one at that PWM.
+            speed = Math.Max(speed, SteerTuneMath.SpeedAtPwm(_maxLevels, max, lower));
+            if (speed > TargetWheelSpeed + 1)
+                notes.Add(string.Create(Inv,
+                    $"Max Limit {max} is the lowest that works here (50 at least, and well above Minimum To Move): the wheels turn about {speed:F0}°/s, faster than the {TargetWheelSpeed:F0}°/s wanted."));
+        }
+        return (max, speed);
     }
 
     /// <summary>
@@ -1223,7 +1281,9 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     /// 10 and 11 drives as if they were 0, and a gain search that counted on them would read the
     /// stiff side as held. With a balance: a run each way at the Max Limit found, the two speeds
     /// against the levels measured (the faster side must have come at least half the way down);
-    /// with only an extra Minimum To Move: the module's PWM half a degree off to that side.
+    /// with an extra Minimum To Move: the module's PWM half a degree off to that side, with no
+    /// balance. Each value found is checked on its own, both when there are both (Sourcery on fork
+    /// #407): a module that took one and not the other would be steered on a value it ignores.
     /// </summary>
     private async Task<bool> CheckSidesAsync(int min, int max, int balance, int extra, CancellationToken token)
     {
@@ -1254,7 +1314,7 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             .Value("sideCheckTaken", taken);
         _measured.Add(string.Create(Inv,
             $"left / right check at PWM {max}, balance {SteerTuneMath.Side(balance)}: {right:F1} deg/s right, {left:F1} left (without it {wasRight:F1} and {wasLeft:F1}){(taken ? "" : ": not taken")}"));
-        return taken;
+        return taken && (extra == 0 || await SideMinTakenAsync(min, extra, token));
     }
 
     /// <summary>

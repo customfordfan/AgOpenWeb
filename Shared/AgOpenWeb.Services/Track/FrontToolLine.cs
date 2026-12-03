@@ -211,20 +211,57 @@ public static class FrontToolLine
     {
         int n = line.Count;
         if (n < 3) return double.PositiveInfinity;
-        var cum = new double[n];
-        for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + GeometryMath.Distance(line[i - 1], line[i]);
+        var cum = Cumulative(line);
         double tightest = double.PositiveInfinity;
         for (int i = 0; i < n; i++)
         {
             if (cum[i] < BendChord || cum[i] > cum[n - 1] - BendChord) continue;
-            var a = PointOn(line, cum, cum[i] - BendChord);
-            var b = new Vec2(line[i].Easting, line[i].Northing);
-            var c = PointOn(line, cum, cum[i] + BendChord);
-            double cross = Math.Abs((b.Easting - a.Easting) * (c.Northing - a.Northing) - (b.Northing - a.Northing) * (c.Easting - a.Easting));
-            if (cross < 1e-9) continue;
-            tightest = Math.Min(tightest, GeometryMath.Distance(a, b) * GeometryMath.Distance(b, c) * GeometryMath.Distance(c, a) / (2 * cross));
+            tightest = Math.Min(tightest, BendAt(line, cum, i));
         }
         return tightest;
+    }
+
+    /// <summary>
+    /// The tightest radius <paramref name="line"/> bends at at its points <paramref name="from"/> to
+    /// <paramref name="to"/> (both included), each measured as <see cref="TightestBend"/> does, with
+    /// the rest of the line round them for the chords. <see cref="double.NaN"/> when one of them has
+    /// not <see cref="BendChord"/> of the line either side to be measured over: a bend that can't be
+    /// measured is not a bend that isn't there (a wide turn's walk shorter than two chords, or a join
+    /// near an end of the slice looked at, read as no bend at all; Sourcery on fork #454).
+    /// </summary>
+    internal static double TightestBendAt(IReadOnlyList<Vec3> line, int from, int to)
+    {
+        int n = line.Count;
+        from = Math.Max(0, from);
+        to = Math.Min(n - 1, to);
+        if (n < 3 || from > to) return double.NaN;
+        var cum = Cumulative(line);
+        double tightest = double.PositiveInfinity;
+        for (int i = from; i <= to; i++)
+        {
+            if (cum[i] < BendChord || cum[i] > cum[n - 1] - BendChord) return double.NaN;
+            tightest = Math.Min(tightest, BendAt(line, cum, i));
+        }
+        return tightest;
+    }
+
+    private static double[] Cumulative(IReadOnlyList<Vec3> line)
+    {
+        var cum = new double[line.Count];
+        for (int i = 1; i < line.Count; i++) cum[i] = cum[i - 1] + GeometryMath.Distance(line[i - 1], line[i]);
+        return cum;
+    }
+
+    // The circle through point i and the points BendChord before and after it along the line;
+    // infinity where they are in a line.
+    private static double BendAt(IReadOnlyList<Vec3> line, double[] cum, int i)
+    {
+        var a = PointOn(line, cum, cum[i] - BendChord);
+        var b = new Vec2(line[i].Easting, line[i].Northing);
+        var c = PointOn(line, cum, cum[i] + BendChord);
+        double cross = Math.Abs((b.Easting - a.Easting) * (c.Northing - a.Northing) - (b.Northing - a.Northing) * (c.Easting - a.Easting));
+        if (cross < 1e-9) return double.PositiveInfinity;
+        return GeometryMath.Distance(a, b) * GeometryMath.Distance(b, c) * GeometryMath.Distance(c, a) / (2 * cross);
     }
 
     /// <summary>The step the implement's line is walked in for <see cref="TowedShifts"/>, m.</summary>

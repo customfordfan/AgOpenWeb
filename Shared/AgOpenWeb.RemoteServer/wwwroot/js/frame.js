@@ -5,6 +5,9 @@
 // The frame: renderSkia, the frame loop and its DOM updates, start.
 
 function renderSkia(canvas, rp) {
+  // A frame that threw (skFrame catches it) left its saves on this canvas: start from none, or the next frame's scale
+  // and every transform after it would come on top of them (fork only).
+  canvas.restoreToCount(1);
   canvas.clear(ckColor(mapIsDay ? MAP_CLEAR.day : MAP_CLEAR.night));
   canvas.save();
   canvas.scale(dpr, dpr); // work in CSS px so w2s + stroke widths match
@@ -90,8 +93,12 @@ let _frameLast = 0, _fullRateUntil = 0;
 // heartbeat that keeps control (control.js: 1.5 s without one and the host turns AutoSteer off).
 // On an older PC a boundary curve's map took 110 ms a frame; the page's messages waited behind
 // the drawing, the screen froze, and once AutoSteer went off ("presence lost (deadman)"). So a
-// frame that took longer than half a 30 fps frame is followed by as long again without drawing:
-// at least half the time is left for the rest, at any rate (also while the map is handled).
+// frame that took longer than half a 30 fps frame is followed by a third of its time without
+// drawing (FRAME_REST): at least a quarter of the time is left for the rest, at any rate (also
+// while the map is handled). The host's frames take a millisecond or less each. As long again,
+// as it was, halved the frame rate of every screen whose map takes 17 to 33 ms: a tablet's 28 ms
+// frames came every 67 ms, 15 a second where 20 fit (a tester's Surface, 3 Dec 2026).
+const FRAME_REST = 1 / 3;
 let _frameEnd = 0, _frameCost = 0;
 function noteInput(e) {
   if (e.type === 'pointermove' && !e.buttons) return; // a hover is not handling the map
@@ -134,7 +141,7 @@ function skFrame(ts) {
   // (30 on a 144 Hz screen); the 2 ms tolerance absorbs rAF jitter.
   noteRaf();
   if (typeof ts === 'number') {
-    if (_frameCost > 500 / FRAME_CAP_FPS && ts - _frameEnd < _frameCost) { requestAnimationFrame(skFrame); return; }
+    if (_frameCost > 500 / FRAME_CAP_FPS && ts - _frameEnd < _frameCost * FRAME_REST) { requestAnimationFrame(skFrame); return; }
     if (ts < _fullRateUntil) _frameLast = ts;
     else {
       const interval = 1000 / FRAME_CAP_FPS, since = ts - _frameLast;

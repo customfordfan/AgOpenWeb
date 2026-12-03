@@ -92,9 +92,13 @@ function applyOnScreenButtons() {
 // (drawn dashed on the map, scene.entryPath) for the pass in scene.entryOffer; AutoSteer
 // steers to the nearest point until the operator answers or the offer runs out.
 // U-turn settings › Dead end: Ask. With no U-turn at the end of the pass, the host offers a way
-// through the headland to a pass still to do (scene.entryOffer 'deadend|' and the pass); not
-// taken, AutoSteer goes off at the end of the pass.
+// through the headland to a pass still to do (scene.entryOffer 'deadend|' and the pass, then
+// '|worked' when the way also crosses passes already worked, or '|then|' and the pass the U-turn
+// goes onto when the way leads onto a pass already worked, to drive it back to its far end and turn
+// there); not taken, AutoSteer goes off at the end of the pass.
 const DEAD_END_OFFER = 'deadend|';
+const DEAD_END_OVER_WORKED = '|worked';
+const DEAD_END_BACK_ALONG = '|then|';
 let _eoShown = '';
 function renderEntryOffer() {
   const offer = (scene && scene.entryOffer && scene.entryPath) ? scene.entryOffer : '';
@@ -105,8 +109,16 @@ function renderEntryOffer() {
   box.hidden = !offer;
   if (!offer) return;
   const deadEnd = offer.startsWith(DEAD_END_OFFER);
-  const pass = deadEnd ? offer.slice(DEAD_END_OFFER.length) : offer;
-  document.getElementById('eo-msg').textContent = deadEnd
+  const overWorked = deadEnd && offer.endsWith(DEAD_END_OVER_WORKED);
+  const rest = deadEnd ? offer.slice(DEAD_END_OFFER.length, overWorked ? -DEAD_END_OVER_WORKED.length : undefined) : offer;
+  const backAt = deadEnd ? rest.indexOf(DEAD_END_BACK_ALONG) : -1;
+  const pass = backAt >= 0 ? rest.slice(0, backAt) : rest;
+  const then = backAt >= 0 ? rest.slice(backAt + DEAD_END_BACK_ALONG.length) : '';
+  document.getElementById('eo-msg').textContent = backAt >= 0
+    ? tr('No U-turn here. Drive back along pass {n}, already worked, and turn onto pass {m} at its far end?', { n: pass, m: then })
+    : overWorked
+    ? tr('No U-turn here. Drive through the headland and over passes already worked to pass {n}?', { n: pass })
+    : deadEnd
     ? tr('No U-turn here. Drive through the headland to pass {n}?', { n: pass })
     : tr('Pass {n}: enter at its start through the headland?', { n: pass });
   document.getElementById('eo-keep').textContent = deadEnd ? tr('Stop at the end') : tr('Nearest point');

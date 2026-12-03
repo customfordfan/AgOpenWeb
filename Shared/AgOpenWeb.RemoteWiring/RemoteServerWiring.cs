@@ -134,7 +134,7 @@ public static partial class RemoteServerWiring
                             // commands: its controls are gone, and an old page can't reach it.
                             if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;
                             // Nor does an extra switched off on the Fork Extras page (ForkExtras.OwnerOf).
-                            if (forkExtras?.Takes(cmd) == false) return;
+                            if (forkExtras?.Takes(cmd, arg) == false) return;
                             var inv = System.Globalization.CultureInfo.InvariantCulture;
                             // Starting a line or path turns contour off first, like AgOpenGPS's
                             // track / AB+ / draw / record / path Go buttons (#110).
@@ -363,14 +363,8 @@ public static partial class RemoteServerWiring
                                     return;
                                 }
                                 case "boundary.level": // arg = "index:soft|low|hard": the obstacle on that
-                                {                      // list row (field data; fork only)
-                                    var blc = arg.IndexOf(':');
-                                    if (blc > 0 && int.TryParse(arg[..blc], out var bli)
-                                        && AgOpenWeb.Models.ObstacleLevelNames.Parse(arg[(blc + 1)..]) is { } bll)
-                                        vm.RemoteEditObstacle(bli, (b, i) => services
-                                            .GetRequiredService<AgOpenWeb.Services.Fields.LowObstacleService>().SetLevel(b, i, bll));
+                                    SetObstacleLevel(vm, services, arg); // list row (field data; fork only)
                                     return;
-                                }
                                 case "boundary.deleteObstacles": // arg = "rows:i,j,k": the obstacles on list
                                 {                                // rows i, j, k, the list being that many rows long
                                     var bdc = arg.IndexOf(':');

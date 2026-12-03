@@ -10,6 +10,7 @@ using AgOpenWeb.Services.Fields;
 using AgOpenWeb.Services.GeoJson;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Threading;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -70,9 +71,11 @@ public class ObstacleLevelTests
         new(vm.State.Field, ConfigurationStore.Instance, new InlineUiDispatcher(), Substitute.For<IUiTimerFactory>(),
             NullLogger<LowObstacleService>.Instance);
 
-    // The boundary list's Hard cell, as the web wiring sends it (boundary.level|row:level).
+    // The boundary list's Hard cell, as the page sends it (boundary.level|row:level), through the web wiring's command
+    // on a container with the service, as the heads register it.
     private static void SetLevel(MainViewModel vm, int row, ObstacleLevel level) =>
-        vm.RemoteEditObstacle(row, (b, i) => LowObstacles(vm).SetLevel(b, i, level));
+        AgOpenWeb.RemoteWiring.RemoteServerWiring.SetObstacleLevel(vm,
+            new ServiceCollection().AddSingleton(LowObstacles(vm)).BuildServiceProvider(), $"{row}:{level.ToName()}");
 
     private static List<(bool Hard, bool? Low)> InnerFlagsInFile(string dir)
     {
@@ -119,6 +122,18 @@ public class ObstacleLevelTests
     }
 
     [Test]
+    public async Task A_host_without_the_low_obstacles_service_changes_nothing_and_does_not_fail()
+    {
+        // A harness rig wires the web commands with its own list of services, which may leave it out.
+        var vm = _b.Build();
+        await vm.OpenFieldAsync(_dir, "F");
+        Assert.DoesNotThrow(() => AgOpenWeb.RemoteWiring.RemoteServerWiring.SetObstacleLevel(vm,
+            new ServiceCollection().BuildServiceProvider(), "1:low"));
+        Assert.That(OnDisk(_dir).InnerBoundaries.Select(i => i.Level),
+            Is.EqualTo(new[] { ObstacleLevel.Hard, ObstacleLevel.Hard }).AsCollection);
+    }
+
+    [Test]
     public async Task The_operator_is_told_when_the_implement_passes_over_the_field_s_low_obstacles()
     {
         // A front boom whose tool profile passes over low obstacles (fork only): the screen says what the app will do.
@@ -158,6 +173,37 @@ public class ObstacleLevelTests
         low.Tick();
         Assert.That(told, Has.Count.EqualTo(3), "told again, and nothing when the field closes");
         Assert.That(told[^1], Does.StartWith("This implement passes over the low obstacle Inner 1"));
+    }
+
+    [Test]
+    public async Task A_field_opened_again_with_no_tick_between_is_told_again()
+    {
+        // Closed and opened again (or another field with the same low obstacles' names) in one go, with no tick in
+        // between: what was told was about the field closed, so the field opened is told afresh (Sourcery on fork #396).
+        var tool = ConfigurationStore.Instance.Tool;
+        tool.IsToolRearFixed = false;
+        tool.IsToolFrontFixed = true;
+        tool.PassesOverLowObstacles = true;
+        var vm = _b.Build();
+        var low = LowObstacles(vm);
+        low.Notice += vm.ReportFailure;
+        var told = new List<string>();
+        vm.FailureReported += told.Add;
+        await vm.OpenFieldAsync(_dir, "F");
+        SetLevel(vm, 1, ObstacleLevel.Low); // the ditch
+        low.Tick();
+        Assert.That(told, Has.Count.EqualTo(1));
+
+        await vm.CloseFieldAsync();
+        await vm.OpenFieldAsync(_dir, "F");
+        low.Tick();
+        Assert.That(told, Is.EqualTo(new[]
+        {
+            "This implement passes over the low obstacle Inner 1: the tractor keeps out of it",
+            "This implement passes over the low obstacle Inner 1: the tractor keeps out of it",
+        }).AsCollection, "told again for the field opened");
+        low.Tick();
+        Assert.That(told, Has.Count.EqualTo(2), "once");
     }
 
     [Test]

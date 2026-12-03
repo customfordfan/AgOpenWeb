@@ -366,6 +366,15 @@ across a field. `Farm_jobs_random` (`FarmJobs.Random.cs`) adds a few jobs that d
   the start (30 % the first pass from the edge, as the R jobs, else any pass a start can be made on,
   along or against A to B); the skip button (30 % the field's own, else mode 0 to 2 with 0 to 2 rows);
   and for each obstacle, one in four, its U-turn / Go around choice swapped (Drive through stays).
+- Last, the U-turn tab (`TurnDraw`), typed after the rig's own settings and before `AGOPENWEB_JOB_TYPED`: the
+  style (half the rig's, else Sagitta or Keyhole; never the K-turn, whose second half the operator backs and the
+  harness's operator does not: driven forward to its end it landed 10-12 m beside the pass), the teardrop at obstacles (40 %), U-turns near the crop
+  (40 %), the turn planned for the implement (half: a front implement's centre, or a trailed one's wide exit or
+  whole turn, by the rig's tool type; a rear-mounted spreader has no such plan and stays on the tractor's), a way through the headland at a dead end (half Drive,
+  else Off) and a new line joined at the start of the pass (30 %, else the nearest point). Never Ask: the
+  harness's operator answers no offer. Drawn last, so a seed of a night before them draws the same field, rig,
+  line, start, skip and obstacles, now with these choices typed too. The R jobs keep the farmer's profile, so
+  these choices were driven on the farm's fields by no job before (2 Dec 2026).
 - The changes are made in a copy of the field folder, never in the farmer's: in a new folder of the run's own
   in the system's temp folder, deleted when the run ends. A field list entry that is not a plain folder name
   is not run.

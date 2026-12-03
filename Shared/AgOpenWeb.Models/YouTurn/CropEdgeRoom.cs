@@ -23,8 +23,9 @@ namespace AgOpenWeb.Models.YouTurn
     ///
     /// The implement is followed along the turn as <see cref="ImplementSweptPath"/> has it (a front or
     /// rear implement turns with the tractor, a trailed one follows its pin), and the pivot is driven on
-    /// along the next pass past the path's end (<see cref="TailLength"/>), so a trailed implement that is
-    /// still at an angle where the path ends is followed until it is straight. Moving the whole turn back
+    /// along the next pass past the path's end (<see cref="TailFor"/>: longer behind a long trailed implement),
+    /// so a trailed implement that is still at an angle where the path ends is followed until it is straight.
+    /// Moving the whole turn back
     /// by a distance brings each of its points that much nearer the crop along the pass, so the room is
     /// measured along the pass: from each point of the implement's working width in the turn, how far
     /// back along the pass it is to the crop (a point over the crop: how far it is over, negative).
@@ -49,8 +50,17 @@ namespace AgOpenWeb.Models.YouTurn
         /// <summary>How far along the pass the room is looked for, m: more counts as this.</summary>
         public const double Reach = 80.0;
 
-        /// <summary>How far the pivot is driven on along the next pass past the path's end, m.</summary>
+        /// <summary>How far the pivot is driven on along the next pass past the path's end, m, at least.</summary>
         public const double TailLength = 40.0;
+
+        /// <summary>
+        /// Behind a trailed implement the pivot is driven on this many times its trailing lengths, when that is
+        /// more than <see cref="TailLength"/>: its heading and its place come onto the pass as e^(−s/L), L the length
+        /// from the pin to its wheels (and from the tank's for a TBT tool), so from 60° off to the 3° of
+        /// <see cref="OnPassHeading"/> takes 3 L, and 2 m beside its line to 0.15 m 2.6 L. With 40 m an implement
+        /// longer than about 13 m was never straight within it, and no turn of it was moved (Sourcery on fork #431).
+        /// </summary>
+        public const double TailPerTrailedMetre = 5.0;
 
         /// <summary>Over how many metres of that the pivot comes onto the next pass's line where the path
         /// ends beside it, m.</summary>
@@ -90,6 +100,7 @@ namespace AgOpenWeb.Models.YouTurn
             double re = un, rn = -ue;                       // to its right
             // The next pass: beside it on the side the path ends, driven the other way.
             var end = pivotPath[^1];
+            double tail = TailFor(geometry);
             double side = (end.Easting - origin.Easting) * re + (end.Northing - origin.Northing) * rn >= 0 ? 1.0 : -1.0;
             double nextLateral = side * Math.Abs(nextOffset);
             double h1 = Normalize(h0 + Math.PI);
@@ -99,9 +110,9 @@ namespace AgOpenWeb.Models.YouTurn
             // centre: the tractor still comes onto the pass there).
             double endAlong = (end.Easting - origin.Easting) * ue + (end.Northing - origin.Northing) * un;
             double endOff = (end.Easting - origin.Easting) * re + (end.Northing - origin.Northing) * rn - nextLateral;
-            var path = new List<Vec3>(pivotPath.Count + (int)(TailLength / WidthStep) + 1);
+            var path = new List<Vec3>(pivotPath.Count + (int)(tail / WidthStep) + 1);
             path.AddRange(pivotPath);
-            for (double s = WidthStep; s <= TailLength + 1e-9; s += WidthStep)
+            for (double s = WidthStep; s <= tail + 1e-9; s += WidthStep)
             {
                 double along = endAlong - s;
                 double lateral = nextLateral + endOff * Math.Max(0.0, 1.0 - s / TailJoin);
@@ -125,6 +136,18 @@ namespace AgOpenWeb.Models.YouTurn
                 turnRoom = Math.Min(turnRoom, WidthRoom(swept.LeftEdge[i], swept.RightEdge[i], edges, crop, ue, un));
             double enterRoom = WidthRoom(swept.LeftEdge[settled], swept.RightEdge[settled], edges, crop, ue, un) - straight;
             return new Result(Math.Min(turnRoom, Reach), Math.Min(enterRoom, Reach), true);
+        }
+
+        /// <summary>How far the pivot is driven on along the next pass past the path's end for this implement, m.</summary>
+        public static double TailFor(ToolGeometry geometry)
+        {
+            double trailed = geometry.Mount switch
+            {
+                ToolMount.Trailing => Math.Abs(geometry.TrailingHitchLength),
+                ToolMount.TBT => Math.Abs(geometry.TankTrailingHitchLength) + Math.Abs(geometry.TrailingHitchLength),
+                _ => 0.0,
+            };
+            return Math.Max(TailLength, TailPerTrailedMetre * trailed);
         }
 
         /// <summary>The heading of the path's first leg: from its first point to the first one 2 m on.</summary>
@@ -155,6 +178,11 @@ namespace AgOpenWeb.Models.YouTurn
         /// The room for one position of the implement's working width: from each of its points, how far
         /// back along the pass (against <c>(ue, un)</c>) it is to the crop, or, for a point over the crop,
         /// minus how far it is over it (to the crop's edge the other way).
+        /// The points are <see cref="WidthStep"/> apart, and a corner of the crop between two of them could pass
+        /// unseen (Sourcery on fork #431): moved back along the pass, the width first meets the crop at one of
+        /// its own ends (points looked at) or at a corner of the crop, so each corner is looked at too, from the
+        /// corner forward along the pass to the width. And a width that crosses an edge of the crop with none
+        /// of its points over it (a narrow tongue of crop between two of them) is over the crop.
         /// </summary>
         private static double WidthRoom(Vec3 left, Vec3 right, List<(Vec2 A, Vec2 B)> edges, IReadOnlyList<Vec2> crop,
             double ue, double un)
@@ -172,7 +200,43 @@ namespace AgOpenWeb.Models.YouTurn
                     : FirstCrossing(e, nn, -ue, -un, edges);
                 if (r < room) room = r;
             }
+            if (room < 0) return room;
+            foreach (var (a, b) in edges)
+            {
+                if (Crosses(left, right, a, b))
+                    return -WidthStep; // over the crop; any figure under 0 keeps the turn off it
+                double t = ToWidth(a, ue, un, left, we, wn);
+                if (t < room) room = t;
+                t = ToWidth(b, ue, un, left, we, wn);
+                if (t < room) room = t;
+            }
             return room;
+        }
+
+        /// <summary>How far from the crop's corner <paramref name="c"/> forward along the pass (<paramref name="ue"/>,
+        /// <paramref name="un"/>) the working width (from <paramref name="left"/> by (<paramref name="we"/>,
+        /// <paramref name="wn"/>)) is; <see cref="Reach"/> when it is not that way or further.</summary>
+        private static double ToWidth(Vec2 c, double ue, double un, Vec3 left, double we, double wn)
+        {
+            double denom = ue * wn - un * we;
+            if (Math.Abs(denom) < 1e-12) return Reach;
+            double qe = left.Easting - c.Easting, qn = left.Northing - c.Northing;
+            double t = (qe * wn - qn * we) / denom;   // along the pass from the corner
+            double u = (qe * un - qn * ue) / denom;   // along the width from its left end
+            return t >= 0 && u >= 0 && u <= 1 && t < Reach ? t : Reach;
+        }
+
+        /// <summary>Does the working width from <paramref name="left"/> to <paramref name="right"/> cross the crop's
+        /// edge from <paramref name="a"/> to <paramref name="b"/>?</summary>
+        private static bool Crosses(Vec3 left, Vec3 right, Vec2 a, Vec2 b)
+        {
+            static double Side(double ae, double an, double be, double bn, double pe, double pn) =>
+                (be - ae) * (pn - an) - (bn - an) * (pe - ae);
+            double d1 = Side(a.Easting, a.Northing, b.Easting, b.Northing, left.Easting, left.Northing);
+            double d2 = Side(a.Easting, a.Northing, b.Easting, b.Northing, right.Easting, right.Northing);
+            double d3 = Side(left.Easting, left.Northing, right.Easting, right.Northing, a.Easting, a.Northing);
+            double d4 = Side(left.Easting, left.Northing, right.Easting, right.Northing, b.Easting, b.Northing);
+            return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
         }
 
         /// <summary>How far from (e, n) along (de, dn) the first crop edge is; <see cref="Reach"/> when none is nearer.</summary>

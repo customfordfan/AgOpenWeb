@@ -12,6 +12,7 @@ using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.Tool;
 using AgOpenWeb.Models.YouTurn;
 using AgOpenWeb.Services.Geometry;
+using AgOpenWeb.Services.Pipeline;
 using AgOpenWeb.Services.YouTurn;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -104,9 +105,9 @@ public class NearCropTurnPlanTests
 
     /// <summary>On pass 0 going north from y = 0, the turn to the left (west), <paramref name="skip"/> rows over.</summary>
     private static YouTurnCreationService.TurnPathResult Turn(YouTurnCreationService creation, Boundary field,
-        List<Vec3>? crop, int skip = 1)
+        List<Vec3>? crop, int skip = 1, double speedKmh = 0)
     {
-        var pos = new Position { Easting = PassX, Northing = 0, Heading = 0 };
+        var pos = new Position { Easting = PassX, Northing = 0, Heading = 0, Speed = speedKmh / 3.6 };
         var guidance = new GuidanceWorkingState { IsHeadingSameWay = true, HowManyPathsAway = 0 };
         var turn = new YouTurnWorkingState { IsTurnLeft = true };
         return creation.CreateTurnPath(pos, Line, headingRadians: 0, abHeading: 0, field, TurnLine(), guidance, turn,
@@ -143,6 +144,26 @@ public class NearCropTurnPlanTests
 
     private static double Top(List<Vec3> path) => path.Max(p => p.Northing);
 
+    /// <summary>
+    /// The turn as the app steers it: the U-turn steering in the model of <see cref="UTurnSpeed"/> at
+    /// <paramref name="kmh"/>, from the turn's first point until it is handed back to the line, with 3 m of the
+    /// pass before it (the tractor on its line there).
+    /// </summary>
+    private static List<Vec3> Steered(List<Vec3> path, double kmh = YouTurnCreationService.NearCropDriveKmh)
+    {
+        var c = ConfigurationStore.Instance;
+        var driven = new List<Vec3>();
+        var drive = UTurnSpeed.Run(path, kmh, UTurnSpeed.TractorOf(c), (v, xte) => GoalLookAheadDistance.For(c, v, xte),
+            new YouTurnGuidanceService(), new YouTurnGuidanceInput(), driven: driven);
+        Assert.That(drive.Lost, Is.False, "the model steers the turn");
+        var start = driven[0];
+        var track = new List<Vec3>();
+        for (double back = 3; back > 1e-9; back -= 0.5)
+            track.Add(new Vec3(start.Easting - Math.Sin(start.Heading) * back, start.Northing - Math.Cos(start.Heading) * back, start.Heading));
+        track.AddRange(driven);
+        return track;
+    }
+
     [Test]
     public void With_the_sections_off_in_the_headland_the_turn_is_made_near_the_crop()
     {
@@ -169,8 +190,38 @@ public class NearCropTurnPlanTests
             "the implement off the crop wherever it is not straight on a pass");
         Assert.That(settledLow, Is.GreaterThanOrEqualTo(CropNorth + 3 + YouTurnCreationService.NearCropMargin - 0.05),
             "and straight on the next pass the straight before the crop");
-        Assert.That(turnLow - CropNorth, Is.LessThan(4), "as near the crop as that allows");
+        // As steered (Pure Pursuit starts the turn early and comes onto the next pass gradually), the same, and the
+        // nearer of the two is what holds the turn back: it is as near the crop as that allows.
+        var (steeredTurnLow, steeredSettledLow) = WorkLows(Steered(near.Path!), nextX);
+        double steeredSpare = Math.Min(steeredTurnLow - CropNorth, steeredSettledLow - CropNorth - 3) - YouTurnCreationService.NearCropMargin;
+        TestContext.Out.WriteLine($"as steered: off the crop in the turn {steeredTurnLow - CropNorth:F2} m; straight on the next pass {steeredSettledLow - CropNorth:F2} m before it; {steeredSpare:F2} m to spare");
+        Assert.That(steeredSpare, Is.GreaterThanOrEqualTo(-0.05), "off the crop and straight before it as steered too");
+        Assert.That(steeredSpare, Is.LessThan(1.5), "as near the crop as that allows");
         Assert.That(log.Lines.Any(l => l.StartsWith("[YouTurn] Near the crop: the turn leaves the pass")), Is.True);
+    }
+
+    [Test]
+    public void As_steered_the_implement_is_off_the_crop_in_the_turn_and_straight_before_it_comes_back()
+    {
+        // Sourcery on fork #431: Pure Pursuit aims ahead, so the tractor starts the turn before the path does and
+        // comes onto the next pass gradually; in the simulator a front boom turned a metre or two before the plan,
+        // its end 0.8 m over the crop. Measured on the path planned alone, the 8 m rear boom's turn was moved
+        // 14.4 m: steered at 8 km/h the boom was then over the crop while it turned, and not yet straight on the
+        // next pass where it came back over the crop. Measured on the path as steered too, it is moved less.
+        var field = Field();
+        double nextX = PassX - 2 * Width;
+        foreach (double kmh in new[] { YouTurnCreationService.NearCropDriveKmh, 12.0 })
+        {
+            var near = Turn(NewCreation(nearCrop: true), field, Crop(), speedKmh: kmh);
+            Assert.That(near.Path, Is.Not.Null);
+            var (turnLow, settledLow) = WorkLows(Steered(near.Path!, kmh), nextX);
+            TestContext.Out.WriteLine($"{kmh:F0} km/h: gain {near.NearCropGain:F1}; as steered off the crop in the turn {turnLow - CropNorth:F2} m, straight on the next pass {settledLow - CropNorth:F2} m before it");
+            Assert.That(near.NearCropGain, Is.GreaterThan(YouTurnCreationService.NearCropMinGain), $"{kmh} km/h: still moved");
+            Assert.That(turnLow, Is.GreaterThanOrEqualTo(CropNorth + YouTurnCreationService.NearCropMargin - 0.05),
+                $"{kmh} km/h: as steered, the boom off the crop wherever it is not straight on a pass");
+            Assert.That(settledLow, Is.GreaterThanOrEqualTo(CropNorth + 3 + YouTurnCreationService.NearCropMargin - 0.05),
+                $"{kmh} km/h: and straight on the next pass the straight before the crop");
+        }
     }
 
     [Test]
@@ -218,6 +269,8 @@ public class NearCropTurnPlanTests
         var near = Turn(creation, field, Crop());
         Assert.That(near.Path, Is.Not.Null);
         TestContext.Out.WriteLine($"trailed: gain {near.NearCropGain:F1}");
+        Assert.That(near.NearCropGain, Is.GreaterThanOrEqualTo(YouTurnCreationService.NearCropMinGain),
+            "moved towards the crop (the turn at the turn line has room in this headland too)");
         var (turnLow, settledLow) = WorkLows(near.Path!, PassX - 2 * Width);
         TestContext.Out.WriteLine($"the drill off the crop in the turn: {turnLow - CropNorth:F2} m; straight on the next pass {settledLow - CropNorth:F2} m before it");
         Assert.That(turnLow, Is.GreaterThanOrEqualTo(CropNorth + YouTurnCreationService.NearCropMargin - 0.05));

@@ -153,8 +153,11 @@ public sealed class RigFootprint
 /// search goes round what is in the way and never into a pocket with no way out. From poses near a
 /// goal, every Dubins path to it is tried; the first that fits ends the search. Every pose is tested
 /// for the whole rig (<see cref="RigFootprint"/>, <see cref="FreeSpaceGrid"/>): the pivot on free
-/// ground, the tractor's wheels inside the fence, the implement its distance off the fence and the
-/// hard obstacles. Several goals at once: the cheapest reached, each with a bias added to its cost.
+/// ground, the tractor's wheels inside the fence and its rear ones off the crop still to do, the implement its
+/// distance off the fence and the hard obstacles and off the crop still to do. Ground of the crop
+/// already worked (phase 2) is free, each metre over it costing <see cref="WorkedFactor"/>: the
+/// headland first, passes already worked where it does not fit or is much longer. Several goals at
+/// once: the cheapest reached, each with a bias added to its cost.
 /// <para><b>Thread.</b> Pure: the request is immutable and the search keeps its state on its own
 /// stack, so it runs on any thread (the GPS cycle runs it on the thread pool).</para>
 /// </summary>
@@ -171,9 +174,17 @@ public static class HybridAStar
     private const int MoreAfterFound = 10_000;
     private const double DubinsNear = 60;
 
+    /// <summary>A metre over crop already worked costs this many in the headland (fork only, phase 2):
+    /// the wheels and the implement on worked crop do it no good, so a way keeps to the headland unless
+    /// the worked passes give it room it has not, or save more than half its length.</summary>
+    public const double WorkedFactor = 2.0;
+
     /// <summary>A pose to reach: its <see cref="Pose"/>, a cost added to ways that end there (m), and the
     /// poses after it (straight on into the crop) that the rig must also fit, the pivot anywhere.</summary>
     public sealed record Goal(Vec3 Pose, double Bias, IReadOnlyList<Vec3> Tail);
+
+    /// <summary>A search that ran out of its time says this first: it did not show there is no way.</summary>
+    public const string OutOfTime = "out of time";
 
     /// <summary>What to search for.</summary>
     /// <param name="FenceMargin">The implement's distance off a hard fence (m); a soft one it only keeps inside.</param>
@@ -196,12 +207,16 @@ public static class HybridAStar
         double BudgetMs = 3000);
 
     /// <summary>The way found: points about 0.25 m apart from the start to the end of the goal's tail,
-    /// headings in compass radians; <see cref="OnGoalAt"/> is the index of the goal pose itself.</summary>
-    public sealed record Result(List<Vec3> Path, int GoalIndex, int OnGoalAt, double Length, int Expansions, long Milliseconds);
+    /// headings in compass radians; <see cref="OnGoalAt"/> is the index of the goal pose itself.
+    /// <see cref="Length"/> is from the start to the goal, <see cref="Worked"/> how much of it is over crop
+    /// already worked (m).</summary>
+    public sealed record Result(List<Vec3> Path, int GoalIndex, int OnGoalAt, double Length, int Expansions, long Milliseconds,
+        double Worked = 0);
 
     private struct Node
     {
-        public double E, N, H, G, Est, Kappa;
+        // G is the cost (a metre over worked crop counts WorkedFactor), L the length, W the length over worked crop.
+        public double E, N, H, G, L, W, Est, Kappa;
         public int Parent;
         public RigState Rig;
     }
@@ -244,14 +259,16 @@ public static class HybridAStar
         }
 
         // The rig at a pose: the wheels inside the fence, the implement its distance off the fence and
-        // the hard obstacles, and off the crop still to do (sections in Auto would work it at an
-        // angle) except on the goal's tail, which is the pass.
+        // the hard obstacles, and it and the rear wheels off the crop still to do (sections in Auto would
+        // work it at an angle, the wheels would run it down) except on the goal's tail, which is the pass.
         bool RigFits(Vec3 pose, in RigState s, bool onPass = false)
         {
             if (grid.FenceClear(pose.Easting, pose.Northing) < q.TractorFenceClear) return false;
-            double fe = pose.Easting + Math.Sin(pose.Heading) * rig.Wheelbase;
-            double fn = pose.Northing + Math.Cos(pose.Heading) * rig.Wheelbase;
+            double sh = Math.Sin(pose.Heading), ch = Math.Cos(pose.Heading);
+            double fe = pose.Easting + sh * rig.Wheelbase;
+            double fn = pose.Northing + ch * rig.Wheelbase;
             if (grid.FenceClear(fe, fn) < q.TractorFenceClear) return false;
+            if (!onPass && q.ImplementOffCrop && WheelOnCrop(pose.Easting, pose.Northing, sh, ch) != null) return false;
             int k = rig.ImplementPoints(in s, pose, pts);
             for (int i = 0; i < k; i++)
             {
@@ -265,6 +282,16 @@ public static class HybridAStar
             return true;
         }
         bool Fits(Vec3 pose, in RigState s) => grid.PivotFree(pose.Easting, pose.Northing) && RigFits(pose, in s);
+
+        // Which rear wheel (half the track out from the pivot) is on the crop still to do, or null. The
+        // pivot keeps its room from it on the grid; the wheels are further out. Not the front ones: they
+        // lead the tractor onto the pass it goes to, a wheelbase before the pivot is on it, and at the
+        // goal they are on that pass already (the implement keeps off the crop as before).
+        string? WheelOnCrop(double re, double rn, double sh, double ch)
+        {
+            double ae = ch * rig.HalfTrack, an = -sh * rig.HalfTrack; // half the track to the right
+            return grid.InCrop(re + ae, rn + an) || grid.InCrop(re - ae, rn - an) ? "a rear wheel" : null;
+        }
 
         // What stops the rig a step straight on from where the search starts, for the log: a way that
         // cannot leave its start said only "no way through (1 poses)".
@@ -289,12 +316,15 @@ public static class HybridAStar
             double pc = grid.FenceClear(pose.Easting, pose.Northing);
             if (pc <= 0) return "the tractor outside the fence";
             if (!grid.PivotFree(pose.Easting, pose.Northing))
-                return grid.InCrop(pose.Easting, pose.Northing) ? "the tractor on the crop" : "the tractor at the crop's edge or by an obstacle";
+                return grid.InCrop(pose.Easting, pose.Northing) ? "the tractor on the crop still to do"
+                    : "the tractor at the edge of the crop still to do or by an obstacle";
             if (pc < q.TractorFenceClear) return FormattableString.Invariant($"the rear wheels {pc:0.0} m from the fence ({q.TractorFenceClear:0.0} m kept)");
             double fe = pose.Easting + Math.Sin(pose.Heading) * rig.Wheelbase;
             double fn = pose.Northing + Math.Cos(pose.Heading) * rig.Wheelbase;
             double fc0 = grid.FenceClear(fe, fn);
             if (fc0 < q.TractorFenceClear) return FormattableString.Invariant($"the front wheels {fc0:0.0} m from the fence ({q.TractorFenceClear:0.0} m kept)");
+            if (q.ImplementOffCrop && WheelOnCrop(pose.Easting, pose.Northing, Math.Sin(pose.Heading), Math.Cos(pose.Heading)) is { } wheel)
+                return wheel + " on the crop still to do";
             int k = rig.ImplementPoints(in s, pose, pts);
             for (int i = 0; i < k; i++)
             {
@@ -304,7 +334,7 @@ public static class HybridAStar
                 if (q.FenceIsHard && fc < q.FenceMargin) return FormattableString.Invariant($"the implement {fc:0.0} m from the hard fence ({q.FenceMargin:0.0} m kept)");
                 double hc = grid.HardClear(p.Easting, p.Northing);
                 if (hc < q.HardMargin) return FormattableString.Invariant($"the implement {hc:0.0} m from a hard obstacle ({q.HardMargin:0.0} m kept)");
-                if (q.ImplementOffCrop && grid.InCrop(p.Easting, p.Northing)) return "the implement over the crop";
+                if (q.ImplementOffCrop && grid.InCrop(p.Easting, p.Northing)) return "the implement over the crop still to do";
             }
             return null;
         }
@@ -327,7 +357,7 @@ public static class HybridAStar
         var open = new PriorityQueue<int, double>();
         var start = new Node
         {
-            E = q.Start.Easting, N = q.Start.Northing, H = Norm(q.Start.Heading), G = 0, Kappa = 0, Parent = -1,
+            E = q.Start.Easting, N = q.Start.Northing, H = Norm(q.Start.Heading), G = 0, L = 0, W = 0, Kappa = 0, Parent = -1,
             Rig = rig.Seed(q.Start),
         };
         start.Est = Heuristic(start.E, start.N, start.H, out _);
@@ -338,7 +368,7 @@ public static class HybridAStar
         // The best way found so far: a Dubins path from a node to a goal. The search goes on until no
         // pose left can lead to a cheaper one (its estimate is never more than the true cost), so a
         // goal further on with less added to it is not missed for the first one a path reached.
-        double bestCost = double.PositiveInfinity;
+        double bestCost = double.PositiveInfinity, bestShotWorked = 0;
         int bestNode = -1, bestGoal = -1, foundAt = 0;
         DubinsWord bestWord = default;
 
@@ -378,14 +408,16 @@ public static class HybridAStar
                     for (int w = 0; w < nw; w++)
                     {
                         var word = words[w];
-                        double cost = node.G + word.Length + goal.Bias;
-                        if (cost >= bestCost) break;
-                        if (node.G + word.Length > q.MaxLength) break;
+                        // The word's length is the least it costs: over worked crop it costs more, so a
+                        // longer word that keeps to the headland may still be the cheaper one.
+                        if (node.G + word.Length + goal.Bias >= bestCost) break;
+                        if (node.L + word.Length > q.MaxLength) break;
                         if (word.Length > 3 * nodeHolo + 30) break; // a long way round the free ground: leave it to the search
-                        if (!ShotFits(in word, from, node.Rig, goal)) continue;
+                        double shot = ShotCost(in word, from, node.Rig, goal, bestCost - node.G - goal.Bias, out double shotWorked);
+                        double cost = node.G + shot + goal.Bias;
+                        if (cost >= bestCost) continue;
                         if (bestNode < 0) foundAt = expansions;
-                        bestCost = cost; bestNode = ni; bestGoal = gi; bestWord = word;
-                        break;
+                        bestCost = cost; bestNode = ni; bestGoal = gi; bestWord = word; bestShotWorked = shotWorked;
                     }
                 }
             }
@@ -395,21 +427,26 @@ public static class HybridAStar
                 var pose = new Vec3(node.E, node.N, node.H);
                 var s = node.Rig;
                 bool ok = true;
+                double worked = 0;
                 for (double d = SubStep; d <= Step + 1e-9; d += SubStep)
                 {
                     pose = Move(new Vec3(node.E, node.N, node.H), kappa, d);
                     s = rig.Advance(in s, pose);
                     if (!Fits(pose, in s)) { ok = false; break; }
+                    if (grid.OnWorked(pose.Easting, pose.Northing)) worked += SubStep;
                 }
                 if (!ok) continue;
-                double g = node.G + Step * (1 + 0.05 * Math.Abs(kappa) * r) + 0.3 * Math.Abs(kappa - node.Kappa) * r;
-                if (g > q.MaxLength) continue;
+                double l = node.L + Step;
+                if (l > q.MaxLength) continue;
+                double g = node.G + (Step + (WorkedFactor - 1) * worked) * (1 + 0.05 * Math.Abs(kappa) * r)
+                    + 0.3 * Math.Abs(kappa - node.Kappa) * r;
                 long key = Key(grid, pose.Easting, pose.Northing, pose.Heading);
                 if (best.TryGetValue(key, out double old) && old <= g + 1e-6) continue;
                 double h = Heuristic(pose.Easting, pose.Northing, pose.Heading, out _);
                 if (double.IsPositiveInfinity(h) || g + h >= bestCost) continue;
                 best[key] = g;
-                nodes.Add(new Node { E = pose.Easting, N = pose.Northing, H = pose.Heading, G = g, Est = h, Kappa = kappa, Parent = ni, Rig = s });
+                nodes.Add(new Node { E = pose.Easting, N = pose.Northing, H = pose.Heading, G = g, L = l, W = node.W + worked,
+                    Est = h, Kappa = kappa, Parent = ni, Rig = s });
                 open.Enqueue(nodes.Count - 1, g + Weight * h);
             }
         }
@@ -418,7 +455,7 @@ public static class HybridAStar
         {
             why = ended switch
             {
-                "time" => $"out of time after {expansions} poses",
+                "time" => $"{OutOfTime} after {expansions} poses",
                 "poses" => $"out of poses ({expansions})",
                 _ => expansions <= 1 ? $"no way on from where it starts: {StuckAt()}" : $"no way through ({expansions} poses)",
             };
@@ -428,25 +465,46 @@ public static class HybridAStar
         var path = Reconstruct(nodes, bestNode, r);
         int onGoal = AppendShot(path, in bestWord, fromBest);
         foreach (var t in goals[bestGoal].Tail) path.Add(t);
-        why = $"found after {expansions} poses, {bestCost:F0} m ({(ended == "" ? "searched all" : ended)})";
-        return new Result(path, IndexIn(q.Goals, goals[bestGoal]), onGoal, nodes[bestNode].G + bestWord.Length,
-            expansions, clock.ElapsedMilliseconds);
+        double workedM = nodes[bestNode].W + bestShotWorked;
+        why = workedM > 0
+            ? FormattableString.Invariant($"found after {expansions} poses, {bestCost:F0} m ({(ended == "" ? "searched all" : ended)}), {workedM:F0} m over passes already worked")
+            : $"found after {expansions} poses, {bestCost:F0} m ({(ended == "" ? "searched all" : ended)})";
+        return new Result(path, IndexIn(q.Goals, goals[bestGoal]), onGoal, nodes[bestNode].L + bestWord.Length,
+            expansions, clock.ElapsedMilliseconds, workedM);
 
-        bool ShotFits(in DubinsWord word, Vec3 from, RigState s, Goal goal)
+        // What a Dubins path to the goal costs (its length, a metre over worked crop counting
+        // WorkedFactor), +∞ when the rig does not fit along it and the goal's tail, or when it would
+        // cost more than below (walked no further once the worked ground already makes it so).
+        double ShotCost(in DubinsWord word, Vec3 from, RigState s, Goal goal, double below, out double worked)
         {
-            double len = word.Length;
+            worked = 0;
+            double len = word.Length, prev = 0;
+            // The pivot's ground first, a cell lookup a step: most shots that do not fit leave it,
+            // and the rig is followed along the shot only once that is known.
             for (double d = SubStep; d < len + SubStep - 1e-9; d += SubStep)
             {
-                var pose = DubinsCurve.PoseAt(in word, from, Math.Min(d, len));
+                var p = DubinsCurve.PoseAt(in word, from, Math.Min(d, len));
+                if (!grid.PivotFree(p.Easting, p.Northing)) return double.PositiveInfinity;
+            }
+            for (double d = SubStep; d < len + SubStep - 1e-9; d += SubStep)
+            {
+                double at = Math.Min(d, len);
+                var pose = DubinsCurve.PoseAt(in word, from, at);
+                if (grid.OnWorked(pose.Easting, pose.Northing))
+                {
+                    worked += at - prev;
+                    if (len + (WorkedFactor - 1) * worked >= below) return double.PositiveInfinity;
+                }
+                prev = at;
                 s = rig.Advance(in s, pose);
-                if (!Fits(pose, in s)) return false;
+                if (!Fits(pose, in s)) return double.PositiveInfinity;
             }
             foreach (var t in goal.Tail)
             {
                 s = rig.Advance(in s, t);
-                if (!RigFits(t, in s, onPass: true)) return false;
+                if (!RigFits(t, in s, onPass: true)) return double.PositiveInfinity;
             }
-            return true;
+            return len + (WorkedFactor - 1) * worked;
         }
     }
 
@@ -533,16 +591,24 @@ public static class HybridAStar
         int cols = Math.Max(1, (int)Math.Ceiling(grid.Cols * grid.Cell / HoloCell));
         int rows = Math.Max(1, (int)Math.Ceiling(grid.Rows * grid.Cell / HoloCell));
         var free = new bool[cols * rows];
+        // A metre over worked crop costs WorkedFactor: a cell whose free ground is all worked costs that
+        // to cross, so the estimate knows the headland is cheaper and stays under the true cost.
+        var factor = new double[cols * rows];
         for (int r = 0; r < rows; r++)
             for (int c = 0; c < cols; c++)
             {
                 // Free when any of its fine cells is: the pivot's ground is narrow in places.
                 double e0 = grid.OriginE + c * HoloCell, n0 = grid.OriginN + r * HoloCell;
-                bool any = false;
-                for (double dn = grid.Cell / 2; dn < HoloCell && !any; dn += grid.Cell)
-                    for (double de = grid.Cell / 2; de < HoloCell && !any; de += grid.Cell)
-                        any = grid.PivotFree(e0 + de, n0 + dn);
+                bool any = false, allWorked = true;
+                for (double dn = grid.Cell / 2; dn < HoloCell; dn += grid.Cell)
+                    for (double de = grid.Cell / 2; de < HoloCell; de += grid.Cell)
+                    {
+                        if (!grid.PivotFree(e0 + de, n0 + dn)) continue;
+                        any = true;
+                        if (!grid.OnWorked(e0 + de, n0 + dn)) allWorked = false;
+                    }
                 free[r * cols + c] = any;
+                factor[r * cols + c] = any && allWorked && grid.WorkedCells > 0 ? WorkedFactor : 1.0;
             }
         var cost = new double[cols * rows];
         Array.Fill(cost, double.PositiveInfinity);
@@ -568,7 +634,7 @@ public static class HybridAStar
                     if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
                     int j = rr * cols + cc;
                     if (!free[j]) continue;
-                    double nd = d + (dr != 0 && dc != 0 ? Diag : 1.0) * HoloCell;
+                    double nd = d + (dr != 0 && dc != 0 ? Diag : 1.0) * HoloCell * (factor[i] + factor[j]) / 2;
                     if (nd < cost[j]) { cost[j] = nd; queue.Enqueue(j, nd); }
                 }
         }

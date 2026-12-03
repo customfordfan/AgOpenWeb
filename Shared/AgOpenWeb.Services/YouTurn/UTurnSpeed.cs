@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 
 using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.YouTurn;
 
 namespace AgOpenWeb.Services.YouTurn;
@@ -50,6 +51,20 @@ public static class UTurnSpeed
     /// <summary>The turn is handed back to the line this far before its end, as the state machine (EarlyCompletionLookahead).</summary>
     public const double HandBackM = 4.0;
 
+    /// <summary>
+    /// The slowest speed a turn is driven at in the model, km/h: the safe speed is looked for down to it, and the
+    /// warning looks at no tractor slower. The model's time grows as the speed falls (a turn is given three times
+    /// its time to be handed back), so slower would make a long cycle out of nothing to warn about.
+    /// </summary>
+    public const int LowestKmh = 2;
+
+    /// <summary>The spacing of the points of a drive kept for a caller (<see cref="Run"/>'s <c>driven</c>), metres.</summary>
+    public const double DrivenSpacing = 0.2;
+
+    /// <summary>The look-ahead's settings (<c>GuidanceConfig</c>): the look-ahead the model is steered with is
+    /// worked out from them, so a drive is made again when one changes.</summary>
+    public readonly record struct LookAheadSettings(double Hold, double AcquireFactor, double Mult, double Min);
+
     /// <summary>The model's tractor: its wheelbase and steering, and how the U-turn steering is set.</summary>
     /// <param name="Wheelbase">Metres.</param>
     /// <param name="MaxSteerDeg">The steering's limit, degrees.</param>
@@ -58,15 +73,33 @@ public static class UTurnSpeed
     /// <param name="StanleyHeadingGain">Stanley's heading gain.</param>
     /// <param name="StanleyDistanceGain">Stanley's distance gain.</param>
     /// <param name="UTurnCompensation">The U-turn compensation (a multiplier of the steer angle).</param>
-    /// <param name="UTurnStyle">The U-turn style (1: K-turn).</param>
+    /// <param name="UTurnStyle">The U-turn style (1: K-turn, which the model does not drive: it backs up).</param>
+    /// <param name="LookAhead">The look-ahead's settings, which the steering's look-ahead is worked out from.</param>
     public readonly record struct Tractor(double Wheelbase, double MaxSteerDeg, double WheelSpeedDegS, bool Stanley,
-        double StanleyHeadingGain, double StanleyDistanceGain, double UTurnCompensation, int UTurnStyle)
+        double StanleyHeadingGain, double StanleyDistanceGain, double UTurnCompensation, int UTurnStyle,
+        LookAheadSettings LookAhead = default)
     {
+        /// <summary>A K-turn, which backs up in the middle: the model drives forward only, so it is not looked at.</summary>
+        public bool IsKTurn => UTurnStyle == (int)YouTurnType.KStyle;
+
         /// <summary>The wheel speed the model turns the wheels at, °/s.</summary>
         public double WheelSpeed => WheelSpeedDegS > 0 ? WheelSpeedDegS : UnmeasuredWheelSpeedDegS;
 
         /// <summary>Whether the wheel speed was measured (or typed), not taken.</summary>
         public bool WheelSpeedKnown => WheelSpeedDegS > 0;
+    }
+
+    /// <summary>
+    /// The model's tractor as the configuration has it: the vehicle, its wheel speed and the U-turn steering's own
+    /// settings (the operator's look-ahead and gains, not a tuning run's).
+    /// </summary>
+    public static Tractor TractorOf(ConfigurationStore c)
+    {
+        var g = c.Guidance;
+        return new Tractor(c.Vehicle.Wheelbase, c.Vehicle.MaxSteerAngle, c.AutoSteer.WheelSpeedDegS,
+            g.IsStanley, g.StanleyHeadingErrorGain, g.StanleyDistanceErrorGain, g.UTurnCompensation, g.UTurnStyle,
+            new LookAheadSettings(g.GoalPointLookAheadHold, g.GoalPointAcquireFactor, g.GoalPointLookAheadMult,
+                g.MinLookAheadDistance));
     }
 
     /// <summary>How the turn was driven in the model.</summary>
@@ -93,14 +126,18 @@ public static class UTurnSpeed
     /// at <paramref name="kmh"/>, from its start on its heading with the wheels straight, until the turn is handed
     /// back to the line. <paramref name="lookAhead"/> is the steering's look-ahead at a speed (km/h) and the last
     /// distance from the line; <paramref name="guidance"/> and <paramref name="scratch"/> are the steering and an
-    /// input it is asked with, reused.
+    /// input it is asked with, reused; <paramref name="stations"/> the path's <see cref="Stations"/>, worked out
+    /// once per path by a caller that drives it at several speeds. Driven forward only: not a K-turn.
+    /// <paramref name="driven"/>, when given, is cleared and gets the pivot's track as driven, a point every
+    /// <see cref="DrivenSpacing"/> (and where the drive ends), heading as the rest of the guidance code.
     /// </summary>
     public static Drive Run(List<Vec3> path, double kmh, Tractor t, Func<double, double, double> lookAhead,
-        YouTurnGuidanceService guidance, YouTurnGuidanceInput scratch)
+        YouTurnGuidanceService guidance, YouTurnGuidanceInput scratch, double[]? stations = null, List<Vec3>? driven = null)
     {
+        driven?.Clear();
         if (path.Count < 3 || kmh <= 0 || t.Wheelbase <= 0) return new Drive(0, 0, 0, false);
         double v = kmh / 3.6;
-        double[] stations = Stations(path);
+        stations ??= Stations(path);
         double total = stations[^1];
 
         // The pass it leaves: the path's first stretch.
@@ -123,7 +160,8 @@ public static class UTurnSpeed
         double rate = t.WheelSpeed * StepS;
         int delaySteps = (int)Math.Round(SteerDelayS / StepS);
         int askEvery = Math.Max(1, (int)Math.Round(GuidanceS / StepS));
-        var late = new Queue<double>(delaySteps + 2);
+        // The angles asked, the wheels answering delaySteps later (a ring: the one written delaySteps ago is read).
+        Span<double> late = stackalloc double[delaySteps + 1];
         double simFar = double.NegativeInfinity, offPath = 0;
         // Three times the time the path takes, and 20 s more: a turn not handed back by then is lost.
         int steps = (int)Math.Ceiling((3 * total / v + 20) / StepS);
@@ -138,8 +176,15 @@ public static class UTurnSpeed
         scratch.IsReverse = false;
         scratch.AvgSpeed = kmh;
 
+        double keptE = double.NaN, keptN = double.NaN;
         for (int k = 0; k < steps; k++)
         {
+            if (driven != null && !(Math.Abs(e - keptE) + Math.Abs(n - keptN) < DrivenSpacing))
+            {
+                driven.Add(new Vec3(e, n, h));
+                keptE = e;
+                keptN = n;
+            }
             simFar = Math.Max(simFar, (e - p0.Easting) * ux + (n - p0.Northing) * uy);
             var (nearest, dist) = Nearest(path, e, n);
             offPath = Math.Max(offPath, dist);
@@ -148,6 +193,7 @@ public static class UTurnSpeed
             {
                 // Handed back to the line: how far from the next pass.
                 double landOff = Math.Abs((e - pe.Easting) * Math.Cos(he) - (n - pe.Northing) * Math.Sin(he));
+                if (driven != null && (e != keptE || n != keptN)) driven.Add(new Vec3(e, n, h));
                 return new Drive(simFar - pathFar, landOff, offPath, false);
             }
 
@@ -162,8 +208,8 @@ public static class UTurnSpeed
                 asked = Math.Clamp(o.SteerAngle, -maxSteer, maxSteer);
                 lastXte = o.DistanceFromCurrentLine;
             }
-            late.Enqueue(asked);
-            double now = late.Count > delaySteps ? late.Dequeue() : 0;
+            late[k % late.Length] = asked;
+            double now = k >= delaySteps ? late[(k - delaySteps) % late.Length] : 0;
             steer += Math.Clamp(now - steer, -rate, rate);
 
             h += v / t.Wheelbase * Math.Tan(steer * Math.PI / 180) * StepS;
@@ -177,7 +223,7 @@ public static class UTurnSpeed
     /// The fastest speed, in whole km/h from <paramref name="belowKmh"/> down to <paramref name="lowestKmh"/>, the turn
     /// is driven well at (<paramref name="fine"/>); 0 when none is.
     /// </summary>
-    public static int SafeKmh(Func<double, bool> fine, double belowKmh, int lowestKmh = 2)
+    public static int SafeKmh(Func<double, bool> fine, double belowKmh, int lowestKmh = LowestKmh)
     {
         for (int kmh = (int)Math.Floor(belowKmh); kmh >= lowestKmh; kmh--)
             if (fine(kmh)) return kmh;
@@ -210,7 +256,8 @@ public static class UTurnSpeed
         return Math.Sqrt(px * px + py * py);
     }
 
-    private static double[] Stations(List<Vec3> path)
+    /// <summary>The distance along <paramref name="path"/> to each of its points, metres.</summary>
+    public static double[] Stations(List<Vec3> path)
     {
         var s = new double[path.Count];
         for (int i = 1; i < path.Count; i++)

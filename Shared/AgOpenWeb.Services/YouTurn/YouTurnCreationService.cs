@@ -7,6 +7,7 @@ using AgOpenWeb.Models.Guidance;
 using AgOpenWeb.Models.YouTurn;
 using AgOpenWeb.Services.Geometry;
 using AgOpenWeb.Services.PathPlanning;
+using AgOpenWeb.Services.Track;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -72,6 +73,7 @@ namespace AgOpenWeb.Services.YouTurn
         private bool isOutSameCurve = false;
         private bool isWideTurn = false;
         private Vec3? arcStart;
+        private Vec3? landing; // the arc's last point, where the exit leg starts
         private int youTurnPhase = 0;
 
         /// <summary>
@@ -109,6 +111,7 @@ namespace AgOpenWeb.Services.YouTurn
             isOutSameCurve = false;
             isWideTurn = false;
             arcStart = null;
+            landing = null;
 
             // Lateral span of the arc = from the line steered now to the next one. Steering
             // puts the tool, not the tractor, on the pass (#446), as AgOpenGPS does, so with a
@@ -148,6 +151,7 @@ namespace AgOpenWeb.Services.YouTurn
                 output.InClosestTurnPoint = inClosestTurnPt.ClosePt;
                 output.OutClosestTurnPoint = outClosestTurnPt.ClosePt;
                 output.ArcStart = arcStart;
+                output.Landing = landing;
                 // Not after a gap of the turn area crossed: a try again searches for the gaps itself.
                 output.TurnLineEndIndex = gapResumeIndex >= 0 ? -1 : turnLineEndIndex;
             }
@@ -532,6 +536,7 @@ namespace AgOpenWeb.Services.YouTurn
                     isOutOfBounds = false;
                     isOutSameCurve = false;
                     arcStart = null;
+                    landing = null;
                     return CreateCurveOmegaTurn(input, turnOffset);
                 }
 
@@ -637,6 +642,7 @@ namespace AgOpenWeb.Services.YouTurn
             isOutOfBounds = false;
             isOutSameCurve = false;
             arcStart = null;
+            landing = null;
             return CreateCurveOmegaTurn(input, turnOffset);
         }
 
@@ -865,7 +871,8 @@ namespace AgOpenWeb.Services.YouTurn
                     // (WalkedTurnLine): walked corner to corner, a tip of the field turned the path
                     // 135° in 2 m, which no tractor follows (the farm job harness, 30 Nov 2026).
                     var walked = WalkedTurnLine(input, ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt,
-                        ytList2[cnt2 - 1], ytList2[0].Heading + Math.PI, outClosestTurnPt, isFirstTurnLineSameWay);
+                        ytList2[cnt2 - 1], ytList2[0].Heading + Math.PI, outClosestTurnPt, isFirstTurnLineSameWay,
+                        out bool acrossANeck);
                     FindInnerTurnPoints(ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt, isFirstTurnLineSameWay, walked);
                     TurnClosePoint startClosestTurnPt = new TurnClosePoint(closestTurnPt);
 
@@ -888,6 +895,9 @@ namespace AgOpenWeb.Services.YouTurn
                         return false;
                     }
 
+                    // Where the walk along the turn line leaves the first arc and joins the second (the
+                    // arc's last point and the other arc's first), measured once the legs are on.
+                    int joinFrom = -1, joinTo = -1;
                     if (startClosestTurnPt.TurnLineIndex == goalClosestTurnPt.TurnLineIndex)
                     {
                         for (int a = 0; a < cnt2; cnt2--)
@@ -935,10 +945,38 @@ namespace AgOpenWeb.Services.YouTurn
                             }
                         }
 
+                        int walkedTo = ytList.Count;
                         for (int a = 0; a < cnt2; cnt2--)
                         {
                             ytList.Add(ytList2[cnt2 - 1]);
                         }
+
+                        // The walk along the outer turn line, with an arc's last and first point each
+                        // side, bending tighter than the radius: no wide turn (the omega is tried
+                        // instead). The rounding keeps the walk itself from bending tighter, but the
+                        // arcs are seated against the turn line as it is, and an arc that reaches into a
+                        // corner the rounding cuts off (its end outside the rounded line) is walked
+                        // from on the line as it is, round that corner (Sourcery on fork #399: a 90°
+                        // tip, a 4 m radius, the arc into the tip and the walk on round it bent at 2 m
+                        // once smoothed). So are two arcs across from two pieces of the rounded line,
+                        // a neck narrower than twice the radius between them (Sourcery on fork #417).
+                        // That slice leaves the joins themselves out (their 2 m chords run off it), and
+                        // a walk under 4 m long has no point measured in it at all: the joins are
+                        // measured too, once the legs are on (below).
+                        if (startClosestTurnPt.TurnLineNum == 0)
+                        {
+                            int from = Math.Max(0, cnt1 - 2), to = Math.Min(ytList.Count, walkedTo + 2);
+                            double bend = FrontToolLine.TightestBend(ytList.GetRange(from, to - from));
+                            if (bend < FrontToolLine.TightestBendShare * input.TurnRadius)
+                            {
+                                FailCreate(acrossANeck
+                                    ? $"wide turn: walked through a neck narrower than twice the radius, it bends at {bend:F1} m"
+                                    : $"wide turn: the walk along the turn line from the arcs bends at {bend:F1} m, tighter than the radius");
+                                return false;
+                            }
+                        }
+                        joinFrom = cnt1 - 1;
+                        joinTo = walkedTo;
                     }
 
                     // Too late to turn? The tractor within a few metres of where the pass crosses
@@ -955,6 +993,28 @@ namespace AgOpenWeb.Services.YouTurn
                     inClosestTurnPt.CurveIndex = NearestIndex(input.GuidancePoints, ytList[0]);
                     outClosestTurnPt.CurveIndex = NearestIndex(nextCurve, ytList[ytList.Count - 1]);
                     if (!AddCurveSequenceLines(input)) return false;
+
+                    // The joins of the walk to the arcs, on any turn line (an obstacle's too, walked as
+                    // it is: Sourcery on fork #455), with the arcs and the legs along the two passes round
+                    // them for the 2 m chords (FrontToolLine.TightestBendAt): an arc slid short has the
+                    // chord in the leg, on a curve's bend too (Sourcery on fork #455), and a leg that
+                    // ran off its pass's end is carried on straight. A join that can't be measured (NaN)
+                    // or bends tighter than JoinBendShare of the radius makes no wide turn (Sourcery on
+                    // fork #454). Not 0.9 there: the generator's raw joins of an arc to the line read
+                    // 0.71 to 0.84 of the radius in turns the smoothing then drives at the radius (an
+                    // obstacle's 0.76 to 1.06); the walks refused read 0.26 to 0.4.
+                    if (joinFrom >= 0)
+                    {
+                        int shift = _entryLegPoints + 1;
+                        double atJoins = FrontToolLine.TightestBendAt(WithStraightEnds(ytList, 3), joinFrom + shift, joinTo + shift);
+                        if (!(atJoins >= JoinBendShare * input.TurnRadius))
+                        {
+                            FailCreate(double.IsNaN(atJoins)
+                                ? "wide turn: the walk along the turn line is too short to measure where it joins the arcs"
+                                : $"wide turn: the walk along the turn line joins the arcs bending at {atJoins:F1} m, tighter than the radius");
+                            return false;
+                        }
+                    }
 
                     double distance;
                     int cnt = ytList.Count;
@@ -1410,6 +1470,40 @@ namespace AgOpenWeb.Services.YouTurn
         private static bool Blocked(YouTurnCreationInput input, Vec3 point) =>
             input.IsPointBlockedForTurn?.Invoke(point) ?? (input.IsPointInsideTurnArea(point) != 0);
 
+        /// <summary>
+        /// <paramref name="path"/> with a point <paramref name="metres"/> on straight past each end, the
+        /// way the path runs there: a wide turn's leg that ran off its pass's end before a chord's length
+        /// (the chords of <see cref="FrontToolLine.TightestBendAt"/> reach into the legs) is carried on
+        /// straight. An end with no second point apart from it is repeated, so the path's points are
+        /// always one further on.
+        /// </summary>
+        private static List<Vec3> WithStraightEnds(List<Vec3> path, double metres)
+        {
+            var result = new List<Vec3>(path.Count + 2);
+            if (path.Count == 0) return result;
+            result.Add(Away(path, 0, 1) ?? path[0]);
+            result.AddRange(path);
+            result.Add(Away(path, path.Count - 1, -1) ?? path[^1]);
+            return result;
+
+            Vec3? Away(List<Vec3> line, int end, int step)
+            {
+                var e = line[end];
+                for (int i = end + step; i >= 0 && i < line.Count; i += step)
+                {
+                    double dE = e.Easting - line[i].Easting, dN = e.Northing - line[i].Northing, d = Math.Sqrt(dE * dE + dN * dN);
+                    if (d > 0.01) return new Vec3(e.Easting + dE / d * metres, e.Northing + dN / d * metres, e.Heading);
+                }
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The tightest bend, as a share of the turn radius, a wide turn's raw path may make where the
+        /// walk along the turn line joins its arcs (before the smoothing; <see cref="FrontToolLine.TightestBendAt"/>).
+        /// </summary>
+        internal const double JoinBendShare = 0.5;
+
         /// <param name="maxSlide">How far (m) the turn may be slid forward to touch the turn line. The
         /// arc was seated at most a guidance step short of a place where it was blocked, so the slide
         /// is short; one that goes on is sliding along a heading the pass does not keep (an arc seated
@@ -1504,6 +1598,9 @@ namespace AgOpenWeb.Services.YouTurn
             return uTurnList;
         }
 
+        // How many points the entry leg put before the first arc in the last AddCurveSequenceLines.
+        private int _entryLegPoints;
+
         private bool AddCurveSequenceLines(YouTurnCreationInput input)
         {
             // Leg length in METRES (user's UTurnExtension, or a headland-derived default).
@@ -1523,14 +1620,17 @@ namespace AgOpenWeb.Services.YouTurn
 
             // Entry leg: walk the current pass inward from the arc start for legLength METRES.
             arcStart = ytList[0];
+            int before = ytList.Count;
             WalkLegByDistance(input.GuidancePoints, ytList[0], inClosestTurnPt.CurveIndex,
                 sameWay ? -1 : 1, legLength, insertFront: true);
+            _entryLegPoints = ytList.Count - before;
 
             // Exit leg: walk the destination pass outward from the arc end for legLength METRES.
             // An open turn for a trailed implement ends further along the next pass than a turn
             // planned for the tractor (Shape.RunsOn), so its leg is shorter by that much, never under
             // the straight the line needs to take over on: the path ends where the planned turn's
             // does, with the operator's extension or with the leg worked out above (extension 0).
+            landing = ytList[ytList.Count - 1];
             bool outSameWay = isOutSameCurve ? !sameWay : sameWay;
             double exitLeg = input.OpenShape is { } openShape
                 ? Math.Max(Models.Tool.TrailedExitSwing.LegAfter, legLength - openShape.RunsOn)
@@ -1645,25 +1745,119 @@ namespace AgOpenWeb.Services.YouTurn
                     _destinationEnds.StartKept, _destinationEnds.EndKept, _destinationEnds.StartIsEnd, _destinationEnds.EndIsEnd));
 
         /// <summary>
-        /// Whether a created path ends on a bend of the next pass: its last point more than half a
-        /// metre off the straight next pass, that pass having been bent round a Go around obstacle.
+        /// Whether a created path lands on a bend of the next pass, that pass having been bent round
+        /// a Go around obstacle: its last point is more than half a metre off the straight next pass,
+        /// and the arc does not land where the bend has not yet taken the bent pass off the straight
+        /// one (<see cref="LandsBeforeBend"/>). Landed there, the exit leg follows the bent pass round
+        /// the obstacle, as the line is steered after the turn, and its end lies on the bend
+        /// (<paramref name="exitOnBend"/>, also for an end less than half a metre off the straight
+        /// pass: from the landing on, the path is held to what the exit is held to, the bend's margin
+        /// and not a turn's room); <paramref name="endDeviation"/> is the bent pass's angle to the
+        /// straight one there, radians, signed as <see cref="DeviationFromStraight"/>.
         /// </summary>
-        private bool LandsOnBend(IReadOnlyList<Vec3> path, out double offStraight)
+        private bool LandsOnBend(IReadOnlyList<Vec3> path, Vec3? landing, double turnRadius, out double offStraight,
+            out double endDeviation, out bool exitOnBend)
         {
             offStraight = 0;
+            endDeviation = 0;
+            exitOnBend = false;
             var line = _straightDestination;
-            if (path.Count == 0 || line == null || line.Count < 2 || _bentDestination == null || ReferenceEquals(line, _bentDestination))
+            var bent = _bentDestination;
+            if (path.Count == 0 || line == null || line.Count < 2 || bent == null || bent.Count < 2 || ReferenceEquals(line, bent))
                 return false;
             Vec3 end = path[^1];
+            offStraight = DistanceToLine(line, end, out _);
+            // Ended on the straight pass with no bend just past the end: as without a bend.
+            if (offStraight <= BendOffPass && !BendJustPast(path, line, bent)) return false;
+            // The exit leg walks the bent pass: its end is on it, at an angle to the straight pass that
+            // the turn's shape is judged against.
+            if (landing is { } at && LandsBeforeBend(path, bent, at, turnRadius)
+                && DistanceToLine(bent, end, out double bentHeading) <= LandingOffLine)
+            {
+                endDeviation = DeviationFromStraight(line, end, bentHeading);
+                exitOnBend = true;
+                return false;
+            }
+            return offStraight > LandingOffLine;
+        }
+
+        /// <summary>
+        /// Whether the bent next pass leaves the straight one within <see cref="ExitReach"/> past the
+        /// end of <paramref name="path"/>, which ends on the straight stretch before the bend: the exit
+        /// the turn is held to runs onto the bend.
+        /// </summary>
+        private static bool BendJustPast(IReadOnlyList<Vec3> path, List<Vec3> line, List<Vec3> bent)
+        {
+            if (path.Count < 2) return false;
+            Vec3 a = path[^2], b = path[^1];
+            double de = b.Easting - a.Easting, dn = b.Northing - a.Northing, len = Math.Sqrt(de * de + dn * dn);
+            if (len < 1e-6) return false;
+            foreach (var p in OnAlong(bent, b, de / len, dn / len, ExitReach))
+                if (DistanceToLine(line, p, out _) > BendOffPass) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The next pass as it is steered after the turn, bent round its Go around obstacles, when the
+        /// path ends on it: the exit past the path's end is looked at along it (<see cref="ClearsTurnObstacles"/>),
+        /// not straight on, since a bend that starts just past the end takes the tractor round the
+        /// obstacle. Looked at straight on, a turn ending a few metres before such a bend ran into the
+        /// obstacle and was seated back until its end was on the bend. Null when the next pass has no
+        /// bend or the path does not end on it. Fork only.
+        /// </summary>
+        private List<Vec3>? ExitLineFor(IReadOnlyList<Vec3> path)
+        {
+            var bent = _bentDestination;
+            if (path.Count == 0 || bent == null || bent.Count < 2 || ReferenceEquals(bent, _straightDestination)) return null;
+            return DistanceToLine(bent, path[^1], out _) <= LandingOffLine ? bent : null;
+        }
+
+        // How far a turn's end may be off the line it lands on (m), and how far off the bent next pass
+        // a turn may land and be landed before its bend (LandsBeforeBend), m.
+        private const double LandingOffLine = 0.5;
+        private const double LandingOffBend = 0.3;
+
+        // How far either side of where it lands the path's bend is measured (LandsBeforeBend), m.
+        private const double LandingBendReach = 4.0;
+
+        /// <summary>
+        /// Whether the arc lands on the next pass where its Go around bend has not yet taken it off the
+        /// straight pass (within <see cref="LandingOffBend"/> of the bent pass at <paramref name="at"/>,
+        /// on the straight pass where the arc lands), and the path, smoothed, joins the bent pass there
+        /// no tighter than the wide turn's joins (<see cref="JoinBendShare"/> of the turn radius, over
+        /// <see cref="LandingBendReach"/> either side of the landing): the arc lands square to the
+        /// straight pass, and the bend leaving it there turns the exit leg a little at once. On the
+        /// bend's slope the arc lands metres beside the bent pass, and the exit leg joined it at an angle
+        /// (P12 of the Go around plan). Judged by where the path ended, a tree on the next pass 20 m
+        /// before the turn line seated the turn onto it 8.5 m back and left 20 m of the pass to do,
+        /// though the turn landed where the bend round the tree only starts (a tester's field,
+        /// Eucaliptal, 3 Dec 2026: a 3 m trailed drill, four rows skipped). Fork only.
+        /// </summary>
+        private static bool LandsBeforeBend(IReadOnlyList<Vec3> path, List<Vec3> bent, Vec3 at, double turnRadius)
+        {
+            if (DistanceToLine(bent, at, out _) > LandingOffBend) return false;
+            int k = PassEnds.NearestIndex(path, at.Easting, at.Northing);
+            int from = k, to = k;
+            for (double back = 0; from > 0 && back < LandingBendReach; from--) back += Distance(path[from - 1], path[from]);
+            for (double on = 0; to < path.Count - 1 && on < LandingBendReach; to++) on += Distance(path[to], path[to + 1]);
+            double joins = FrontToolLine.TightestBendAt(path, from, to);
+            return joins >= JoinBendShare * turnRadius;
+        }
+
+        // The distance from a point to a polyline, and the heading of the segment nearest it.
+        private static double DistanceToLine(IReadOnlyList<Vec3> line, Vec3 p, out double heading)
+        {
             double best = double.MaxValue;
+            heading = 0;
             for (int i = 1; i < line.Count; i++)
             {
-                double d = GeometryMath.PointToSegmentDistance(end.Easting, end.Northing,
+                double d = GeometryMath.PointToSegmentDistance(p.Easting, p.Northing,
                     line[i - 1].Easting, line[i - 1].Northing, line[i].Easting, line[i].Northing);
-                if (d < best) best = d;
+                if (d >= best) continue;
+                best = d;
+                heading = Math.Atan2(line[i].Easting - line[i - 1].Easting, line[i].Northing - line[i - 1].Northing);
             }
-            offStraight = best;
-            return best > 0.5;
+            return best;
         }
 
         private void FindInnerTurnPoints(Vec3 fromPt, double heading, TurnClosePoint turnPt, bool isSameWay, List<Vec3>? line = null)
@@ -1714,30 +1908,37 @@ namespace AgOpenWeb.Services.YouTurn
         /// the turn area. Null for an obstacle's turn line (walked as it is: its corners are the
         /// area's inside corners). Where a part of the turn area narrower than twice the radius (a
         /// neck) cuts the rounding in pieces, the piece both arcs are across from, the nearest to
-        /// them; null when no piece is across from both (the turn line as it is then). Taken as
+        /// them; when no piece is across from both, null with <paramref name="acrossANeck"/> set: the
+        /// turn line as it is is walked through the neck, and the caller makes no wide turn where that
+        /// walk bends tighter than the radius (Sourcery on fork #417). Taken as
         /// null for any neck, the whole field was walked corner to corner: a tester's field with a
         /// neck somewhere had the turn round its tip at 135° in 3 m as before the rounding (the farm
         /// job harness, R36, night of 30 Nov 2026). The pieces are kept for the line and the radius
         /// they were made for: a turn is built many times over in one plan.
         /// </summary>
         private List<Vec3>? WalkedTurnLine(YouTurnCreationInput input, Vec3 firstArcEnd, double firstHeading,
-            TurnClosePoint inPt, Vec3 secondArcEnd, double secondHeading, TurnClosePoint outPt, bool firstSameWay)
+            TurnClosePoint inPt, Vec3 secondArcEnd, double secondHeading, TurnClosePoint outPt, bool firstSameWay,
+            out bool acrossANeck)
         {
+            acrossANeck = false;
             int turnLineNum = inPt.TurnLineNum;
             if (turnLineNum != 0 || input.BoundaryTurnLines.Count == 0) return null;
             var line = input.BoundaryTurnLines[0].Points;
             if (line.Count < 3 || input.TurnRadius < 0.5) return null;
             if (!ReferenceEquals(line, _walkedFor) || _walkedCount != line.Count || _walkedRadius != input.TurnRadius)
             {
-                _walkedFor = line;
-                _walkedCount = line.Count;
-                _walkedRadius = input.TurnRadius;
-                _walked.Clear();
+                // Built aside and kept with its key only once whole: a throw part way leaves the last
+                // line's pieces under the last line's key, never a part of them under this one's.
+                var pieces = new List<List<Vec3>>();
                 foreach (var piece in _polygonOffsetService.RoundOutsideCorners(
                     line.Select(p => new Vec2(p.Easting, p.Northing)).ToList(), input.TurnRadius))
                 {
-                    if (piece.Count >= 3) _walked.Add(_polygonOffsetService.CalculatePointHeadings(piece));
+                    if (piece.Count >= 3) pieces.Add(_polygonOffsetService.CalculatePointHeadings(piece));
                 }
+                _walked = pieces;
+                _walkedFor = line;
+                _walkedCount = line.Count;
+                _walkedRadius = input.TurnRadius;
                 if (_walked.Count != 1)
                     _logger.LogDebug("[YouTurn] The turn line rounded to {R:F1} m is {N} pieces (a neck narrower than twice the radius)",
                         input.TurnRadius, _walked.Count);
@@ -1756,13 +1957,14 @@ namespace AgOpenWeb.Services.YouTurn
                 d += Distance(secondArcEnd, closestTurnPt.ClosePt);
                 if (d < nearest) { nearest = d; best = piece; }
             }
+            acrossANeck = best == null && _walked.Count > 1;
             return best;
         }
 
         private List<Vec3>? _walkedFor;
         private int _walkedCount;
         private double _walkedRadius;
-        private readonly List<List<Vec3>> _walked = new();
+        private List<List<Vec3>> _walked = new();
 
         /// <summary>
         /// Which way to walk a closed turn line from <paramref name="from"/> to <paramref name="to"/>

@@ -33,10 +33,20 @@ public class TeardropTurnPlanTests
     private const double FaceSouth = 40;
 
     private static YouTurnCreationService NewCreation(bool teardrop, ILogger<YouTurnCreationService>? logger = null,
-        double frontReach = 0)
+        double frontReach = 0, int trailedChoice = 0)
     {
         ConfigurationStore.SetInstance(new ConfigurationStore());
         var c = ConfigurationStore.Instance;
+        if (trailedChoice > 0)
+        {
+            // A tester's trailed drill: the pin 1.54 m behind the axle, its wheels 4.15 m behind the pin,
+            // the discs 1.6 m ahead of them; turns planned for it, the exit swung (1) or the whole turn (2).
+            c.Vehicle.HitchLength = 1.54;
+            c.Tool.SetToolType("trailing");
+            c.Tool.TrailingHitchLength = 4.15;
+            c.Tool.TrailingToolToPivotLength = -1.6;
+            c.Guidance.SetUTurnForTrailedTool(true, trailedChoice == 2);
+        }
         if (frontReach > 0)
         {
             c.Vehicle.Wheelbase = 2.9;
@@ -166,6 +176,52 @@ public class TeardropTurnPlanTests
         double nearest = path.Min(p => DistanceTo(field.InnerBoundaries[0], p));
         Assert.That(nearest, Is.GreaterThan(Distance - 0.25), "the U-turn distance from the obstacle");
         Assert.That(path.All(p => Math.Abs(p.Easting) < 100 && Math.Abs(p.Northing) < 150), Is.True, "inside the field");
+    }
+
+    [Test]
+    public void A_turn_made_for_a_trailed_implement_is_kept([Values(1, 2)] int trailedChoice)
+    {
+        // Sourcery on fork #413: the teardrop is a tractor's turn, its exit not swung, so in place of a
+        // turn made for the trailed implement it brought the drill onto the next pass at an angle.
+        var field = Field(slanted: true);
+        var planned = Turn(NewCreation(teardrop: false, trailedChoice: trailedChoice), field);
+        var log = new ListLogger();
+        var made = Turn(NewCreation(teardrop: true, log, trailedChoice: trailedChoice), field);
+        TestContext.Out.WriteLine($"choice {trailedChoice}: planned swing {planned.ExitSwing?.Swing:F2} rad, open {planned.OpenRadius:F2}, "
+            + $"{planned.UnworkedAtEnds:F1} m to do; with the teardrop on: teardrop {made.Teardrop}, swing {made.ExitSwing?.Swing:F2} rad, "
+            + $"open {made.OpenRadius:F2}, {made.UnworkedAtEnds:F1} m to do");
+
+        Assert.That(planned.Path, Is.Not.Null);
+        Assert.That(planned.AtObstacle, Is.True);
+        Assert.That(planned.ExitSwing != null || planned.OpenShape != null || planned.OpenRadius > 0, Is.True,
+            "the turn planned is made for the drill");
+        Assert.That(made.Path, Is.Not.Null);
+        Assert.That(made.Teardrop, Is.False, "no teardrop in its place");
+        Assert.That(made.ExitSwing?.Swing, Is.EqualTo(planned.ExitSwing?.Swing));
+        Assert.That(made.OpenRadius, Is.EqualTo(planned.OpenRadius));
+        Assert.That(log.Lines.Any(l => l.Contains("sized for the trailed implement")), Is.True);
+    }
+
+    [Test]
+    public void A_teardrop_that_lands_past_the_end_of_the_next_line_does_not_take_the_turn_s_place()
+    {
+        // Sourcery on fork #413: the teardrop was weighed by what it leaves to do alone, and one handing
+        // over past the end of an open curve's next line (refused by the state machine) took the place of
+        // the turn planned, so there was no turn at all. The next line runs north to y = 50; the teardrop
+        // comes onto it sideways at y = 80, 30 m past its end.
+        var creation = NewCreation(teardrop: true);
+        var next = Models.Track.Track.FromCurve("next", new List<Vec3> { new(0, 0, 0), new(0, 25, 0), new(0, 50, 0) });
+        var made = new YouTurnCreationService.TurnPathResult(new List<Vec3> { new(3, 30, 0), new(0, 40, Math.PI), new(0, 30, Math.PI) },
+            UsedFallback: false) { UnworkedAtEnds = 30 };
+        var tearPath = new List<Vec3>();
+        for (double x = -20; x <= 0.01; x += 1) tearPath.Add(new Vec3(x, 80, Math.PI / 2));
+        var tear = new YouTurnCreationService.TurnPathResult(tearPath, UsedFallback: false) { UnworkedAtEnds = 5, Teardrop = true };
+        Assert.That(TurnLanding.PastLineEnd(tearPath, next), Is.True, "the test's teardrop is past the line's end");
+
+        var weighed = creation.Weighed(made, tear, next, ms: 0);
+        Assert.That(weighed.Teardrop, Is.False, "the turn planned stays");
+        Assert.That(weighed.Path, Is.SameAs(made.Path));
+        Assert.That(creation.Weighed(made, tear, Line, ms: 0).Teardrop, Is.True, "onto an AB line it is weighed as before");
     }
 
     [Test]

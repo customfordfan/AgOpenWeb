@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Text;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.State;
 using AgOpenWeb.Services;
 using AgOpenWeb.Services.Implement;
@@ -195,6 +196,114 @@ public class ImplementGpsServiceTests
         Assert.That(_service.View.HasPose, Is.True, _service.View.Why);
     }
 
+    [Test]
+    public void A_tractor_fix_with_late_corrections_is_still_put_beside_the_implement()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+
+        // the fix checks turned it down (its corrections older than Max differential age), the app steers by it
+        _service.OnCycle(TractorFix(0) with { GpsValid = false, DifferentialAge = 12.0 });
+        BoardFix(0);
+        _service.StatusTick();
+        Assert.That(_service.View.HasPose, Is.True, _service.View.Why);
+        Assert.That(_service.View.Paired, Is.True, "beside the tractor's fix of the same receiver time");
+
+        // a cycle with no position at all is still not a tractor fix: half a second on, the board's fix has only
+        // the one above beside it, too far off for a pose
+        _service.OnCycle(TractorFix(5) with { GpsValid = false, FixQuality = 0 });
+        BoardFix(5, agoMs: ImplementGpsTracker.HoldMs + 100);
+        _service.StatusTick();
+        Assert.That(_service.View.HasPose, Is.False);
+        Assert.That(_service.View.Why, Is.EqualTo("tractor_fix_missing"));
+    }
+
+    // A tester's field day (3 Dec 2026): his bug reports carried the tractor's GPS log and not the drill's, so the
+    // drill's real angle at full lock and its WORK input had to be asked for as a file of their own.
+    [Test]
+    public void A_bug_report_gets_the_rows_of_the_last_five_minutes_as_the_days_file_has_them()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        Assert.That(_service.RecentCsv(), Is.Null, "nothing made with the setting off: the report has no such file");
+
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+        for (int t = 0; t < 3; t++)
+        {
+            _service.OnCycle(TractorFix(t));
+            BoardFix(t);
+            _service.StatusTick();
+        }
+
+        string? csv = _service.RecentCsv();
+        Assert.That(csv, Is.Not.Null);
+        var lines = csv!.TrimEnd('\n').Split('\n');
+        Assert.Multiple(() =>
+        {
+            Assert.That(lines[0], Is.EqualTo(ImplementGpsLog.Header), "the file's own columns");
+            Assert.That(lines, Has.Length.EqualTo(4), "a row for each fix of the board");
+            Assert.That(lines[1].Split(',').Length, Is.EqualTo(ImplementGpsLog.Header.Split(',').Length));
+            Assert.That(lines[3], Does.EndWith(",1"), "the WORK input with it");
+        });
+
+        _config.Connections.ImplementGpsEnabled = false;
+        _service.StatusTick();
+        Assert.That(_service.RecentCsv(), Is.EqualTo(csv), "switched off just before the report: what was heard is still in it");
+    }
+
+    [Test]
+    public void The_days_file_has_the_cross_track_and_the_pass_of_the_cycles_guidance()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+
+        // on a line: the cycle says so with HasGuidance (the snapshot's IsGuidanceActive is never set by the cycle)
+        _service.OnCycle(TractorFix(0) with
+        {
+            Guidance = new GuidanceSnapshot { HasGuidance = true, CrossTrackError = 0.123, CurrentLineLabel = "3R" },
+        });
+        BoardFix(0);
+        _service.StatusTick();
+        // no line: both columns empty
+        _service.OnCycle(TractorFix(5) with
+        {
+            Guidance = new GuidanceSnapshot { HasGuidance = false, CrossTrackError = 0.456, CurrentLineLabel = "4R" },
+        });
+        BoardFix(5);
+        _service.StatusTick();
+        _service.Stop();   // the file flushed and closed
+
+        string file = Directory.GetFiles(_dataRoot, "ImplementGps_*.csv", SearchOption.AllDirectories).Single();
+        string[] lines = File.ReadAllLines(file);
+        string[] header = lines[0].Split(',');
+        int xte = Array.IndexOf(header, "xte_cm"), pass = Array.IndexOf(header, "pass");
+        Assume.That(xte, Is.GreaterThan(0));
+        Assume.That(pass, Is.GreaterThan(0));
+        Assert.That(lines, Has.Length.EqualTo(3), "a row for each fix of the board");
+        string[] onLine = lines[1].Split(','), offLine = lines[2].Split(',');
+        Assert.That(onLine[xte], Is.EqualTo("12.3"));
+        Assert.That(onLine[pass], Is.EqualTo("3R"));
+        Assert.That(offLine[xte], Is.Empty);
+        Assert.That(offLine[pass], Is.Empty);
+    }
+
 #if DEBUG
     [Test]
     public void A_call_from_another_thread_than_the_host_loop_fails_in_debug_builds()
@@ -208,6 +317,7 @@ public class ImplementGpsServiceTests
         Assert.Throws<InvalidOperationException>(() => service.SetLocalPlane(null));
         Assert.Throws<InvalidOperationException>(() => service.OnCycle(new GpsCycleResult()));
         Assert.Throws<InvalidOperationException>(() => service.WorkSwitchHigh(_config.Tool));
+        Assert.Throws<InvalidOperationException>(() => service.RecentCsv());
         Assert.DoesNotThrow(() => { _ = service.View; }, "the view is read from any thread");
         Assert.DoesNotThrow(() => service.Stop(), "and the stop may come from any thread");
     }

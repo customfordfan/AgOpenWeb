@@ -64,6 +64,13 @@ public partial class YouTurnCreationService
         /// </summary>
         public bool LandsPastLineEnd { get; init; }
 
+        /// <summary>
+        /// Metres the pass the turn built lands on runs before it ends again, when that is under the
+        /// landing length, so the turn was not taken (<see cref="YouTurnStateMachine"/>'s
+        /// <c>RunAfterLanding</c>): <see cref="Path"/> is null. Fork only.
+        /// </summary>
+        public double? PassEndsAfterLanding { get; init; }
+
         /// <summary>Where the path leaves the current pass (see <see cref="YouTurnCreationOutput.ArcStart"/>);
         /// null for a fallback path, which has no entry leg.</summary>
         public Vec3? ArcStart { get; init; }
@@ -340,10 +347,24 @@ public partial class YouTurnCreationService
         // before it are not made again). Never no turn where there was one.
         _logger.LogDebug("[YouTurn] No turn seated along the pass; the turn with the turn lines moved in {S:F1} m", slid.ExtraSetback);
         yield return null;
+        TurnPathResult resumed = default;
         foreach (var step in CreateTurnPathFor(plan, currentPosition, selectedTrack, headingRadians, abHeading, boundary,
             headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth, headlandDistance, open, resume: slid, teardrop))
-            yield return step;
+        {
+            if (step is { } result) resumed = result;
+            else yield return null;
+        }
+        yield return AfterResume(made, resumed);
     }
+
+    /// <summary>
+    /// What a turn walked far back gives (<see cref="SlidTry"/>): the turn with the turn lines moved
+    /// in (<paramref name="resumed"/>), unless it has no path and the try along the pass gave the
+    /// simple fallback (<paramref name="alongPass"/>), which is then kept: thrown away, there was no
+    /// turn where there was one (Sourcery on fork #393, 2 Dec 2026). Fork only.
+    /// </summary>
+    internal static TurnPathResult AfterResume(TurnPathResult alongPass, TurnPathResult resumed) =>
+        resumed.Path == null && alongPass.Path != null ? alongPass : resumed;
 
     /// <summary>
     /// A try with the turn lines moved in that was walked far back along the pass, where the turn
@@ -613,8 +634,10 @@ public partial class YouTurnCreationService
                 // until it lands before the bend, else there is no turn. Asked before the turn's
                 // shape is judged: such a turn is also 30° or more off a U-turn, and near a hard
                 // fence that refused it at once, without the try further back (a drill on a
-                // tester's field, the farm job harness).
-                if (LandsOnBend(path, out double offStraight))
+                // tester's field, the farm job harness). Judged where the arc lands, not where the
+                // exit leg ends: landed beside the bend, the exit leg follows the bent pass round
+                // the obstacle, as the line is steered after the turn (fork only).
+                if (LandsOnBend(path, output.Landing, input.TurnRadius, out double offStraight, out double endDeviation, out bool exitOnBend))
                 {
                     extraSetback += ObstacleSetbackStep;
                     obstacleSetback = true;
@@ -649,7 +672,8 @@ public partial class YouTurnCreationService
 
                 // A turn that starts on a Go around bend of the pass (the entry leg on the bend, the
                 // arc from its heading: ArcFromBend) turns 180° less that bend's angle to the pass,
-                // and the bend's own turning is the pass's, not the turn's. Fork only.
+                // and the bend's own turning is the pass's, not the turn's. One whose exit leg ends
+                // on a bend of the next pass (LandsOnBend) turns that bend's angle more. Fork only.
                 double startDeviation = 0;
                 int arcFrom = 0;
                 if (input.StraightGuidancePoints != null && dirs.Count >= 2)
@@ -689,7 +713,7 @@ public partial class YouTurnCreationService
                     netIsUTurnLike = Math.Abs(Math.Abs(netHeadingChange) - 2.2) < Math.PI / 6.0;
                 else
                 {
-                    double expected = (input.ArcTurnLeft ? -Math.PI : Math.PI) - startDeviation;
+                    double expected = (input.ArcTurnLeft ? -Math.PI : Math.PI) - startDeviation + endDeviation;
                     double off = netHeadingChange - expected;
                     while (off > Math.PI) off -= 2 * Math.PI;
                     while (off < -Math.PI) off += 2 * Math.PI;
@@ -885,8 +909,21 @@ public partial class YouTurnCreationService
                 double extension = Math.Max(0.0, config.Guidance.UTurnExtension);
                 double exitReach = ExitReachFor(plan,
                     plan.Radius - plan.PivotRadius + Math.Max(plan.MinExitLeg, extension) - plan.Reach - extension);
-                if (boundary != null && !ClearsTurnObstacles(path, boundary, config, out int crossed, exitReach, obstacle?.InnerIndex ?? -1,
-                        obstacles, arcFrom: arcIndex))
+                // Landed before a bend of the next pass (LandsOnBend), the exit leg is that pass as it is
+                // steered, round its Go around obstacle: from the landing on it is held to what the exit
+                // is held to, not to a turn's room (fork only).
+                var turnPart = path;
+                if (exitOnBend && output.Landing is { } landedAt)
+                {
+                    int landIndex = PassEnds.NearestIndex(path, landedAt.Easting, landedAt.Northing);
+                    if (landIndex > arcIndex && landIndex < path.Count - 1)
+                    {
+                        for (int i = landIndex; i < path.Count - 1; i++) exitReach += GeometryMath.Distance(path[i], path[i + 1]);
+                        turnPart = path.GetRange(0, landIndex + 1);
+                    }
+                }
+                if (boundary != null && !ClearsTurnObstacles(turnPart, boundary, config, out int crossed, exitReach, obstacle?.InnerIndex ?? -1,
+                        obstacles, arcFrom: arcIndex, exitAlong: ExitLineFor(path)))
                 {
                     // Seated further back the legs may clear the obstacle, or the exit land with
                     // room before it; then there is no turn.
@@ -1148,14 +1185,37 @@ public partial class YouTurnCreationService
     /// first try found) a turn built leaves the pass (its <see cref="YouTurnCreationOutput.ArcStart"/>),
     /// in metres. Null when the turn has no such point. Fork only.
     /// </summary>
-    private static double? ArcBackFromEnd(IReadOnlyList<Vec3> pass, YouTurnCreationOutput output, int end)
+    private static double? ArcBackFromEnd(IReadOnlyList<Vec3> pass, YouTurnCreationOutput output, int end) =>
+        output.ArcStart is { } arc ? AlongPassTo(pass, arc.Easting, arc.Northing, end) : null;
+
+    /// <summary>
+    /// Metres along <paramref name="pass"/> from the point of it nearest (<paramref name="e"/>,
+    /// <paramref name="n"/>), on a stretch between two of its points, to its point
+    /// <paramref name="end"/>. Null when <paramref name="end"/> is not a point of the pass. Taken at the
+    /// nearest point of the pass itself, it was out by up to half a stretch, 10 m on a curve drawn with
+    /// taps 200 m apart (Sourcery on fork #393, 2 Dec 2026). Fork only.
+    /// </summary>
+    internal static double? AlongPassTo(IReadOnlyList<Vec3> pass, double e, double n, int end)
     {
-        if (output.ArcStart is not { } arc || end < 0 || end >= pass.Count) return null;
-        int a = PassEnds.NearestIndex(pass, arc.Easting, arc.Northing);
-        double along = 0;
-        for (int i = Math.Min(a, end); i < Math.Max(a, end); i++)
-            along += Distance(pass[i], pass[i + 1]);
-        return along;
+        if (end < 0 || end >= pass.Count) return null;
+        if (pass.Count == 1) return 0.0;
+        double best = double.MaxValue, at = 0, from = 0;
+        for (int i = 0; i + 1 < pass.Count; i++)
+        {
+            var a = pass[i];
+            var b = pass[i + 1];
+            double de = b.Easting - a.Easting, dn = b.Northing - a.Northing;
+            double len2 = de * de + dn * dn;
+            double t = len2 < 1e-12 ? 0 : Math.Clamp(((e - a.Easting) * de + (n - a.Northing) * dn) / len2, 0, 1);
+            double pe = a.Easting + t * de - e, pn = a.Northing + t * dn - n;
+            double d = pe * pe + pn * pn;
+            double len = Math.Sqrt(len2);
+            if (d < best) { best = d; at = from + t * len; }
+            from += len;
+        }
+        double toEnd = 0;
+        for (int i = 0; i < end; i++) toEnd += Distance(pass[i], pass[i + 1]);
+        return Math.Abs(at - toEnd);
     }
 
     /// <summary>

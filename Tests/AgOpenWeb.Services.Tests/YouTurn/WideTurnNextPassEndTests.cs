@@ -148,7 +148,10 @@ public class WideTurnNextPassEndTests
         TestContext.Out.WriteLine($"{Length(turn.Path!):F0} m, top {turn.Path!.Max(p => p.Northing):F1}, ends ({turn.Path![^1].Easting:F1},{turn.Path![^1].Northing:F1})");
         Assert.Multiple(() =>
         {
-            Assert.That(log.Lines, Has.Some.Contains("Wide turn malformed"), "the scenario: the wide turn was built first, and was no U-turn");
+            // Walked round the notch's corners, the wide turn is now refused as it is built, as bending
+            // tighter than the radius; before, once built, as no U-turn's shape. The omega either way.
+            Assert.That(log.Lines.Any(l => l.Contains("Wide turn malformed") || l.Contains("the walk along the turn line from the arcs bends")),
+                Is.True, "the scenario: the wide turn was tried first, and was no U-turn");
             Assert.That(turn.Path!.Max(p => p.Northing), Is.LessThan(60), "abreast, below the notch");
             Assert.That(turn.Path![^1].Easting, Is.EqualTo(-12).Within(0.5), "it lands on the next pass");
             Assert.That(Length(turn.Path!), Is.LessThan(120), "one U-turn, not a drive along the turn line");

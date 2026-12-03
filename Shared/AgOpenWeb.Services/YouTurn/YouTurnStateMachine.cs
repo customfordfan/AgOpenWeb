@@ -142,6 +142,13 @@ public sealed class YouTurnStateMachine
     private string? _lastStepTrack;
     private int _lastStepPass; // the pass that turn landed on
 
+    // A pass already worked driven back along from a dead end (phase 2b of the way through the
+    // headland; fork only): the U-turn at its far end goes onto Then, still to do, whatever the skip
+    // mode. Failed: that turn was not made there, and the skip mode's is looked for. Kept until a turn
+    // is completed or the tractor is on another pass or track (DriveBackAlong).
+    private readonly record struct BackAlong(Models.Track.Track Track, int Pass, bool SameWay, int Then, bool Failed);
+    private BackAlong? _backAlong;
+
     // The obstacles as they were when the planned turn was made (ObstacleStamp). A turn is
     // planned up to 2 km ahead, so one is nearly always planned: an obstacle changed to U-turn
     // or added after that was driven through, and one changed to drive through still turned.
@@ -410,10 +417,28 @@ public sealed class YouTurnStateMachine
 
         if (!ctx.IsAlternateSkipMode) turn.AltSign = 0; // pattern restarts when re-entered
 
+        // ── BACK ALONG A PASS ALREADY WORKED ────────────────────────────
+        // Off that pass or track, the plan for its far end goes; the operator's U-turn arrow chooses
+        // the side, so the skip mode's turn is made then (fork only).
+        if (_backAlong is { } back
+            && (!ReferenceEquals(back.Track, track) || back.Pass != guidance.HowManyPathsAway
+                || (!back.Failed && turn.NextUTurnDirectionLeftOverride.HasValue)))
+        {
+            bool samePass = ReferenceEquals(back.Track, track) && back.Pass == guidance.HowManyPathsAway;
+            _logger.LogInformation("[YouTurn] Back along pass {Pass}: {Why}, the skip mode's U-turn is made",
+                back.Pass, samePass ? "the U-turn arrow was pressed" : "on another pass or track");
+            _backAlong = samePass ? back with { Failed = true } : null;
+        }
+
         if (turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine)
         {
             _failedEndIdle = 0;
-            if (ctx.IsSkipWorkedMode)
+            if (_backAlong is { Failed: false } backAlong && headingSameWay == backAlong.SameWay)
+            {
+                if (!TriedJustNow(in ctx, track, guidance, turn, EndFieldStamp(in ctx)))
+                    TurnAtEndOfBackAlong(in ctx, track, abHeading, headingRadians, guidance, turn, effects, backAlong);
+            }
+            else if (ctx.IsSkipWorkedMode)
                 HandleSnakeCreation(in ctx, track, abHeading, currentPosition, headingRadians, guidance, turn, effects);
             else if (!TriedJustNow(in ctx, track, guidance, turn, EndFieldStamp(in ctx)))
             {
@@ -539,6 +564,7 @@ public sealed class YouTurnStateMachine
                 turn.IsTriggered = true;
                 turn.IsExecuting = true;
                 _missedSounded = false;
+                TurnStartsOnArrowSide(turn);
                 ForgetDirectionChoice(turn);
                 effects.StatusMessage = "YouTurn triggered!";
                 _logger.LogDebug("[YouTurn] Triggered on the path, {Dist:F1}m from the arc", distToArcStart);
@@ -567,6 +593,7 @@ public sealed class YouTurnStateMachine
                     turn.IsTriggered = true;
                     turn.IsExecuting = true;
                     _missedSounded = false;
+                    TurnStartsOnArrowSide(turn);
                     ForgetDirectionChoice(turn);
                     effects.StatusMessage = "YouTurn started from here: the planned arc was already behind the tractor";
                     _logger.LogDebug("[YouTurn] Arc start {Dist:F1}m behind the tractor - turning from here ({Count} points)",
@@ -916,13 +943,59 @@ public sealed class YouTurnStateMachine
     /// <see cref="YouTurnCreationService.PrepareHeadlandWay"/>.</summary>
     public HeadlandWayInput? PrepareHeadlandWay(Vec3 pivot, int passNumber, bool sameWayNow,
         Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
-        IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why) =>
-        _creation.PrepareHeadlandWay(pivot, passNumber, sameWayNow, passFor, stillToDo, headlandLine, boundary, budgetMs, out why);
+        IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why,
+        Coverage.CoverageBits? worked = null, bool backAlong = false) =>
+        _creation.PrepareHeadlandWay(pivot, passNumber, sameWayNow, passFor, stillToDo, headlandLine, boundary, budgetMs, out why,
+            worked, backAlong);
 
-    /// <summary>A way through the headland checked again on the real outlines (fork only):
-    /// <see cref="YouTurnCreationService.HeadlandWayFits"/>.</summary>
-    public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why) =>
-        _creation.HeadlandWayFits(way, headlandLine, boundary, out why);
+    /// <summary>
+    /// The way through the headland led onto <paramref name="pass"/>, already worked, to drive back
+    /// along it (phase 2b; fork only): the U-turn at its far end goes onto <paramref name="then"/>, still
+    /// to do, whatever the skip mode (<see cref="TurnAtEndOfBackAlong"/>). No way from there drives back
+    /// along another pass (<see cref="OnPassDrivenBackAlong"/>): two dead ends would send the tractor
+    /// back and forth over the passes done.
+    /// </summary>
+    public void DriveBackAlong(Models.Track.Track track, int pass, bool sameWay, int then)
+    {
+        _backAlong = new BackAlong(track, pass, sameWay, then, Failed: false);
+        _logger.LogInformation("[YouTurn] Driving back along pass {Pass}, already worked: the U-turn at its far end goes onto pass {Then}",
+            pass, then);
+    }
+
+    /// <summary>The tractor is on a pass the way through the headland led it onto to drive back along
+    /// (phase 2b), until a turn is completed: no way from its far end drives back along another.</summary>
+    public bool OnPassDrivenBackAlong(Models.Track.Track? track, int pass) =>
+        _backAlong is { } b && ReferenceEquals(b.Track, track) && b.Pass == pass;
+
+    /// <summary>
+    /// The U-turn at the far end of a pass driven back along (phase 2b): onto the pass the way chose,
+    /// as the snake aims a turn at a pass (<see cref="CreateTurnToPath"/>). Not made, the skip mode's
+    /// turn is looked for the next time, and with none the way through the headland there, never back
+    /// along another pass.
+    /// </summary>
+    private void TurnAtEndOfBackAlong(in TickContext ctx, Models.Track.Track track, double abHeading, double headingRadians,
+        GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects, BackAlong back)
+    {
+        StartSearch(in ctx, track, guidance, turn, EndFieldStamp(in ctx));
+        CreateTurnToPath(in ctx, track, abHeading, headingRadians, guidance, turn, effects, back.Then, "Back along");
+        if (turn.TurnPath != null || SearchGoesOnNextCycle) return;
+        _logger.LogInformation("[YouTurn] No U-turn onto pass {Then} at the far end of pass {Pass}, driven back along ({Why}): the skip mode's turn is looked for",
+            back.Then, back.Pass, effects.StatusMessage ?? "no turn built");
+        _backAlong = back with { Failed = true };
+        if (turn.NextTrack != null)
+        {
+            turn.NextTrack = null;
+            turn.ReturnPassTargetPath = null;
+            effects.SyncNextTrackToMap = true;
+        }
+        RememberFailedEnd(in ctx, track, guidance, turn, EndFieldStamp(in ctx));
+    }
+
+    /// <summary>A way through the headland checked again on the real outlines and the coverage map
+    /// (fork only): <see cref="YouTurnCreationService.HeadlandWayFits"/>.</summary>
+    public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why,
+        Func<double, double, bool>? isPointCovered = null) =>
+        _creation.HeadlandWayFits(way, headlandLine, boundary, out why, isPointCovered);
 
     /// <summary>
     /// The tractor, in the headland, is at the end of its pass heading out of the field (the pass
@@ -1154,6 +1227,8 @@ public sealed class YouTurnStateMachine
     /// </summary>
     public static void ClearState(YouTurnWorkingState turn)
     {
+        turn.TurnOnArrowSide = false;
+        turn.SnakeOrderWay = 0;
         ForgetDirectionChoice(turn);
         DiscardPlannedTurn(turn);
         turn.IsExecuting = false;
@@ -1178,7 +1253,8 @@ public sealed class YouTurnStateMachine
         _repeatAtEnd.Clear();
         _landings.Clear();
         _failedEnd = null;
-        _snakeEndLogged = null;
+        _backAlong = null;
+        ForgetSnakeEndsLogged();
     }
 
     /// <summary>
@@ -1200,7 +1276,8 @@ public sealed class YouTurnStateMachine
         _repeatAtEnd.Clear();
         _landings.Clear();
         _failedEnd = null;
-        _snakeEndLogged = null;
+        _backAlong = null;
+        ForgetSnakeEndsLogged();
     }
 
     /// <summary>
@@ -1249,6 +1326,34 @@ public sealed class YouTurnStateMachine
         // The operator's side from the U-turn arrow goes into the next plan too (#577).
         if (!turn.IsExecuting && turn.HeldDirectionLeft is { } held)
             turn.NextUTurnDirectionLeftOverride ??= held;
+    }
+
+    /// <summary>
+    /// An automatic turn has started: whether it goes to the side the operator picked with the U-turn
+    /// arrow, which <see cref="ForgetDirectionChoice"/> then forgets. Read when it lands
+    /// (<see cref="SnakeWayAfterArrowTurn"/>). Fork only.
+    /// </summary>
+    private static void TurnStartsOnArrowSide(YouTurnWorkingState turn) =>
+        turn.TurnOnArrowSide = turn.HeldDirectionLeft != null;
+
+    /// <summary>
+    /// A snake turn that went to the side the operator picked with the U-turn arrow has landed on
+    /// <paramref name="landed"/>, off the order planned (<see cref="YouTurnPathingService.AdvanceSnakeSequence"/>
+    /// dropped it): the order planned again from there goes on the way the turn went
+    /// (<see cref="YouTurnWorkingState.SnakeOrderWay"/>). It was planned the way with the shorter
+    /// moves across the field, often back towards the side the operator had just turned away from,
+    /// so the next turn went the other way and the arrow had to be pressed again (a tester's field,
+    /// Eucaliptal, 3 Dec 2026: four rows skipped, the arrow sent the turn from 32L to 25L and the
+    /// next turn went back towards 30L). Fork only.
+    /// </summary>
+    private void SnakeWayAfterArrowTurn(YouTurnWorkingState turn, bool hadOrder, int passBefore, int landed)
+    {
+        bool arrowSide = turn.TurnOnArrowSide || turn.HeldDirectionLeft != null;
+        turn.TurnOnArrowSide = false;
+        if (!hadOrder || turn.SnakeSequence != null || !arrowSide || landed == passBefore) return;
+        turn.SnakeOrderWay = Math.Sign(landed - passBefore);
+        _logger.LogDebug("[YouTurn] The U-turn arrow's turn left the snake order: planned again from path {Path} "
+            + "going on to {Way} passes, as that turn went", landed, turn.SnakeOrderWay > 0 ? "higher" : "lower");
     }
 
     /// <summary>A turn has started: the arrow's side was for this turn, not the next.</summary>
@@ -1604,20 +1709,34 @@ public sealed class YouTurnStateMachine
     // on every cycle: 1,289 of a bug report's 2000 lines ("no pass to turn onto"), then 1,992 ("field
     // done", parked), so each report reached back 20 to 48 s (the mini PC's simulator at 10x, Couto da
     // Ribeira, 1 Dec 2026; at 1x, 200 s). Written once for each end and passes left. Fork only.
-    private (EndTried End, int Left)? _snakeEndLogged;
+    // The last few ends are kept, not only the last one: two ends asked in turn (the pass flickering
+    // between two as the tractor drives along the line between them, turned round and back) wrote the
+    // line at every change (Sourcery on fork #432).
+    private readonly (EndTried End, int Left)?[] _snakeEndsLogged = new (EndTried End, int Left)?[SnakeEndsLoggedKept];
+    private int _snakeEndsLoggedNext;
+    private const int SnakeEndsLoggedKept = 8;
 
     /// <summary>
     /// Is this the first cycle the snake has no pass to turn onto at this end, with
     /// <paramref name="left"/> passes still to do? The end is <see cref="EndKey"/>'s: the pass, the
-    /// direction, the order, the field and the settings; a change of any of them says it again.
+    /// direction, the order, the field and the settings; a change of any of them says it again, unless
+    /// that end, with as many passes left, is one of the last <see cref="SnakeEndsLoggedKept"/> said.
     /// </summary>
     private bool FirstTimeAtThisEnd(in TickContext ctx, Models.Track.Track track, GuidanceWorkingState guidance,
         YouTurnWorkingState turn, long fieldStamp, int left)
     {
         var key = (EndKey(in ctx, track, guidance, turn, fieldStamp), left);
-        if (_snakeEndLogged is { } said && said.Equals(key)) return false;
-        _snakeEndLogged = key;
+        foreach (var said in _snakeEndsLogged)
+            if (said is { } s && s.Equals(key)) return false;
+        _snakeEndsLogged[_snakeEndsLoggedNext] = key;
+        _snakeEndsLoggedNext = (_snakeEndsLoggedNext + 1) % SnakeEndsLoggedKept;
         return true;
+    }
+
+    private void ForgetSnakeEndsLogged()
+    {
+        Array.Clear(_snakeEndsLogged);
+        _snakeEndsLoggedNext = 0;
     }
 
     // An end where no turn was made onto the order's pass or the nearest open passes (a hard fence
@@ -2034,7 +2153,7 @@ public sealed class YouTurnStateMachine
     /// the nearest still to do on this side (its path null when none was built; with
     /// <paramref name="firstLabel"/> the map's name for it). Where an obstacle stops the pass the tractor
     /// is on (the turn made before it) or seated that turn back, the nearest pass still to do on this
-    /// side, nearer than <paramref name="pass"/> and within the teardrop's reach, is built too: with no
+    /// side with room at this end, nearer than <paramref name="pass"/> and within the teardrop's reach, is built too: with no
     /// turn onto <paramref name="pass"/> it is the turn, and with one it is taken when it leaves less of
     /// the two passes to do (<see cref="YouTurnCreationService.TurnPathResult.UnworkedAtEnds"/>, by
     /// <see cref="YouTurnCreationService.TeardropMinGain"/>), else the turn onto <paramref name="pass"/>
@@ -2090,7 +2209,11 @@ public sealed class YouTurnStateMachine
         {
             int p = current + side * step;
             if (!seq.Contains(p) || isWorked(p)) continue;
-            if (SnakeLandable(in ctx, track, abHeading, p, guidance, turn)) found = p;
+            // The nearest one still to do with room at this end: one with none is passed over and the
+            // next one looked at, as the snake's nearest open pass is (Sourcery on fork #413: it
+            // stopped at the first one still to do, with room or not).
+            if (!SnakeLandable(in ctx, track, abHeading, p, guidance, turn)) continue;
+            found = p;
             break;
         }
         if (found is not int beside || _searchNotBuilt.ContainsKey(beside) || _searchCrossesCrop.Contains(beside))
@@ -2865,7 +2988,7 @@ public sealed class YouTurnStateMachine
     {
         _missedSounded = _creationFailSounded = false;
         _failedEnd = null;
-        _snakeEndLogged = null;
+        ForgetSnakeEndsLogged();
     }
 
     /// <summary>
@@ -3008,11 +3131,64 @@ public sealed class YouTurnStateMachine
         if (TurnLanding.PastLineEnd(result.Path, turn.NextTrack))
         {
             // The turn would hand over past the end of the line it is for: no turn (#694).
-            _logger.LogDebug("[YouTurn] The turn would land past the end of pass {Next}'s line - no turn", turn.ReturnPassTargetPath);
+            _logger.LogDebug("[YouTurn] The turn would land past the end of pass {Next}'s line - no turn", turn.PlannedNextPath);
             return result with { Path = null, LandsPastLineEnd = true };
+        }
+        if (RunAfterLanding(in ctx, track, guidance, turn, result.Path) is var run && run < YouTurnPathingService.MinLandingLength)
+        {
+            // The pass the turn lands on ends again just after it (fork only): no turn.
+            _logger.LogDebug("[YouTurn] The turn onto pass {Next} would land {Run:F1} m before that pass ends again - no turn",
+                turn.PlannedNextPath, run);
+            return result with { Path = null, PassEndsAfterLanding = run };
         }
         TakeTurnPath(in ctx, result, headingRadians, guidance, turn, effects);
         return result;
+    }
+
+    /// <summary>
+    /// Metres the pass a built turn lands on runs from the turn's last point to where that pass ends
+    /// again, the way it is driven after the turn: its end found as the tractor's own is once it is on
+    /// it (<see cref="PassEnds.Find"/>: the first point outside the turn line, a stretch inside the
+    /// fence driven through only where the rig fits beside a hard fence). <see cref="double.MaxValue"/>
+    /// when it does not end ahead or cannot be told. A turn that lands with less than the landing
+    /// length (<see cref="YouTurnPathingService.MinLandingLength"/>) before that end leaves no room
+    /// for the turn at its other end: on a tester's field (Couto da Ribeira, an 8 m front boom, the
+    /// normal skip mode, the farm job harness on the mini PC, 1 Dec 2026) the turn from pass 6 landed
+    /// on pass 8 in a pocket 15 m long before a bump of the fence the boom does not fit beside, the
+    /// next turn "would start 3.4 m behind the tractor", and AutoSteer went off 0.06 s after the turn
+    /// handed over ("end of the pass and no U-turn here"): 4.6 % of the field sprayed. The landing
+    /// test (<see cref="YouTurnPathingService.LandingLength"/>) reads the crop at this end, not where
+    /// the pass ends after the turn. Beside a hard fence only: a soft one lets a turn land near the
+    /// end of a short pass in a corner and the turn after it be made from there, as before (the wide
+    /// turns of <c>WideTurnOnGraemesFieldTests</c> land 5 to 15 m before such an end). Fork only (the
+    /// rig rule is the fork's).
+    /// </summary>
+    private double RunAfterLanding(in TickContext ctx, Models.Track.Track track, GuidanceWorkingState guidance,
+        YouTurnWorkingState turn, List<Vec3> path)
+    {
+        if (turn.PlannedNextPath is not int next || path.Count < 2) return double.MaxValue;
+        if (ctx.HeadlandLine is not { Count: >= 3 } turnLine) return double.MaxValue;
+        if (ctx.Boundary?.OuterBoundary is not { IsValid: true, IsHard: true } fence) return double.MaxValue;
+        double width = _configStore.ActualToolWidth - _configStore.Tool.Overlap;
+        double offset = Models.Track.PassGeometry.Offset(track, next, width, guidance.NudgeOffset);
+        var pass = YouTurnCreationService.PassForTurn(track, fence.Points, offset).Pass;
+        if (pass.Count < 2) return double.MaxValue;
+        // Bent round a corner of the fence it goes round, it does not end there (fork only).
+        pass = GoAround.BentAtFenceCorners(track, offset, pass, ctx.Boundary);
+        var end = path[^1];
+        int near = PassEnds.NearestIndex(pass, end.Easting, end.Northing);
+        // The way the turn ends, against the pass's own order there.
+        var before = path[Math.Max(0, path.Count - 3)];
+        double hE = end.Easting - before.Easting, hN = end.Northing - before.Northing;
+        int a = Math.Max(0, near - 1), b = Math.Min(pass.Count - 1, near + 1);
+        if (a == b) return double.MaxValue;
+        bool forward = (pass[b].Easting - pass[a].Easting) * hE + (pass[b].Northing - pass[a].Northing) * hN >= 0;
+        var rig = PassEnds.RigSides(_configStore, onToolLine: true);
+        var passEnd = PassEnds.Find(pass, near, forward, q => _headlandIndex.Contains(turnLine, q.Easting, q.Northing), turnLine,
+            q => fence.IsPointInside(q.Easting, q.Northing), rigFits: PassEnds.RigFits(fence, rig));
+        if (passEnd is not { } e) return double.MaxValue;
+        double run = PassEnds.DistanceAlong(pass, near, forward, end.Easting, end.Northing, e);
+        return run >= 0 ? run : double.MaxValue;
     }
 
     /// <summary>
@@ -3106,6 +3282,9 @@ public sealed class YouTurnStateMachine
         // A turn built (the fallback too) that would hand over past the end of the next pass's line.
         if (result.LandsPastLineEnd && effects.StatusMessage == null)
             effects.StatusMessage = "No U-turn: the next pass ends before this end - take over manually";
+        // A turn built onto a piece of the next pass that ends again just after it (fork only).
+        if (result.PassEndsAfterLanding is double run && effects.StatusMessage == null)
+            effects.StatusMessage = PassEndsAfterLandingMessage(run);
         // A turn refused at an obstacle names the obstacle, also when the implement's clearance
         // refused it: "a hard boundary" sent the operator looking at the field's edge.
         if (result.Path == null && result.AtObstacle && effects.StatusMessage == null)
@@ -3135,6 +3314,11 @@ public sealed class YouTurnStateMachine
                 : "No U-turn fits inside the boundary at this end - take over manually";
         SoundCreationFailed(effects);
     }
+
+    /// <summary>No turn: the next pass ends again just after the turn would land on it (<see cref="RunAfterLanding"/>).</summary>
+    public static string PassEndsAfterLandingMessage(double runM) => string.Format(CultureInfo.InvariantCulture,
+        "No U-turn onto the next pass: it ends again {0:0} m after the turn, with no room for the next one - take over manually",
+        Math.Max(runM, 0));
 
     /// <summary>No turn: the tractor is at the turn line or past it (<see cref="TurnFailure.TooLate"/>).</summary>
     public const string TooLateMessage = "Too late for a U-turn at this end - take over manually";
@@ -3288,9 +3472,11 @@ public sealed class YouTurnStateMachine
             {
                 // On to the pass the turn landed on. A swapped turn (the U-turn arrow) left the
                 // planned order: the next turn plans the snake again from this pass, as a skip
-                // change does (#410).
+                // change does (#410), going on the way the arrow sent the turn (fork only).
+                bool hadOrder = turn.SnakeSequence != null;
                 _pathing.AdvanceSnakeSequence(turn, guidance.HowManyPathsAway,
                     WorkedPasses(in ctx, ctx.SelectedTrack, guidance, turn, atEndOf: null));
+                SnakeWayAfterArrowTurn(turn, hadOrder, passBefore, guidance.HowManyPathsAway);
                 _coveredPasses.Clear(); // decided again for the next turn
                 _cropLeft.Clear();
                 _openAtEnd.Clear();
@@ -3335,6 +3521,7 @@ public sealed class YouTurnStateMachine
         _lastStep = Math.Sign(guidance.HowManyPathsAway - passBefore);
         _lastStepTrack = ctx.SelectedTrack?.Name;
         _lastStepPass = guidance.HowManyPathsAway;
+        _backAlong = null; // a pass driven back along ends with its turn (fork only)
 
         // Where this turn landed, for the snake not to land there again on ground already worked
         // (TurnRepeatsLanding). A U-turn ends going the other way along the track.
@@ -3358,6 +3545,7 @@ public sealed class YouTurnStateMachine
 
         turn.LastTurnWasLeft = turn.IsTurnLeft;
         turn.PlannedNextPath = null;
+        turn.TurnOnArrowSide = false;
         ForgetDirectionChoice(turn);
         turn.HasCompletedFirstTurn = true;
         turn.IsTriggered = false;
@@ -3390,7 +3578,8 @@ public sealed class YouTurnStateMachine
         public IReadOnlyList<Vec3>? TurnLine;
         public long FieldStamp;
         public RigReach Rig;
-        public List<Vec3> Points = new();
+        public List<Vec3> Straight = new(); // the pass as PassForTurn makes it
+        public List<Vec3> Points = new();   // the pass walked: bent where it goes round a corner of the fence
         public PassEnd? End;
         public int SearchedFrom = -1;
     }
@@ -3431,9 +3620,21 @@ public sealed class YouTurnStateMachine
             p.FieldStamp = stamp;
             p.Rig = rig;
             var outer = ctx.Boundary?.OuterBoundary;
-            p.Points = outer != null && outer.IsValid
+            p.Straight = outer != null && outer.IsValid
                 ? YouTurnCreationService.PassForTurn(track, outer.Points, offset).Pass
                 : YouTurnCreationService.PassForTurn(track, turnLine, offset).Pass;
+            p.Points = p.Straight;
+            p.End = null;
+            p.SearchedFrom = -1;
+        }
+        // A corner of a hard fence the rig does not fit past is gone round, as the pipeline steers
+        // the pass and the planner walks it (GoAroundPasses.BentAtFenceCorners): the pass does not end
+        // there. A bend made, changed (a Go around setting, a pin) or gone is a pass walked afresh.
+        // Fork only.
+        if (p.Straight.Count >= 2 && GoAround.BentAtFenceCorners(track, offset, p.Straight, ctx.Boundary) is var walked
+            && !ReferenceEquals(walked, p.Points))
+        {
+            p.Points = walked;
             p.End = null;
             p.SearchedFrom = -1;
         }

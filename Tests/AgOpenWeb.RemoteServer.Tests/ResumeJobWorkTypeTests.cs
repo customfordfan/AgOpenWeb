@@ -1,0 +1,170 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text;
+using System.Text.RegularExpressions;
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Job;
+using AgOpenWeb.Models.State;
+using AgOpenWeb.RemoteServer;
+using AgOpenWeb.Services;
+using AgOpenWeb.Services.Interfaces;
+using NSubstitute;
+using NUnit.Framework;
+
+namespace AgOpenWeb.RemoteServer.Tests;
+
+/// <summary>
+/// Resume Job lists every job of every field; each row said the job's name, its field, its status
+/// (In progress, Done...) and when it was last opened, but not the work it is for, so two jobs of a
+/// day on one field could only be told apart by name (a tester, 3 Dec 2026). The row now has the
+/// job's work type under its status: the Work Type picked from the New Job list (spraying,
+/// seeding...) or typed there, as the job was saved with it; a job started without one says
+/// "No work type". Fork only.
+/// </summary>
+[TestFixture]
+[NonParallelizable] // AGOPENWEB_DATA is process-wide
+public class ResumeJobWorkTypeTests
+{
+    private string _root = null!;
+    private string? _oldData;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "aow-resumejob-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_root);
+        _oldData = Environment.GetEnvironmentVariable(AppDataRoot.EnvVar);
+        Environment.SetEnvironmentVariable(AppDataRoot.EnvVar, _root);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        Environment.SetEnvironmentVariable(AppDataRoot.EnvVar, _oldData);
+        try { Directory.Delete(_root, true); } catch { }
+    }
+
+    /// <summary>
+    /// The work type chosen from the New Job list reaches the page with its job: saved by the job
+    /// service, put in the FieldOps frame by the projector and read back in the order the page reads
+    /// it (<c>transport.js</c>, FIELD_OPS: field, task, work type, status, last opened, notes).
+    /// </summary>
+    [Test]
+    public void The_work_type_picked_from_the_New_Job_list_reaches_the_page_with_its_job()
+    {
+        var fields = Path.Combine(_root, "Fields");
+        Directory.CreateDirectory(Path.Combine(fields, "Couto"));
+        var jobs = new JobService(() => fields);
+        var fieldService = Substitute.For<IFieldService>();
+        fieldService.GetAvailableFields(fields).Returns(new List<string> { "Couto" });
+        var fromList = JobWorkTypeSuggestions.Seed.First(w => w == "spraying");
+        jobs.CreateJob("Couto", fromList, "", "2026-12-03_spraying");
+        jobs.CreateJob("Couto", "", "", "2026-12-03");
+
+        var frame = WireCodec.EncodeFieldOps(Projector(jobs, fieldService, fields).BuildFieldOps());
+        var read = ReadJobs(frame);
+
+        Assert.That(read.Single(j => j.Task == "2026-12-03_spraying").WorkType, Is.EqualTo("spraying"));
+        Assert.That(read.Single(j => j.Task == "2026-12-03").WorkType, Is.Empty, "a job started with none has none");
+        Assert.That(read.Select(j => j.Status), Is.All.EqualTo((int)JobStatus.InProgress));
+    }
+
+    /// <summary>The row puts the work type on its second line, at the right: under the status, which
+    /// the job's name (flex 1) pushes to the right of the first line.</summary>
+    [Test]
+    public void The_Resume_Job_row_has_the_work_type_under_its_status()
+    {
+        var body = ResumeJobRender();
+        Assert.That(body, Does.Match(
+            @"<div class=""fj-jtop"">.*<span class=""fj-jst""></span></div>'\s*\+\s*'<div class=""fj-jbot""><span class=""fj-jsub""></span><span class=""fj-jwork""></span></div>"),
+            "the first line ends with the status, the second line ends with the work type");
+        Assert.That(body, Does.Contain("j.workType"), "the work type is the job's own, from the FieldOps frame");
+        Assert.That(body, Does.Contain("tr('No work type')"), "a job with none says so");
+
+        var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "panels.css"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Decls(css, ".fj-jname"), Does.Contain("flex: 1"), "the name pushes the status to the right");
+            Assert.That(Decls(css, ".fj-jbot"), Does.Contain("display: flex"));
+            Assert.That(Decls(css, ".fj-jbot .fj-jsub"), Does.Contain("flex: 1"), "the date pushes the work type to the right, under the status");
+            Assert.That(Decls(css, ".fj-jwork"), Does.Contain("text-align: right"));
+        });
+    }
+
+    /// <summary>A work type is the operator's own words (typed in the New Job box): it is put in as
+    /// text, never as HTML.</summary>
+    [Test]
+    public void The_work_type_is_put_in_as_text_never_as_html()
+    {
+        var body = ResumeJobRender();
+        Assert.That(body, Does.Contain("wk.textContent = work || tr('No work type')"));
+        var sets = Regex.Matches(body, @"innerHTML\s*=\s*([^;]+);");
+        Assert.That(sets, Is.Not.Empty);
+        foreach (Match m in sets)
+            Assert.That(Regex.Replace(m.Groups[1].Value, @"'[^']*'|\+|\s", ""), Is.Empty,
+                "innerHTML only ever gets fixed text: the row's skeleton, " + m.Groups[1].Value);
+    }
+
+    private static string ResumeJobRender()
+    {
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fields.js"));
+        var m = Regex.Match(js, @"function renderResumeJob\(\) \{(.*?)\n\}", RegexOptions.Singleline);
+        Assert.That(m.Success, "renderResumeJob is in js/fields.js");
+        return m.Groups[1].Value;
+    }
+
+    private static SceneProjector Projector(IJobService jobs, IFieldService fieldService, string fieldsDir)
+    {
+        var settings = Substitute.For<ISettingsService>();
+        settings.Settings.Returns(new AppSettings { FieldsDirectory = fieldsDir });
+        return new SceneProjector(new ApplicationState(), Substitute.For<ISectionControlService>(),
+            Substitute.For<IToolPositionService>(), new ConfigurationStore(), Substitute.For<ICoverageMapService>(),
+            jobs, Substitute.For<IConfigurationService>(), Substitute.For<IAutoSteerService>(),
+            Substitute.For<ISmartWasCalibrationService>(), Substitute.For<IUdpCommunicationService>(),
+            Substitute.For<INtripProfileService>(), fieldService, settings,
+            Substitute.For<IVehicleProfileService>(), Substitute.For<IPersistentStateService>());
+    }
+
+    /// <summary>The FieldOps frame's jobs, read as <c>transport.js</c> reads them.</summary>
+    private static List<(string Field, string Task, string WorkType, int Status)> ReadJobs(byte[] frame)
+    {
+        using var r = new BinaryReader(new MemoryStream(frame), Encoding.UTF8);
+        Assert.That(r.ReadByte(), Is.EqualTo(WireCodec.FieldOps));
+        string Str() => Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt32()));
+        int fc = r.ReadInt32();
+        for (int k = 0; k < fc; k++) { Str(); r.ReadByte(); r.ReadDouble(); r.ReadDouble(); }
+        int jc = r.ReadInt32();
+        var jobs = new List<(string, string, string, int)>();
+        for (int k = 0; k < jc; k++)
+        {
+            var field = Str(); var task = Str(); var workType = Str(); var status = r.ReadInt32();
+            Str(); Str(); // last opened, notes
+            jobs.Add((field, task, workType, status));
+        }
+        return jobs;
+    }
+
+    /// <summary>Declarations of every rule whose selector list names <paramref name="selector"/> exactly.</summary>
+    private static List<string> Decls(string css, string selector)
+    {
+        css = Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);
+        var decls = new List<string>();
+        foreach (Match m in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}"))
+        {
+            if (!m.Groups[1].Value.Split(',').Any(s => Regex.Replace(s.Trim(), @"\s+", " ") == selector)) continue;
+            decls.AddRange(m.Groups[2].Value.Split(';').Select(d => Regex.Replace(d.Trim(), @"\s+", " ")).Where(d => d.Length > 0));
+        }
+        return decls;
+    }
+
+    private static string WwwRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "AgOpenWeb.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "Could not locate repo root (AgOpenWeb.sln) from test base dir.");
+        return Path.Combine(dir!.FullName, "Shared", "AgOpenWeb.RemoteServer", "wwwroot");
+    }
+}
