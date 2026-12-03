@@ -66,6 +66,7 @@ internal sealed class UTurnStep
     private int _youTurnTrailedSwing;        // and whether their exit was swung wide for a trailed implement, and for which (TrailedSwingStamp)
     private bool _youTurnPassesOverLow;      // and whether the implement passed over low obstacles (ToolConfig.MayPassOverLowObstacles)
     private double _youTurnNearCrop = -1;    // and whether turns were moved towards the crop, and for what straight (YouTurnCreationService.NearCropStamp)
+    private bool _youTurnTeardrop;           // and whether a teardrop could take a turn's place at an obstacle (YouTurnCreationService.TeardropOn)
     // Cycle-thread copy of the toggle from the previous cycle, to clear a turn
     // only on the on→off edge.
     private bool _youTurnWasEnabled;
@@ -109,6 +110,7 @@ internal sealed class UTurnStep
         int trailedSwing = YouTurnCreationService.TrailedSwingStamp(_configStore);
         bool passesOverLow = _configStore.Tool.MayPassOverLowObstacles;
         double nearCrop = YouTurnCreationService.NearCropStamp(_configStore);
+        bool teardrop = YouTurnCreationService.TeardropOn(_configStore);
         if (!ReferenceEquals(track, _youTurnTrack))
         {
             _youTurnTrack = track;
@@ -119,6 +121,7 @@ internal sealed class UTurnStep
             _youTurnTrailedSwing = trailedSwing;
             _youTurnPassesOverLow = passesOverLow;
             _youTurnNearCrop = nearCrop;
+            _youTurnTeardrop = teardrop;
             _youTurnStateMachine.ForgetTrack(_youTurn);
         }
         else if (track != null
@@ -138,10 +141,12 @@ internal sealed class UTurnStep
             _youTurnTrailedSwing = trailedSwing;
             _youTurnPassesOverLow = passesOverLow;
             _youTurnNearCrop = nearCrop;
+            _youTurnTeardrop = teardrop;
             _youTurnStateMachine.ForgetPassStatus(_youTurn);
         }
         else if (track != null && (Math.Abs(toolReach - _youTurnToolReach) > 1e-6 || Math.Abs(frontReach - _youTurnFrontReach) > 1e-6
-            || trailedSwing != _youTurnTrailedSwing || passesOverLow != _youTurnPassesOverLow || Math.Abs(nearCrop - _youTurnNearCrop) > 1e-6))
+            || trailedSwing != _youTurnTrailedSwing || passesOverLow != _youTurnPassesOverLow || Math.Abs(nearCrop - _youTurnNearCrop) > 1e-6
+            || teardrop != _youTurnTeardrop))
         {
             // The passes are where they were (the same spacing), but the implement reaches
             // further to one side or less far: its offset changed, or its width and the overlap
@@ -154,12 +159,15 @@ internal sealed class UTurnStep
             // low obstacles (a ditch) or no longer: the turn kept it off them, or did not. And when turns
             // are moved towards the crop or no longer (U-turns near the crop), or the implement is to be
             // straight on the next pass for another distance before the crop (the line entry's straight:
-            // the turn was moved as near as the old one let it). Fork only.
+            // the turn was moved as near as the old one let it). And when a teardrop may take a turn's place
+            // at an obstacle or no longer (Teardrop U-turn at obstacles, or Fork Extras' U-turn tab; Sourcery
+            // on fork #413: a teardrop planned stayed after the setting went off). Fork only.
             _youTurnToolReach = toolReach;
             _youTurnFrontReach = frontReach;
             _youTurnTrailedSwing = trailedSwing;
             _youTurnPassesOverLow = passesOverLow;
             _youTurnNearCrop = nearCrop;
+            _youTurnTeardrop = teardrop;
             if (!_youTurn.IsExecuting) YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
         }
     }

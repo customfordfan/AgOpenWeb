@@ -2121,7 +2121,7 @@ public sealed class YouTurnStateMachine
     /// the nearest still to do on this side (its path null when none was built; with
     /// <paramref name="firstLabel"/> the map's name for it). Where an obstacle stops the pass the tractor
     /// is on (the turn made before it) or seated that turn back, the nearest pass still to do on this
-    /// side, nearer than <paramref name="pass"/> and within the teardrop's reach, is built too: with no
+    /// side with room at this end, nearer than <paramref name="pass"/> and within the teardrop's reach, is built too: with no
     /// turn onto <paramref name="pass"/> it is the turn, and with one it is taken when it leaves less of
     /// the two passes to do (<see cref="YouTurnCreationService.TurnPathResult.UnworkedAtEnds"/>, by
     /// <see cref="YouTurnCreationService.TeardropMinGain"/>), else the turn onto <paramref name="pass"/>
@@ -2177,7 +2177,11 @@ public sealed class YouTurnStateMachine
         {
             int p = current + side * step;
             if (!seq.Contains(p) || isWorked(p)) continue;
-            if (SnakeLandable(in ctx, track, abHeading, p, guidance, turn)) found = p;
+            // The nearest one still to do with room at this end: one with none is passed over and the
+            // next one looked at, as the snake's nearest open pass is (Sourcery on fork #413: it
+            // stopped at the first one still to do, with room or not).
+            if (!SnakeLandable(in ctx, track, abHeading, p, guidance, turn)) continue;
+            found = p;
             break;
         }
         if (found is not int beside || _searchNotBuilt.ContainsKey(beside) || _searchCrossesCrop.Contains(beside))
