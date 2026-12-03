@@ -319,16 +319,20 @@ public sealed class GpsPipelineService : IGpsPipelineService
     {
         lock (_stateLock)
         {
+            // A track chosen anew (not the same one pushed again) is named, so the cycle logs what it opens with
+            // and tells a nudge kept on it (fork only); a push of the same track before that cycle keeps the name.
+            string? chosen = track == null ? null
+                : !ReferenceEquals(track, _activeTrack) ? track.Name : _pendingTrack?.Chosen;
             _activeTrack = track;
             // The pass, the nudge and the guidance's memory are the cycle's: it takes them at its
             // next start (TakeHostChanges), so a cycle under way finishes on the track it began.
-            _pendingTrack = (passNumber, nudgeOffset);
+            _pendingTrack = (passNumber, nudgeOffset, chosen);
         }
     }
 
     // What the host loop changed in the cycle's own state, taken by the next cycle at its start.
     // Under _stateLock.
-    private (int PassNumber, double NudgeOffset)? _pendingTrack;
+    private (int PassNumber, double NudgeOffset, string? Chosen)? _pendingTrack;
     private bool _steeringResetPending;
     private bool _fieldOpenedPending;
 
@@ -342,7 +346,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     {
         if (_pendingTrack is { } t)
         {
-            _guidance.TrackChosen(t.PassNumber, t.NudgeOffset);
+            _guidance.TrackChosen(t.PassNumber, t.NudgeOffset, t.Chosen);
             _pendingTrack = null;
         }
         if (_steeringResetPending)

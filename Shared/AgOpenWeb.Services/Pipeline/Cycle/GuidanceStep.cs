@@ -164,13 +164,46 @@ internal sealed class GuidanceStep
     public double LastCrossTrackError { get => _lastCrossTrackError; set => _lastCrossTrackError = value; }
 
     /// <summary>A track chosen on the host loop, taken at the cycle's start: its pass and nudge, and the steering starts afresh.</summary>
-    public void TrackChosen(int passNumber, double nudgeOffset)
+    /// <param name="chosenName">The track's name when it was chosen anew (a field opened, another line picked), null when
+    /// the same track was pushed again: then the log says what it opens with and the operator is told a nudge kept on it
+    /// (fork only; a tester's line opened 1 m off for a whole day with nothing on the screen to say so, 3 Dec 2026).</param>
+    public void TrackChosen(int passNumber, double nudgeOffset, string? chosenName = null)
     {
         _guidanceWorking.HowManyPathsAway = passNumber;
         _guidanceWorking.NudgeOffset = nudgeOffset;
         // Reset guidance state when track changes so we do a global search
         _trackGuidanceState = null;
         _lastCrossTrackError = 0; // a new line has no previous XTE for the look-ahead (#110)
+        if (chosenName == null) return;
+        _logger.LogInformation("[Guidance] Line '{Name}' chosen: pass {Pass}, nudge {Nudge} m (+ right of A to B)",
+            chosenName, PassName(passNumber), Metres(nudgeOffset));
+        if (Math.Abs(nudgeOffset) >= NudgeShownM)
+            _passNotice = $"Line {chosenName} is nudged {NudgeText(nudgeOffset)}, as it was left: tap the nudge in the AB line options to reset it";
+    }
+
+    /// <summary>A nudge under half a centimetre shows as none on the pass label (the page rounds to whole cm).</summary>
+    private const double NudgeShownM = 0.005;
+
+    /// <summary>A nudge as the pass label shows it: "20 cm&gt;" right of A to B, "&lt;20 cm" left.</summary>
+    internal static string NudgeText(double nudgeM)
+    {
+        long cm = (long)Math.Round(Math.Abs(nudgeM) * 100);
+        return nudgeM < 0 ? $"<{cm} cm" : $"{cm} cm>";
+    }
+
+    private static string Metres(double m) => m.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Every nudge is logged and told (fork only): the line moves under the tractor, and a tap or a key is easy to
+    // miss. A tester's line ran 1 m right all day, and the dump's log had nothing to say whether it had been nudged.
+    private void TellNudge(double askedM, double wasM, double nowM)
+    {
+        string side = askedM > 0 ? "right" : "left";
+        long cm = (long)Math.Round(Math.Abs(askedM) * 100);
+        _passNotice = Math.Abs(nowM) < NudgeShownM
+            ? $"Line nudged {cm} cm {side}: back on its passes"
+            : $"Line nudged {cm} cm {side}: now {NudgeText(nowM)}";
+        _logger.LogInformation("[Guidance] Nudge {Side} {Cm} cm: {Was} -> {Now} m (+ right of A to B), pass {Pass}",
+            side, cm, Metres(wasM), Metres(nowM), PassName(_guidanceWorking.HowManyPathsAway));
     }
 
     /// <summary>AutoSteer switched off on the host loop, taken at the cycle's start: the next engage searches the line afresh.</summary>
@@ -253,15 +286,23 @@ internal sealed class GuidanceStep
             double adjusted = _guidanceWorking.IsHeadingSameWay
                 ? intents.GuidanceNudgeMeters
                 : -intents.GuidanceNudgeMeters;
+            double was = _guidanceWorking.NudgeOffset;
             _guidanceWorking.NudgeOffset += adjusted;
             _trackGuidanceState = null;
             if (!uTurn.IsExecuting) uTurn.DiscardPlanned();
+            TellNudge(intents.GuidanceNudgeMeters, was, _guidanceWorking.NudgeOffset);
         }
         if (intents.GuidanceResetNudge)
         {
+            double was = _guidanceWorking.NudgeOffset;
             _guidanceWorking.NudgeOffset = 0;
             _trackGuidanceState = null;
             if (!uTurn.IsExecuting) uTurn.DiscardPlanned();
+            _passNotice = Math.Abs(was) < NudgeShownM
+                ? "Nudge reset: the line was not nudged"
+                : $"Nudge reset: the line is back on its passes (it was {NudgeText(was)})";
+            _logger.LogInformation("[Guidance] Nudge reset: {Was} -> 0 m (+ right of A to B), pass {Pass}",
+                Metres(was), PassName(_guidanceWorking.HowManyPathsAway));
         }
     }
 
