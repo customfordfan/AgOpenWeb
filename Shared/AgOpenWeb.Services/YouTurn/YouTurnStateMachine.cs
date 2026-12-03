@@ -3173,6 +3173,8 @@ public sealed class YouTurnStateMachine
         double offset = Models.Track.PassGeometry.Offset(track, next, width, guidance.NudgeOffset);
         var pass = YouTurnCreationService.PassForTurn(track, fence.Points, offset).Pass;
         if (pass.Count < 2) return double.MaxValue;
+        // Bent round a corner of the fence it goes round, it does not end there (fork only).
+        pass = GoAround.BentAtFenceCorners(track, offset, pass, ctx.Boundary);
         var end = path[^1];
         int near = PassEnds.NearestIndex(pass, end.Easting, end.Northing);
         // The way the turn ends, against the pass's own order there.
@@ -3576,7 +3578,8 @@ public sealed class YouTurnStateMachine
         public IReadOnlyList<Vec3>? TurnLine;
         public long FieldStamp;
         public RigReach Rig;
-        public List<Vec3> Points = new();
+        public List<Vec3> Straight = new(); // the pass as PassForTurn makes it
+        public List<Vec3> Points = new();   // the pass walked: bent where it goes round a corner of the fence
         public PassEnd? End;
         public int SearchedFrom = -1;
     }
@@ -3617,9 +3620,21 @@ public sealed class YouTurnStateMachine
             p.FieldStamp = stamp;
             p.Rig = rig;
             var outer = ctx.Boundary?.OuterBoundary;
-            p.Points = outer != null && outer.IsValid
+            p.Straight = outer != null && outer.IsValid
                 ? YouTurnCreationService.PassForTurn(track, outer.Points, offset).Pass
                 : YouTurnCreationService.PassForTurn(track, turnLine, offset).Pass;
+            p.Points = p.Straight;
+            p.End = null;
+            p.SearchedFrom = -1;
+        }
+        // A corner of a hard fence the rig does not fit past is gone round, as the pipeline steers
+        // the pass and the planner walks it (GoAroundPasses.BentAtFenceCorners): the pass does not end
+        // there. A bend made, changed (a Go around setting, a pin) or gone is a pass walked afresh.
+        // Fork only.
+        if (p.Straight.Count >= 2 && GoAround.BentAtFenceCorners(track, offset, p.Straight, ctx.Boundary) is var walked
+            && !ReferenceEquals(walked, p.Points))
+        {
+            p.Points = walked;
             p.End = null;
             p.SearchedFrom = -1;
         }

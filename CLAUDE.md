@@ -1807,6 +1807,30 @@ either side on a lap is a blocked obstacle: AutoSteer goes off 10 m plus 2 s bef
 to go around Inner N on this lap: steer round by hand". Tests: `ClosedLapGoAroundTests`, `ObstacleDetourTests`
 (`A_lap_is_bent_as_a_loop...`), `GoAroundPassesTests`.
 
+**A corner of a hard fence the implement does not fit past** is gone round as a tree is (fork only). A pass that runs
+past a spike or a bay of a hard fence with the rig over it ended there (`PassEnds.RigFits`, *One end of a pass*): the
+U-turn was made at the spike and the rest of the pass was left to do (a tester's field, Eucaliptal, 3 Dec 2026, a 3 m
+trailed drill: pass 39L crosses a spike that comes 0.9 m over its line for 14 m, with 150 m of the pass past it; he
+asked for the pass to go round it by itself). `FenceCorners.Find` (`Services/Track`, pure geometry) takes the ground
+outside the fence within the rig's reach of the pass's line (`GoAroundPasses.FenceCornerReach`: the longer side of
+`PassEnds.RigSides`, plus 5 cm), joins the pieces nearer than `RoomEachSide` (20 m, a landing) along the pass, and keeps
+a group no longer than 60 m (`MaxLength`: longer is a fence along the pass) with 20 m of the pass clear of the fence's
+ground on each side, so the end of a pass, and a spike near it, is never one. A straight pass is measured as one line
+across the field's box however it is given (the pipeline's two points, the planner's point every 2 m), so every caller
+gets the same corners. `GoAroundPasses.For` gives them to `ObstacleDetour` as hard Go around obstacles of that pass,
+after the field's own (`WithFenceCorners`: a copy of the boundary, cached by the pass, the field's outlines and the
+rig's reach), with a hard fence, an open track and Fork Extras › *Go around, low obstacles and the obstacle tools* on;
+so the bend keeps half the implement and the margin off the fence, and everything that reads the bend (the line
+steered and shown, the planner's passes, the guards) goes round the corner. The U-turn state machine walks the bent
+pass for the end ahead (`DistanceToPassEnd`) and for the run after a landing (`RunAfterLanding`), through
+`GoAroundPasses.BentAtFenceCorners`. A corner with no room to go round (the bend nearer another part of the fence, or
+more than `ObstacleDetour.MaxOffset`) is not told and gets no U-turn before it: the synthetic obstacles are left out of
+the bend's `Blocked` and `Rounds` (`WithoutCornerEntries`), and the pass ends there as before. Tests:
+`FenceCornersTests` (Track), `PassEndAtFenceTipPipelineTests` (`The_pass_goes_round_the_tip...`,
+`With_no_room_round_the_tip...`); the tests of the end at a tip (`PassEndAtFenceTipPipelineTests`,
+`HardFenceGuardTurnAheadTests`, `NoDriveOnPastFenceTipPipelineTests`, `TurnLandsInPocketPipelineTests`) switch the
+extra off.
+
 ## Low obstacles (a ditch)
 An obstacle has a level (`BoundaryPolygon.Level`, `ObstacleLevel`; fork only): soft, low or hard, set in the boundary
 list's Hard cell (a tap gives the next: hard, low, soft; `boundary.level|row:soft|low|hard`,
