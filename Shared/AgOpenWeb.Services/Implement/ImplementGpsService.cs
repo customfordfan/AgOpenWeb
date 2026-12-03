@@ -265,8 +265,10 @@ public sealed class ImplementGpsService : IDisposable
                 result.ToolEasting, result.ToolNorthing, result.ToolHeadingRadians,
                 result.Easting, result.Northing, result.Heading * Math.PI / 180.0,
                 result.Speed * 3.6, result.RollDegrees, g?.SteerAngle ?? double.NaN,
-                g is { IsGuidanceActive: true } ? g.CrossTrackError : double.NaN,
-                result.IsAutoSteerEngaged, g is { IsGuidanceActive: true } ? g.CurrentLineLabel : "",
+                // the cycle's guidance flag: the snapshot's IsGuidanceActive is never set by the cycle, so the
+                // file's xte_cm and pass were empty all day (a tester's drill, 3 Dec 2026)
+                g is { HasGuidance: true } ? g.CrossTrackError : double.NaN,
+                result.IsAutoSteerEngaged, g is { HasGuidance: true } ? g.CurrentLineLabel : "",
                 result.DriftEasting, result.DriftNorthing, result.FixQuality, result.RtkHoldM),
                 Environment.TickCount64);
         }
