@@ -853,8 +853,7 @@ public sealed class SceneProjector : System.IDisposable
             .ToList();
 
         // Recent logs (last 200), oldest→newest, as the viewer shows them.
-        var snap = AgOpenWeb.Services.Logging.LogStore.Instance.GetSnapshot();
-        var logs = snap.Skip(System.Math.Max(0, snap.Count - 200))
+        var logs = AgOpenWeb.Services.Logging.LogStore.Instance.GetLast(200)
             .Select(e => new AppLogDto(
                 e.Timestamp.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
                 (int)e.Level, e.Message))

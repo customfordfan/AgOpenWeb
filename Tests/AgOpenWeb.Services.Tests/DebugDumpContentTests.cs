@@ -192,6 +192,29 @@ public class DebugDumpJobContentTests
         });
     }
 
+    // The line's pass and nudge (fork only): a tester's line ran 1 m right of its passes all day, and the dump had
+    // to be read through the track file and the GPS log to see it was a nudge (3 Dec 2026).
+    [Test]
+    public void Runtime_state_has_the_pass_and_the_nudge_the_line_is_on()
+    {
+        var state = new ApplicationState();
+        state.Field.ActiveTrack = new AgOpenWeb.Models.Track.Track { Name = "A+ 15:45", NudgeDistance = -149 };
+        state.Guidance.HowManyPathsAway = -50;
+        state.Guidance.NudgeOffset = 1.0;
+
+        using var json = JsonDocument.Parse(RuntimeStateCapture.From(state).Json);
+        var guidance = json.RootElement.GetProperty("Guidance");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(guidance.GetProperty("HowManyPathsAway").GetInt32(), Is.EqualTo(-50));
+            Assert.That(guidance.GetProperty("NudgeOffset").GetDouble(), Is.EqualTo(1.0));
+            Assert.That(guidance.TryGetProperty("CurrentLineLabel", out _), Is.True);
+            Assert.That(guidance.TryGetProperty("IsHeadingSameWay", out _), Is.True);
+            Assert.That(json.RootElement.GetProperty("Field").GetProperty("ActiveTrackNudgeDistance").GetDouble(), Is.EqualTo(-149));
+        });
+    }
+
     // The report shows the state when the button was pressed: Capture reads it on the host loop,
     // and what changes while WriteDump runs in the background doesn't reach the dump.
     [Test]
