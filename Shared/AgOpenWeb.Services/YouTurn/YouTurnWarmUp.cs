@@ -4,13 +4,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Pipeline;
+using AgOpenWeb.Models.YouTurn;
 using AgOpenWeb.Services.Geometry;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AgOpenWeb.Services.YouTurn;
@@ -31,43 +34,83 @@ namespace AgOpenWeb.Services.YouTurn;
 /// (<see cref="Start"/>; the backend starts it, and on Android and iOS the process outlives the
 /// backend). It builds its own configuration store, services, track and field: nothing it touches is
 /// the app's, but the trailed open turn's shapes (<c>YouTurnCreationService.OpenShapes</c>, locked).
-/// Its log goes nowhere, and a failure in it is dropped: it changes nothing the app does.
+/// The planner's own log goes nowhere; the app's log gets one line when it ends (how many turns, how
+/// long) and one for each turn that threw. A turn that throws is left out and the next one is planned,
+/// and a thread that cannot be made is a line in the log: it changes nothing the app does
+/// (Sourcery on fork #415).
 /// </remarks>
 public static class YouTurnWarmUp
 {
     private static int _started;
 
-    /// <summary>Run it, on a thread of its own, once per process; later calls do nothing.</summary>
-    public static void Start()
+    /// <summary>Run it, on a thread of its own, once per process; later calls do nothing. Never throws:
+    /// the backend's start goes on whatever happens to it.</summary>
+    public static void Start(ILogger? log = null)
     {
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
-        new Thread(() => Run(rounds: 2))
-        {
-            IsBackground = true,
-            Priority = ThreadPriority.BelowNormal,
-            Name = "U-turn warm-up",
-        }.Start();
-    }
-
-    /// <summary>The turns it plans, <paramref name="rounds"/> times; how many turns were made (tests).</summary>
-    internal static int Run(int rounds)
-    {
-        int made = 0;
         try
         {
-            for (int round = 0; round < rounds; round++)
+            new Thread(() => Run(rounds: 2, log, out _))
             {
-                foreach (bool forTheBoom in new[] { true, false })
-                {
-                    var config = Rig(forTheBoom);
-                    var offset = new PolygonOffsetService();
-                    var creation = new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, offset, config);
-                    var pathing = new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, config);
-                    var track = Models.Track.Track.FromABLine("AB", new Vec3(0, -200, 0), new Vec3(0, 200, 0));
+                IsBackground = true,
+                Priority = ThreadPriority.BelowNormal,
+                Name = "U-turn warm-up",
+            }.Start();
+        }
+        catch (Exception ex)
+        {
+            log?.LogWarning("[YouTurn] Warm-up not started: {Error}", ex.Message);
+        }
+    }
 
-                    // The snake and the normal mode beside a side fence, before an obstacle by the next pass.
-                    var fenceField = FenceField();
-                    foreach (bool snake in new[] { true, false })
+    // The styles and plans it plans turns with: the Sagitta turn (the default) for the front boom's centre and
+    // for the pivot, the K-turn (planned for the pivot) and the keyhole (for the boom), so the turn of the style
+    // chosen is not the first of its kind (Sourcery on fork #415).
+    private static readonly (YouTurnType Style, bool ForTheBoom)[] Rigs =
+    {
+        (YouTurnType.SagittaStyle, true),
+        (YouTurnType.SagittaStyle, false),
+        (YouTurnType.KStyle, false),
+        (YouTurnType.KeyholeStyle, true),
+    };
+
+    /// <summary>The turns it plans, <paramref name="rounds"/> times; how many turns were made (tests). A turn
+    /// that throws is counted in <paramref name="failed"/> and the others are still planned.</summary>
+    internal static int Run(int rounds, ILogger? log, out int failed, Func<string, bool>? throwIn = null)
+    {
+        var watch = Stopwatch.StartNew();
+        int made = 0, threw = 0;
+        void Plan(string what, Func<bool> turn)
+        {
+            try
+            {
+                if (throwIn?.Invoke(what) == true) throw new InvalidOperationException("a test's failure");
+                if (turn()) made++;
+            }
+            catch (Exception ex)
+            {
+                // Only a warm-up: the real planner runs as it would have without it. Said, as a turn that throws
+                // here is a fault the real planner can meet too.
+                threw++;
+                log?.LogWarning("[YouTurn] Warm-up: the turn {What} threw: {Error}", what, ex.Message);
+            }
+        }
+
+        for (int round = 0; round < rounds; round++)
+        {
+            foreach (var (style, forTheBoom) in Rigs)
+            {
+                string rig = $"{style}{(forTheBoom ? " for the boom" : "")}";
+                var config = Rig(forTheBoom, style);
+                var offset = new PolygonOffsetService();
+                var creation = new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, offset, config);
+                var pathing = new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, config);
+                var track = Models.Track.Track.FromABLine("AB", new Vec3(0, -200, 0), new Vec3(0, 200, 0));
+
+                // The snake and the normal mode beside a side fence, before an obstacle by the next pass.
+                var fenceField = FenceField();
+                foreach (bool snake in new[] { true, false })
+                    Plan($"{rig}, {(snake ? "the snake" : "the normal mode")} by a side fence", () =>
                     {
                         var machine = new YouTurnStateMachine(creation, pathing, NullLogger<YouTurnStateMachine>.Instance, config);
                         var turn = new YouTurnWorkingState { IsEnabled = true };
@@ -76,29 +119,30 @@ public static class YouTurnWarmUp
                                 track, fenceField, TurnLine(offset, fenceField), UTurnSkipRows: 2, IsSkipWorkedMode: snake,
                                 HeadlandCalculatedWidth: 12, HeadlandDistance: 12),
                             new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true }, turn);
-                        if (turn.TurnPath != null) made++;
-                    }
+                        return turn.TurnPath != null;
+                    });
 
-                    // An obstacle across the pass, a tree on the next pass gone round, an obstacle beside it.
+                // An obstacle across the pass, a tree on the next pass gone round, an obstacle beside it.
+                Plan($"{rig}, before an obstacle", () =>
+                {
                     var obstacleField = ObstacleField();
                     var built = creation.CreateTurnPath(new Position { Easting = 4, Northing = -120, Heading = 0 }, track,
                         headingRadians: 0, abHeading: 0, obstacleField, TurnLine(offset, obstacleField),
                         new GuidanceWorkingState { IsHeadingSameWay = true, HowManyPathsAway = 0 },
                         new YouTurnWorkingState { IsTurnLeft = true, DistanceToHeadland = 218 },
                         uTurnSkipRows: 2, headlandCalculatedWidth: 12, headlandDistance: 218);
-                    if (built.Path != null) made++;
-                }
+                    return built.Path != null;
+                });
             }
         }
-        catch (Exception)
-        {
-            // Only a warm-up: the real planner runs as it would have without it.
-        }
+        failed = threw;
+        log?.LogInformation("[YouTurn] Warm-up: {Made} turns planned{Threw} in {Seconds:F1} s", made,
+            threw > 0 ? $", {threw} threw" : "", watch.Elapsed.TotalSeconds);
         return made;
     }
 
     // A tractor with an 8 m front boom 4.5 m ahead, an 8 m radius, the teardrop on: most of the planner's ways.
-    private static ConfigurationStore Rig(bool forTheBoom)
+    private static ConfigurationStore Rig(bool forTheBoom, YouTurnType style)
     {
         var c = new ConfigurationStore();
         const double width = 8;
@@ -118,7 +162,7 @@ public static class YouTurnWarmUp
         c.Guidance.UTurnDistanceFromBoundary = 2.0;
         c.Guidance.UTurnRadius = 8.0;
         c.Guidance.UTurnExtension = 20.0;
-        c.Guidance.UTurnStyle = 0;
+        c.Guidance.UTurnStyle = (int)style;
         c.Guidance.UTurnForFrontTool = forTheBoom;
         c.Guidance.UTurnTeardrop = true;
         return c;

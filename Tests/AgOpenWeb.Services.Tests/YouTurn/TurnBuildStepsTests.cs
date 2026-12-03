@@ -150,16 +150,20 @@ public class TurnBuildStepsTests
         });
     }
 
-    [TestCase(false, 0.0, false, 0)]
-    [TestCase(true, 0.0, false, 0)]
-    [TestCase(true, 4.7, false, 0)]
-    [TestCase(false, 0.0, true, 2)]
-    [TestCase(false, 4.7, true, 2)]
-    [TestCase(true, 4.7, true, 2)]
-    [TestCase(false, 4.7, true, 0)]
-    [TestCase(true, 4.7, true, 0)]
+    // stops: how many times at least the build stops, a try a call. Three make their turn in one try (the front
+    // implement's turn onto a pass beside the face coming towards it fits at once): they hold that a build of one
+    // try is the same too. Every case makes a turn, so a planner that makes none at once fails here (Sourcery on
+    // fork #415: two builds with no turn and no stop passed).
+    [TestCase(false, 0.0, false, 0, 1)]
+    [TestCase(true, 0.0, false, 0, 1)]
+    [TestCase(true, 4.7, false, 0, 1)]
+    [TestCase(false, 0.0, true, 2, 1)]
+    [TestCase(false, 4.7, true, 2, 0)]
+    [TestCase(true, 4.7, true, 2, 0)]
+    [TestCase(false, 4.7, true, 0, 0)]
+    [TestCase(true, 4.7, true, 0, 1)]
     public void A_build_stopped_after_every_try_makes_the_turn_it_makes_in_one_call(bool teardrop, double frontReach,
-        bool towards, int skip)
+        bool towards, int skip, int stops)
     {
         var creation = NewCreation(teardrop, frontReach);
         var field = Field(towards: towards);
@@ -170,6 +174,8 @@ public class TurnBuildStepsTests
         TestContext.Out.WriteLine($"{calls} calls, {build.Stops} stops, {build.RunMs:F0} ms; turn: {whole.Path?.Count} points, "
             + $"teardrop {whole.Teardrop}, setback {whole.ObstacleSetback:F1} m, {whole.Failure}");
 
+        Assert.That(whole.Path, Is.Not.Null, "the scenario: a turn is made");
+        Assert.That(build.Stops, Is.GreaterThanOrEqualTo(stops), "the scenario: the build stops between its tries");
         Assert.That(build.Stops, Is.EqualTo(calls - 1), "one try a call");
         AssertSameTurn(build.Result!.Value, whole);
     }
@@ -371,6 +377,7 @@ public class TurnBuildStepsTests
             Assert.That(++calls, Is.LessThan(500));
         }
 
+        Assert.That(whole.Path, Is.Not.Null, "the scenario: a turn is made");
         Assert.That(calls, Is.GreaterThan(0), "the scenario: the build stopped");
         AssertSameTurn(build.Result!.Value, whole);
         // The pass it lands on, as the snake's checks ask for it after the build, is the build's own.
@@ -389,6 +396,7 @@ public class TurnBuildStepsTests
         var whole = InOneCall(creation, field);
 
         var build = Started(creation, field);
+        Assert.That(whole.Path, Is.Not.Null, "the scenario: a turn is made");
         Assert.That(build.RunUntil(long.MaxValue), Is.True);
         Assert.That(build.Stops, Is.Zero);
         AssertSameTurn(build.Result!.Value, whole);

@@ -1323,8 +1323,14 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   taken is turned from here or said missed, as any. **The first time is slow**: .NET compiles code when it first runs and
   again, quicker, once it is used a lot, and that turn took 1.88 s cold and 0.36 s in the same app a second time (its
   omega try along the pass 0.48 s and 0.14 s). `YouTurnWarmUp` (started once per process by `WebBackend.StartServices`, a
-  background thread below normal priority, its own configuration store, services and fields, its log nowhere) plans six
-  turns twice at start. On 28R from a fresh start (the cloud, 1 Dec 2026): before, one cycle of 1.76 s and AutoSteer off;
+  background thread below normal priority, its own configuration store, services and fields, the planner's log nowhere)
+  plans twelve turns twice at start: the Sagitta turn for the front boom and for the pivot, the K-turn and the keyhole,
+  each in the snake and the normal mode by a side fence and before an obstacle. After Sourcery's review (fork #415,
+  3 Dec 2026): its start never throws (a thread that cannot be made is a line in the log), a turn that throws is said in
+  the app's log and the next one is planned, and one line says how many turns it planned and how long it took
+  (`[YouTurn] Warm-up: 12 turns planned in 0.7 s`). It does not hold the start up: the first turn is looked for well after
+  the start (a field opened, AutoSteer on, the end of a pass near), and a cold build still stops between its tries (the
+  longest cycle on 28R without the warm-up, 0.58 s). On 28R from a fresh start (the cloud, 1 Dec 2026): before, one cycle of 1.76 s and AutoSteer off;
   with the build over cycles, the longest 0.58 s and the turn planned 3.6 s after AutoSteer went on; with the warm-up too,
   0.35 s and 1.3 s (teardrop on: 0.35 s, 2.3 s). Tests: `TurnBuildStepsTests` (a build stopped after every try, with other
   builds between its tries, makes the turn it makes in one call; over cycles in the state machine), `SnakeSearchOverCyclesTests`,
