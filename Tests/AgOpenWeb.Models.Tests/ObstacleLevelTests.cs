@@ -83,6 +83,8 @@ public class ObstacleLevelTests
     [TestCase(false, true, false, false, true, Description = "front fixed")]
     [TestCase(false, false, true, false, false, Description = "trailed: its wheels run on the ground")]
     [TestCase(false, false, false, true, false, Description = "TBT")]
+    [TestCase(true, false, true, false, false, Description = "rear fixed and trailed (a file edited by hand): keeps out")]
+    [TestCase(false, true, false, true, false, Description = "front fixed and TBT (a file edited by hand): keeps out")]
     public void Only_a_mounted_implement_passes_over_low_obstacles(bool rear, bool front, bool trailing, bool tbt, bool may)
     {
         var t = new Configuration.ToolConfig

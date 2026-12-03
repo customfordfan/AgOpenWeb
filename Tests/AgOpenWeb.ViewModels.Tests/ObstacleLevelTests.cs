@@ -176,6 +176,37 @@ public class ObstacleLevelTests
     }
 
     [Test]
+    public async Task A_field_opened_again_with_no_tick_between_is_told_again()
+    {
+        // Closed and opened again (or another field with the same low obstacles' names) in one go, with no tick in
+        // between: what was told was about the field closed, so the field opened is told afresh (Sourcery on fork #396).
+        var tool = ConfigurationStore.Instance.Tool;
+        tool.IsToolRearFixed = false;
+        tool.IsToolFrontFixed = true;
+        tool.PassesOverLowObstacles = true;
+        var vm = _b.Build();
+        var low = LowObstacles(vm);
+        low.Notice += vm.ReportFailure;
+        var told = new List<string>();
+        vm.FailureReported += told.Add;
+        await vm.OpenFieldAsync(_dir, "F");
+        SetLevel(vm, 1, ObstacleLevel.Low); // the ditch
+        low.Tick();
+        Assert.That(told, Has.Count.EqualTo(1));
+
+        await vm.CloseFieldAsync();
+        await vm.OpenFieldAsync(_dir, "F");
+        low.Tick();
+        Assert.That(told, Is.EqualTo(new[]
+        {
+            "This implement passes over the low obstacle Inner 1: the tractor keeps out of it",
+            "This implement passes over the low obstacle Inner 1: the tractor keeps out of it",
+        }).AsCollection, "told again for the field opened");
+        low.Tick();
+        Assert.That(told, Has.Count.EqualTo(2), "once");
+    }
+
+    [Test]
     public async Task Switched_off_on_the_Fork_Extras_page_no_obstacle_is_low_and_nothing_is_told_as_official()
     {
         // Fork Extras › Go around, low obstacles and the obstacle tools, off: the official app reads a low obstacle as

@@ -521,9 +521,12 @@ public class ToolConfig : ObservableObject
     /// <summary>
     /// Whether the implement loaded may go over a low obstacle: <see cref="PassesOverLowObstacles"/> on a front-fixed or
     /// rear-fixed tool. A trailed or TBT tool never does, whatever its profile says: its wheels run on the ground
-    /// behind the tractor. The tractor's own wheels always keep out of a low obstacle. Fork only.
+    /// behind the tractor. A profile marked both fixed and trailed or TBT (a file edited by hand) keeps out too: which
+    /// it is can't be known, and keeping out is the safe reading (Sourcery on fork #396). The tractor's own wheels
+    /// always keep out of a low obstacle. Fork only.
     /// </summary>
-    public bool MayPassOverLowObstacles => _passesOverLowObstacles && (IsToolFrontFixed || IsToolRearFixed);
+    public bool MayPassOverLowObstacles => _passesOverLowObstacles && (IsToolFrontFixed || IsToolRearFixed)
+        && !IsToolTrailing && !IsToolTBT;
 
     /// <summary>The smallest <see cref="TrailingMaxAngle"/> above 0, degrees.</summary>
     public const double MinTrailingMaxAngle = 10;
