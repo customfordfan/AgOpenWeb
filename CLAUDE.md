@@ -373,7 +373,8 @@ with `ImplementGps`, after `DataQuality`; `renderImplementGps` in `js/network.js
 point; the columns in `ImplementGpsLog.Header`, raw and solved, so it can be solved again with other measures; a row
 counts as written once flushed, one that is not is counted and shown; a day's file stops at 512 MB; switching the
 setting off writes what was heard and lets the file go without the host loop waiting for the disk; the page gets the
-file's name in the data folder, never the whole path). Made to
+file's name in the data folder, never the whole path). Its `xte_cm` and `pass` are the cycle's guidance while it has a line (`GuidanceSnapshot.HasGuidance`):
+taken from the snapshot's `IsGuidanceActive`, which the cycle never sets, they were empty all day (the same drill, 3 Dec 2026). Made to
 measure how far a tester's no-till drill is from the model on his slopes before deciding what to do about it (sections
 and coverage by the real drill, then a slow shift of the line; direct implement steering last). At a sync keep the
 fork's Tick and Status endings. Docs/GPS_RECEIVERS.md. Tests: `ImplementGpsTests` (Models), `ImplementGpsTrackerTests`.
