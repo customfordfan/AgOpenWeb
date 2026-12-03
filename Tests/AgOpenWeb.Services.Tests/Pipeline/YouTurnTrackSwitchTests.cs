@@ -333,6 +333,44 @@ public class YouTurnTrackSwitchTests
     }
 
     [Test]
+    public void TheTeardropSwitchedOnOrOff_PlansTheTurnAgain()
+    {
+        // The teardrop U-turn at an obstacle: a turn planned and not yet driven was planned with the setting as
+        // it was, so switching it (on its row, or the Fork Extras page's U-turn tab extras) plans it again
+        // (Sourcery on fork #413), as the other U-turn choices do; the order holds. Fork only.
+        var config = ConfigurationStore.Instance;
+        var turn = PlannedOnTrackA();
+        var order = turn.SnakeSequence;
+        var planned = new List<Vec3> { new(3, 40, 0), new(0, 50, 0), new(-3, 40, Math.PI) };
+
+        turn.TurnPath = planned;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.SameAs(planned), "nothing changed: kept");
+
+        config.Guidance.UTurnTeardrop = true;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null, "the turn planned without the teardrop");
+            Assert.That(turn.SnakeSequence, Is.SameAs(order), "the passes did not move: the order holds");
+        });
+
+        turn.TurnPath = planned;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.SameAs(planned), "the same setting again: kept");
+
+        config.ForkExtras.Off = ForkExtra.UTurnExtras;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.Null, "the U-turn tab's extras off: no teardrop, planned again");
+
+        turn.TurnPath = planned;
+        _gpsService.UpdateGpsData(ValidFix());
+        config.Guidance.UTurnTeardrop = false;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.SameAs(planned), "with the extras off the setting is not used: kept");
+    }
+
+    [Test]
     public void TurnsNearTheCrop_PlanTheTurnAgain_AndSoDoesAnotherStraightBeforeTheCrop()
     {
         // U-turns near the crop: a turn planned and not yet driven was moved as near the crop as the straight

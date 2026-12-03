@@ -1383,12 +1383,19 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   11.0 m, the usual turn 21.5 m); with the face square all along the loop runs under it on the free side, 11.0 m against
   20.0 m; with no room there (an obstacle along the free side) the usual turn stays. **The snake** (skip worked passes): the order's next pass and the nearest pass still to do are
   further over than a teardrop reaches, so after a turn onto either is built (or not) at an obstacle, the nearest pass
-  still to do on that side within `TeardropReach` is built too (`YouTurnStateMachine.PassBesideInstead`), held to the
+  still to do on that side within `TeardropReach` with room at this end (`SnakeLandable`; one with none is passed over
+  for the next) is built too (`YouTurnStateMachine.PassBesideInstead`), held to the
   snake's checks, and taken when it leaves less to do (`SnakeTeardropBesideTests`: 7.5 m against 15.5 m); otherwise the first
   turn is taken again as built. On his field the snake on 28R, with no turn onto the order's 31R, turned onto 24R seated
   back 20 m and never looked at 27R. A build within the live cycle's budget, as every snake build (`_searchTurnsMade`
-  keeps a turn built when the time runs out before the pass beside). Tests: `TeardropTurnGeometryTests` (Models),
-  `TeardropTurnPlanTests`, `SnakeTeardropBesideTests`, `ToolProfileUTurnTramTests`.
+  keeps a turn built when the time runs out before the pass beside). **After Sourcery's review** (fork #413, 3 Dec 2026):
+  a turn made for the trailed implement (its exit swung or the whole turn sized for it, *U-turns planned for*) is kept
+  and no teardrop tried in its place (the teardrop is a tractor's turn: the drill would come onto the next pass at an
+  angle); a teardrop that would hand over past the end of an open curve's next line (`TurnLanding.PastLineEnd`, refused
+  by the state machine) does not take the place of the turn planned (`Weighed`); and a turn planned and not yet driven
+  is planned again when the setting or the U-turn tab's extras change (`UTurnStep`'s `_youTurnTeardrop`). Tests:
+  `TeardropTurnGeometryTests` (Models), `TeardropTurnPlanTests`, `SnakeTeardropBesideTests`, `ToolProfileUTurnTramTests`,
+  `YouTurnTrackSwitchTests` (`TheTeardropSwitchedOnOrOff_PlansTheTurnAgain`).
 - **U-turns near the crop** (U-turn tab › *U-turns near the crop*, `GuidanceConfig.UTurnNearCrop`, `uturn.nearCrop`,
   saved with the tool profile as `youTurn.nearCrop` (off in an AgOpenGPS profile read in), the Config frame's byte after the
   teardrop's; **off by default**; only with the sections off in the headland, `Tool.IsHeadlandSectionControl`; fork only).

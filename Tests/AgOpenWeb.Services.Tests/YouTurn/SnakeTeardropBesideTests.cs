@@ -174,6 +174,27 @@ public class SnakeTeardropBesideTests
         Assert.That(turn.TurnPath!.Max(p => p.Easting), Is.LessThan(PassX(0) + 1), "no loop to the east");
     }
 
+    [Test]
+    public void A_pass_beside_with_no_room_at_this_end_is_passed_over_for_the_next_one()
+    {
+        // Sourcery on fork #413: the pass beside was the nearest one still to do, with room at this end or
+        // not. Here the crop on pass -1 is a piece 15 m long below the obstacle (no room for a turn onto it),
+        // and pass -2, within the teardrop's reach at this radius, has room: it is the pass beside looked at.
+        ConfigurationStore.Instance.Guidance.UTurnRadius = 6.5;
+        _crop = new PolygonOffsetService().CalculatePointHeadings(new List<Vec2>
+        {
+            new(-80, -130), new(-6, -130), new(-6, 25), new(0, 25), new(0, -130), new(20, -130), new(20, 130),
+            new(0, 130), new(0, 40), new(-6, 40), new(-6, 130), new(-80, 130),
+        });
+        var (said, turn) = Tick();
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake") || l.Contains("teardrop") || l.Contains("pass"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-2), "the pass beside with room, by a teardrop");
+        Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake (the pass beside): path 0 -> -2 ")), Is.True, "pass -2 looked at");
+        Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake (the pass beside): path 0 -> -1 ")), Is.False, "pass -1 passed over");
+    }
+
     private static BoundaryPolygon Obstacle((double E, double N) southWest, (double E, double N) northEast)
     {
         var o = Ring(new List<Vec2>

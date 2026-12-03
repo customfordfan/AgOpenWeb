@@ -95,6 +95,17 @@ public partial class YouTurnCreationService
             yield return made;
             yield break;
         }
+        if (made.Path != null && SizedForTrailedTool(made))
+        {
+            // A turn made for the trailed implement (its exit swung wide, or the whole turn sized for
+            // it, by the operator's choice) is kept: the teardrop is a tractor's turn, its exit is not
+            // swung, and the implement would come onto the next pass at an angle, so the metres it
+            // saves are not worked square (Sourcery on fork #413). Where no turn was made the teardrop
+            // is still tried: a turn the implement squares up on later is better than none.
+            _logger.LogDebug("[YouTurn] The turn planned is sized for the trailed implement; no teardrop in its place");
+            yield return made;
+            yield break;
+        }
 
         double lateral = PlannedTurnOffset(config, turn.NextTrackTurnOffset, uTurnSkipRows);
         var plan = FrontToolPlanFor(config);
@@ -120,18 +131,30 @@ public partial class YouTurnCreationService
                 else yield return null;
             }
         }
-        yield return Weighed(made, tear, BuildMsSince(started));
+        yield return Weighed(made, tear, turn.NextTrack, BuildMsSince(started));
     }
 
+    /// <summary>A turn planned for the trailed implement: its exit swung wide, or the whole turn sized for it
+    /// (<see cref="SwingsExitForTrailedTool"/>).</summary>
+    private static bool SizedForTrailedTool(TurnPathResult made) =>
+        made.ExitSwing != null || made.OpenShape != null || made.OpenRadius > 0;
+
     /// <summary>The teardrop <paramref name="tear"/> when it leaves less to do than <paramref name="made"/>,
-    /// or when no turn was made; else <paramref name="made"/> (<see cref="TeardropInstead"/>).</summary>
-    private TurnPathResult Weighed(TurnPathResult made, TurnPathResult? tear, double ms)
+    /// or when no turn was made; else <paramref name="made"/> (<see cref="TeardropInstead"/>). Never a
+    /// teardrop that hands over past the end of <paramref name="nextTrack"/>'s line (an open curve): the
+    /// state machine refuses that turn, and the turn planned would be lost with it.</summary>
+    internal TurnPathResult Weighed(TurnPathResult made, TurnPathResult? tear, Models.Track.Track? nextTrack, double ms)
     {
         if (tear == null) return made;
         var t = tear.Value;
         if (t.Path == null || t.UsedFallback)
         {
             _logger.LogDebug("[YouTurn] No teardrop fits here ({Ms:F0} ms); the turn as planned", ms);
+            return made;
+        }
+        if (TurnLanding.PastLineEnd(t.Path, nextTrack))
+        {
+            _logger.LogDebug("[YouTurn] The teardrop would hand over past the end of the next pass's line ({Ms:F0} ms); the turn as planned", ms);
             return made;
         }
         if (made.Path != null && !(t.UnworkedAtEnds < made.UnworkedAtEnds - TeardropMinGain))
