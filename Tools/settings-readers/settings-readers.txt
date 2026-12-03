@@ -20,6 +20,7 @@ autosteer.ackermann
 autosteer.acquireFactor
   writes   GuidanceConfig.GoalPointAcquireFactor
   app      GoalLookAheadDistance.For
+  app      GuidanceStep.CheckUTurnSpeed
   app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> AcquireFactor
@@ -486,6 +487,7 @@ autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
   app      GoalLookAheadDistance.For
   app      GuidanceStep.CalculateTrackGuidance
+  app      GuidanceStep.CheckUTurnSpeed
   app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
   page     SceneProjector.BuildAutoSteer -> SpeedFactor
@@ -540,6 +542,7 @@ autosteer.steerInReverse
 autosteer.steerResponseHold
   writes   GuidanceConfig.GoalPointLookAheadHold
   app      GoalLookAheadDistance.For
+  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.LookAheadHold
   app      LineTuneViewModel.Start
   app      SteeringGainsStepViewModel.OnEntering
