@@ -349,6 +349,51 @@ public class SteerWizardTuneTests
     }
 
     [Test]
+    public async Task A_balance_the_module_does_not_take_leaves_a_max_limit_for_the_two_sides_together()
+    {
+        // The levels are judged by the slower side for a balance; when the module turns out not to
+        // take it, both sides get the same Max Limit, so it is judged again by their mean, as with
+        // no balance (Sourcery on fork #407): the faster side was left half as fast again as wanted.
+        _fake.BreakawayRight = _fake.BreakawayLeft = 40;
+        _fake.RightRateScale = 1.5;
+        _fake.TakesSides = false;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+        Assert.That((step.FoundSideBalance, step.FoundSideMinExtra), Is.EqualTo((0, 0)), step.PhaseResult);
+        var (right, left) = SpeedsWithFoundValues(step);
+        Assert.That((right + left) / 2, Is.InRange(21.0, 29.0), $"{right:F1} deg/s right, {left:F1} left: the two about as fast as wanted (25)");
+        Assert.That(right, Is.LessThan(33.0), $"the faster side not left at 1.5 x 25 ({right:F1} deg/s)");
+        Assert.That(step.FoundWheelSpeed, Is.InRange(21.0, 29.0), "the speed said is the two sides'");
+        Assert.That(_log.Any(l => l.Contains("Max Limit judged again by the mean of the two sides")), Is.True, "in the log");
+    }
+
+    [Test]
+    public async Task A_module_that_takes_the_balance_and_not_a_sides_minimum_to_move_gets_neither()
+    {
+        // Each value found is checked on its own (Sourcery on fork #407): with both found, only the
+        // balance was checked, and a side's Minimum To Move the module ignores was kept.
+        _fake.BreakawayRight = 40;
+        _fake.BreakawayLeft = 58;
+        _fake.RightRateScale = 1.5;
+        _fake.TakesSideMinExtra = false;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+            Assert.That((step.FoundSideBalance, step.FoundSideMinExtra), Is.EqualTo((0, 0)), step.PhaseResult);
+            Assert.That(step.PhaseResult, Does.Contain(TuneSteeringStepViewModel.OldFirmwareText));
+            Assert.That(_log.Any(l => l.Contains("left / right check at PWM") && !l.Contains("not taken")), Is.True, "the balance taken");
+            Assert.That(_log.Any(l => l.Contains("left / right check, Minimum To Move") && l.Contains("not taken")), Is.True, "the side's minimum not taken");
+        });
+    }
+
+    [Test]
     public async Task The_operators_left_right_values_are_back_until_use_these_values()
     {
         _fake.BreakawayRight = _fake.BreakawayLeft = 40;
@@ -1200,6 +1245,17 @@ public class SteerWizardTuneTests
         Assert.That(SteerTuneMath.Balance(new List<(int, double, double)> { (100, 40, 10) }, 40, 40, 0.10).Balance, Is.EqualTo(50));
         // A level with a side that hardly moved says nothing.
         Assert.That(SteerTuneMath.Balance(new List<(int, double, double)> { (100, 0.5, 15) }, 40, 40, 0.10), Is.EqualTo((0, 1.0)));
+    }
+
+    [Test]
+    public void A_balance_held_to_50_says_how_much_faster_the_faster_side_still_is()
+    {
+        // 1.5 times as fast, balance 33: evened. 4 times as fast, held to 50: still twice as fast
+        // (Sourcery on fork #407: the note said the sides answer alike).
+        Assert.That(SteerTuneMath.FasterAfterBalance(1.5, 33), Is.EqualTo(1.0).Within(0.01));
+        Assert.That(SteerTuneMath.FasterAfterBalance(1 / 1.4, -29), Is.EqualTo(1.0).Within(0.01));
+        var (balance, ratio) = SteerTuneMath.Balance(new List<(int, double, double)> { (100, 40, 10) }, 40, 40, 0.10);
+        Assert.That(SteerTuneMath.FasterAfterBalance(ratio, balance), Is.EqualTo(2.0).Within(0.01));
     }
 
     [Test]

@@ -97,6 +97,18 @@ internal static class SteerTuneMath
         return (0, m);
     }
 
+    /// <summary>
+    /// How many times as fast as the other the faster side still turns with <paramref name="balance"/>
+    /// set, from the right / left <paramref name="ratio"/> <see cref="Balance"/> measured: about 1
+    /// when the balance evens them, more when it is held to <see cref="Models.Configuration.AutoSteerConfig.SideLimit"/>.
+    /// </summary>
+    internal static double FasterAfterBalance(double ratio, int balance)
+    {
+        if (!(ratio > 0)) return 1;
+        double faster = ratio >= 1 ? ratio : 1 / ratio;
+        return faster * (100 - Math.Abs(balance)) / 100.0;
+    }
+
     /// <summary>A left / right value as the page and the log say it: "right 12", "left 8" or "0".</summary>
     internal static string Side(int value) =>
         value > 0 ? "right " + value.ToString(System.Globalization.CultureInfo.InvariantCulture)

@@ -184,6 +184,28 @@ public class ProfileRenameDeleteTests
     }
 
     [Test]
+    public void RenameVehicleProfile_TakesItsAutoSteerSettingsWithIt()
+    {
+        // Fork (Sourcery on fork #407): the AutoSteer file stayed under the old name, and the
+        // renamed profile loaded the defaults: gains, Minimum To Move, the WAS zero, the sides.
+        var store = _configService.Store;
+        store.ActiveVehicleProfileName = "Tractor";
+        store.AutoSteer.ProportionalGain = 77;
+        store.AutoSteer.WasOffset = 321;
+        store.AutoSteer.SideBalance = 12;
+        store.AutoSteer.SideMinExtra = -4;
+        _configService.SaveProfiles("Tractor", "Tool");
+
+        Assert.That(_configService.RenameVehicleProfile("Tractor", "Puma 7"), Is.True);
+        store.AutoSteer.ResetToDefaults();
+        Assert.That(_configService.LoadProfiles("Puma 7", "Tool"), Is.True);
+
+        Assert.That((store.AutoSteer.ProportionalGain, store.AutoSteer.WasOffset, store.AutoSteer.SideBalance, store.AutoSteer.SideMinExtra),
+            Is.EqualTo((77, 321, 12, -4)));
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json")), Is.False, "moved, not copied");
+    }
+
+    [Test]
     public void RenameToolProfile_UpdatesActivePointerWhenActive()
     {
         WriteToolFile("OldTool");

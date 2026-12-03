@@ -1103,8 +1103,10 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + asc.WasOffset * 3 + asc.Ackermann * 5 + (int)System.Math.Round(_config.Vehicle.MaxSteerAngle) * 7 + asc.DeadzoneDelay * 11
               + asc.ProportionalGain * 13 + asc.MaxPwm * 17 + asc.MinPwm * 19 + asc.TurnSensorCounts * 23
               + asc.PressureTripPoint * 29 + asc.CurrentTripPoint * 31 + asc.MotorDriver * 37 + asc.AdConverter * 41
-              + asc.ImuAxisSwap * 43 + asc.ExternalEnable * 47 + asc.LineWidth * 53 + asc.NudgeDistance * 59 + asc.CmPerPixel * 61 + asc.RefNudgeDistance * 67
-              + asc.SideBalance * 71 + asc.SideMinExtra * 73;
+              + asc.ImuAxisSwap * 43 + asc.ExternalEnable * 47 + asc.LineWidth * 53 + asc.NudgeDistance * 59 + asc.CmPerPixel * 61 + asc.RefNudgeDistance * 67;
+        // Fork: the left / right values, each in its own bits (both within ±64, AutoSteerConfig.SideLimit
+        // 50), so no change of the two together leaves the sum as it was (Sourcery on fork #407).
+        h = h * 31 + ((asc.SideBalance & 0x7F) << 7 | (asc.SideMinExtra & 0x7F));
         h = h * 31 + (int)_config.ForkExtras.Off; // the Fork Extras page (fork only)
         h = h * 31 + (int)_config.ForkExtras.HiddenButtons; // the Bar Buttons page (fork only)
         foreach (var d in new[] { gdc.GoalPointLookAheadHold, gdc.PurePursuitIntegralGain, gdc.StanleyDistanceErrorGain,
