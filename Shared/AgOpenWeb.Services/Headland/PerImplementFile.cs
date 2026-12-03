@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Headland;
+using AgOpenWeb.Services.YouTurn;
 
 namespace AgOpenWeb.Services.Headland;
 
@@ -24,12 +25,16 @@ public sealed record ImplementHeadland(List<HeadlandSegment> Segments, List<Vec3
 /// <summary>
 /// <c>PerImplement.json</c> in a field's folder (fork only): what each implement (tool profile, by name) keeps of
 /// its own in the field, and which implement's the field's own files hold now (<c>fieldHolds</c>). Read and
-/// written by <see cref="HeadlandPerImplementService"/>; moved with the field (<c>GeoJsonFieldService.MoveField</c>)
+/// written by <see cref="PerImplementService"/>; moved with the field (<c>GeoJsonFieldService.MoveField</c>)
 /// and copied with its headland (<c>FieldCopyService</c>).
 /// <code>
 /// { "fieldHolds": "Drill 3 m",
-///   "implements": { "Drill 3 m": { "headland": { "segments": [...], "line": [[e, n, heading], ...], "distance": 18 } } } }
+///   "implements": { "Drill 3 m": {
+///     "headland": { "segments": [...], "line": [[e, n, heading], ...], "distance": 18 },
+///     "uTurnSkip": { "mode": 2, "rows": 1 },
+///     "chosenLine": "A+ 15:45" } } }
 /// </code>
+/// <c>chosenLine</c> null is no line chosen; a key that is not there is nothing kept yet.
 /// Names are matched ignoring case, as profile files are on Windows. What this build does not read (another key of
 /// an implement, of the file) is written back as it was.
 /// </summary>
@@ -40,6 +45,12 @@ public static class PerImplementFile
     private const string HoldsKey = "fieldHolds";
     private const string ImplementsKey = "implements";
     private const string HeadlandKey = "headland";
+    private const string SkipKey = "uTurnSkip";
+    private const string LineKey = "chosenLine";
+
+    /// <summary>The field's chosen line, one name in the field's folder (<c>MainViewModel</c>'s last used track,
+    /// #148).</summary>
+    public const string ChosenLineFileName = "ActiveTrack.txt";
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
@@ -93,6 +104,31 @@ public static class PerImplementFile
         };
         Implement(root, implement, create: true)![HeadlandKey] = h;
     }
+
+    /// <summary>The implement's own U-turn skip choice in the field, or null when it has none of its own yet.</summary>
+    public static UTurnSkipFileService.Choice? Skip(JsonObject root, string implement)
+    {
+        if (Implement(root, implement, create: false)?[SkipKey] is not JsonObject o) return null;
+        return o["mode"] is JsonValue m && m.TryGetValue<int>(out var mode)
+            && o["rows"] is JsonValue r && r.TryGetValue<int>(out var rows)
+            ? new UTurnSkipFileService.Choice(mode, rows).Clamped()
+            : null;
+    }
+
+    public static void SetSkip(JsonObject root, string implement, UTurnSkipFileService.Choice choice)
+    {
+        var c = choice.Clamped();
+        Implement(root, implement, create: true)![SkipKey] = new JsonObject { ["mode"] = c.Mode, ["rows"] = c.Rows };
+    }
+
+    /// <summary>The name of the implement's own chosen line in the field, or null when it has none (none kept yet,
+    /// or none chosen).</summary>
+    public static string? Line(JsonObject root, string implement) =>
+        Implement(root, implement, create: false)?[LineKey] is JsonValue v && v.TryGetValue<string>(out var s)
+            && s.Length > 0 ? s : null;
+
+    public static void SetLine(JsonObject root, string implement, string? name) =>
+        Implement(root, implement, create: true)![LineKey] = string.IsNullOrEmpty(name) ? null : JsonValue.Create(name);
 
     /// <summary>The implements that have a headland of their own in the field.</summary>
     public static IReadOnlyList<string> WithHeadland(JsonObject root) =>

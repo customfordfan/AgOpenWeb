@@ -2149,7 +2149,7 @@ public partial class MainViewModel : ObservableObject
 
     // The field remembers which track was last used, so reopening it comes back to that
     // track instead of no guidance (#148). One line, in the field's folder.
-    private const string LastTrackFileName = "ActiveTrack.txt";
+    private const string LastTrackFileName = Services.Headland.PerImplementFile.ChosenLineFileName;
     private bool _restoringTrack;
 
     private void RestoreLastUsedTrack(string fieldPath)

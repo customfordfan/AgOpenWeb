@@ -134,10 +134,10 @@ public enum ForkExtra : uint
     /// </summary>
     BarButtonsHidden = 4194304,
     /// <summary>
-    /// Each implement (tool profile) keeps its own headland in each field (<c>PerImplement.json</c>,
-    /// <c>HeadlandPerImplementService</c>): loading another tool profile, or opening the field with it, puts that
-    /// implement's headland in the field, and one with none of its own yet is offered a headland in whole passes of its
-    /// width. Off, as official: the field has one headland, whatever the implement.
+    /// Each implement (tool profile) keeps its own headland, U-turn skip choice and chosen line in each field
+    /// (<c>PerImplement.json</c>, <c>PerImplementService</c>): loading another tool profile, or opening the field with
+    /// it, puts that implement's in the field, and one with no headland of its own yet is offered one in whole passes of
+    /// its width. Off, as official: the field has one headland, one skip choice and one line, whatever the implement.
     /// </summary>
     PerImplement = 8388608,
 }
@@ -174,7 +174,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.MapDrawings, "mapDrawings", "Map drawings: implement pictures, colours, texture, wheels and lights"),
         new ForkExtraInfo(ForkExtra.BugReport, "bugReport", "Bug report: screenshot, field image, send to Renato"),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
-        new ForkExtraInfo(ForkExtra.PerImplement, "perImplement", "Headland kept per implement"),
+        new ForkExtraInfo(ForkExtra.PerImplement, "perImplement", "Headland, U-turn skip and line kept per implement"),
         new ForkExtraInfo(ForkExtra.SimButtonOnlyWhileSimulatorOn, "simButton", "SIM button on the map only while the simulator is on"),
         new ForkExtraInfo(ForkExtra.CameraPadFolded, "cameraPad", "Tilt and view buttons folded away until asked for"),
         new ForkExtraInfo(ForkExtra.BarButtonsHidden, "barButtons", "Buttons hidden on the Bar Buttons page"),

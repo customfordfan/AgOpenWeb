@@ -650,26 +650,33 @@ tool widths for the ends and 1 for the sides. Made because one width all round l
 irregular fields, and lines drawn per edge (run straight on past their ends) cut half a field off at a step in its
 boundary. Tests: `HeadlandAlongPassesTests` (Models), `HeadlandAlongPassesVmTests`.
 
-### A headland per implement
-Each implement (tool profile, by name) keeps its own headland in each field (fork only; Fork Extras › *Headland kept per
-implement*, `ForkExtra.PerImplement`). A tester sowed with his 3 m drill on the headland made with the 8 m sprayer (24 m at
-the ends, 8 m at the sides: 2 2/3 drill passes at the sides, the south end poor; Eucaliptal, 3 Dec 2026). The field's own
-files (`HeadlandSegments.json`, `field.geojson`'s headland line) still hold one headland, the one in use, so the view model,
-the pipeline and other programs read them as before; `PerImplement.json` beside them keeps a copy for each implement and
-names the one the files hold (`fieldHolds`; `PerImplementFile`, `Docs/FIELD_FILE_FORMATS.md`). Nothing is watched while
-the headland is edited: at each switch (the field opened with another implement, another tool profile loaded with the
-field open: `ConfigurationStore.ActiveToolProfileName`) and when the field closes, the files' headland is kept as their
-holder's (the one the file names, else the implement in use until then), then the new implement's own is written in and
-the view model reads it again (`MainViewModel.ReloadHeadland`) with a toast. An implement with none of its own yet keeps the
-one in use and, when that is one segment along the passes or round the whole boundary, is offered one in whole passes of
-its width (`HeadlandForImplement.Offer`: the ends the U-turn distance from boundary plus twice the U-turn radius, rounded up
-to whole passes; the sides one pass; the drill at 8 m radius and 2 m: 18 m and 3 m) on the host's confirmation dialog,
-after the field's other notices (`MainViewModel.FieldFullyLoaded`); a headland of lines drawn per edge is kept with a toast.
-All of it is `HeadlandPerImplementService` (`Services/Headland`, registered in `BackendServices`, joined and started by
-`WebBackend.StartServices`, stopped by `StopServices`; host loop, its class comment states the thread): the view
-model only reads the headland again. `PerImplement.json` moves with the field (Offset Fix › *Move the field instead*) and is
-copied with its headland. A tool profile renamed is another implement. Tests: `HeadlandPerImplementTests` (ViewModels: the
-whole chain), `PerImplementFileTests`, `HeadlandForImplementTests` (Models).
+### A headland, U-turn skip and line per implement
+Each implement (tool profile, by name) keeps its own headland, U-turn skip choice and chosen line in each field (fork only;
+Fork Extras › *Headland, U-turn skip and line kept per implement*, `ForkExtra.PerImplement`). A tester sowed with his 3 m
+drill on the headland made with the 8 m sprayer (24 m at the ends, 8 m at the sides: 2 2/3 drill passes at the sides, the
+south end poor; Eucaliptal, 3 Dec 2026). The field's own files still hold one of each, the implement's in use
+(`HeadlandSegments.json` and `field.geojson`'s headland line; `UTurnSkip.json`, only while *U-turn skip kept per field* is
+on: off, the skip stays in memory, as official, and is not touched; `ActiveTrack.txt`), so the view model, the pipeline and
+other programs read them as before; `PerImplement.json` beside them keeps a copy for each implement and names the one the
+files hold (`fieldHolds`; `PerImplementFile`, `Docs/FIELD_FILE_FORMATS.md`). The lines themselves are the field's, for
+every implement: only which one is chosen is the implement's (the pass and nudge are read in the implement's width,
+*A track's pass and nudge between sessions*). Nothing is watched while the headland is edited, the skip pressed or a line
+chosen: at each switch (the field opened with another implement, another tool profile loaded with the field open:
+`ConfigurationStore.ActiveToolProfileName`) and when the field closes, the files' are kept as their holder's (the one the
+file names, else the implement in use until then), then the new implement's own are written in and the view model reads
+them again (`MainViewModel.ReloadForImplement`) with one toast naming what changed. An implement with none of its own yet
+keeps the ones in use. A profile loaded while AutoSteer is on never changes the line under the tractor
+(`IGpsPipelineService.IsAutoSteerEngaged`): the line in use is kept, the toast says so, and it becomes that implement's.
+An implement with no headland of its own is offered one, when the one in use is one segment along the passes or round the
+whole boundary, in whole passes of its width (`HeadlandForImplement.Offer`: the ends the U-turn distance from boundary plus
+twice the U-turn radius, rounded up to whole passes; the sides one pass; the drill at 8 m radius and 2 m: 18 m and 3 m) on
+the host's confirmation dialog, after the field's other notices (`MainViewModel.FieldFullyLoaded`); a headland of lines
+drawn per edge is kept with a toast. All of it is `PerImplementService` (`Services/Headland`, registered in
+`BackendServices`, joined and started by `WebBackend.StartServices`, stopped by `StopServices`; host loop, its class
+comment states the thread): the view model only reads the files again. `PerImplement.json` moves with the field (Offset
+Fix › *Move the field instead*) and is copied with its headland. A tool profile renamed or saved under another name is
+another implement. Tests: `PerImplementTests` (ViewModels: the whole chain), `PerImplementFileTests`,
+`HeadlandForImplementTests` (Models).
 
 ### Replacing a field's outer boundary
 The boundary menu's *Drive around field*, *Draw on map* and *Build from tracks* each give the field its outer
@@ -1069,9 +1076,9 @@ door in `GpsPipelineService.UpdateSideStep`: off, no S and no "no room for the S
 change to either while the pipeline says AutoSteer is on (`IGpsPipelineService.IsAutoSteerEngaged`), with a toast, so
 the line steered never changes under the tractor; the page says so on their rows. *U-turn skip kept per field*
 (`uTurnSkipPerField`, the doors in `MainViewModel.OpenUTurnSkip` and `SaveUTurnSkipToField`: off, no `UTurnSkip.json` is
-read or written, and the choice stays in memory and carries to the next field, as official). *Headland kept per
-implement* (`perImplement`, the door in `HeadlandPerImplementService`: off, the field has one headland whatever the
-implement, as official, and `PerImplement.json` is neither read nor written). *The simulator's 10x is a
+read or written, and the choice stays in memory and carries to the next field, as official). *Headland, U-turn skip
+and line kept per implement* (`perImplement`, the door in `PerImplementService`: off, the field has one headland, one skip
+choice and one line whatever the implement, as official, and `PerImplement.json` is neither read nor written). *The simulator's 10x is a
 time-lapse* (`timeLapse`, the door in `ApplySimulatorTimeLapse`; off, `UpdateSimulatorSpeed`, `SimulatorSpeedDisplay` and
 the sim bar's readout in `js/overlays.js` take ten times the speed set, as official): switched only with the 10x off
 (`ForkExtraInfo.OnlyWithSimulator10xOff`, the wiring passes `IsSimulatorSpeed10x` to `ForkExtrasService.Set`), as the

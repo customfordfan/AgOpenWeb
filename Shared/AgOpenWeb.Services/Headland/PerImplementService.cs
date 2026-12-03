@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
@@ -14,49 +15,56 @@ using AgOpenWeb.Models.Headland;
 using AgOpenWeb.Services.GeoJson;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Threading;
+using AgOpenWeb.Services.YouTurn;
 using Microsoft.Extensions.Logging;
 
 namespace AgOpenWeb.Services.Headland;
 
 /// <summary>
-/// Each implement keeps its own headland in each field (fork only; Fork Extras › <i>Headland kept per implement</i>,
-/// <see cref="ForkExtra.PerImplement"/>). The field's own files (<c>HeadlandSegments.json</c> and <c>field.geojson</c>'s
-/// headland line) hold one headland, the one in use, so the view model, the pipeline and other programs read them as
-/// before; <see cref="PerImplementFile"/> keeps a copy for each implement (tool profile, by name) and names the one the
-/// files hold. When the field opens with another implement, or another tool profile is loaded with the field open, the
-/// files' headland is first kept as the implement's that had it, then the new implement's own is put in the files. An
-/// implement with none of its own yet keeps the one in use, and is offered one in whole passes of its width
-/// (<see cref="HeadlandForImplement"/>) when the headland is along the passes or the whole boundary.
+/// Each implement keeps its own headland, U-turn skip choice and chosen line in each field (fork only; Fork Extras ›
+/// <i>Headland, U-turn skip and line kept per implement</i>, <see cref="ForkExtra.PerImplement"/>). The field's own
+/// files hold one of each, the implement's in use: the headland (<c>HeadlandSegments.json</c> and
+/// <c>field.geojson</c>'s headland line), the skip (<c>UTurnSkip.json</c>, only while Fork Extras › <i>U-turn skip kept
+/// per field</i> is on) and the line (<c>ActiveTrack.txt</c>), so the view model, the pipeline and other programs read
+/// them as before; <see cref="PerImplementFile"/> keeps a copy for each implement (tool profile, by name) and names
+/// the one the files hold. When the field opens with another implement, or another tool profile is loaded with the
+/// field open, the files' are first kept as the implement's that had them, then the new implement's own are put in
+/// the files. An implement with none of its own yet keeps the ones in use, and is offered a headland in whole passes
+/// of its width (<see cref="HeadlandForImplement"/>) when the headland is along the passes or the whole boundary. The
+/// lines themselves are the field's, for every implement: only which one is chosen is the implement's.
 ///
 /// A tester sowed with the 3 m drill on the headland he had made with the 8 m sprayer, 24 m at the ends and 8 m at the
 /// sides: 2 2/3 of the drill's passes at the sides, and the south end poor (Eucaliptal, 3 Dec 2026).
 ///
-/// <para><b>Thread.</b> The host loop owns its state (the field open, the implement whose headland its files hold, the
+/// <para><b>Thread.</b> The host loop owns its state (the field open, the implement whose things its files hold, the
 /// offer still to make): the field service raises <see cref="IFieldService.ActiveFieldChanged"/> there (the view
 /// model's field open and close steps), the store's tool profile changes there (the profile commands come from the web
 /// wiring on the host loop), and the backend joins <see cref="OnFieldLoaded"/> to the view model's last open step.
-/// <see cref="Notice"/>, <see cref="Ask"/> and <see cref="HeadlandChanged"/> are raised there too, and the answer to a
-/// question comes back there from the view model's dialog. Debug and test builds fail a call from another thread.
-/// Nothing is watched while the headland is edited: the files are always the latest of the implement they hold, and
-/// are kept for it when they are about to hold another's, and when the field closes.</para>
+/// <see cref="Notice"/>, <see cref="Ask"/> and <see cref="Changed"/> are raised there too, and the answer to a question
+/// comes back there from the view model's dialog. <see cref="IGpsPipelineService.IsAutoSteerEngaged"/> is read from
+/// there, as the Fork Extras service reads it. Debug and test builds fail a call from another thread. Nothing is
+/// watched while the headland is edited, the skip pressed or a line chosen: the files are always the latest of the
+/// implement they hold, and are kept for it when they are about to hold another's, and when the field closes.</para>
 /// </summary>
-public sealed class HeadlandPerImplementService
+public sealed class PerImplementService
 {
     private readonly IFieldService _fields;
     private readonly ConfigurationStore _store;
+    private readonly IGpsPipelineService _pipeline;
     private readonly IUiDispatcher _host;
-    private readonly ILogger<HeadlandPerImplementService> _logger;
+    private readonly ILogger<PerImplementService> _logger;
 
     private string? _dir;          // the open field's folder
     private string _tool = "";     // the tool profile last seen in use
     private bool _offerPending;    // the implement has no headland of its own here: offered once the field is loaded
     private bool _started;
 
-    public HeadlandPerImplementService(IFieldService fields, ConfigurationStore store, IUiDispatcher host,
-        ILogger<HeadlandPerImplementService> logger)
+    public PerImplementService(IFieldService fields, ConfigurationStore store, IGpsPipelineService pipeline,
+        IUiDispatcher host, ILogger<PerImplementService> logger)
     {
         _fields = fields;
         _store = store;
+        _pipeline = pipeline;
         _host = host;
         _logger = logger;
     }
@@ -68,10 +76,14 @@ public sealed class HeadlandPerImplementService
     /// headland in use, and what taking it does (the backend joins it to the view model's confirmation dialog).</summary>
     public event Action<string, string, string, string, Action>? Ask;
 
-    /// <summary>The field's files hold another headland now: the view model reads it again.</summary>
-    public event Action? HeadlandChanged;
+    /// <summary>The field's files hold another implement's headland, skip or line now: the view model reads them
+    /// again.</summary>
+    public event Action? Changed;
 
     private bool IsOn => _store.ForkExtras.IsOn(ForkExtra.PerImplement);
+
+    // The skip is the field's only with that extra on: off, it is in memory only (official) and not touched here.
+    private bool SkipPerField => _store.ForkExtras.IsOn(ForkExtra.UTurnSkipPerField);
 
     public void Start()
     {
@@ -102,11 +114,11 @@ public sealed class HeadlandPerImplementService
 
     private void OnActiveFieldChanged(object? sender, Field? field)
     {
-        OwnerThread.Assert(_host, "The field whose headland is kept per implement");
+        OwnerThread.Assert(_host, "The field whose headland, skip and line are kept per implement");
         _tool = _store.ActiveToolProfileName ?? "";
         if (field == null || string.IsNullOrEmpty(field.DirectoryPath))
         {
-            // Closed: the files are final, kept as the headland of the implement they hold.
+            // Closed: the files are final, kept as the implement's they hold.
             if (_dir != null && IsOn) KeepForHolder(_dir, _tool);
             _dir = null;
             _offerPending = false;
@@ -114,20 +126,20 @@ public sealed class HeadlandPerImplementService
         }
         _dir = field.DirectoryPath;
         _offerPending = false;
-        // Before the view model reads the headland (its next open step): the files get this implement's.
-        if (IsOn) PutInField(_dir, _tool, inUseUntilNow: null);
+        // Before the view model reads them (its next open steps): the files get this implement's.
+        if (IsOn) PutInField(_dir, _tool, inUseUntilNow: null, opening: true);
     }
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(ConfigurationStore.ActiveToolProfileName)) return;
-        OwnerThread.Assert(_host, "The implement whose headland a field holds");
+        OwnerThread.Assert(_host, "The implement whose headland, skip and line a field holds");
         string was = _tool;
         _tool = _store.ActiveToolProfileName ?? "";
         if (_dir == null || !IsOn || SameName(was, _tool)) return;
         _offerPending = false;
         // A field whose files name no implement yet holds the one in use until now: made or opened with it.
-        if (PutInField(_dir, _tool, inUseUntilNow: was)) HeadlandChanged?.Invoke();
+        if (PutInField(_dir, _tool, inUseUntilNow: was, opening: false)) Changed?.Invoke();
         if (_offerPending)
         {
             _offerPending = false;
@@ -135,11 +147,26 @@ public sealed class HeadlandPerImplementService
         }
     }
 
-    // The files' headland kept as their holder's, then the implement's own put in them. True when the files changed.
+    // What the field's files hold now.
+    private sealed record InField(ImplementHeadland Headland, UTurnSkipFileService.Choice? Skip, string? Line);
+
+    private InField ReadInField(string dir) => new(
+        ReadField(dir),
+        SkipPerField ? UTurnSkipFileService.Load(dir) : null,
+        ReadLine(dir));
+
+    private void Keep(System.Text.Json.Nodes.JsonObject root, string implement, InField now)
+    {
+        PerImplementFile.SetHeadland(root, implement, now.Headland);
+        if (now.Skip is { } skip) PerImplementFile.SetSkip(root, implement, skip);
+        PerImplementFile.SetLine(root, implement, now.Line);
+    }
+
+    // The files' kept as their holder's, then the implement's own put in them. True when the files changed.
     // The holder is the one the file names, else the implement in use until now (a tool profile loaded with the field
     // open); a field opened with no implement named (a field from before, a headland made since it was opened with this
-    // build's file missing) has its headland taken as the opening implement's.
-    private bool PutInField(string dir, string tool, string? inUseUntilNow)
+    // build's file missing) has its things taken as the opening implement's.
+    private bool PutInField(string dir, string tool, string? inUseUntilNow, bool opening)
     {
         if (string.IsNullOrEmpty(tool)) return false;
         try
@@ -147,38 +174,71 @@ public sealed class HeadlandPerImplementService
             if (GeoJsonFieldService.IsNewerFormat(dir)) return false; // nothing is written to a newer build's field
             if (PerImplementFile.Load(dir) is not { } root)
             {
-                _logger.LogWarning("[Headland] {File} in {Dir} does not read: the headland is not kept per implement here",
+                _logger.LogWarning("[Implement] {File} in {Dir} does not read: nothing is kept per implement here",
                     PerImplementFile.FileName, dir);
                 return false;
             }
             var holder = PerImplementFile.Holder(root)
                 ?? (string.IsNullOrEmpty(inUseUntilNow) ? null : inUseUntilNow);
-            var current = ReadField(dir);
+            var now = ReadInField(dir);
             if (holder != null && SameName(holder, tool)) return false; // the files are this implement's already
-            if (holder != null) PerImplementFile.SetHeadland(root, holder, current);
+            if (holder != null) Keep(root, holder, now);
 
+            var told = new List<string>();
             bool changed = false;
             var own = PerImplementFile.Headland(root, tool);
             if (own != null)
             {
-                if (!Same(own, current))
+                if (!Same(own, now.Headland))
                 {
                     WriteField(dir, own);
                     changed = true;
-                    _logger.LogInformation("[Headland] {Tool}'s own headland put in the field ({What}); {Holder}'s kept",
-                        tool, Describe(own), holder ?? "the field's");
-                    Notice?.Invoke($"Headland of {tool} in this field: {Describe(own)}");
+                    told.Add($"headland {Describe(own)}");
                 }
             }
-            else if (!current.IsNone)
+            else if (!now.Headland.IsNone)
             {
                 _offerPending = true; // it keeps the one in use, and is offered its own
                 _logger.LogInformation("[Headland] {Tool} has no headland of its own in this field: it keeps {Holder}'s ({What})",
-                    tool, holder ?? "the field's", Describe(current));
+                    tool, holder ?? "the field's", Describe(now.Headland));
             }
 
-            // A field with no headland and nothing kept is left without the file.
-            if (own != null || holder != null || !current.IsNone || PerImplementFile.Exists(dir))
+            if (now.Skip is { } skipNow && PerImplementFile.Skip(root, tool) is { } ownSkip && ownSkip != skipNow)
+            {
+                if (UTurnSkipFileService.Save(dir, ownSkip))
+                {
+                    changed = true;
+                    told.Add($"U-turn skip {DescribeSkip(ownSkip)}");
+                }
+                else _logger.LogWarning("[Implement] Could not write {Tool}'s U-turn skip in {Dir}", tool, dir);
+            }
+
+            if (PerImplementFile.Line(root, tool) is { } ownLine && !string.Equals(ownLine, now.Line, StringComparison.Ordinal))
+            {
+                if (!opening && _pipeline.IsAutoSteerEngaged)
+                {
+                    // The line under the tractor is never changed by a profile loaded while AutoSteer steers: the one
+                    // in use becomes this implement's at the next switch.
+                    told.Add($"line {now.Line ?? "none"} kept while AutoSteer is on (its own: {ownLine})");
+                }
+                else
+                {
+                    WriteLine(dir, ownLine);
+                    changed = true;
+                    told.Add($"line {ownLine}");
+                }
+            }
+
+            if (told.Count > 0)
+            {
+                string what = string.Join("; ", told);
+                _logger.LogInformation("[Implement] {Tool}'s own put in the field: {What}; {Holder}'s kept",
+                    tool, what, holder ?? "the field's");
+                Notice?.Invoke($"{tool} in this field: {what}");
+            }
+
+            // A field with nothing of its own and nothing kept is left without the file.
+            if (own != null || holder != null || !now.Headland.IsNone || PerImplementFile.Exists(dir))
             {
                 PerImplementFile.SetHolder(root, tool);
                 PerImplementFile.Save(dir, root);
@@ -187,30 +247,30 @@ public sealed class HeadlandPerImplementService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning("[Headland] Could not put {Tool}'s headland in {Dir}: {Message}", tool, dir, ex.Message);
+            _logger.LogWarning("[Implement] Could not put {Tool}'s own in {Dir}: {Message}", tool, dir, ex.Message);
             return false;
         }
     }
 
-    // The field closes: its files' headland kept as the implement's they hold (the one the file names, else the one in
-    // use: a headland made since a field with none was opened). A field with no headland and no file is left without.
+    // The field closes: its files' kept as the implement's they hold (the one the file names, else the one in use: a
+    // headland made since a field with none was opened). A field with no headland and no file is left without.
     private void KeepForHolder(string dir, string tool)
     {
         try
         {
             if (GeoJsonFieldService.IsNewerFormat(dir)) return;
             if (PerImplementFile.Load(dir) is not { } root) return;
-            var current = ReadField(dir);
-            if (!PerImplementFile.Exists(dir) && current.IsNone) return;
+            var now = ReadInField(dir);
+            if (!PerImplementFile.Exists(dir) && now.Headland.IsNone) return;
             var holder = PerImplementFile.Holder(root) ?? (string.IsNullOrEmpty(tool) ? null : tool);
             if (holder == null) return;
-            PerImplementFile.SetHeadland(root, holder, current);
+            Keep(root, holder, now);
             PerImplementFile.SetHolder(root, holder);
             PerImplementFile.Save(dir, root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning("[Headland] Could not keep the headland of {Dir}: {Message}", dir, ex.Message);
+            _logger.LogWarning("[Implement] Could not keep what {Dir} holds: {Message}", dir, ex.Message);
         }
     }
 
@@ -272,7 +332,7 @@ public sealed class HeadlandPerImplementService
             _logger.LogWarning("[Headland] Could not write the headland offered to {Tool}: {Message}", tool, ex.Message);
             return;
         }
-        HeadlandChanged?.Invoke(); // the view model builds it on the boundary and saves its line
+        Changed?.Invoke(); // the view model builds it on the boundary and saves its line
     }
 
     /// <summary>The field's headland as its files hold it.</summary>
@@ -291,6 +351,18 @@ public sealed class HeadlandPerImplementService
             line.Tracks.Add(new HeadlandPath { Name = "Headland", TrackPoints = points.ToList(), MoveDistance = h.Distance });
         GeoJsonFieldService.SaveHeadlandLine(dir, line);
     }
+
+    // The line chosen in the field (the view model's ActiveTrack.txt), or null for none.
+    private static string? ReadLine(string dir)
+    {
+        var path = Path.Combine(dir, PerImplementFile.ChosenLineFileName);
+        if (!File.Exists(path)) return null;
+        var name = File.ReadAllText(path).Trim();
+        return name.Length > 0 ? name : null;
+    }
+
+    private static void WriteLine(string dir, string name) =>
+        File.WriteAllText(Path.Combine(dir, PerImplementFile.ChosenLineFileName), name);
 
     private static bool Same(ImplementHeadland a, ImplementHeadland b)
     {
@@ -318,7 +390,7 @@ public sealed class HeadlandPerImplementService
     /// <summary>The headland in a few words, for the operator and the log.</summary>
     public static string Describe(ImplementHeadland h)
     {
-        if (h.IsNone) return "no headland";
+        if (h.IsNone) return "none";
         int at = WholeBoundarySegment(h);
         int others = h.Segments.Count - (at >= 0 ? 1 : 0);
         string more = others > 0 ? $", and {others} line(s) drawn per edge" : "";
@@ -332,6 +404,15 @@ public sealed class HeadlandPerImplementService
         return h.Segments.Count > 0 ? $"{h.Segments.Count} line(s) drawn per edge" : "a headland line";
     }
 
+    /// <summary>The skip choice in a few words, as the skip button names its modes.</summary>
+    public static string DescribeSkip(UTurnSkipFileService.Choice c) => c.Mode switch
+    {
+        1 => $"Alternative, {Rows(c.Rows)}",
+        2 => $"Ignore worked tracks, {Rows(c.Rows)}",
+        _ => "Normal",
+    };
+
+    private static string Rows(int n) => n == 1 ? "1 row" : $"{n} rows";
     private static string M(double metres) => metres.ToString("0.##", CultureInfo.InvariantCulture) + " m";
     private static string Passes(int n) => n == 1 ? "1 pass" : $"{n} passes";
     private static bool SameName(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

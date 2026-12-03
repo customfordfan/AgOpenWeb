@@ -28,7 +28,8 @@ A field is a folder named after the field, under the user's Fields folder (defau
 | `HeadlandSegments.json` | Headland builder segments | JSON, plane metres | Carry as an opaque file |
 | `TramConfig.json`, `TramSystems.json` | Tram line settings | JSON | Carry as opaque files |
 | `UTurnSkip.json` | The U-turn skip button's mode and row count for this field | JSON | Carry as an opaque file |
-| `PerImplement.json` | Each implement's own headland in this field, and which implement's the field's files hold (fork only; section 4) | JSON, plane metres | Carry as an opaque file |
+| `ActiveTrack.txt` | The name of the track last chosen in this field, opened with it again | Text, one line | Carry |
+| `PerImplement.json` | Each implement's own headland, U-turn skip choice and chosen line in this field, and which implement's the field's files hold (fork only; section 4) | JSON, plane metres | Carry as an opaque file |
 | `agshare.txt` | The AgShare field GUID this folder came from or was uploaded to | Text, one GUID | Write on download |
 | `jobs/<task>/job.json` | One job (work session) on the field | JSON | Parse and carry |
 | `jobs/<task>/coverage/` | That job's worked area | Tiles (section 5) | Carry; decode to display |
@@ -161,7 +162,7 @@ These sit beside `field.geojson` so that data appended while driving never rewri
 - **`contours.geojson`:** a FeatureCollection of LineStrings `[lon, lat, heading]`, each with `"role": "contour"` and no other properties. One feature per finished contour strip, appended as strips finish.
 - **`recorded-paths.geojson`:** a FeatureCollection of LineStrings `[lon, lat, heading]`, each with `"role": "recorded-path"`. The path in use has `"current": true` and no name; saved paths have a `name` instead. Per-vertex arrays in properties, one entry per coordinate: `speeds` (km/h, minimum 1.0) and `autoSteer` (booleans: section master on at that point). The file is deleted when it has no features.
 - **`elevation.csv`:** UTF-8 without a byte-order mark. Header `latitude,longitude,elevation,fixQuality,easting,northing,heading,roll`, then one row per sample, logged after the vehicle moves at least 2.9 m. Elevation is GPS altitude minus antenna height, in metres. Easting and northing are plane metres; **heading and roll here are degrees**, unlike the radians in the GeoJSON files.
-- **`PerImplement.json`** (fork only): what each implement (a tool profile, by its name, matched ignoring case) keeps of its own in the field. `fieldHolds` names the implement whose headland the field's own files (`HeadlandSegments.json` and the `headland-line` features) hold now; `implements.<name>.headland` holds each implement's copy: `segments` as in `HeadlandSegments.json`, `line` as `[easting, northing, heading]` in plane metres (heading in radians) and `distance` (the headland line's distance, metres). The field's own files always hold the headland in use, so a reader that does not know this file reads that one. Keys a reader does not know are kept when the file is written again.
+- **`PerImplement.json`** (fork only): what each implement (a tool profile, by its name, matched ignoring case) keeps of its own in the field. `fieldHolds` names the implement whose headland, skip and line the field's own files (`HeadlandSegments.json` and the `headland-line` features, `UTurnSkip.json`, `ActiveTrack.txt`) hold now. Under `implements.<name>`: `headland` holds the implement's copy (`segments` as in `HeadlandSegments.json`, `line` as `[easting, northing, heading]` in plane metres, heading in radians, and `distance`, the headland line's distance in metres); `uTurnSkip` its skip choice as in `UTurnSkip.json` (`mode`, `rows`); `chosenLine` the name of its chosen track, null for none. A key that is not there is nothing kept yet. The field's own files always hold the ones in use, so a reader that does not know this file reads those. Keys a reader does not know are kept when the file is written again.
 - **`background.png`:** the background image, placed by the `background-image` feature in `field.geojson`. The `image` property names the file, so a reader should use it rather than assume `background.png`.
 
 All GeoJSON headings are radians, as in section 3.
@@ -289,7 +290,7 @@ Not carried by AgShare today, and required (AgShare must carry all of them): hea
 | Coverage | `jobs/<task>/coverage/` | Carry; decode to display |
 | Headland builder and tram settings | `HeadlandSegments.json`, `TramConfig.json`, `TramSystems.json` | Carry as opaque files |
 | U-turn skip mode and row count | `UTurnSkip.json` | Carry as an opaque file |
-| Each implement's own headland | `PerImplement.json` | Carry as an opaque file |
+| Each implement's own headland, U-turn skip and chosen line | `PerImplement.json` | Carry as an opaque file |
 
 The simplest lossless design is to store each uploaded field folder's files as they are, and parse them for AgShare's own map, search and listing. Storing `field.geojson` whole also keeps feature roles and properties that a future AgOpenWeb adds. Ask the developer before choosing between that and a field-by-field API.
 
