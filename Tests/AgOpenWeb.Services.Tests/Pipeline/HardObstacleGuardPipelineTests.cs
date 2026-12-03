@@ -326,12 +326,36 @@ public class HardObstacleGuardPipelineTests
     [Test]
     public void ALowObstacle_KeepsATrailedImplementOutWhateverItsProfileSays()
     {
-        // A trailed implement's wheels run on the ground: MayPassOverLowObstacles is never true for it.
-        var tool = ConfigurationStore.Instance.Tool;
-        tool.IsToolFrontFixed = false;
-        tool.IsToolTrailing = true;
-        Open(pass: 3, low: true, boomPassesOverLow: true);
-        Assert.That(tool.MayPassOverLowObstacles, Is.False);
+        // A trailed implement's wheels run on the ground: its profile marked to pass over low obstacles changes
+        // nothing. Driven past a low strip 4 m beside the pass, its end 2 m over it: the guard takes AutoSteer off
+        // before any of it is in the strip, as for a hard obstacle. Driven, not only read from MayPassOverLowObstacles:
+        // a guard that read the profile's own mark let it in (Sourcery on fork #396).
+        var config = ConfigurationStore.Instance;
+        config.Tool.IsToolFrontFixed = false;
+        config.Tool.IsToolTrailing = true;
+        config.Vehicle.HitchLength = 1.5;     // the drawbar pin behind the rear axle
+        config.Tool.TrailingHitchLength = 3;  // the implement's working line behind the pin
+        Open(pass: 3, obstacle: StripBesidePass3(gap: 4), low: true, boomPassesOverLow: true);
+        Assert.That(config.Tool.MayPassOverLowObstacles, Is.False);
+
+        double implementIn = 0; // the deepest a point of the implement got into the strip, m
+        void Measure()
+        {
+            var p = _toolPosition.ToolPosition;
+            double h = _toolPosition.ToolHeading;
+            for (double a = -Reach; a <= Reach; a += 0.25)
+                implementIn = Math.Max(implementIn, InSquare(p.Easting + Math.Cos(h) * a, p.Northing - Math.Sin(h) * a));
+        }
+        var d = DriveNorth(-8, -60, 400, _ => { if (_toolPosition.HasPosition) Measure(); });
+        Measure();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.OffAtN, Is.Not.Null, "AutoSteer went off");
+            Assert.That(d.Last.DisengageReason, Is.EqualTo(GpsPipelineService.HardObstacleReason(0)));
+            Assert.That(implementIn, Is.EqualTo(0), "no point of the implement in the strip");
+            Assert.That(d.TractorIn, Is.EqualTo(0));
+        });
     }
 
     [Test]

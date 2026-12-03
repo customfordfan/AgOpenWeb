@@ -1824,11 +1824,11 @@ sprayer's whole boom out though the boom passes over it, high above the ground.
 
 **An implement that passes over them** (Tool › Type › *Passes over low obstacles*, `ToolConfig.PassesOverLowObstacles`,
 `tool.passesOverLow`, saved with the tool profile as `passesOverLowObstacles`, the Config frame's byte after the painted
-area; **off by definition**: a new profile, one saved without it and an AgOpenGPS profile read in; asked first when
+area; **off by definition**: a new profile, one saved without it, an old combined (v1) profile and an AgOpenGPS profile read in; asked first when
 switched on, `cfgAskFirst`). The tester's rule: the choice is the implement's, in its profile, so a change of job is a
 change of profile and nothing is switched in the field to be forgotten. Only a front- or rear-fixed tool does
 (`ToolConfig.MayPassOverLowObstacles`; the setting is shown for those only): a trailed or TBT tool's wheels run on the
-ground, whatever its profile says. For such an implement a low obstacle is soft and every other one as it was
+ground, whatever its profile says, and a profile marked both fixed and trailed or TBT keeps out too. For such an implement a low obstacle is soft and every other one as it was
 (`BoundaryPolygon.IsHardForImplement`): every read of an obstacle's hardness that is about the implement asks that
 (the implement's reach added to a U-turn obstacle's turn line, `HardReach`, in `TurnObstacles`, `ObstacleTurnedAt`,
 `TurnObstacleCuts`, the piece ahead of a turn; the implement's clearance in a turn, `ClearsTurnObstacles`; the swung
@@ -1836,7 +1836,7 @@ exit's; the hard obstacle guard in the pipeline), and the tractor's own checks a
 by the U-turn distance, a Go around obstacle's room in a turn, the obstacle ahead without a turn). A turn planned and
 not yet driven is planned again when the choice changes (`_youTurnPassesOverLow`, `EndKey`, and `ObstacleStamp` holds
 each obstacle's level). The operator is told when the implement loaded passes over the low obstacles of the open
-field, and when it no longer does (`LowObstacleService.Tick`, on its own 5 Hz timer started and stopped by the
+field (each field opened, the same one again too), and when it no longer does (`LowObstacleService.Tick`, on its own 5 Hz timer started and stopped by the
 backend, its `Notice` joined to the view model's toast in `WebBackend.StartServices` and let go in `StopServices`: a field opened, another profile,
 an obstacle made low). On the tester's front boom (8 m wide, 4.5 m ahead) the U-turn before a low obstacle comes to
 the U-turn distance from it, where a hard one keeps 8 m. **Round a low Go around obstacle** such an implement passes

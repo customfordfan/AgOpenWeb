@@ -26,7 +26,8 @@ namespace AgOpenWeb.Services.Fields;
 /// application state it is given: a service takes no <c>ApplicationState</c>, CONTRIBUTING, Threading Model) and the
 /// tool (<see cref="ConfigurationStore"/>), both written on the host loop. <see cref="Notice"/> is raised there too.
 /// Nothing is kept per field: the tick reads the field open now, so a field closed is said nothing and another one
-/// opened with low obstacles is told afresh.</para>
+/// opened with low obstacles is told afresh, even straight after one with the same low obstacles, or the same field
+/// opened again, with no tick between (what was told is about the field it was told for).</para>
 /// </summary>
 public sealed class LowObstacleService
 {
@@ -39,6 +40,10 @@ public sealed class LowObstacleService
     // What the operator was last told about the low obstacles of the open field: "pass:" and their names when the
     // implement loaded passes over them, "keep:" when it keeps out, "" with none.
     private string _told = "";
+    // The field it was told about: another field opened (the same one opened again too) is told afresh. Without it a
+    // field opened straight after one with the same low obstacles' names, with no tick between, was told nothing
+    // (Sourcery on fork #396).
+    private object? _toldField;
 
     public LowObstacleService(FieldState field, ConfigurationStore config, IUiDispatcher host,
         IUiTimerFactory timers, ILogger<LowObstacleService> logger)
@@ -88,6 +93,11 @@ public sealed class LowObstacleService
     public void Tick()
     {
         OwnerThread.Assert(_host, "What the operator was told about low obstacles");
+        if (!ReferenceEquals(_field.ActiveField, _toldField))
+        {
+            _toldField = _field.ActiveField;
+            _told = "";
+        }
         var inners = _field.CurrentBoundary?.InnerBoundaries;
         var names = new List<string>();
         // Fork Extras › Go around, low obstacles and the obstacle tools, switched off: no obstacle is low, as official.

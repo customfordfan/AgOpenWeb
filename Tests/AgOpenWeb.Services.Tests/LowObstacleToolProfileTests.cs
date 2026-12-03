@@ -84,6 +84,19 @@ public class LowObstacleToolProfileTests
         Assert.That(store.Tool.PassesOverLowObstacles, Is.False, "AgOpenGPS has no low obstacles");
     }
 
+    [Test]
+    public void A_profile_of_the_old_combined_kind_keeps_out()
+    {
+        // A vehicle profile of the old kind (v1: the vehicle and the tool in one file) loaded with no tool profile of
+        // its own: its tool replaces the one open, and keeps out of low obstacles, as v1 had none. The sprayer's mark
+        // stayed on, and was saved to the new tool file at the next save (Sourcery on fork #396).
+        ProfileJsonServiceV1.Save(_dir, "Old tractor", new ConfigurationStore());
+        var d = new ConfigurationStore();
+        d.Tool.PassesOverLowObstacles = true; // the sprayer open before
+        Assert.That(ProfileJsonServiceV1.Load(_dir, "Old tractor", d), Is.True);
+        Assert.That(d.Tool.PassesOverLowObstacles, Is.False);
+    }
+
     private sealed class TestToolProfileService : ToolProfileService
     {
         public TestToolProfileService(string dir)
