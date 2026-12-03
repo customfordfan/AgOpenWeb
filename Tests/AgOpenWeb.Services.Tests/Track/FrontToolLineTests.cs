@@ -295,4 +295,70 @@ public class FrontToolLineTests
         foreach (var p in line)
             Assert.That(Math.Sqrt(p.Easting * p.Easting + p.Northing * p.Northing), Is.EqualTo(MinRadius).Within(0.05));
     }
+
+    // A wide turn's path as the generator binds it, before its legs: a quarter circle right at the
+    // radius, a point every tenth of it, then the turn line walked from its end, its vertices only,
+    // then the second arc. The walk leaves the first arc kinked 60° further right at its last point.
+    private static (List<Vec3> Line, int ArcEnd, int SecondArc) KinkedWalk(double radius)
+    {
+        double step = radius * 0.1;
+        var line = new List<Vec3>();
+        double e = 0, n = 0, h = 0;
+        line.Add(new Vec3(e, n, h));
+        while (h < Math.PI / 2)
+        {
+            e += step * Math.Sin(h);
+            n += step * Math.Cos(h);
+            h += step / radius;
+            line.Add(new Vec3(e, n, h));
+        }
+        int arcEnd = line.Count - 1;
+        double walk = h + Math.PI / 3;
+        foreach (double d in new[] { 5.0, 10.0 })
+            line.Add(new Vec3(e + d * Math.Sin(walk), n + d * Math.Cos(walk), walk));
+        e += 10 * Math.Sin(walk);
+        n += 10 * Math.Cos(walk);
+        int secondArc = line.Count;
+        for (int i = 1; i <= 15; i++)
+        {
+            e += step * Math.Sin(walk);
+            n += step * Math.Cos(walk);
+            walk += step / radius;
+            line.Add(new Vec3(e, n, walk));
+        }
+        return (line, arcEnd, secondArc);
+    }
+
+    /// <summary>
+    /// A wide turn's walk is measured at its joins with the arcs, the arcs round them giving the
+    /// chords (<see cref="FrontToolLine.TightestBendAt"/>). The slice of two arc points either side
+    /// that was measured before left the joins out, their chords running off it, and read a 60° kink
+    /// where the walk leaves the first arc as no bend (Sourcery on fork #454).
+    /// </summary>
+    [Test]
+    public void A_kink_where_a_walk_leaves_an_arc_is_measured()
+    {
+        const double radius = 5.4;
+        var (line, arcEnd, secondArc) = KinkedWalk(radius);
+        double atJoins = FrontToolLine.TightestBendAt(line, arcEnd, secondArc);
+        double slice = FrontToolLine.TightestBend(line.GetRange(arcEnd - 1, secondArc + 2 - (arcEnd - 1)));
+        TestContext.Out.WriteLine($"at the joins {atJoins:F2} m, the old slice {slice:F2} m");
+        Assert.Multiple(() =>
+        {
+            Assert.That(atJoins, Is.LessThan(0.5 * radius), "the kink is measured");
+            Assert.That(slice, Is.GreaterThan(FrontToolLine.TightestBendShare * radius), "the old slice missed it");
+        });
+    }
+
+    /// <summary>A point without a chord's length of the line either side can't be measured: NaN, not no bend.</summary>
+    [Test]
+    public void A_point_with_no_room_for_its_chords_is_not_measured()
+    {
+        var line = new List<Vec3> { new(0, 0, 0), new(0, 1.5, 0), new(1.5, 1.5, 0), new(1.5, 3, 0) };
+        Assert.Multiple(() =>
+        {
+            Assert.That(FrontToolLine.TightestBend(line), Is.EqualTo(double.PositiveInfinity), "the whole line, as before");
+            Assert.That(FrontToolLine.TightestBendAt(line, 1, 2), Is.NaN);
+        });
+    }
 }

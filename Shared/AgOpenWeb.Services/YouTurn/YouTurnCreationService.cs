@@ -952,15 +952,32 @@ namespace AgOpenWeb.Services.YouTurn
                         // tip, a 4 m radius, the arc into the tip and the walk on round it bent at 2 m
                         // once smoothed). So are two arcs across from two pieces of the rounded line,
                         // a neck narrower than twice the radius between them (Sourcery on fork #417).
+                        // That slice leaves the joins themselves out (their 2 m chords run off it), and
+                        // a walk under 4 m long has no point measured in it at all: the joins are also
+                        // measured, with the arcs and the legs after them round them for the chords
+                        // (FrontToolLine.TightestBendAt), and a join that can't be measured (NaN) or bends tighter than JoinBendShare of
+                        // the radius makes no wide turn either (Sourcery on fork #454). Not 0.9 there: the
+                        // generator's raw joins of an arc to the line read 0.71 to 0.84 of the radius in
+                        // turns the smoothing then drives at the radius; the walks refused read 0.26 to 0.4.
                         if (startClosestTurnPt.TurnLineNum == 0)
                         {
                             int from = Math.Max(0, cnt1 - 2), to = Math.Min(ytList.Count, walkedTo + 2);
                             double bend = FrontToolLine.TightestBend(ytList.GetRange(from, to - from));
+                            // The legs added next run on straight along the two passes: an arc slid short
+                            // has the leg's chord past its end.
+                            double atJoins = FrontToolLine.TightestBendAt(WithStraightEnds(ytList, 3), cnt1, walkedTo + 1);
                             if (bend < FrontToolLine.TightestBendShare * input.TurnRadius)
                             {
                                 FailCreate(acrossANeck
                                     ? $"wide turn: walked through a neck narrower than twice the radius, it bends at {bend:F1} m"
                                     : $"wide turn: the walk along the turn line from the arcs bends at {bend:F1} m, tighter than the radius");
+                                return false;
+                            }
+                            if (!(atJoins >= JoinBendShare * input.TurnRadius))
+                            {
+                                FailCreate(double.IsNaN(atJoins)
+                                    ? "wide turn: the walk along the turn line is too short to measure where it joins the arcs"
+                                    : $"wide turn: the walk along the turn line joins the arcs bending at {atJoins:F1} m, tighter than the radius");
                                 return false;
                             }
                         }
@@ -1434,6 +1451,40 @@ namespace AgOpenWeb.Services.YouTurn
 
         private static bool Blocked(YouTurnCreationInput input, Vec3 point) =>
             input.IsPointBlockedForTurn?.Invoke(point) ?? (input.IsPointInsideTurnArea(point) != 0);
+
+        /// <summary>
+        /// <paramref name="path"/> with a point <paramref name="metres"/> on straight past each end, the
+        /// way the path runs there: a wide turn's legs run on along the passes from its arcs' ends, and
+        /// an arc slid to the turn line can keep under a chord's length of itself (the chords of
+        /// <see cref="FrontToolLine.TightestBendAt"/> reach into the legs). An end with no second point
+        /// apart from it is repeated, so the path's points are always one further on.
+        /// </summary>
+        private static List<Vec3> WithStraightEnds(List<Vec3> path, double metres)
+        {
+            var result = new List<Vec3>(path.Count + 2);
+            if (path.Count == 0) return result;
+            result.Add(Away(path, 0, 1) ?? path[0]);
+            result.AddRange(path);
+            result.Add(Away(path, path.Count - 1, -1) ?? path[^1]);
+            return result;
+
+            Vec3? Away(List<Vec3> line, int end, int step)
+            {
+                var e = line[end];
+                for (int i = end + step; i >= 0 && i < line.Count; i += step)
+                {
+                    double dE = e.Easting - line[i].Easting, dN = e.Northing - line[i].Northing, d = Math.Sqrt(dE * dE + dN * dN);
+                    if (d > 0.01) return new Vec3(e.Easting + dE / d * metres, e.Northing + dN / d * metres, e.Heading);
+                }
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The tightest bend, as a share of the turn radius, a wide turn's raw path may make where the
+        /// walk along the turn line joins its arcs (before the smoothing; <see cref="FrontToolLine.TightestBendAt"/>).
+        /// </summary>
+        internal const double JoinBendShare = 0.5;
 
         /// <param name="maxSlide">How far (m) the turn may be slid forward to touch the turn line. The
         /// arc was seated at most a guidance step short of a place where it was blocked, so the slide

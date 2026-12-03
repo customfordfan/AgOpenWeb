@@ -225,11 +225,24 @@ public class WideTurnRoundTipTests
         Assert.That(turn.Path, Is.Not.Null, "a turn is still made");
         var path = turn.Path!;
         double tightest = FrontToolLine.TightestBend(path);
-        TestContext.Out.WriteLine($"{path.Count} points, tightest bend {tightest:F2} m, lands ({path[^1].Easting:F1},{path[^1].Northing:F1})");
+        // The way the path runs over its first and last 2 m, degrees from north.
+        double Way(Vec3 a, Vec3 b) => Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing) * 180 / Math.PI;
+        var near = path.First(p => GeometryMath.Distance(p, path[0]) >= 2);
+        var back = path.Last(p => GeometryMath.Distance(p, path[^1]) >= 2);
+        double length = 0;
+        for (int i = 1; i < path.Count; i++) length += GeometryMath.Distance(path[i - 1], path[i]);
+        TestContext.Out.WriteLine($"{path.Count} points, {length:F1} m, tightest bend {tightest:F2} m, "
+            + $"leaves at {Way(path[0], near):F1}°, lands ({path[^1].Easting:F1},{path[^1].Northing:F1}) at {Way(back, path[^1]):F1}°");
         Assert.Multiple(() =>
         {
             Assert.That(log.Lines.Any(l => l.Contains("the walk along the turn line from the arcs bends")), Is.True,
                 "the scenario: the wide turn walked round the corner, and was refused");
+            // A turn, not a chord across to the pass (on which no bend is measured): it leaves going
+            // north and lands going south, at least half a circle of the radius and the 30 m across long.
+            Assert.That(path.Count, Is.GreaterThan(20), "a turn's points");
+            Assert.That(length, Is.GreaterThan(Math.PI * Radius + 30 - 2 * Radius), "a turn's length, m");
+            Assert.That(Way(path[0], near), Is.EqualTo(0).Within(10), "leaves the pass going north");
+            Assert.That(Math.Abs(Way(back, path[^1])), Is.EqualTo(180).Within(10), "lands going south");
             Assert.That(path[^1].Easting, Is.EqualTo(30).Within(0.5), "onto the pass three over");
             // The smoothing pulls an arc a little tighter than the radius (to about 0.8 of it in these
             // fields, whatever the walk): the corner walked was a third of it.
