@@ -215,7 +215,7 @@ public partial class YouTurnCreationService
         curveIndex = best.Index;
         _teardropTotalTurn = best.Shape.TotalTurn;
         _logger.LogDebug("[YouTurn] Teardrop: veer {Veer:F0}°, run {Run:F1} m, angle back {Angle:F0}° ({Tried} shapes seated)",
-            best.Shape.Veer * 180 / Math.PI, best.Shape.Run, best.Shape.Angle * 180 / Math.PI, tried.Count);
+            GeometryMath.ToDegrees(best.Shape.Veer), best.Shape.Run, GeometryMath.ToDegrees(best.Shape.Angle), tried.Count);
         return true;
     }
 
@@ -224,29 +224,33 @@ public partial class YouTurnCreationService
     /// <paramref name="start"/> a guidance point at a time until it fits the turn area (not on a Go
     /// around bend: the teardrop starts on a straight stretch), then slid on to touch the turn line.
     /// Its score is how far on along the pass, from the crossing, it starts and lands, added; the walk
-    /// stops once even a start a step further on could not beat <paramref name="toBeat"/>, and
-    /// <see cref="TeardropUnworkedReach"/> back. Null when it fits nowhere.
+    /// stops once even a start slid on to the last seat tried could not beat <paramref name="toBeat"/>,
+    /// and <see cref="TeardropUnworkedReach"/> back (measured, not counted in points: a pass with points
+    /// closer than a third of a metre is walked the whole way too). The last seat tried is the last one
+    /// where the shape was built and touched the turn line: the slide on, which moves the shape on
+    /// towards it, touches the line again by there. A seat on a Go around bend, or one whose shape slid
+    /// on without touching the line, is not one, so the slide from the seats behind it can take the
+    /// shape further on (Sourcery on fork #419). Null when it fits nowhere.
     /// </summary>
     private SeatedTeardrop? SeatTeardropShape(YouTurnCreationInput input, TeardropTurnGeometry.Shape shape, double lateral,
         bool isTurningRight, int start, int count, double toBeat)
     {
         var pass = input.GuidancePoints;
-        if (start < 0 || start >= pass.Count) return null;
+        if (start < 0 || start >= pass.Count || count == 0) return null;
         var cross = inClosestTurnPt.ClosePt;
         double landsBehind = TeardropTurnGeometry.LandsBehind(input.TurnRadius, lateral, shape);
-        double back = 0;
+        double back = 0, lastTried = 0;
         int index = start;
-        for (int walked = 1; walked < 300; walked++)
+        while (true)
         {
             int previous = index;
             index += count;
             if (index < 1 || index > pass.Count - 2) return null;
-            double step = Distance(pass[index], pass[previous]);
-            back += step;
+            back += Distance(pass[index], pass[previous]);
             // Further back the two passes' ends are left whole (TeardropUnworkedReach each).
             if (back > TeardropUnworkedReach) return null;
-            // The slide on can bring it back a step and a little: no further.
-            if (-2 * (back - step - 1.0) - landsBehind < toBeat) return null;
+            // The slide on can bring it back to the last seat tried and a little: no further.
+            if (-2 * (lastTried - 1.0) - landsBehind < toBeat) return null;
             if (OnGoAroundBend(input, index, count, out _)) continue;
 
             Vec3 seat = pass[index];
@@ -255,7 +259,11 @@ public partial class YouTurnCreationService
             double head = seat.Heading;
             var points = TeardropTurnGeometry.Build(seat, head, isTurningRight, input.TurnRadius, lateral, shape);
             if (points.Count == 0) return null;
-            if (points.Exists(p => Blocked(input, p))) continue;
+            if (points.Exists(p => Blocked(input, p)))
+            {
+                lastTried = back;
+                continue;
+            }
 
             isOutOfBounds = false;
             var snapped = MoveTurnInsideTurnLine(input, points, head, false, false, SlideBound(points, inClosestTurnPt));
