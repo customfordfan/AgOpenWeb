@@ -241,6 +241,12 @@ public class PassEndAtFenceTipPipelineTests
 
         Assert.That(started, Is.False, "no U-turn");
         Assert.That(off, Is.Not.Null, $"AutoSteer stayed on (the tractor got to y {northing:F1})");
-        Assert.That(northing, Is.LessThan(0), "before the tip");
+        Assert.That(off!.DisengageReason, Does.Contain("heading across the hard boundary"), "the hard fence guard");
+        // The guard looks 2 s (4.4 m) ahead from the implement, 1 m behind the pivot: the tractor
+        // stops about 3.5 m before the tip, where the right end would get 0.5 m over the bay's edge,
+        // not anywhere on the way there.
+        Assert.That(northing, Is.LessThan(0).And.GreaterThan(-StopBeforeTip), "just before the tip");
     }
+
+    private const double StopBeforeTip = 8; // how far before the tip the guard may stop the tractor
 }
