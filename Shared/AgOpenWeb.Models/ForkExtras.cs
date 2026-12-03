@@ -133,6 +133,13 @@ public enum ForkExtra : uint
     /// official: every button shows; the choice is kept. The page only.
     /// </summary>
     BarButtonsHidden = 4194304,
+    /// <summary>
+    /// Each implement (tool profile) keeps its own headland in each field (<c>PerImplement.json</c>,
+    /// <c>HeadlandPerImplementService</c>): loading another tool profile, or opening the field with it, puts that
+    /// implement's headland in the field, and one with none of its own yet is offered a headland in whole passes of its
+    /// width. Off, as official: the field has one headland, whatever the implement.
+    /// </summary>
+    PerImplement = 8388608,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -167,6 +174,7 @@ public static class ForkExtras
         new ForkExtraInfo(ForkExtra.MapDrawings, "mapDrawings", "Map drawings: implement pictures, colours, texture, wheels and lights"),
         new ForkExtraInfo(ForkExtra.BugReport, "bugReport", "Bug report: screenshot, field image, send to Renato"),
         new ForkExtraInfo(ForkExtra.UTurnSkipPerField, "uTurnSkipPerField", "U-turn skip kept per field"),
+        new ForkExtraInfo(ForkExtra.PerImplement, "perImplement", "Headland kept per implement"),
         new ForkExtraInfo(ForkExtra.SimButtonOnlyWhileSimulatorOn, "simButton", "SIM button on the map only while the simulator is on"),
         new ForkExtraInfo(ForkExtra.CameraPadFolded, "cameraPad", "Tilt and view buttons folded away until asked for"),
         new ForkExtraInfo(ForkExtra.BarButtonsHidden, "barButtons", "Buttons hidden on the Bar Buttons page"),

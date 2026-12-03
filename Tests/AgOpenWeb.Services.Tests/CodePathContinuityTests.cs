@@ -319,6 +319,7 @@ public class CodePathContinuityTests
         "active_profile_name.txt", "user_notes.txt", "agshare.txt", "turn_path.json",
         "TramSystems.json", "TramConfig.json", "HeadlandSegments.json",
         "UTurnSkip.json", // a field's U-turn skip mode and row count, kept after the app is closed
+        "PerImplement.json", // each implement's own headland in a field, and whose the field's files hold (fork only)
         "window.json", // the desktop window's size, place and maximized state, as AgOpenGPS keeps them (#571)
         "pack.json", // the guided hand tests' pack, in the data folder's HandTests/ (fork only, Docs/HAND_TESTS.md)
         "handtest.json", // marks a field folder as a hand test's copy, made by the app, so a field of the operator's is never written (fork only, Docs/HAND_TESTS.md)

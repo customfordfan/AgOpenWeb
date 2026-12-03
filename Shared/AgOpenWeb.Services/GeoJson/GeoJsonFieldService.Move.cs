@@ -89,6 +89,8 @@ public partial class GeoJsonFieldService
             }
             HeadlandSegmentFileService.Save(fieldDirectory, segments);
         }
+        // And each implement's own copy of them (fork only).
+        PerImplementFile.Move(fieldDirectory, dEasting, dNorthing);
 
         return new FieldMoveResult(boundaries, obstacles, headland, tracks, photo);
     }

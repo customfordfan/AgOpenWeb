@@ -128,6 +128,9 @@ public static class BackendServices
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgOpenWeb.Services.Fields.LowObstacleService>(
             sp, sp.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>().Field));
 
+        // Each implement's own headland in a field (fork only): the field's files hold the one in use
+        services.AddSingleton<AgOpenWeb.Services.Headland.HeadlandPerImplementService>();
+
         // Tool position service (for trailing implements)
         services.AddSingleton<IToolPositionService, ToolPositionService>();
 

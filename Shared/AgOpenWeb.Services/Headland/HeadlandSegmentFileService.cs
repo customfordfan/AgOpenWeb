@@ -23,7 +23,12 @@ public static class HeadlandSegmentFileService
         WriteIndented = true
     };
 
-    public static void Save(string fieldDirectory, IReadOnlyList<HeadlandSegment> segments)
+    public static void Save(string fieldDirectory, IReadOnlyList<HeadlandSegment> segments) =>
+        File.WriteAllText(Path.Combine(fieldDirectory, FileName), Serialize(segments));
+
+    /// <summary>The segments as the file holds them (a JSON array), for a copy kept elsewhere: each implement's
+    /// headland in <c>PerImplement.json</c> (fork only).</summary>
+    public static string Serialize(IReadOnlyList<HeadlandSegment> segments)
     {
         var data = new List<SegmentDto>();
         foreach (var seg in segments)
@@ -45,8 +50,7 @@ public static class HeadlandSegmentFileService
             });
         }
 
-        var json = JsonSerializer.Serialize(data, _options);
-        File.WriteAllText(Path.Combine(fieldDirectory, FileName), json);
+        return JsonSerializer.Serialize(data, _options);
     }
 
     public static List<HeadlandSegment> Load(string fieldDirectory)
@@ -54,10 +58,21 @@ public static class HeadlandSegmentFileService
         var filePath = Path.Combine(fieldDirectory, FileName);
         if (!File.Exists(filePath))
             return new List<HeadlandSegment>();
-
         try
         {
-            var json = File.ReadAllText(filePath);
+            return Deserialize(File.ReadAllText(filePath));
+        }
+        catch
+        {
+            return new List<HeadlandSegment>();
+        }
+    }
+
+    /// <summary>The segments of <see cref="Serialize"/>'s text; none for text that does not read.</summary>
+    public static List<HeadlandSegment> Deserialize(string json)
+    {
+        try
+        {
             var data = JsonSerializer.Deserialize<List<SegmentDto>>(json);
             if (data == null) return new List<HeadlandSegment>();
 

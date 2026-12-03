@@ -1220,6 +1220,8 @@ tool.defaultSectionWidth
   app      GuidanceStep.SteeredLineNow  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      HeadlandPerImplementService.Offer  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      HeadlandPerImplementService.Offer  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ConfigurationStore.NumSections)
   app      JobRig.From  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth)
@@ -1545,6 +1547,8 @@ tool.numSections
   app      GuidanceStep.SteeredLineNow  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      HeadlandPerImplementService.Offer  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      HeadlandPerImplementService.Offer  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From
   app      JobRig.From  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1763,6 +1767,7 @@ tool.overlap
   app      GuidanceStep.Run
   app      GuidanceStep.SteeredLineNow
   app      GuidanceStep.UpdateDisplayTrack
+  app      HeadlandPerImplementService.Offer
   app      MainViewModel.InitializeTrackCommands
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.PassWidth
@@ -1820,6 +1825,7 @@ tool.overlapSide
   app      GuidanceStep.Run
   app      GuidanceStep.SteeredLineNow
   app      GuidanceStep.UpdateDisplayTrack
+  app      HeadlandPerImplementService.Offer
   app      MainViewModel.InitializeTrackCommands
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.PassWidth
@@ -1948,6 +1954,7 @@ tool.sectionWidth
   app      GuidanceStep.Run  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.SteeredLineNow  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      HeadlandPerImplementService.Offer  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth)
   app      MainViewModel.GetSectionWidths  (via ToolConfig.GetSectionWidth)
@@ -2250,6 +2257,7 @@ uturn.distanceFromBoundary
   writes   GuidanceConfig.UTurnDistanceFromBoundary
   app      GpsPipelineService.UpdateHeadlandWay
   app      GuidanceStep.CheckUTurnSpeed
+  app      HeadlandPerImplementService.Offer
   app      UTurnStep.GetOrComputeSyntheticHeadland
   app      UTurnStep.OpeningTurnRoom
   app      YouTurnCreationService.BuildCreationInput
@@ -2368,6 +2376,7 @@ uturn.radius
   app      GuidanceStep.Run
   app      GuidanceStep.ToolPass
   app      GuidanceStep.UpdateDisplayTrack
+  app      HeadlandPerImplementService.Offer
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.RecalculateDubinsPreview
   app      MainViewModel.StartDrivingRecordedPath

@@ -141,6 +141,15 @@ public sealed class WebBackend
             lowObstacles.Notice += vm.ReportFailure;
             lowObstacles.Start();
         }
+        if (sp.GetService<Services.Headland.HeadlandPerImplementService>() is { } headlands)
+        {   // each implement's own headland in a field (fork only): told as a toast, asked in the view model's dialog,
+            // read again by the view model when another is put in the field's files, offered once the field is loaded
+            headlands.Notice += vm.ReportFailure;
+            headlands.Ask += vm.ShowConfirmationDialog;
+            headlands.HeadlandChanged += vm.ReloadHeadland;
+            vm.FieldFullyLoaded += headlands.OnFieldLoaded;
+            headlands.Start();
+        }
         // The implement's GPS (fork only): its 5 Hz look at its setting, after the pipeline whose fixes it is put
         // beside and before the view model's own start, as when the view model's status tick did it.
         sp.GetRequiredService<Services.Implement.ImplementGpsService>().Start();
@@ -168,6 +177,14 @@ public sealed class WebBackend
         sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Stop();
         sp.GetService<Services.Extras.ForkExtrasService>()?.Stop(); // no longer follows the store's choice (fork only)
         sp.GetRequiredService<Services.Implement.ImplementGpsService>().Stop();
+        if (sp.GetService<Services.Headland.HeadlandPerImplementService>() is { } headlands)
+        {   // let go of this view model, which StartServices joined it to
+            headlands.Stop();
+            vm.FieldFullyLoaded -= headlands.OnFieldLoaded;
+            headlands.HeadlandChanged -= vm.ReloadHeadland;
+            headlands.Ask -= vm.ShowConfirmationDialog;
+            headlands.Notice -= vm.ReportFailure;
+        }
         if (sp.GetService<Services.Fields.LowObstacleService>() is { } lowObstacles)
         {   // its tick stopped and its notice let go of this view model, which StartServices joined it to
             lowObstacles.Stop();
