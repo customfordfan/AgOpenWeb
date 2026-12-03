@@ -1450,11 +1450,7 @@ internal sealed class GuidanceStep
         double e, double n, double headingRad)
     {
         var c = _configStore;
-        var g = c.Guidance;
-        var tractor = new UTurnSpeed.Tractor(c.Vehicle.Wheelbase, c.Vehicle.MaxSteerAngle, c.AutoSteer.WheelSpeedDegS,
-            g.IsStanley, g.StanleyHeadingErrorGain, g.StanleyDistanceErrorGain, g.UTurnCompensation, g.UTurnStyle,
-            new UTurnSpeed.LookAheadSettings(g.GoalPointLookAheadHold, g.GoalPointAcquireFactor, g.GoalPointLookAheadMult,
-                g.MinLookAheadDistance));
+        var tractor = UTurnSpeed.TractorOf(c);
         _uTurnLookAhead ??= (speedKmh, lastXte) => GoalLookAheadDistance.For(_configStore, speedKmh, lastXte);
         if (_uTurnSpeed.Check(track, pass, _guidanceWorking.IsHeadingSameWay, path, e, n, headingRad, kmh, tractor,
                 c.Guidance.UTurnDistanceFromBoundary, _uTurnLookAhead) is { } slow)

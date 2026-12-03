@@ -20,9 +20,9 @@ autosteer.ackermann
 autosteer.acquireFactor
   writes   GuidanceConfig.GoalPointAcquireFactor
   app      GoalLookAheadDistance.For
-  app      GuidanceStep.CheckUTurnSpeed
   app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> AcquireFactor
   page     SceneProjector.ConfigFingerprint
   js       acquireFactor: used by no script; shown in index.html
@@ -206,11 +206,11 @@ autosteer.isStanleyMode
   app      GuidanceStep.CalculateDisplayGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.CalculateTrackGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.CalculateYouTurnGuidance  (via GuidanceConfig.IsStanley)
-  app      GuidanceStep.CheckUTurnSpeed  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.Run  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Stanley  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Start  (via GuidanceConfig.IsStanley)
   app      SteeringGainsStepViewModel.OnEntering  (via GuidanceConfig.IsStanley)
+  app      UTurnSpeed.TractorOf  (via GuidanceConfig.IsStanley)
   page     SceneProjector.BuildAutoSteer -> IsStanleyMode  (via GuidanceConfig.IsStanley)
   page     SceneProjector.ConfigFingerprint  (via GuidanceConfig.IsStanley)
   js       isStanleyMode: wizards.js; shown in config-panels.js
@@ -275,7 +275,6 @@ autosteer.maxSteerAngle
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
   app      MainViewModel.SimulatorSteerAngle
@@ -283,6 +282,7 @@ autosteer.maxSteerAngle
   app      MaxSteeringAngleStepViewModel.OnEntering
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      SteerSettingsLog.VehicleSettings
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   page     SceneProjector.SimulatorWheels
@@ -487,9 +487,9 @@ autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
   app      GoalLookAheadDistance.For
   app      GuidanceStep.CalculateTrackGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      LineTuneViewModel.KeepRun
   app      LineTuneViewModel.Start
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> SpeedFactor
   page     SceneProjector.ConfigFingerprint
   js       speedFactor: used by no script; shown in index.html
@@ -499,11 +499,11 @@ autosteer.stanleyAggressiveness
   writes   GuidanceConfig.StanleyDistanceErrorGain
   app      ContourStep.ContourParamsFor
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.StanleyDistanceGain
   app      LineTuneViewModel.Start
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> StanleyAggressiveness
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -514,9 +514,9 @@ autosteer.stanleyOvershootReduction
   writes   GuidanceConfig.StanleyHeadingErrorGain
   app      ContourStep.ContourParamsFor
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.StanleyHeadingGain
   app      LineTuneViewModel.Start
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> StanleyOvershootReduction
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -542,11 +542,11 @@ autosteer.steerInReverse
 autosteer.steerResponseHold
   writes   GuidanceConfig.GoalPointLookAheadHold
   app      GoalLookAheadDistance.For
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.LookAheadHold
   app      LineTuneViewModel.Start
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> SteerResponseHold
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -578,7 +578,7 @@ autosteer.turnSensorEnabled
 autosteer.uTurnCompensation
   writes   GuidanceConfig.UTurnCompensation
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -601,10 +601,10 @@ autosteer.wasOffset
 
 autosteer.wheelSpeed
   writes   AutoSteerConfig.WheelSpeedDegS
-  app      GuidanceStep.CheckUTurnSpeed
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.Accept
   app      TuneSteeringStepViewModel.RunTuningAsync
+  app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> WheelSpeedDegS
   page     SceneProjector.ConfigFingerprint
   js       wheelSpeedDegS: not decoded by transport.js under this name
@@ -2284,6 +2284,7 @@ uturn.entryStraight
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.EntryWay
   app      YouTurnCreationService.NearCropInstead
+  app      YouTurnCreationService.NearCropStamp
   app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> EntryStraight
@@ -2402,7 +2403,7 @@ uturn.smoothing
 uturn.style
   writes   GuidanceConfig.UTurnStyle
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
+  app      UTurnSpeed.TractorOf
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreatePlannedTurnPath
@@ -2682,13 +2683,13 @@ vehicle.wheelbase
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      GuidanceStep.CheckUTurnSpeed
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      UTurnSpeed.TractorOf
   app      VehicleDimensionsStepViewModel.OnEntering
   app      VehicleDimensionsStepViewModel.ReloadFromStore
   app      YouTurnCreationService.PrepareHeadlandWay

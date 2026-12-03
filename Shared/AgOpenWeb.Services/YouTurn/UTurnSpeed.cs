@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 
 using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.YouTurn;
 
 namespace AgOpenWeb.Services.YouTurn;
@@ -57,6 +58,9 @@ public static class UTurnSpeed
     /// </summary>
     public const int LowestKmh = 2;
 
+    /// <summary>The spacing of the points of a drive kept for a caller (<see cref="Run"/>'s <c>driven</c>), metres.</summary>
+    public const double DrivenSpacing = 0.2;
+
     /// <summary>The look-ahead's settings (<c>GuidanceConfig</c>): the look-ahead the model is steered with is
     /// worked out from them, so a drive is made again when one changes.</summary>
     public readonly record struct LookAheadSettings(double Hold, double AcquireFactor, double Mult, double Min);
@@ -85,6 +89,19 @@ public static class UTurnSpeed
         public bool WheelSpeedKnown => WheelSpeedDegS > 0;
     }
 
+    /// <summary>
+    /// The model's tractor as the configuration has it: the vehicle, its wheel speed and the U-turn steering's own
+    /// settings (the operator's look-ahead and gains, not a tuning run's).
+    /// </summary>
+    public static Tractor TractorOf(ConfigurationStore c)
+    {
+        var g = c.Guidance;
+        return new Tractor(c.Vehicle.Wheelbase, c.Vehicle.MaxSteerAngle, c.AutoSteer.WheelSpeedDegS,
+            g.IsStanley, g.StanleyHeadingErrorGain, g.StanleyDistanceErrorGain, g.UTurnCompensation, g.UTurnStyle,
+            new LookAheadSettings(g.GoalPointLookAheadHold, g.GoalPointAcquireFactor, g.GoalPointLookAheadMult,
+                g.MinLookAheadDistance));
+    }
+
     /// <summary>How the turn was driven in the model.</summary>
     /// <param name="Wide">How far the tractor went past the turn's far end, along the pass it leaves, beyond the turn
     /// itself, metres; 0 or less: no further than the turn.</param>
@@ -111,10 +128,13 @@ public static class UTurnSpeed
     /// distance from the line; <paramref name="guidance"/> and <paramref name="scratch"/> are the steering and an
     /// input it is asked with, reused; <paramref name="stations"/> the path's <see cref="Stations"/>, worked out
     /// once per path by a caller that drives it at several speeds. Driven forward only: not a K-turn.
+    /// <paramref name="driven"/>, when given, is cleared and gets the pivot's track as driven, a point every
+    /// <see cref="DrivenSpacing"/> (and where the drive ends), heading as the rest of the guidance code.
     /// </summary>
     public static Drive Run(List<Vec3> path, double kmh, Tractor t, Func<double, double, double> lookAhead,
-        YouTurnGuidanceService guidance, YouTurnGuidanceInput scratch, double[]? stations = null)
+        YouTurnGuidanceService guidance, YouTurnGuidanceInput scratch, double[]? stations = null, List<Vec3>? driven = null)
     {
+        driven?.Clear();
         if (path.Count < 3 || kmh <= 0 || t.Wheelbase <= 0) return new Drive(0, 0, 0, false);
         double v = kmh / 3.6;
         stations ??= Stations(path);
@@ -156,8 +176,15 @@ public static class UTurnSpeed
         scratch.IsReverse = false;
         scratch.AvgSpeed = kmh;
 
+        double keptE = double.NaN, keptN = double.NaN;
         for (int k = 0; k < steps; k++)
         {
+            if (driven != null && !(Math.Abs(e - keptE) + Math.Abs(n - keptN) < DrivenSpacing))
+            {
+                driven.Add(new Vec3(e, n, h));
+                keptE = e;
+                keptN = n;
+            }
             simFar = Math.Max(simFar, (e - p0.Easting) * ux + (n - p0.Northing) * uy);
             var (nearest, dist) = Nearest(path, e, n);
             offPath = Math.Max(offPath, dist);
@@ -166,6 +193,7 @@ public static class UTurnSpeed
             {
                 // Handed back to the line: how far from the next pass.
                 double landOff = Math.Abs((e - pe.Easting) * Math.Cos(he) - (n - pe.Northing) * Math.Sin(he));
+                if (driven != null && (e != keptE || n != keptN)) driven.Add(new Vec3(e, n, h));
                 return new Drive(simFar - pathFar, landOff, offPath, false);
             }
 

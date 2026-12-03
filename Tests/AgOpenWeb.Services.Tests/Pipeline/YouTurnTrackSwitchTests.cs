@@ -333,6 +333,40 @@ public class YouTurnTrackSwitchTests
     }
 
     [Test]
+    public void TurnsNearTheCrop_PlanTheTurnAgain_AndSoDoesAnotherStraightBeforeTheCrop()
+    {
+        // U-turns near the crop: a turn planned and not yet driven was moved as near the crop as the straight
+        // on the next pass let it, so another straight plans it again (Sourcery on fork #431), as switching the
+        // setting does. With the setting off the straight does not move a turn. Fork only.
+        var config = ConfigurationStore.Instance;
+        config.Tool.IsHeadlandSectionControl = true;
+        config.Guidance.LineEntryStraight = 3;
+        var turn = PlannedOnTrackA();
+        var order = turn.SnakeSequence;
+        var planned = new List<Vec3> { new(3, 40, 0), new(0, 50, 0), new(-3, 40, Math.PI) };
+
+        config.Guidance.LineEntryStraight = 5;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.Not.Null, "the setting off: the straight moves no turn");
+
+        config.Guidance.UTurnNearCrop = true;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null, "the turn not yet moved towards the crop");
+            Assert.That(turn.SnakeSequence, Is.SameAs(order), "the passes did not move: the order holds");
+        });
+
+        turn.TurnPath = planned;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.SameAs(planned), "nothing changed: kept");
+
+        config.Guidance.LineEntryStraight = 8;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.Null, "moved as near as a 5 m straight let it: planned again for 8 m");
+    }
+
+    [Test]
     public void PlanningForTheFrontImplement_LeavesATurnBeingDrivenAlone()
     {
         var config = ConfigurationStore.Instance;
