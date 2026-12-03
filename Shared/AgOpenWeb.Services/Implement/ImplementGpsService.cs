@@ -247,11 +247,16 @@ public sealed class ImplementGpsService : IDisposable
 
     /// <summary>Each tractor fix: kept for the implement's fixes of the same instant, then those solved. Nothing with
     /// the listener off.</summary>
+    /// <remarks>A fix the fix checks turn down is kept too, when it has a position: the checks turn a fix down when its
+    /// corrections are older than Max differential age (5 s), and the app goes on steering by it with the line held.
+    /// On a farm with poor mobile signal that is a minute at a time, every time the corrections stop; the file lost the
+    /// tractor for all of it (a tester's field day, 3 Dec 2026: ten times in 34 minutes). Its fix quality goes into the
+    /// file (<c>tractor_fix</c>), so a reader can leave such rows out.</remarks>
     public void OnCycle(GpsCycleResult result)
     {
         OwnerThread.Assert(_dispatcher, "The implement GPS's tractor fixes");
         if (_receiver == null) return;
-        if (result.GpsValid && result.IsToolPositionReady)
+        if ((result.GpsValid || result.FixQuality > 0) && result.IsToolPositionReady)
         {
             var g = result.Guidance;
             _tracker.AddTractor(new TractorEpoch(

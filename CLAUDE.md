@@ -347,7 +347,7 @@ places), the same fix a second time, and more than 50 fixes a second. On the hos
 each is put beside the **tractor's fix of the same receiver time** (`ImplementGpsTracker`: the tractor's last 40 fixes
 kept, an implement fix waits up to 0.5 s for its own, else the nearest one, marked unpaired;
 `GpsCycleResult.FixTimeCentiseconds`, and `DriftEasting/Northing` so the Offset Fix moves it as the tractor; the RTK
-hold is **not** added, it takes out the tractor receiver's own step). **Every fix heard is written; a pose is only
+hold is **not** added, it takes out the tractor receiver's own step; a tractor fix the fix checks turn down only for its corrections, older than Max differential age, is taken too, as the app steers by it: on a tester's field with poor mobile signal the file lost the tractor for a minute at each NTRIP drop, ten times in 34 minutes, 3 Dec 2026; its quality is in the file's `tractor_fix`). **Every fix heard is written; a pose is only
 made when it can be trusted**: none with the implement's receiver at fix 0, beside a tractor fix more than 0.3 s off
 (the tractor's GPS silent: it would be drawn where it is not), with no tractor fix, no plane, or a tool that is not
 trailing (`ImplementGpsNoPose`, the file's `no_pose`, sent to the page as that short name and put into words there).
