@@ -56,13 +56,13 @@ namespace AgOpenWeb.Models.YouTurn
         }
 
         /// <summary>The largest veer tried, rad: past it the run heads back along the pass.</summary>
-        public const double MaxVeer = 85 * Math.PI / 180;
+        public static readonly double MaxVeer = GeometryMath.ToRadians(85);
 
         /// <summary>The longest run tried, as a share of the radius.</summary>
         public const double MaxRunShare = 3.0;
 
         /// <summary>The smallest and the largest angle back tried, rad.</summary>
-        public const double MinAngle = 60 * Math.PI / 180, MaxAngle = 170 * Math.PI / 180;
+        public static readonly double MinAngle = GeometryMath.ToRadians(60), MaxAngle = GeometryMath.ToRadians(170);
 
         /// <summary>The plain teardrop onto a pass <paramref name="lateral"/> m to the side, with the
         /// angle <see cref="Angle"/>; NaN in its angle when there is none.</summary>
@@ -102,7 +102,7 @@ namespace AgOpenWeb.Models.YouTurn
                 foreach (double run in new[] { 0.5, 1.25, 2.0 })
                     foreach (double angle in new[] { 95.0, 120.0, 145.0 })
                     {
-                        var shape = new Shape(veer * Math.PI / 180, run * turningRadius, angle * Math.PI / 180);
+                        var shape = new Shape(GeometryMath.ToRadians(veer), run * turningRadius, GeometryMath.ToRadians(angle));
                         if (IsValid(turningRadius, lateral, shape)) others.Add(shape);
                     }
             others.Sort((a, b) => LandsBehind(turningRadius, lateral, a).CompareTo(LandsBehind(turningRadius, lateral, b)));
@@ -118,7 +118,7 @@ namespace AgOpenWeb.Models.YouTurn
         /// </summary>
         public static List<Shape> Neighbours(double turningRadius, double lateral, Shape shape, double scale)
         {
-            double veer = 10 * Math.PI / 180 * scale, run = 0.5 * turningRadius * scale, angle = 12 * Math.PI / 180 * scale;
+            double veer = GeometryMath.ToRadians(10) * scale, run = 0.5 * turningRadius * scale, angle = GeometryMath.ToRadians(12) * scale;
             var all = new[]
             {
                 shape with { Veer = shape.Veer + veer }, shape with { Veer = shape.Veer - veer },

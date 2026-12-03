@@ -22,7 +22,7 @@ namespace AgOpenWeb.Models.Tests;
 [TestFixture]
 public class TeardropTurnGeometryTests
 {
-    private static double Deg(double rad) => rad * 180.0 / Math.PI;
+    private static double Deg(double rad) => GeometryMath.ToDegrees(rad);
 
     private static double Wrap(double a)
     {
@@ -115,7 +115,7 @@ public class TeardropTurnGeometryTests
     public void A_shape_that_veers_first_lands_on_the_pass_beside_where_it_says(double radius, double lateral,
         double veer, double runShare, double angle, bool right)
     {
-        var shape = new TeardropTurnGeometry.Shape(veer * Math.PI / 180, runShare * radius, angle * Math.PI / 180);
+        var shape = new TeardropTurnGeometry.Shape(GeometryMath.ToRadians(veer), runShare * radius, GeometryMath.ToRadians(angle));
         Assert.That(TeardropTurnGeometry.IsValid(radius, lateral, shape), Is.True);
         var path = TeardropTurnGeometry.Build(new Vec3(0, 0, 0), 0, right, radius, lateral, shape);
         var end = path[^1];
@@ -158,7 +158,7 @@ public class TeardropTurnGeometryTests
         // the pass; veered 60° and run on two radii, it lands ahead of it.
         double r = 7.16, d = 8.0;
         double plain = TeardropTurnGeometry.LandsBehind(r, d);
-        var veered = new TeardropTurnGeometry.Shape(60 * Math.PI / 180, 2 * r, 100 * Math.PI / 180);
+        var veered = new TeardropTurnGeometry.Shape(GeometryMath.ToRadians(60), 2 * r, GeometryMath.ToRadians(100));
         Assert.That(plain, Is.InRange(11, 13));
         Assert.That(TeardropTurnGeometry.LandsBehind(r, d, veered), Is.LessThan(plain - 8));
     }
@@ -177,8 +177,16 @@ public class TeardropTurnGeometryTests
         Assert.That(landing, Is.Ordered, "the ones that land nearest where they leave the pass first");
         Assert.That(TeardropTurnGeometry.Shapes(5.0, 10.0), Is.Empty, "none onto a pass twice the radius away");
 
-        foreach (var n in TeardropTurnGeometry.Neighbours(r, d, shapes[3], 1))
+        // The refining has shapes to try beside one of them, each one setting a step away, and all can be made.
+        var neighbours = TeardropTurnGeometry.Neighbours(r, d, shapes[3], 1);
+        Assert.That(neighbours, Is.Not.Empty, "the refining has shapes beside it to try");
+        foreach (var n in neighbours)
+        {
             Assert.That(TeardropTurnGeometry.IsValid(r, d, n), Is.True);
+            Assert.That(n, Is.Not.EqualTo(shapes[3]), "each one a step away from the shape");
+            int moved = (n.Veer != shapes[3].Veer ? 1 : 0) + (n.Run != shapes[3].Run ? 1 : 0) + (n.Angle != shapes[3].Angle ? 1 : 0);
+            Assert.That(moved, Is.EqualTo(1), "one setting moved");
+        }
         Assert.That(TeardropTurnGeometry.IsValid(r, d, new TeardropTurnGeometry.Shape(1.0, -1, 2.0)), Is.False, "no run back");
         Assert.That(TeardropTurnGeometry.IsValid(r, d, new TeardropTurnGeometry.Shape(1.0, 3, 3.1)), Is.False, "no straight back");
     }
