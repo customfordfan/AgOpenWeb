@@ -9,6 +9,7 @@ using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.YouTurn;
+using AgOpenWeb.Services.Pipeline;
 using Microsoft.Extensions.Logging;
 
 namespace AgOpenWeb.Services.YouTurn;
@@ -24,6 +25,10 @@ namespace AgOpenWeb.Services.YouTurn;
 /// pass, every turn line where it is), as far as the implement stays off the crop wherever it is not straight
 /// on a pass and is straight on the next pass the line entry's straight (<see cref="GuidanceConfig.LineEntryStraight"/>)
 /// before it comes onto the crop again (<see cref="CropEdgeRoom"/>), with <see cref="NearCropMargin"/> to spare.
+/// That room is measured on the path planned and on the path as steered (<see cref="UTurnSpeed.Run"/>: the app's
+/// own U-turn steering in a model of the tractor, at its speed and at least <see cref="NearCropDriveKmh"/>), and the
+/// smaller is taken: Pure Pursuit aims ahead, so it starts the turn early, and in the simulator a front boom turned
+/// a metre or two before the plan and its end was 0.8 m over the crop (Sourcery on fork #431).
 /// The turn moved is held to every check a turn is held to, built the way the turn planned was (for a front
 /// implement's centre, sized for a trailed implement, or for the pivot), and taken only when it leaves its pass
 /// <see cref="NearCropMinGain"/> or more earlier. Never no turn where there was one: with none moved, the turn
@@ -32,7 +37,9 @@ namespace AgOpenWeb.Services.YouTurn;
 /// Thread: as the rest of the planner, called inside the GPS cycle on the pipeline's worker thread (the U-turn
 /// step's state machine); <c>_madeEnd</c> is written by a build and read by the same build on that thread, put
 /// aside with the build when it stops (<see cref="Scratch"/>), and the setting is read from the configuration
-/// store as each build starts.
+/// store as each build starts. <c>_nearCropSteering</c>, <c>_nearCropInput</c> and <c>_nearCropDriven</c> are
+/// the model's steering and its working lists, used within one try (no build runs between the drive and its
+/// measure) on that thread.
 /// </summary>
 public partial class YouTurnCreationService
 {
@@ -44,6 +51,20 @@ public partial class YouTurnCreationService
 
     /// <summary>The most turns built to find how far the turn can be moved.</summary>
     private const int NearCropMaxTries = 5;
+
+    /// <summary>
+    /// The least speed the turn is driven at in the model, km/h: a turn planned while the tractor stands or creeps
+    /// is driven at work (a sprayer's speed). The faster, the earlier Pure Pursuit starts the turn.
+    /// </summary>
+    public const double NearCropDriveKmh = 8.0;
+
+    /// <summary>How far the pivot's track as steered is taken to have been on the pass before the turn, m: the
+    /// pass's heading for <see cref="CropEdgeRoom"/>, and a trailed implement in line behind.</summary>
+    private const double NearCropLeadIn = 3.0;
+
+    private readonly YouTurnGuidanceService _nearCropSteering = new();
+    private readonly YouTurnGuidanceInput _nearCropInput = new();
+    private readonly List<Vec3> _nearCropDriven = new();
 
     /// <summary>
     /// Where the turn just built found the end of its pass, and how it was built: the turn moved towards the
@@ -62,6 +83,14 @@ public partial class YouTurnCreationService
     internal static bool NearCropOn(ConfigurationStore config) =>
         config.Guidance.UTurnNearCrop && config.Tool.IsHeadlandSectionControl
         && config.ForkExtras.IsOn(ForkExtra.UTurnExtras);
+
+    /// <summary>
+    /// What a turn planned near the crop was made for: -1 when it is not on (<see cref="NearCropOn"/>), else the
+    /// straight asked on the next pass (<see cref="GuidanceConfig.LineEntryStraight"/>). A turn planned and not yet
+    /// driven is planned again when it changes (the U-turn step).
+    /// </summary>
+    internal static double NearCropStamp(ConfigurationStore config) =>
+        NearCropOn(config) ? Math.Max(0.0, config.Guidance.LineEntryStraight) : -1.0;
 
     /// <summary>
     /// <paramref name="made"/> moved back along its pass towards the crop (<paramref name="crop"/>, the
@@ -99,12 +128,29 @@ public partial class YouTurnCreationService
         var geometry = BuildToolGeometry(config);
         double lateral = PlannedTurnOffset(config, turn.NextTrackTurnOffset, uTurnSkipRows);
         double straight = Math.Max(0.0, config.Guidance.LineEntryStraight);
-        double Spare(List<Vec3> path) => CropEdgeRoom.Measure(path, geometry, ring, lateral, straight).Room - NearCropMargin;
+        var tractor = UTurnSpeed.TractorOf(config);
+        double kmh = Math.Max(Math.Abs(currentPosition.Speed) * 3.6, NearCropDriveKmh);
+        Func<double, double, double> lookAhead = (v, xte) => GoalLookAheadDistance.For(config, v, xte);
+        // The room on the path planned and on the path as steered, the smaller; none when the model loses the turn.
+        CropEdgeRoom.Result planned = default, asSteered = default;
+        double Spare(List<Vec3> path)
+        {
+            planned = CropEdgeRoom.Measure(path, geometry, ring, lateral, straight);
+            var drive = UTurnSpeed.Run(path, kmh, tractor, lookAhead, _nearCropSteering, _nearCropInput, driven: _nearCropDriven);
+            if (drive.Lost || _nearCropDriven.Count < 3)
+            {
+                asSteered = new CropEdgeRoom.Result(double.NegativeInfinity, double.NegativeInfinity, false);
+                return double.NegativeInfinity;
+            }
+            asSteered = CropEdgeRoom.Measure(SteeredTrack(_nearCropDriven), geometry, ring, lateral, straight);
+            return Math.Min(planned.Room, asSteered.Room) - NearCropMargin;
+        }
 
         double spare = Spare(madePath);
         if (!(spare >= NearCropMinGain))
         {
-            _logger.LogDebug("[YouTurn] Near the crop: the turn planned has {R:F1} m to spare; the turn as planned", spare);
+            _logger.LogDebug("[YouTurn] Near the crop: the turn planned has {R:F1} m to spare ({Rooms}); the turn as planned",
+                spare, RoomsText(planned, asSteered, kmh));
             yield return made;
             yield break;
         }
@@ -143,7 +189,8 @@ public partial class YouTurnCreationService
                 continue;
             }
             double r = Spare(movedPath);
-            _logger.LogDebug("[YouTurn] Near the crop: the turn {S:F1} m back from the end of the pass has {R:F1} m to spare", s, r);
+            _logger.LogDebug("[YouTurn] Near the crop: the turn {S:F1} m back from the end of the pass has {R:F1} m to spare ({Rooms})",
+                s, r, RoomsText(planned, asSteered, kmh));
             if (r >= 0)
             {
                 best = moved;
@@ -169,6 +216,30 @@ public partial class YouTurnCreationService
         _logger.LogInformation("[YouTurn] Near the crop: the turn leaves the pass {G:F1} m earlier, the implement {R:F1} m off the crop to spare ({Ms:F0} ms)",
             gain, bestSpare + NearCropMargin, BuildMsSince(started));
         yield return best.Value with { NearCropGain = gain };
+    }
+
+    /// <summary>The rooms measured, for the log: in the turn and on the next pass, as planned and as steered.</summary>
+    private static string RoomsText(CropEdgeRoom.Result planned, CropEdgeRoom.Result steered, double kmh) =>
+        FormattableString.Invariant(
+            $"planned: {Text(planned)}; as steered at {kmh:F0} km/h: {Text(steered)}");
+
+    private static string Text(CropEdgeRoom.Result r) => r.Settled
+        ? FormattableString.Invariant($"turning {r.TurnRoom:F1} m, onto the next pass {r.EnterRoom:F1} m")
+        : "never straight on the next pass";
+
+    /// <summary>
+    /// The pivot's track as steered (<paramref name="driven"/>, from the turn's start), with the
+    /// <see cref="NearCropLeadIn"/> before it on the pass: the tractor was on its line there.
+    /// </summary>
+    private static List<Vec3> SteeredTrack(List<Vec3> driven)
+    {
+        var start = driven[0];
+        double ue = Math.Sin(start.Heading), un = Math.Cos(start.Heading);
+        var track = new List<Vec3>(driven.Count + 8);
+        for (double back = NearCropLeadIn; back > 1e-9; back -= 0.5)
+            track.Add(new Vec3(start.Easting - ue * back, start.Northing - un * back, start.Heading));
+        track.AddRange(driven);
+        return track;
     }
 
     /// <summary>The heading of the path's first leg (its first 2 m).</summary>
