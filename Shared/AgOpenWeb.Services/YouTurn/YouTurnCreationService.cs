@@ -890,6 +890,9 @@ namespace AgOpenWeb.Services.YouTurn
                         return false;
                     }
 
+                    // Where the walk along the turn line leaves the first arc and joins the second (the
+                    // arc's last point and the other arc's first), measured once the legs are on.
+                    int joinFrom = -1, joinTo = -1;
                     if (startClosestTurnPt.TurnLineIndex == goalClosestTurnPt.TurnLineIndex)
                     {
                         for (int a = 0; a < cnt2; cnt2--)
@@ -953,19 +956,12 @@ namespace AgOpenWeb.Services.YouTurn
                         // once smoothed). So are two arcs across from two pieces of the rounded line,
                         // a neck narrower than twice the radius between them (Sourcery on fork #417).
                         // That slice leaves the joins themselves out (their 2 m chords run off it), and
-                        // a walk under 4 m long has no point measured in it at all: the joins are also
-                        // measured, with the arcs and the legs after them round them for the chords
-                        // (FrontToolLine.TightestBendAt), and a join that can't be measured (NaN) or bends tighter than JoinBendShare of
-                        // the radius makes no wide turn either (Sourcery on fork #454). Not 0.9 there: the
-                        // generator's raw joins of an arc to the line read 0.71 to 0.84 of the radius in
-                        // turns the smoothing then drives at the radius; the walks refused read 0.26 to 0.4.
+                        // a walk under 4 m long has no point measured in it at all: the joins are
+                        // measured too, once the legs are on (below).
                         if (startClosestTurnPt.TurnLineNum == 0)
                         {
                             int from = Math.Max(0, cnt1 - 2), to = Math.Min(ytList.Count, walkedTo + 2);
                             double bend = FrontToolLine.TightestBend(ytList.GetRange(from, to - from));
-                            // The legs added next run on straight along the two passes: an arc slid short
-                            // has the leg's chord past its end.
-                            double atJoins = FrontToolLine.TightestBendAt(WithStraightEnds(ytList, 3), cnt1, walkedTo + 1);
                             if (bend < FrontToolLine.TightestBendShare * input.TurnRadius)
                             {
                                 FailCreate(acrossANeck
@@ -973,14 +969,9 @@ namespace AgOpenWeb.Services.YouTurn
                                     : $"wide turn: the walk along the turn line from the arcs bends at {bend:F1} m, tighter than the radius");
                                 return false;
                             }
-                            if (!(atJoins >= JoinBendShare * input.TurnRadius))
-                            {
-                                FailCreate(double.IsNaN(atJoins)
-                                    ? "wide turn: the walk along the turn line is too short to measure where it joins the arcs"
-                                    : $"wide turn: the walk along the turn line joins the arcs bending at {atJoins:F1} m, tighter than the radius");
-                                return false;
-                            }
                         }
+                        joinFrom = cnt1 - 1;
+                        joinTo = walkedTo;
                     }
 
                     // Too late to turn? The tractor within a few metres of where the pass crosses
@@ -997,6 +988,28 @@ namespace AgOpenWeb.Services.YouTurn
                     inClosestTurnPt.CurveIndex = NearestIndex(input.GuidancePoints, ytList[0]);
                     outClosestTurnPt.CurveIndex = NearestIndex(nextCurve, ytList[ytList.Count - 1]);
                     if (!AddCurveSequenceLines(input)) return false;
+
+                    // The joins of the walk to the arcs, on any turn line (an obstacle's too, walked as
+                    // it is: Sourcery on fork #455), with the arcs and the legs along the two passes round
+                    // them for the 2 m chords (FrontToolLine.TightestBendAt): an arc slid short has the
+                    // chord in the leg, on a curve's bend too (Sourcery on fork #455), and a leg that
+                    // ran off its pass's end is carried on straight. A join that can't be measured (NaN)
+                    // or bends tighter than JoinBendShare of the radius makes no wide turn (Sourcery on
+                    // fork #454). Not 0.9 there: the generator's raw joins of an arc to the line read
+                    // 0.71 to 0.84 of the radius in turns the smoothing then drives at the radius (an
+                    // obstacle's 0.76 to 1.06); the walks refused read 0.26 to 0.4.
+                    if (joinFrom >= 0)
+                    {
+                        int shift = _entryLegPoints + 1;
+                        double atJoins = FrontToolLine.TightestBendAt(WithStraightEnds(ytList, 3), joinFrom + shift, joinTo + shift);
+                        if (!(atJoins >= JoinBendShare * input.TurnRadius))
+                        {
+                            FailCreate(double.IsNaN(atJoins)
+                                ? "wide turn: the walk along the turn line is too short to measure where it joins the arcs"
+                                : $"wide turn: the walk along the turn line joins the arcs bending at {atJoins:F1} m, tighter than the radius");
+                            return false;
+                        }
+                    }
 
                     double distance;
                     int cnt = ytList.Count;
@@ -1454,10 +1467,10 @@ namespace AgOpenWeb.Services.YouTurn
 
         /// <summary>
         /// <paramref name="path"/> with a point <paramref name="metres"/> on straight past each end, the
-        /// way the path runs there: a wide turn's legs run on along the passes from its arcs' ends, and
-        /// an arc slid to the turn line can keep under a chord's length of itself (the chords of
-        /// <see cref="FrontToolLine.TightestBendAt"/> reach into the legs). An end with no second point
-        /// apart from it is repeated, so the path's points are always one further on.
+        /// way the path runs there: a wide turn's leg that ran off its pass's end before a chord's length
+        /// (the chords of <see cref="FrontToolLine.TightestBendAt"/> reach into the legs) is carried on
+        /// straight. An end with no second point apart from it is repeated, so the path's points are
+        /// always one further on.
         /// </summary>
         private static List<Vec3> WithStraightEnds(List<Vec3> path, double metres)
         {
@@ -1580,6 +1593,9 @@ namespace AgOpenWeb.Services.YouTurn
             return uTurnList;
         }
 
+        // How many points the entry leg put before the first arc in the last AddCurveSequenceLines.
+        private int _entryLegPoints;
+
         private bool AddCurveSequenceLines(YouTurnCreationInput input)
         {
             // Leg length in METRES (user's UTurnExtension, or a headland-derived default).
@@ -1599,8 +1615,10 @@ namespace AgOpenWeb.Services.YouTurn
 
             // Entry leg: walk the current pass inward from the arc start for legLength METRES.
             arcStart = ytList[0];
+            int before = ytList.Count;
             WalkLegByDistance(input.GuidancePoints, ytList[0], inClosestTurnPt.CurveIndex,
                 sameWay ? -1 : 1, legLength, insertFront: true);
+            _entryLegPoints = ytList.Count - before;
 
             // Exit leg: walk the destination pass outward from the arc end for legLength METRES.
             // An open turn for a trailed implement ends further along the next pass than a turn
