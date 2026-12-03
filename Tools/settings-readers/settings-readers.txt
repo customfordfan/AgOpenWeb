@@ -1439,6 +1439,7 @@ tool.isWorkSwitchActiveLow
   app      ModuleCommunicationService.IsWorkSwitchActiveLow
   page     SceneProjector.BuildConfig -> IsWorkSwitchActiveLow
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       isWorkSwitchActiveLow: used by no script; shown in config-panels.js, index.html
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService
 
@@ -1451,6 +1452,7 @@ tool.isWorkSwitchEnabled
   app      ModuleCommunicationService.IsWorkSwitchEnabled
   page     SceneProjector.BuildConfig -> IsWorkSwitchEnabled
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       isWorkSwitchEnabled: used by no script; shown in config-panels.js, index.html
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService
 
@@ -1459,6 +1461,7 @@ tool.isWorkSwitchManualSections
   app      ModuleCommunicationService.IsWorkSwitchManualSections
   page     SceneProjector.BuildConfig -> IsWorkSwitchManualSections
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       isWorkSwitchManualSections: used by no script; shown in index.html
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService
 
@@ -1470,6 +1473,7 @@ tool.length
   app      YouTurnCreationService.CreateTurnPathFor
   page     SceneProjector.BuildConfig -> Length
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       length: alerts.js, app-menu.js, bars.js, card-pane.js, core.js, field-builder.js, fields.js, fps-test.js, frame.js, hand-tests.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, network.js, osk.js, overlays.js, skia-setup.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in cfg-controls.js, index.html
   save     ToolProfileJsonService
 
@@ -2072,6 +2076,7 @@ tool.trailingMaxAngle
   app      RigGeometry.TrailedMaxAngle
   page     SceneProjector.BuildConfig -> TrailingMaxAngle
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       trailingMaxAngle: used by no script; shown in index.html
   save     ToolProfileJsonService
 

@@ -224,6 +224,44 @@ public class ImplementGpsServiceTests
         Assert.That(_service.View.Why, Is.EqualTo("tractor_fix_missing"));
     }
 
+    // A tester's field day (3 Dec 2026): his bug reports carried the tractor's GPS log and not the drill's, so the
+    // drill's real angle at full lock and its WORK input had to be asked for as a file of their own.
+    [Test]
+    public void A_bug_report_gets_the_rows_of_the_last_five_minutes_as_the_days_file_has_them()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        Assert.That(_service.RecentCsv(), Is.Null, "nothing made with the setting off: the report has no such file");
+
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+        for (int t = 0; t < 3; t++)
+        {
+            _service.OnCycle(TractorFix(t));
+            BoardFix(t);
+            _service.StatusTick();
+        }
+
+        string? csv = _service.RecentCsv();
+        Assert.That(csv, Is.Not.Null);
+        var lines = csv!.TrimEnd('\n').Split('\n');
+        Assert.Multiple(() =>
+        {
+            Assert.That(lines[0], Is.EqualTo(ImplementGpsLog.Header), "the file's own columns");
+            Assert.That(lines, Has.Length.EqualTo(4), "a row for each fix of the board");
+            Assert.That(lines[1].Split(',').Length, Is.EqualTo(ImplementGpsLog.Header.Split(',').Length));
+            Assert.That(lines[3], Does.EndWith(",1"), "the WORK input with it");
+        });
+
+        _config.Connections.ImplementGpsEnabled = false;
+        _service.StatusTick();
+        Assert.That(_service.RecentCsv(), Is.EqualTo(csv), "switched off just before the report: what was heard is still in it");
+    }
+
     [Test]
     public void The_days_file_has_the_cross_track_and_the_pass_of_the_cycles_guidance()
     {
@@ -279,6 +317,7 @@ public class ImplementGpsServiceTests
         Assert.Throws<InvalidOperationException>(() => service.SetLocalPlane(null));
         Assert.Throws<InvalidOperationException>(() => service.OnCycle(new GpsCycleResult()));
         Assert.Throws<InvalidOperationException>(() => service.WorkSwitchHigh(_config.Tool));
+        Assert.Throws<InvalidOperationException>(() => service.RecentCsv());
         Assert.DoesNotThrow(() => { _ = service.View; }, "the view is read from any thread");
         Assert.DoesNotThrow(() => service.Stop(), "and the stop may come from any thread");
     }

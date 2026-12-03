@@ -57,7 +57,8 @@ public class DebugDumpService
         IReadOnlyList<AgOpenWeb.Models.State.SecondLink>? secondLinks = null,
         string? dataQualityReport = null,
         string? handTestsReport = null,
-        string? calibrationsReport = null)
+        string? calibrationsReport = null,
+        string? implementGpsCsv = null)
     {
         string? profileName = null;
         try { profileName = configStore.ActiveVehicleProfileName; } catch { }
@@ -145,6 +146,11 @@ public class DebugDumpService
         {
             entries.Add(("gps_data_log_error.txt", ex.ToString()));
         }
+
+        // 5b2. The implement's GPS beside the tractor's, the last 5 minutes of its day's file (fork only): where the
+        // implement really was, its angle to the tractor and its board's WORK input.
+        if (!string.IsNullOrEmpty(implementGpsCsv))
+            entries.Add(("implement_gps_log.csv", implementGpsCsv));
 
         // 5c. Last observed YouTurn path — forensic sidecar so we can
         // replay the exact production omega geometry in a test fixture
@@ -485,7 +491,15 @@ public class DebugDumpService
                 store.Tool.TurnOffDelay,
                 store.Tool.SlowSpeedCutoff,
                 store.Tool.CoverageMargin,
-                store.Tool.MinCoverage
+                store.Tool.MinCoverage,
+                // A trailed implement's largest angle to the tractor (0: none, it springs back behind at 109°), its
+                // length, and the work switch (fork only: a report of the drill drawn round to 107° and back could
+                // not say whether the angle was set, nor one of paint gaps how the work switch was set).
+                store.Tool.TrailingMaxAngle,
+                store.Tool.Length,
+                store.Tool.IsWorkSwitchEnabled,
+                store.Tool.IsWorkSwitchActiveLow,
+                store.Tool.IsWorkSwitchManualSections
             },
             Guidance = new
             {
