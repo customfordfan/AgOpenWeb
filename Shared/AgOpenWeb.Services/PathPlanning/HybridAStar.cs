@@ -175,6 +175,9 @@ public static class HybridAStar
     /// poses after it (straight on into the crop) that the rig must also fit, the pivot anywhere.</summary>
     public sealed record Goal(Vec3 Pose, double Bias, IReadOnlyList<Vec3> Tail);
 
+    /// <summary>A search that ran out of its time says this first: it did not show there is no way.</summary>
+    public const string OutOfTime = "out of time";
+
     /// <summary>What to search for.</summary>
     /// <param name="FenceMargin">The implement's distance off a hard fence (m); a soft one it only keeps inside.</param>
     /// <param name="HardMargin">The implement's distance off a hard obstacle (m).</param>
@@ -418,7 +421,7 @@ public static class HybridAStar
         {
             why = ended switch
             {
-                "time" => $"out of time after {expansions} poses",
+                "time" => $"{OutOfTime} after {expansions} poses",
                 "poses" => $"out of poses ({expansions})",
                 _ => expansions <= 1 ? $"no way on from where it starts: {StuckAt()}" : $"no way through ({expansions} poses)",
             };

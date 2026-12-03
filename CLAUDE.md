@@ -1893,7 +1893,12 @@ the tests that ask for it (`GpsPipelineService.HeadlandWayInline`). Run in the c
 scenario harnesses) and in the simulator's time-lapse (on the host loop), it held the cycle up to its whole 3 s, and
 "GPS data lost" took AutoSteer off, again each time the operator engaged it (the farm job harness on Tapada da Casa,
 1 Dec 2026). An end the search found no way from is not searched again until another pass, track or field
-(`_failedKey`), and a pass still to do is a goal only with the rig fitting straight where its run onto the pass ends
+(`_failedKey`), or until what the search is made for changes (the nudge, the field, a setting, the Go around obstacles
+with no room round them on the pass, `View.Blocked`, compared one by one: the way keeps out of those as U-turn
+obstacles); a search that ran out of its time is made once more 5 m on before it counts as no way, AutoSteer off and on
+again between the two too, and a search after one that found the way gets its own second try (`_timedOutKey`,
+`_timedOutAt`, `HeadlandWaySearch.TimedOut`: the first search in a process runs on code not yet compiled to its
+quickest; Sourcery on fork #414 and #456), and a pass still to do is a goal only with the rig fitting straight where its run onto the pass ends
 (a pass along a hard fence was searched for until the time ran out). Where the pass leaves the crop at a slant or
 runs on along its edge, the way starts further on along it, up to 40 m and never with the wheels nearer the fence than
 they keep (`HeadlandWayInput.Beyond`), where the pivot is clear of the crop's room on the grid and the implement off the
@@ -1907,7 +1912,9 @@ Ribeira ends so. The farm job harness types it from the tester's profile. Tests:
 `HeadlandWaySearchTests` (Dubins words, the grid, the search on its own: a dead end, the cheaper goal, no room, a front
 boom, a trailed drill, a pass with no room for the rig, a way that cannot leave its start, cancelled),
 `HeadlandWayPipelineTests` (the real cycle: asked and taken, not answered, refused, driven, off, no way, an obstacle
-changed under it, the search in the background, a dead end not searched again, a pass leaving the crop at a slant).
+changed under it, the search in the background, a dead end not searched again, a pass leaving the crop at a slant),
+`HeadlandWayStepTests` (the step on its own with a search that answers as told: no way kept, out of time once more, a
+new blocked set searched again).
 
 ## Passes outside a hard fence
 A pass lying wholly outside a hard outer boundary is never worked, so it is never shown or moved onto

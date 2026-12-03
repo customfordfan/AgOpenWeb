@@ -67,6 +67,10 @@ public static class HeadlandWaySearch
     public static double CellFor(double minE, double minN, double maxE, double maxN) =>
         (maxE - minE) / FineCell * ((maxN - minN) / FineCell) > MaxCells ? 1.0 : FineCell;
 
+    /// <summary>Whether a search that found nothing ran out of its time (<paramref name="why"/> as
+    /// <see cref="Run"/> says it): there may be a way it did not get to.</summary>
+    public static bool TimedOut(string why) => why.StartsWith(HybridAStar.OutOfTime, StringComparison.Ordinal);
+
     public static HeadlandWayFound? Run(HeadlandWayInput input, System.Threading.CancellationToken ct, out string why)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
