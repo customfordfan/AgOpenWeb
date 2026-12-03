@@ -107,6 +107,10 @@ public partial class MainViewModel
     public List<Vec3> GetHeadlandSegmentEditLine(Models.Headland.HeadlandSegment seg)
         => HeadlandGeometry.BuildOffsetLineWithExtensions(seg);
 
+    /// <summary>The field's files hold another headland now, another implement's (fork only,
+    /// <c>HeadlandPerImplementService</c>): read and built again.</summary>
+    public void ReloadHeadland() { SelectedHeadlandSegment = null; LoadHeadlandFromField(_fieldService.ActiveField); }
+
     private void SaveHeadlandSegments()
     {
         if (!IsFieldOpen || string.IsNullOrEmpty(CurrentFieldName)) return;

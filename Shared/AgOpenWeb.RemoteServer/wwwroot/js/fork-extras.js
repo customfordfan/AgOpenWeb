@@ -12,7 +12,7 @@ const FX = { VT: 1, WEB_CARDS: 2, AGSHARE: 4, FIELD_CARD: 8, RATE: 16, FIELD_LEF
   FRONT_BENDS: 512, SIDE_STEP: 1024, TIME_LAPSE: 2048, SKIP_PER_FIELD: 4096, DIAG_LINE: 8192,
   OBSTACLES: 16384, UTURN_EXTRAS: 32768, FIELD_TOOLS: 65536,
   STEER_TESTS: 131072, MAP_DRAWINGS: 262144, BUG_REPORT: 524288, SIM_BUTTON: 1048576,
-  CAMERA_PAD: 2097152, BAR_BUTTONS: 4194304 };
+  CAMERA_PAD: 2097152, BAR_BUTTONS: 4194304, PER_IMPLEMENT: 8388608 };
 const FORK_EXTRAS = [
   { key: 'fieldCard', bit: FX.FIELD_CARD, name: tr('Field card beside the buttons'),
     on: tr('The field data card opens beside the buttons on the right, clear of the map ahead of the tractor.'),
@@ -56,6 +56,9 @@ const FORK_EXTRAS = [
   { key: 'uTurnSkipPerField', bit: FX.SKIP_PER_FIELD, name: tr('U-turn skip kept per field'),
     on: tr('Each field keeps its own U-turn skip mode and rows, also after AgOpenWeb is closed; a field with none opens in Normal.'),
     off: tr('The choice is kept until AgOpenWeb closes, and the next field opened gets the last one used.') },
+  { key: 'perImplement', bit: FX.PER_IMPLEMENT, name: tr('Headland kept per implement'),
+    on: tr('Each implement keeps its own headland in each field: loading another implement puts its headland in the field. One with none of its own yet keeps the one in use and is offered one in whole passes of its width.'),
+    off: tr('The field has one headland, whatever the implement.') },
   { key: 'simButton', bit: FX.SIM_BUTTON, name: tr('SIM button on the map only while the simulator is on'),
     on: tr('With the simulator off there is no SIM button on the map: open the simulator from File / Application Menu, Simulator. With it on and its bar closed, SIM shows, to bring the bar back.'),
     off: tr('SIM shows on the map whenever the simulator bar is closed.') },

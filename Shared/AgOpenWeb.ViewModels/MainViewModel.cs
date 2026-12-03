@@ -1619,8 +1619,6 @@ public partial class MainViewModel : ObservableObject
             State.Field.HeadlandLine = null;
             State.Field.HeadlandDistance = 0;
             HeadlandDistance = DefaultHeadlandDistance; // the builder starts afresh, not from the last field's (#965)
-
-            State.Field.HeadlandLine = null;
             _mapService.SetHeadlandLine(null);
             _mapService.SetHeadlandVisible(false);
             // The segments were the session's and went with it.
@@ -1639,12 +1637,9 @@ public partial class MainViewModel : ObservableObject
 
             if (headlandLine.Tracks.Count > 0 && headlandLine.Tracks[0].TrackPoints.Count > 0)
             {
-                // Update centralized state
+                // Update centralized state (direct, so nothing is saved)
                 State.Field.HeadlandLine = headlandLine.Tracks[0].TrackPoints;
                 State.Field.HeadlandDistance = headlandLine.Tracks[0].MoveDistance;
-
-                // Use direct field assignment to avoid triggering save
-                State.Field.HeadlandLine = headlandLine.Tracks[0].TrackPoints;
                 _mapService.SetHeadlandLine(State.Field.HeadlandLine);
                 OnPropertyChanged(nameof(CurrentHeadlandLine));
 
@@ -1659,8 +1654,6 @@ public partial class MainViewModel : ObservableObject
                 State.Field.HeadlandLine = null;
                 State.Field.HeadlandDistance = 0;
                 HeadlandDistance = DefaultHeadlandDistance;
-
-                State.Field.HeadlandLine = null;
                 _mapService.SetHeadlandLine(null);
                 HasHeadland = false;
                 IsHeadlandOn = false;
@@ -1673,8 +1666,6 @@ public partial class MainViewModel : ObservableObject
             State.Field.HeadlandLine = null;
             State.Field.HeadlandDistance = 0;
             HeadlandDistance = DefaultHeadlandDistance; // the builder starts afresh, not from the last field's (#965)
-
-            State.Field.HeadlandLine = null;
             _mapService.SetHeadlandLine(null);
             HasHeadland = false;
             IsHeadlandOn = false;

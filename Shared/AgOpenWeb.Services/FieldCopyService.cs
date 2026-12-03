@@ -62,7 +62,10 @@ namespace AgOpenWeb.Services
             Copy(sourceDirectory, newDirectory, "Elevation.txt");
 
             if (copyHeadland)
+            {
                 Copy(sourceDirectory, newDirectory, "HeadlandSegments.json");
+                Copy(sourceDirectory, newDirectory, Headland.PerImplementFile.FileName); // each implement's (fork only)
+            }
 
             if (copyLines)
             {
