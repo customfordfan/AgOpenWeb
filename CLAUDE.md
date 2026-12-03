@@ -132,6 +132,13 @@ Lines from the `Scene` are drawn with `strokeFixedPtsSk` (`js/map-draw.js`: a co
 points that add nothing, made once per array; the host replaces its arrays, the page never edits
 them); a line the page draws or edits uses `strokePtsSk`. Lines in one style share one path
 (`strokeCmdsSk`), as the extra guidelines do.
+**Frame rate on a slow tablet** (fork only; a tester's Surface, 7 to 10 fps, 3 Dec 2026): the painted area's crisp edge
+(`drawCoverageEdgeSk`) is stroked in pieces of `EDGE_PIECE` points, each starting a segment back: whole, every pass's edge
+across the view cost a mask of the screen, and with rows skipped both sides of each pass are edges (24 of them: 45 ms a
+frame in SwiftShader, 2 ms in pieces). A frame over 16.7 ms is followed by a third of its time without drawing
+(`FRAME_REST` in `js/frame.js`), not as long again, which halved the rate of every screen drawing in 17 to 33 ms. While new
+cells are painted onto the coverage target the last snapshot is let go first: held, Skia copied the whole target (48 MB on
+a 0.1 m grid) on every frame that painted. The light bar's 14 cells are five paths, not 56.
 
 ### Control authority
 Several browsers may be connected; only one holds control (`ControlAuthority`, deadman model).
