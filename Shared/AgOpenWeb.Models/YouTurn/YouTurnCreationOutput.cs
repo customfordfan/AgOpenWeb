@@ -92,6 +92,12 @@ namespace AgOpenWeb.Models.YouTurn
         public Vec3? ArcStart { get; set; }
 
         /// <summary>
+        /// Where the path lands on the next pass: the last point of the arc, before the exit leg
+        /// along the next pass was added. Null when the path has no exit leg.
+        /// </summary>
+        public Vec3? Landing { get; set; }
+
+        /// <summary>
         /// When no arc fitted inside the turn line anywhere along the pass: how far the best try
         /// still fell outside it, in metres (the least, over every start tried and both shapes).
         /// Null for any other failure, and when the turn was built.

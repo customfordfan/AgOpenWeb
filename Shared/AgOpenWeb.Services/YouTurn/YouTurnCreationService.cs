@@ -73,6 +73,7 @@ namespace AgOpenWeb.Services.YouTurn
         private bool isOutSameCurve = false;
         private bool isWideTurn = false;
         private Vec3? arcStart;
+        private Vec3? landing; // the arc's last point, where the exit leg starts
         private int youTurnPhase = 0;
 
         /// <summary>
@@ -110,6 +111,7 @@ namespace AgOpenWeb.Services.YouTurn
             isOutSameCurve = false;
             isWideTurn = false;
             arcStart = null;
+            landing = null;
 
             // Lateral span of the arc = from the line steered now to the next one. Steering
             // puts the tool, not the tractor, on the pass (#446), as AgOpenGPS does, so with a
@@ -149,6 +151,7 @@ namespace AgOpenWeb.Services.YouTurn
                 output.InClosestTurnPoint = inClosestTurnPt.ClosePt;
                 output.OutClosestTurnPoint = outClosestTurnPt.ClosePt;
                 output.ArcStart = arcStart;
+                output.Landing = landing;
                 // Not after a gap of the turn area crossed: a try again searches for the gaps itself.
                 output.TurnLineEndIndex = gapResumeIndex >= 0 ? -1 : turnLineEndIndex;
             }
@@ -533,6 +536,7 @@ namespace AgOpenWeb.Services.YouTurn
                     isOutOfBounds = false;
                     isOutSameCurve = false;
                     arcStart = null;
+                    landing = null;
                     return CreateCurveOmegaTurn(input, turnOffset);
                 }
 
@@ -638,6 +642,7 @@ namespace AgOpenWeb.Services.YouTurn
             isOutOfBounds = false;
             isOutSameCurve = false;
             arcStart = null;
+            landing = null;
             return CreateCurveOmegaTurn(input, turnOffset);
         }
 
@@ -1625,6 +1630,7 @@ namespace AgOpenWeb.Services.YouTurn
             // planned for the tractor (Shape.RunsOn), so its leg is shorter by that much, never under
             // the straight the line needs to take over on: the path ends where the planned turn's
             // does, with the operator's extension or with the leg worked out above (extension 0).
+            landing = ytList[ytList.Count - 1];
             bool outSameWay = isOutSameCurve ? !sameWay : sameWay;
             double exitLeg = input.OpenShape is { } openShape
                 ? Math.Max(Models.Tool.TrailedExitSwing.LegAfter, legLength - openShape.RunsOn)
@@ -1739,25 +1745,119 @@ namespace AgOpenWeb.Services.YouTurn
                     _destinationEnds.StartKept, _destinationEnds.EndKept, _destinationEnds.StartIsEnd, _destinationEnds.EndIsEnd));
 
         /// <summary>
-        /// Whether a created path ends on a bend of the next pass: its last point more than half a
-        /// metre off the straight next pass, that pass having been bent round a Go around obstacle.
+        /// Whether a created path lands on a bend of the next pass, that pass having been bent round
+        /// a Go around obstacle: its last point is more than half a metre off the straight next pass,
+        /// and the arc does not land where the bend has not yet taken the bent pass off the straight
+        /// one (<see cref="LandsBeforeBend"/>). Landed there, the exit leg follows the bent pass round
+        /// the obstacle, as the line is steered after the turn, and its end lies on the bend
+        /// (<paramref name="exitOnBend"/>, also for an end less than half a metre off the straight
+        /// pass: from the landing on, the path is held to what the exit is held to, the bend's margin
+        /// and not a turn's room); <paramref name="endDeviation"/> is the bent pass's angle to the
+        /// straight one there, radians, signed as <see cref="DeviationFromStraight"/>.
         /// </summary>
-        private bool LandsOnBend(IReadOnlyList<Vec3> path, out double offStraight)
+        private bool LandsOnBend(IReadOnlyList<Vec3> path, Vec3? landing, double turnRadius, out double offStraight,
+            out double endDeviation, out bool exitOnBend)
         {
             offStraight = 0;
+            endDeviation = 0;
+            exitOnBend = false;
             var line = _straightDestination;
-            if (path.Count == 0 || line == null || line.Count < 2 || _bentDestination == null || ReferenceEquals(line, _bentDestination))
+            var bent = _bentDestination;
+            if (path.Count == 0 || line == null || line.Count < 2 || bent == null || bent.Count < 2 || ReferenceEquals(line, bent))
                 return false;
             Vec3 end = path[^1];
+            offStraight = DistanceToLine(line, end, out _);
+            // Ended on the straight pass with no bend just past the end: as without a bend.
+            if (offStraight <= BendOffPass && !BendJustPast(path, line, bent)) return false;
+            // The exit leg walks the bent pass: its end is on it, at an angle to the straight pass that
+            // the turn's shape is judged against.
+            if (landing is { } at && LandsBeforeBend(path, bent, at, turnRadius)
+                && DistanceToLine(bent, end, out double bentHeading) <= LandingOffLine)
+            {
+                endDeviation = DeviationFromStraight(line, end, bentHeading);
+                exitOnBend = true;
+                return false;
+            }
+            return offStraight > LandingOffLine;
+        }
+
+        /// <summary>
+        /// Whether the bent next pass leaves the straight one within <see cref="ExitReach"/> past the
+        /// end of <paramref name="path"/>, which ends on the straight stretch before the bend: the exit
+        /// the turn is held to runs onto the bend.
+        /// </summary>
+        private static bool BendJustPast(IReadOnlyList<Vec3> path, List<Vec3> line, List<Vec3> bent)
+        {
+            if (path.Count < 2) return false;
+            Vec3 a = path[^2], b = path[^1];
+            double de = b.Easting - a.Easting, dn = b.Northing - a.Northing, len = Math.Sqrt(de * de + dn * dn);
+            if (len < 1e-6) return false;
+            foreach (var p in OnAlong(bent, b, de / len, dn / len, ExitReach))
+                if (DistanceToLine(line, p, out _) > BendOffPass) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The next pass as it is steered after the turn, bent round its Go around obstacles, when the
+        /// path ends on it: the exit past the path's end is looked at along it (<see cref="ClearsTurnObstacles"/>),
+        /// not straight on, since a bend that starts just past the end takes the tractor round the
+        /// obstacle. Looked at straight on, a turn ending a few metres before such a bend ran into the
+        /// obstacle and was seated back until its end was on the bend. Null when the next pass has no
+        /// bend or the path does not end on it. Fork only.
+        /// </summary>
+        private List<Vec3>? ExitLineFor(IReadOnlyList<Vec3> path)
+        {
+            var bent = _bentDestination;
+            if (path.Count == 0 || bent == null || bent.Count < 2 || ReferenceEquals(bent, _straightDestination)) return null;
+            return DistanceToLine(bent, path[^1], out _) <= LandingOffLine ? bent : null;
+        }
+
+        // How far a turn's end may be off the line it lands on (m), and how far off the bent next pass
+        // a turn may land and be landed before its bend (LandsBeforeBend), m.
+        private const double LandingOffLine = 0.5;
+        private const double LandingOffBend = 0.3;
+
+        // How far either side of where it lands the path's bend is measured (LandsBeforeBend), m.
+        private const double LandingBendReach = 4.0;
+
+        /// <summary>
+        /// Whether the arc lands on the next pass where its Go around bend has not yet taken it off the
+        /// straight pass (within <see cref="LandingOffBend"/> of the bent pass at <paramref name="at"/>,
+        /// on the straight pass where the arc lands), and the path, smoothed, joins the bent pass there
+        /// no tighter than the wide turn's joins (<see cref="JoinBendShare"/> of the turn radius, over
+        /// <see cref="LandingBendReach"/> either side of the landing): the arc lands square to the
+        /// straight pass, and the bend leaving it there turns the exit leg a little at once. On the
+        /// bend's slope the arc lands metres beside the bent pass, and the exit leg joined it at an angle
+        /// (P12 of the Go around plan). Judged by where the path ended, a tree on the next pass 20 m
+        /// before the turn line seated the turn onto it 8.5 m back and left 20 m of the pass to do,
+        /// though the turn landed where the bend round the tree only starts (a tester's field,
+        /// Eucaliptal, 3 Dec 2026: a 3 m trailed drill, four rows skipped). Fork only.
+        /// </summary>
+        private static bool LandsBeforeBend(IReadOnlyList<Vec3> path, List<Vec3> bent, Vec3 at, double turnRadius)
+        {
+            if (DistanceToLine(bent, at, out _) > LandingOffBend) return false;
+            int k = PassEnds.NearestIndex(path, at.Easting, at.Northing);
+            int from = k, to = k;
+            for (double back = 0; from > 0 && back < LandingBendReach; from--) back += Distance(path[from - 1], path[from]);
+            for (double on = 0; to < path.Count - 1 && on < LandingBendReach; to++) on += Distance(path[to], path[to + 1]);
+            double joins = FrontToolLine.TightestBendAt(path, from, to);
+            return joins >= JoinBendShare * turnRadius;
+        }
+
+        // The distance from a point to a polyline, and the heading of the segment nearest it.
+        private static double DistanceToLine(IReadOnlyList<Vec3> line, Vec3 p, out double heading)
+        {
             double best = double.MaxValue;
+            heading = 0;
             for (int i = 1; i < line.Count; i++)
             {
-                double d = GeometryMath.PointToSegmentDistance(end.Easting, end.Northing,
+                double d = GeometryMath.PointToSegmentDistance(p.Easting, p.Northing,
                     line[i - 1].Easting, line[i - 1].Northing, line[i].Easting, line[i].Northing);
-                if (d < best) best = d;
+                if (d >= best) continue;
+                best = d;
+                heading = Math.Atan2(line[i].Easting - line[i - 1].Easting, line[i].Northing - line[i - 1].Northing);
             }
-            offStraight = best;
-            return best > 0.5;
+            return best;
         }
 
         private void FindInnerTurnPoints(Vec3 fromPt, double heading, TurnClosePoint turnPt, bool isSameWay, List<Vec3>? line = null)
