@@ -5,6 +5,7 @@ Work being done or agreed, one file per plan. Each starts with a **Status** line
 | Plan | Status |
 |---|---|
 | [ADD_ON_CARDS_PLAN.md](ADD_ON_CARDS_PLAN.md) | Web cards and the card pane built (#503, #513); the drawer, one device run and the add-on author page left (#456) |
+| [CONTRIBUTION_GATE_PLAN.md](CONTRIBUTION_GATE_PLAN.md) | Agreed, not started: after Release 1 every PR (the maintainer's too) is a complete package: the change and a signed, clean harness round on it, checked by a required `harness-report` check |
 | [GPS_RECEIVER_SENTENCES_PLAN.md](GPS_RECEIVER_SENTENCES_PLAN.md) | In progress: receivers straight to the app |
 | [HARNESS_EVIDENCE_PLAN.md](HARNESS_EVIDENCE_PLAN.md) | In progress: harnesses overnight only, a fix proven by a unit test built from the finding's saved dump; evidence capture built for the job harnesses (#873), the other harnesses left |
 | [HARNESS_SPEED_PLAN.md](HARNESS_SPEED_PLAN.md) | In progress: short runs, one job nightly, slow harnesses only when changed, Runner tooling, fix-vs-base comparison, port guard; memory threshold and a week's measurement left |
@@ -13,6 +14,7 @@ Work being done or agreed, one file per plan. Each starts with a **Status** line
 | [OBSTACLE_GO_AROUND_PLAN.md](OBSTACLE_GO_AROUND_PLAN.md) | Implemented, for review upstream: going around obstacles with one pass for steering and U-turns |
 | [RTCM_FORWARDING_PLAN.md](RTCM_FORWARDING_PLAN.md) | Built; open bench checks |
 | [SPRINTS_AFTER_R1_PLAN.md](SPRINTS_AFTER_R1_PLAN.md) | Proposed: the enhancements after Release 1 in six sprints, a release about every six weeks; on the project board |
+| [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md) | Proposed: a spike before Release 1 of a U-turn planner that builds candidate turns and checks them (allowed area, pass table, one check), to gather the data for deciding whether it replaces the rule-per-shape method |
 
 - **[Ideas/](Ideas/)**: written up but not started or on hold. Nothing there is agreed.
 - **[Completed/](Completed/)**: done, decided, or overtaken (much of it from the Avalonia UI). Code
