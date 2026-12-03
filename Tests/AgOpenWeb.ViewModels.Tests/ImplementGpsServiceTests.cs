@@ -195,6 +195,34 @@ public class ImplementGpsServiceTests
         Assert.That(_service.View.HasPose, Is.True, _service.View.Why);
     }
 
+    [Test]
+    public void A_tractor_fix_with_late_corrections_is_still_put_beside_the_implement()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+
+        // the fix checks turned it down (its corrections older than Max differential age), the app steers by it
+        _service.OnCycle(TractorFix(0) with { GpsValid = false, DifferentialAge = 12.0 });
+        BoardFix(0);
+        _service.StatusTick();
+        Assert.That(_service.View.HasPose, Is.True, _service.View.Why);
+        Assert.That(_service.View.Paired, Is.True, "beside the tractor's fix of the same receiver time");
+
+        // a cycle with no position at all is still not a tractor fix: half a second on, the board's fix has only
+        // the one above beside it, too far off for a pose
+        _service.OnCycle(TractorFix(5) with { GpsValid = false, FixQuality = 0 });
+        BoardFix(5, agoMs: ImplementGpsTracker.HoldMs + 100);
+        _service.StatusTick();
+        Assert.That(_service.View.HasPose, Is.False);
+        Assert.That(_service.View.Why, Is.EqualTo("tractor_fix_missing"));
+    }
+
 #if DEBUG
     [Test]
     public void A_call_from_another_thread_than_the_host_loop_fails_in_debug_builds()
