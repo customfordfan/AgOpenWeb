@@ -116,4 +116,26 @@ public class PerImplementFileTests
             });
         }
     }
+
+    [Test]
+    public void Each_implements_skip_and_chosen_line_are_kept_apart_and_none_chosen_reads_as_none()
+    {
+        var root = new System.Text.Json.Nodes.JsonObject();
+        PerImplementFile.SetSkip(root, "Sprayer 8 m", new AgOpenWeb.Services.YouTurn.UTurnSkipFileService.Choice(1, 2));
+        PerImplementFile.SetLine(root, "Sprayer 8 m", "A+ 15:45");
+        PerImplementFile.SetSkip(root, "Drill 3 m", new AgOpenWeb.Services.YouTurn.UTurnSkipFileService.Choice(7, 42));
+        PerImplementFile.SetLine(root, "Drill 3 m", null);
+        PerImplementFile.Save(_dir, root);
+
+        var again = PerImplementFile.Load(_dir)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(PerImplementFile.Skip(again, "sprayer 8 M"), Is.EqualTo(new AgOpenWeb.Services.YouTurn.UTurnSkipFileService.Choice(1, 2)));
+            Assert.That(PerImplementFile.Line(again, "Sprayer 8 m"), Is.EqualTo("A+ 15:45"));
+            Assert.That(PerImplementFile.Skip(again, "Drill 3 m"), Is.EqualTo(new AgOpenWeb.Services.YouTurn.UTurnSkipFileService.Choice(2, 9)), "held to what the button allows");
+            Assert.That(PerImplementFile.Line(again, "Drill 3 m"), Is.Null);
+            Assert.That(PerImplementFile.Skip(again, "Roller"), Is.Null);
+            Assert.That(PerImplementFile.Headland(again, "Sprayer 8 m"), Is.Null, "a skip kept is not a headland");
+        });
+    }
 }

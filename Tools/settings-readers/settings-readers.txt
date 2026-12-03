@@ -1220,8 +1220,6 @@ tool.defaultSectionWidth
   app      GuidanceStep.SteeredLineNow  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      HeadlandPerImplementService.Offer  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      HeadlandPerImplementService.Offer  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ConfigurationStore.NumSections)
   app      JobRig.From  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth)
@@ -1268,6 +1266,8 @@ tool.defaultSectionWidth
   app      ModuleCommunicationService.CheckRemoteSwitches  (via ConfigurationStore.NumSections)
   app      PassEnds.RigSides  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PassEnds.RigSides  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PerImplementService.Offer  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PerImplementService.Offer  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
@@ -1547,8 +1547,6 @@ tool.numSections
   app      GuidanceStep.SteeredLineNow  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      HeadlandPerImplementService.Offer  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      HeadlandPerImplementService.Offer  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From
   app      JobRig.From  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1591,6 +1589,8 @@ tool.numSections
   app      ModuleCommunicationService.CheckRemoteSwitches
   app      PassEnds.RigSides  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      PassEnds.RigSides  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PerImplementService.Offer  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      PerImplementService.Offer  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.ImplementWidthAfter > VehicleToolLimits.Check)
@@ -1767,7 +1767,6 @@ tool.overlap
   app      GuidanceStep.Run
   app      GuidanceStep.SteeredLineNow
   app      GuidanceStep.UpdateDisplayTrack
-  app      HeadlandPerImplementService.Offer
   app      MainViewModel.InitializeTrackCommands
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.PassWidth
@@ -1778,6 +1777,7 @@ tool.overlap
   app      MainViewModel.SteeringGeometry
   app      MainViewModel.SwapTrackAB
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
+  app      PerImplementService.Offer
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
   app      UTurnStep.OnTrack
   app      YouTurnCreationService.BuildCreationInput
@@ -1825,7 +1825,6 @@ tool.overlapSide
   app      GuidanceStep.Run
   app      GuidanceStep.SteeredLineNow
   app      GuidanceStep.UpdateDisplayTrack
-  app      HeadlandPerImplementService.Offer
   app      MainViewModel.InitializeTrackCommands
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.PassWidth
@@ -1836,6 +1835,7 @@ tool.overlapSide
   app      MainViewModel.SteeringGeometry
   app      MainViewModel.SwapTrackAB
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
+  app      PerImplementService.Offer
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
   app      UTurnStep.OnTrack
   app      YouTurnCreationService.BuildCreationInput
@@ -1954,7 +1954,6 @@ tool.sectionWidth
   app      GuidanceStep.Run  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.SteeredLineNow  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      GuidanceStep.UpdateDisplayTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      HeadlandPerImplementService.Offer  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      JobRig.From  (via ToolConfig.GetSectionWidth)
   app      MainViewModel.GetSectionWidths  (via ToolConfig.GetSectionWidth)
@@ -1974,6 +1973,7 @@ tool.sectionWidth
   app      MainViewModel.SwapTrackAB  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.TramValueRefused  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      PassEnds.RigSides  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PerImplementService.Offer  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RenderPose.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -2257,7 +2257,7 @@ uturn.distanceFromBoundary
   writes   GuidanceConfig.UTurnDistanceFromBoundary
   app      GpsPipelineService.UpdateHeadlandWay
   app      GuidanceStep.CheckUTurnSpeed
-  app      HeadlandPerImplementService.Offer
+  app      PerImplementService.Offer
   app      UTurnStep.GetOrComputeSyntheticHeadland
   app      UTurnStep.OpeningTurnRoom
   app      YouTurnCreationService.BuildCreationInput
@@ -2376,10 +2376,10 @@ uturn.radius
   app      GuidanceStep.Run
   app      GuidanceStep.ToolPass
   app      GuidanceStep.UpdateDisplayTrack
-  app      HeadlandPerImplementService.Offer
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.RecalculateDubinsPreview
   app      MainViewModel.StartDrivingRecordedPath
+  app      PerImplementService.Offer
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreateTurnPathFor
   app      YouTurnCreationService.EntryWay

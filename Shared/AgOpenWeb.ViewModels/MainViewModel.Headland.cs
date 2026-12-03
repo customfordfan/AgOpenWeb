@@ -107,9 +107,16 @@ public partial class MainViewModel
     public List<Vec3> GetHeadlandSegmentEditLine(Models.Headland.HeadlandSegment seg)
         => HeadlandGeometry.BuildOffsetLineWithExtensions(seg);
 
-    /// <summary>The field's files hold another headland now, another implement's (fork only,
-    /// <c>HeadlandPerImplementService</c>): read and built again.</summary>
-    public void ReloadHeadland() { SelectedHeadlandSegment = null; LoadHeadlandFromField(_fieldService.ActiveField); }
+    /// <summary>The field's files hold another implement's headland, U-turn skip and chosen line now (fork only,
+    /// <c>PerImplementService</c>): read again, the headland built again.</summary>
+    public void ReloadForImplement()
+    {
+        SelectedHeadlandSegment = null;
+        LoadHeadlandFromField(_fieldService.ActiveField);
+        if (_fieldService.ActiveField?.DirectoryPath is not { Length: > 0 } dir) return;
+        if (ConfigStore.ForkExtras.IsOn(Models.ForkExtra.UTurnSkipPerField)) LoadUTurnSkipFromField(dir);
+        RestoreLastUsedTrack(dir);
+    }
 
     private void SaveHeadlandSegments()
     {

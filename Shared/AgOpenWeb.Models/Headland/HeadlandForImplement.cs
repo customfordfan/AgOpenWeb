@@ -8,7 +8,7 @@ namespace AgOpenWeb.Models.Headland;
 
 /// <summary>
 /// The headland offered to an implement that has none of its own in a field yet (fork only,
-/// <c>HeadlandPerImplementService</c>): whole passes of its width, so its headland laps fill the headland
+/// <c>PerImplementService</c>): whole passes of its width, so its headland laps fill the headland
 /// exactly. At the ends of the passes, the passes that hold the room its U-turn needs: the U-turn's distance
 /// from the boundary plus twice its radius (a turn as wide as it is deep, from the turn line in); at the
 /// sides, one pass. A tester's 3 m trailed drill with a U-turn radius of 8 m and 2 m from the boundary gets

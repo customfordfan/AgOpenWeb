@@ -9,6 +9,7 @@ using AgOpenWeb.Models.Headland;
 using AgOpenWeb.Models.Track;
 using AgOpenWeb.Services;
 using AgOpenWeb.Services.Headland;
+using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -16,7 +17,8 @@ using NSubstitute;
 namespace AgOpenWeb.ViewModels.Tests;
 
 /// <summary>
-/// Each implement keeps its own headland in each field (fork only, <see cref="HeadlandPerImplementService"/>). A tester
+/// Each implement keeps its own headland, U-turn skip choice and chosen line in each field (fork only,
+/// <see cref="PerImplementService"/>). A tester
 /// sowed with his 3 m drill on the headland made with the 8 m sprayer (24 m at the ends, 8 m at the sides: 2 2/3 drill
 /// passes at the sides), Eucaliptal, 3 Dec 2026. The whole chain runs here: the real field service on temporary field
 /// folders, the view model's open and close, the tool profile changed in the store, the service joined as the backend
@@ -24,13 +26,14 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// </summary>
 [TestFixture]
 [NonParallelizable] // ConfigurationStore is a singleton
-public class HeadlandPerImplementTests
+public class PerImplementTests
 {
     private string _root = null!;
     private string _dir = null!;
     private FieldService _fields = null!;
     private MainViewModel _vm = null!;
-    private HeadlandPerImplementService _service = null!;
+    private PerImplementService _service = null!;
+    private IGpsPipelineService _pipeline = null!;
     private readonly List<string> _notices = new();
     private readonly List<(string Title, string Message, string Use, string Keep, Action Take)> _asked = new();
 
@@ -60,7 +63,12 @@ public class HeadlandPerImplementTests
             Name = "A+ 15:45", Type = TrackType.ABLine, IsVisible = true,
             Points = new() { new Vec3(50, 0, 0), new Vec3(50, 100, 0) },
         };
-        Services.GeoJson.GeoJsonFieldService.Save(field, tracks: new List<Track> { north });
+        var across = new Track
+        {
+            Name = "Across", Type = TrackType.ABLine, IsVisible = true,
+            Points = new() { new Vec3(0, 100, Math.PI / 2), new Vec3(100, 100, Math.PI / 2) },
+        };
+        Services.GeoJson.GeoJsonFieldService.Save(field, tracks: new List<Track> { north, across });
         Sprayer();
         NewApp();
     }
@@ -81,11 +89,12 @@ public class HeadlandPerImplementTests
         b.SettingsService.Settings.Returns(new AppSettings { FieldsDirectory = _root });
         _vm = b.Build();
         _vm.FailureReported += _notices.Add;
-        _service = new HeadlandPerImplementService(_fields, Store, new InlineUiDispatcher(),
-            NullLogger<HeadlandPerImplementService>.Instance);
+        _pipeline = Substitute.For<IGpsPipelineService>();
+        _service = new PerImplementService(_fields, Store, _pipeline, new InlineUiDispatcher(),
+            NullLogger<PerImplementService>.Instance);
         _service.Notice += _notices.Add;
         _service.Ask += (t, m, u, k, take) => _asked.Add((t, m, u, k, take));
-        _service.HeadlandChanged += _vm.ReloadHeadland;
+        _service.Changed += _vm.ReloadForImplement;
         _vm.FieldFullyLoaded += _service.OnFieldLoaded;
         _service.Start();
     }
@@ -124,7 +133,7 @@ public class HeadlandPerImplementTests
     private async Task SprayersHeadlandAsync()
     {
         await OpenAsync();
-        _vm.SelectedTrack = _vm.SavedTracks.Single();
+        _vm.SelectTrackAt(0);
         _vm.RemoteCreateHeadlandAlongPasses(24, 8);
         Assume.That(Headland(), Is.EqualTo((24.0, 8.0)));
     }
@@ -161,7 +170,7 @@ public class HeadlandPerImplementTests
         {
             Assert.That(Headland(), Is.EqualTo((24.0, 8.0)), "the sprayer's own again");
             Assert.That(_vm.CurrentHeadlandLine!.Min(p => p.Northing), Is.EqualTo(24).Within(0.3));
-            Assert.That(_notices, Does.Contain("Headland of Sprayer 8 m in this field: 24 m at the pass ends, 8 m at the sides"));
+            Assert.That(_notices, Does.Contain("Sprayer 8 m in this field: headland 24 m at the pass ends, 8 m at the sides"));
         });
 
         Drill();
@@ -238,19 +247,103 @@ public class HeadlandPerImplementTests
         });
     }
 
+    private (int Mode, int Rows) Skip() => (_vm.UTurnSkipMode, _vm.UTurnSkipRows);
+    private string? Line() => _vm.SelectedTrack?.Name;
+
     [Test]
-    public async Task Switched_off_the_field_has_one_headland_whatever_the_implement()
+    public async Task Each_implement_keeps_its_own_U_turn_skip_and_chosen_line()
+    {
+        await SprayersHeadlandAsync();                  // the sprayer on A+ 15:45
+        _vm.ToggleUTurnSkipRowsCommand!.Execute(null);  // Alternative, 1 row
+        _vm.CycleUTurnSkipRowsCommand!.Execute(null);   // 2 rows
+        Assume.That(Skip(), Is.EqualTo((1, 2)));
+
+        Drill();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Skip(), Is.EqualTo((1, 2)), "none of its own yet: it keeps the one in use");
+            Assert.That(Line(), Is.EqualTo("A+ 15:45"));
+        });
+        _vm.ToggleUTurnSkipRowsCommand!.Execute(null);  // Ignore worked tracks
+        _vm.SelectTrackAt(1);                           // the drill sows across
+
+        Sprayer();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Skip(), Is.EqualTo((1, 2)));
+            Assert.That(Line(), Is.EqualTo("A+ 15:45"));
+            Assert.That(_notices.Last(), Does.Contain("U-turn skip Alternative, 2 rows").And.Contain("line A+ 15:45"));
+        });
+
+        Drill();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Skip(), Is.EqualTo((2, 2)));
+            Assert.That(Line(), Is.EqualTo("Across"));
+        });
+
+        await _vm.CloseFieldAsync();
+        NewApp();
+        Sprayer();
+        await OpenAsync();
+        Assert.That((Skip(), Line()), Is.EqualTo(((1, 2), "A+ 15:45")), "the sprayer's, after a new start");
+    }
+
+    [Test]
+    public async Task The_line_steered_is_not_changed_by_a_profile_loaded_while_AutoSteer_is_on()
+    {
+        await SprayersHeadlandAsync();
+        Drill();
+        _asked.Single().Take();
+        _vm.SelectTrackAt(1);                           // the drill's own: Across
+        Sprayer();
+        Assume.That(Line(), Is.EqualTo("A+ 15:45"));
+
+        _pipeline.IsAutoSteerEngaged.Returns(true);
+        Drill();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Line(), Is.EqualTo("A+ 15:45"), "the line under the tractor");
+            Assert.That(Headland(), Is.EqualTo((18.0, 3.0)), "the headland is the drill's");
+            Assert.That(_notices.Last(), Does.Contain("line A+ 15:45 kept while AutoSteer is on (its own: Across)"));
+        });
+    }
+
+    [Test]
+    public async Task With_the_skip_not_kept_per_field_the_skip_stays_in_memory_and_the_rest_is_per_implement()
+    {
+        Store.ForkExtras.Off |= ForkExtra.UTurnSkipPerField;
+        await SprayersHeadlandAsync();
+        _vm.ToggleUTurnSkipRowsCommand!.Execute(null);  // Alternative
+        Drill();
+        _vm.ToggleUTurnSkipRowsCommand!.Execute(null);  // Ignore worked tracks
+        _vm.SelectTrackAt(1);
+        Sprayer();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Skip().Mode, Is.EqualTo(2), "the last choice stays, as official");
+            Assert.That(Line(), Is.EqualTo("A+ 15:45"));
+            Assert.That(File.Exists(Path.Combine(_dir, Services.YouTurn.UTurnSkipFileService.FileName)), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task Switched_off_the_field_has_one_headland_and_line_whatever_the_implement()
     {
         Store.ForkExtras.Off |= ForkExtra.PerImplement;
         await SprayersHeadlandAsync();
 
         Drill();
+        _vm.SelectTrackAt(1);
         Sprayer();
 
         Assert.Multiple(() =>
         {
             Assert.That(_asked, Is.Empty);
             Assert.That(Headland(), Is.EqualTo((24.0, 8.0)));
+            Assert.That(Line(), Is.EqualTo("Across"), "one line for the field, as official");
             Assert.That(File.Exists(Path.Combine(_dir, PerImplementFile.FileName)), Is.False);
         });
     }
