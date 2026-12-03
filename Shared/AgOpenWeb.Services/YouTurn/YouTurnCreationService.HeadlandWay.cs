@@ -9,6 +9,7 @@ using System.Linq;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Tool;
+using AgOpenWeb.Services.Coverage;
 using AgOpenWeb.Services.PathPlanning;
 
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,8 @@ public sealed record HeadlandWayGoal(int Pass, bool SameWay, HybridAStar.Goal Go
 /// <param name="ExitToStart">How far <paramref name="Start"/> is past the crop's end along the pass (m).</param>
 /// <param name="Beyond">The pass on past <paramref name="Start"/>, 0.25 m apart: the way starts further on
 /// where the rig is not clear of the crop at <paramref name="Start"/> (a pass leaving the crop at a slant).</param>
+/// <param name="Worked">The coverage map's bits (phase 2): the crop they show painted is worked, and the way
+/// may cross it. Read on the search's thread (<see cref="CoverageBits"/>). Null: none (phase 1).</param>
 public sealed record HeadlandWayInput(
     int FromPass, bool FromSameWay,
     List<Vec3> Prefix, Vec3 Start, double ExitToStart, IReadOnlyList<Vec3> Beyond,
@@ -39,14 +42,16 @@ public sealed record HeadlandWayInput(
     IReadOnlyList<Vec2> Fence, IReadOnlyList<Vec2> Crop, IReadOnlyList<GridObstacle> Obstacles,
     double MinE, double MinN, double MaxE, double MaxN, double Cell,
     ToolGeometry Tool, double TrackWidth, double Wheelbase, double Radius,
-    bool FenceIsHard, double FenceMargin, double HardMargin, double MaxLength, double BudgetMs);
+    bool FenceIsHard, double FenceMargin, double HardMargin, double MaxLength, double BudgetMs,
+    CoverageBits? Worked = null);
 
 /// <summary>A way found (fork only): the whole path from the tractor, the prefix along its pass first.</summary>
 /// <param name="PrefixCount">How many of <paramref name="Path"/>'s points are the tractor's own pass.</param>
 /// <param name="OnPassFrom">The first point on the pass it leads to (the goal).</param>
 /// <param name="ExitToStart">How far the way's start (<c>Path[PrefixCount]</c>) is past the crop's end along the tractor's pass (m).</param>
+/// <param name="WorkedLength">How much of the way is over passes already worked (m; phase 2).</param>
 public sealed record HeadlandWayFound(List<Vec3> Path, int PrefixCount, int OnPassFrom, int Pass, bool SameWay,
-    double Length, double ExitToStart, string Why, long Milliseconds);
+    double Length, double ExitToStart, string Why, long Milliseconds, double WorkedLength = 0);
 
 /// <summary>
 /// The search for a way through the headland (fork only): the grid of free ground built from the
@@ -76,7 +81,7 @@ public static class HeadlandWaySearch
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double hardRoom = input.HardMargin + GridSlack + 1.0;
         var grid = FreeSpaceGrid.Build(input.MinE, input.MinN, input.MaxE, input.MaxN, input.Cell,
-            input.Fence, input.Crop, input.Obstacles, hardRoom, CropRoom);
+            input.Fence, input.Crop, input.Obstacles, hardRoom, CropRoom, input.Worked is { } bits ? bits.IsCovered : null);
         long gridMs = clock.ElapsedMilliseconds;
         var rig = new RigFootprint(input.Tool, input.TrackWidth, input.Wheelbase);
 
@@ -96,7 +101,9 @@ public static class HeadlandWaySearch
             if (!grid.PivotFree(at.Easting, at.Northing)) return false;
             int n = rig.ImplementPoints(rig.Seed(at), at, seedPts);
             for (int i = 0; i < n; i++) if (grid.InCrop(seedPts[i].Easting, seedPts[i].Northing)) return false;
-            return true;
+            // The rear wheels too, half the track out from the pivot, as the search keeps them.
+            double ae = Math.Cos(at.Heading) * rig.HalfTrack, an = -Math.Sin(at.Heading) * rig.HalfTrack;
+            return !grid.InCrop(at.Easting + ae, at.Northing + an) && !grid.InCrop(at.Easting - ae, at.Northing - an);
         }
         if (!ClearOfCrop(start))
         {
@@ -132,9 +139,12 @@ public static class HeadlandWaySearch
             fenceMargin, input.FenceIsHard, input.HardMargin + GridSlack, rig.HalfTrack + GridSlack, input.MaxLength,
             BudgetMs: input.BudgetMs);
         var result = HybridAStar.Search(request, ct, out string searchWhy);
+        string gridSaid = grid.WorkedCells > 0
+            ? FormattableString.Invariant($"grid {grid.Cols}x{grid.Rows}, {grid.WorkedCells * grid.Cell * grid.Cell / 10000:0.00} ha of the crop worked, in {gridMs} ms")
+            : $"grid {grid.Cols}x{grid.Rows} in {gridMs} ms";
         why = walked > 0
-            ? FormattableString.Invariant($"{searchWhy} (started {walkedM:0.0} m on along the pass, clear of the crop; grid {grid.Cols}x{grid.Rows} in {gridMs} ms)")
-            : $"{searchWhy} (grid {grid.Cols}x{grid.Rows} in {gridMs} ms)";
+            ? FormattableString.Invariant($"{searchWhy} (started {walkedM:0.0} m on along the pass, clear of the crop; {gridSaid})")
+            : $"{searchWhy} ({gridSaid})";
         if (result == null) return null;
 
         // The tractor's pass up to where the way starts: the prefix, then the pass walked on past the
@@ -150,7 +160,7 @@ public static class HeadlandWaySearch
         path.AddRange(result.Path);
         var goal = input.Goals[result.GoalIndex];
         return new HeadlandWayFound(path, prefixCount, prefixCount + result.OnGoalAt, goal.Pass, goal.SameWay,
-            result.Length, input.ExitToStart + walkedM, why, clock.ElapsedMilliseconds);
+            result.Length, input.ExitToStart + walkedM, why, clock.ElapsedMilliseconds, result.Worked);
     }
 }
 
@@ -195,9 +205,12 @@ public partial class YouTurnCreationService
     /// <param name="passFor">A pass line, extended past both ends, in the track's own order, for
     /// driving along the track's direction (true) or against it.</param>
     /// <param name="stillToDo">Whether a pass is still to do entered at a pose (the snake's tests).</param>
+    /// <param name="worked">The coverage map's bits, taken on this thread for the search to read (phase 2:
+    /// the way may cross the crop they show worked). Null: the headland only.</param>
     public HeadlandWayInput? PrepareHeadlandWay(Vec3 pivot, int passNumber, bool sameWayNow,
         Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
-        IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why)
+        IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why,
+        CoverageBits? worked = null)
     {
         var config = _configStore;
         var outer = boundary.OuterBoundary;
@@ -286,7 +299,7 @@ public partial class YouTurnCreationService
             minE, minN, maxE, maxN, HeadlandWaySearch.CellFor(minE, minN, maxE, maxN),
             tool, config.Vehicle.TrackWidth, config.Vehicle.Wheelbase,
             Math.Max(config.Guidance.UTurnRadius, MinManualTurnRadius),
-            outer.IsHard, distance, distance, HeadlandWayMaxLength, budgetMs);
+            outer.IsHard, distance, distance, HeadlandWayMaxLength, budgetMs, worked);
     }
 
     /// <summary>How far the implement reaches behind the pivot, driven straight (m; negative when it is all ahead).</summary>
@@ -301,17 +314,29 @@ public partial class YouTurnCreationService
     }
 
     /// <summary>
-    /// A way found checked again on the real outlines, on the GPS cycle's thread (fork only): through
-    /// the headland only from where it leaves the pass to where it is on the next one, in the field
-    /// and out of every obstacle not driven through, the implement off a hard fence as a manual U-turn
-    /// keeps it, and clear of the obstacles as a turn. <paramref name="why"/> names the check that failed.
+    /// A way found checked again on the real outlines, on the GPS cycle's thread (fork only): from where
+    /// it leaves the pass to where it is on the next one, through the headland, or over the crop only
+    /// where the coverage map has it worked (phase 2, <paramref name="isPointCovered"/>: the tractor's
+    /// middle over ground <see cref="WorkedGround.UnderThePivot"/> of 25 points painted round it; null,
+    /// the headland only), in the field and out of every obstacle not driven through, the implement off
+    /// a hard fence as a manual U-turn keeps it, and clear of the obstacles as a turn.
+    /// <paramref name="why"/> names the check that failed.
     /// </summary>
-    public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why)
+    public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why,
+        Func<double, double, bool>? isPointCovered = null)
     {
         var path = way.Path;
         for (int i = way.PrefixCount; i < way.OnPassFrom; i++)
-            if (GeometryMath.IsPointInPolygon(headlandLine, path[i].Easting, path[i].Northing))
+        {
+            if (!GeometryMath.IsPointInPolygon(headlandLine, path[i].Easting, path[i].Northing)) continue;
+            if (isPointCovered == null)
             { why = "it crosses the crop"; return false; }
+            if (WorkedGround.Painted(isPointCovered, path[i].Easting, path[i].Northing, WorkedGround.PivotPatch) < WorkedGround.UnderThePivot)
+            {
+                why = FormattableString.Invariant($"it crosses crop still to do at {path[i].Easting:F1},{path[i].Northing:F1}");
+                return false;
+            }
+        }
         if (LeavesField(path, boundary)) { why = "it leaves the field or enters an obstacle"; return false; }
         if (!ManualTurnClearsHardBoundary(path, boundary, _configStore, out double intrusion))
         { why = $"the implement comes {intrusion:F2} m within the hard boundary's distance"; return false; }

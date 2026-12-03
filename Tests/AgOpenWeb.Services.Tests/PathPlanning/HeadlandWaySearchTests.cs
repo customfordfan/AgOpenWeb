@@ -106,6 +106,33 @@ public class HeadlandWaySearchTests
         Assert.That(grid.HardClear(25, 25), Is.EqualTo(double.PositiveInfinity));
     }
 
+    [Test]
+    public void Worked_crop_is_free_ground_and_a_sliver_painted_is_not()
+    {
+        // Phase 2: the passes from E 50 to 90 worked, and a strip 0.2 m wide painted at E 30 (a pass's
+        // overlap onto the one beside it): that is no pass worked, wherever it lies across the cells.
+        var fence = Rect(0, 0, 100, 100);
+        var crop = Rect(10, 10, 90, 90);
+        static bool Covered(double e, double n) => n >= 10 && n < 90 && ((e >= 50 && e < 90) || (e >= 30 && e < 30.2) || (e >= 35.4 && e < 35.6));
+        var grid = FreeSpaceGrid.Build(-5, -5, 105, 105, 0.5, fence, crop, Array.Empty<GridObstacle>(), 5,
+            cropRoom: 0.4, covered: Covered);
+
+        Assert.That(grid.PivotFree(70, 50), Is.True, "a pass worked");
+        Assert.That(grid.OnWorked(70, 50), Is.True);
+        Assert.That(grid.InCrop(70, 50), Is.False, "not crop still to do");
+        Assert.That(grid.PivotFree(30.1, 50), Is.False, "a sliver painted is still crop to do");
+        Assert.That(grid.InCrop(30.1, 50), Is.True);
+        Assert.That(grid.InCrop(35.45, 50) && grid.InCrop(35.55, 50), Is.True, "nor across two cells");
+        Assert.That(grid.PivotFree(49.8, 50), Is.False, "the crop still to do beside the passes worked");
+        Assert.That(grid.OnWorked(5, 50), Is.False, "the headland is not worked crop");
+        Assert.That(grid.WorkedCells, Is.EqualTo(40 * 80 * 4).Within(400), "40 by 80 m of 0.5 m cells");
+
+        // Without the map the whole crop is still to do, as in phase 1.
+        var phase1 = FreeSpaceGrid.Build(-5, -5, 105, 105, 0.5, fence, crop, Array.Empty<GridObstacle>(), 5, cropRoom: 0.4);
+        Assert.That(phase1.PivotFree(70, 50), Is.False);
+        Assert.That(phase1.WorkedCells, Is.Zero);
+    }
+
     // ── The search ──────────────────────────────────────────────────────────
 
     private static readonly ToolGeometry RearDrill = new(ToolMount.RearFixed, 3, 0, -1.5, 0, 0, 0, 0.5);
@@ -176,6 +203,71 @@ public class HeadlandWaySearchTests
         Assert.That(result, Is.Not.Null, why);
         TestContext.Out.WriteLine($"{why}, {result!.Length:F0} m, {result.Milliseconds} ms");
         Assert.That(result.GoalIndex, Is.EqualTo(1), "the far pass with 200 m added costs more than the near one: " + why);
+    }
+
+    /// <summary>The field of phase 2: 88 by 200 m, the crop from E 10 to 94 and N 30 to 188, 2 m of
+    /// headland east and west (no room for the rig), 12 m north and 30 m south. The passes from E 66
+    /// to 94 are worked when <paramref name="worked"/>.</summary>
+    private static FreeSpaceGrid WorkedPassesField(bool worked)
+    {
+        var fence = Rect(8, 0, 96, 200);
+        var crop = Rect(10, 30, 94, 188);
+        Func<double, double, bool>? covered = worked ? (e, n) => e >= 66 && e < 94 && n >= 30 && n < 188 : null;
+        return FreeSpaceGrid.Build(6, -2, 98, 202, 0.5, fence, crop, Array.Empty<GridObstacle>(), 0,
+            cropRoom: 0.4, covered: covered);
+    }
+
+    [Test]
+    public void With_no_way_in_the_headland_the_way_goes_over_the_passes_worked()
+    {
+        // The tractor's pass at E 64.5 has left the crop at its north end; the pass still to do beside it
+        // (E 61.5) is entered from the south going north. The headlands east and west are too narrow.
+        var start = new Vec3(64.5, 190.5, 0);
+        var goal = GoalInto(61.5, 24, 0);
+
+        var phase1 = HybridAStar.Search(Request(start, new[] { goal }, WorkedPassesField(false), RearDrill),
+            CancellationToken.None, out string why1);
+        Assert.That(phase1, Is.Null, "no way in the headland: " + why1);
+
+        var grid = WorkedPassesField(true);
+        var result = HybridAStar.Search(Request(start, new[] { goal }, grid, RearDrill), CancellationToken.None, out string why);
+        Assert.That(result, Is.Not.Null, why);
+        TestContext.Out.WriteLine($"{why}, {result!.Length:F0} m, {result.Worked:F0} m worked, {result.Milliseconds} ms");
+        AssertDrivable(result, grid, 6);
+        Assert.That(result.Worked, Is.GreaterThan(100), "down the passes worked");
+        Assert.That(why, Does.Contain("over passes already worked"));
+        // The pivot and the rear wheels (1 m either side) never on the crop still to do before the goal.
+        for (int i = 0; i <= result.OnGoalAt; i++)
+        {
+            var p = result.Path[i];
+            double ae = Math.Cos(p.Heading), an = -Math.Sin(p.Heading);
+            foreach (double side in new[] { -1.0, 0.0, 1.0 })
+                Assert.That(grid.InCrop(p.Easting + side * ae, p.Northing + side * an), Is.False,
+                    $"on the crop still to do at {p.Easting + side * ae:F1},{p.Northing + side * an:F1}");
+        }
+        // The implement over the passes worked is free too: the drill behind the pivot is swept there.
+        var swept = ImplementSweptPath.Compute(result.Path.Take(result.OnGoalAt + 1).ToList(), RearDrill);
+        Assert.That(swept.RearLeft.Concat(swept.RearRight).Any(c => grid.OnWorked(c.Easting, c.Northing)), Is.True);
+    }
+
+    [Test]
+    public void A_way_over_the_passes_worked_a_little_shorter_is_not_taken_for_the_headland()
+    {
+        // The wide headlands of the dead end, and the passes west of the tractor's (E 46 to 61.5) worked:
+        // down them is about 20 m shorter than round by the east headland, but it is 160 m over worked
+        // crop, which counts twice. The headland is taken.
+        var fence = Rect(0, 0, 100, 200);
+        var crop = Rect(10, 30, 70, 188);
+        var grid = FreeSpaceGrid.Build(-2, -2, 102, 202, 0.5, fence, crop, Array.Empty<GridObstacle>(), 0,
+            cropRoom: 0.4, covered: (e, n) => e >= 46 && e < 61.5 && n >= 30 && n < 188);
+        var start = new Vec3(63, 190.5, 0);
+        var goal = GoalInto(66, 24, 0);
+        var result = HybridAStar.Search(Request(start, new[] { goal }, grid, RearDrill), CancellationToken.None, out string why);
+
+        Assert.That(result, Is.Not.Null, why);
+        TestContext.Out.WriteLine($"{why}, {result!.Length:F0} m, {result.Milliseconds} ms");
+        Assert.That(result.Worked, Is.Zero, why);
+        Assert.That(result.Path.Max(p => p.Easting), Is.GreaterThan(70), "round by the east headland");
     }
 
     [Test]

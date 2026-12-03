@@ -1484,7 +1484,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             LineEntryPath = _lineEntryPath ?? _lineEntryOffer ?? _sideStepPath ?? _headlandWay.OfferDrawn,
             LineEntryOfferPass = _lineEntryPath == null && _lineEntryOffer != null ? PassName(_lineEntryOfferPass)
                 : _lineEntryPath == null && _lineEntryOffer == null && _sideStepPath == null && _headlandWay.Offer is { } deadEnd
-                    ? DeadEndOfferPrefix + PassName(deadEnd.Pass) : null,
+                    ? DeadEndOfferPrefix + PassName(deadEnd.Pass) + (deadEnd.WorkedLength > 0 ? DeadEndOverWorked : "") : null,
             LineEntryNotice = TakeLineEntryNotice() ?? _headlandWay.TakeNotice(),
             PassNotice = _guidance.TakePassNotice(),
         };
@@ -2077,6 +2077,10 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// end: the web client words its offer box for it (<c>renderEntryOffer</c> in js/bars.js). Fork only.</summary>
     internal const string DeadEndOfferPrefix = "deadend|";
 
+    /// <summary>After the pass's name when the way offered also crosses passes already worked (phase 2):
+    /// the offer box says so.</summary>
+    internal const string DeadEndOverWorked = "|worked";
+
     /// <summary>
     /// The way through the headland at a dead end (fork only, <see cref="HeadlandWayStep"/>): what the
     /// step sees this cycle, and what it does, taken on here. The way driven is the way onto a line
@@ -2108,7 +2112,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         var pivot = new Vec3(e, n, headingRad);
         var view = new HeadlandWayStep.View(mode, wanted, HeadlandWayInline, track, passNumber, nudgeOffset, sameWay,
             pivot, speed, headlandLine, boundary, settings, _lineEntryPath,
-            _youTurnStateMachine.NoTurnAtThisEnd, _goAround.CurrentBlocked);
+            _youTurnStateMachine.NoTurnAtThisEnd, _goAround.CurrentBlocked, _isPointCovered);
 
         // The passes still to do, as the snake's tests and AutoSteer engaged in the headland judge them.
         var snakeView = tickCtx with { IsSkipWorkedMode = true };
@@ -2118,7 +2122,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
             var input = _youTurnStateMachine.PrepareHeadlandWay(pivot, pass, sameWay,
                 (p, same) => EntryPassLine(config, track!, p, nudgeOffset, same),
                 (p, at) => _youTurnStateMachine.IsPassToJoin(in snakeView, track!, p, nudgeOffset, at),
-                headlandLine!, boundary!, HeadlandWayStep.SearchBudgetMs, out string why);
+                headlandLine!, boundary!, HeadlandWayStep.SearchBudgetMs, out string why,
+                _coverageMapService.DetectionBits()); // phase 2: the passes already worked, read by the search
             if (input == null && why != YouTurnCreationService.HeadlandWayEndNotNear)
                 _logger.LogDebug("[HeadlandWay] Nothing to look for at the end of pass {Pass}: {Why}", PassName(pass), why);
             return input;
@@ -2145,7 +2150,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 if (mode == DeadEndWayMode.Drive)
                 {
                     _audioService.Play(SoundEffect.YouTurnApproach);
-                    _guidance.TellPass($"No U-turn at this end: AutoSteer drives through the headland to pass {PassName(way.Pass)}");
+                    _guidance.TellPass(way.WorkedLength > 0
+                        ? $"No U-turn at this end: AutoSteer drives through the headland and over passes already worked to pass {PassName(way.Pass)}"
+                        : $"No U-turn at this end: AutoSteer drives through the headland to pass {PassName(way.Pass)}");
                 }
                 break;
             }

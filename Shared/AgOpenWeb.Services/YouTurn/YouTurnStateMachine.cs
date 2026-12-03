@@ -916,13 +916,15 @@ public sealed class YouTurnStateMachine
     /// <see cref="YouTurnCreationService.PrepareHeadlandWay"/>.</summary>
     public HeadlandWayInput? PrepareHeadlandWay(Vec3 pivot, int passNumber, bool sameWayNow,
         Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
-        IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why) =>
-        _creation.PrepareHeadlandWay(pivot, passNumber, sameWayNow, passFor, stillToDo, headlandLine, boundary, budgetMs, out why);
+        IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why,
+        Coverage.CoverageBits? worked = null) =>
+        _creation.PrepareHeadlandWay(pivot, passNumber, sameWayNow, passFor, stillToDo, headlandLine, boundary, budgetMs, out why, worked);
 
-    /// <summary>A way through the headland checked again on the real outlines (fork only):
-    /// <see cref="YouTurnCreationService.HeadlandWayFits"/>.</summary>
-    public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why) =>
-        _creation.HeadlandWayFits(way, headlandLine, boundary, out why);
+    /// <summary>A way through the headland checked again on the real outlines and the coverage map
+    /// (fork only): <see cref="YouTurnCreationService.HeadlandWayFits"/>.</summary>
+    public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why,
+        Func<double, double, bool>? isPointCovered = null) =>
+        _creation.HeadlandWayFits(way, headlandLine, boundary, out why, isPointCovered);
 
     /// <summary>
     /// The tractor, in the headland, is at the end of its pass heading out of the field (the pass

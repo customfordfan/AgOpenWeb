@@ -19,10 +19,11 @@ public sealed record GridObstacle(IReadOnlyList<Vec2> Outline, double PivotRoom,
 /// <summary>
 /// The ground a way through the headland may use, on a square grid over a box of the field (fork
 /// only, <see cref="HybridAStar"/>): where the tractor's pivot may be (inside the fence, outside
-/// the crop and every obstacle's room), where the crop is (the implement keeps off it), how far each
-/// cell is from the fence (from the nearest cell outside it), and how far from the nearest hard
-/// obstacle (for the implement, measured up to the room asked for). Built once per search, on the
-/// search's own thread, and read only after: immutable once made.
+/// the crop still to do and every obstacle's room), where the crop still to do is (the implement and
+/// the wheels keep off it), where the crop is already worked (the coverage map painted it: the way may
+/// cross it, at a cost), how far each cell is from the fence (from the nearest cell outside it), and
+/// how far from the nearest hard obstacle (for the implement, measured up to the room asked for).
+/// Built once per search, on the search's own thread, and read only after: immutable once made.
 /// <para>A distance is from the cell's centre to the nearest blocked cell's centre, less half a
 /// cell, so it is within a cell of the true distance to the outline; the way found is checked
 /// again on the real outlines before it is offered.</para>
@@ -35,16 +36,21 @@ public sealed class FreeSpaceGrid
     public int Cols { get; }
     public int Rows { get; }
 
+    /// <summary>How many cells of the crop are worked already (for the log).</summary>
+    public int WorkedCells { get; }
+
     private readonly bool[] _pivotFree;
     private readonly bool[] _inCrop;
+    private readonly bool[] _worked;
     private readonly float[] _fenceClear;
     private readonly float[] _hardClear;
 
     private FreeSpaceGrid(double originE, double originN, double cell, int cols, int rows,
-        bool[] pivotFree, bool[] inCrop, float[] fenceClear, float[] hardClear)
+        bool[] pivotFree, bool[] inCrop, bool[] worked, int workedCells, float[] fenceClear, float[] hardClear)
     {
         OriginE = originE; OriginN = originN; Cell = cell; Cols = cols; Rows = rows;
-        _pivotFree = pivotFree; _inCrop = inCrop; _fenceClear = fenceClear; _hardClear = hardClear;
+        _pivotFree = pivotFree; _inCrop = inCrop; _worked = worked; WorkedCells = workedCells;
+        _fenceClear = fenceClear; _hardClear = hardClear;
     }
 
     /// <summary>
@@ -55,11 +61,15 @@ public sealed class FreeSpaceGrid
     /// <param name="crop">The cultivated area (inside the headland line): the pivot keeps out of it. Null: none.</param>
     /// <param name="obstacles">The obstacles the way keeps out of (not those driven through).</param>
     /// <param name="hardRoom">How far from a hard obstacle <see cref="HardClear"/> is measured; further is +∞.</param>
-    /// <param name="cropRoom">How far the pivot keeps from the crop (m): the way is checked again on the
-    /// real headland line, and a cell's centre outside it can have a corner inside.</param>
+    /// <param name="cropRoom">How far the pivot keeps from the crop still to do (m): the way is checked
+    /// again on the real headland line and the map, and a cell's centre outside it can have a corner inside.</param>
+    /// <param name="covered">The coverage map (fork only, phase 2 of the way through the headland): a cell
+    /// of the crop with <see cref="WorkedGround.OnTheGrid"/> of its points painted is worked, free ground
+    /// for the pivot and the implement; the rest of the crop is still to do. Called on the thread that
+    /// builds the grid. Null: the whole crop is still to do (phase 1).</param>
     public static FreeSpaceGrid Build(double minE, double minN, double maxE, double maxN, double cell,
         IReadOnlyList<Vec2> fence, IReadOnlyList<Vec2>? crop, IEnumerable<GridObstacle> obstacles, double hardRoom,
-        double cropRoom = 0)
+        double cropRoom = 0, Func<double, double, bool>? covered = null)
     {
         int cols = Math.Max(1, (int)Math.Ceiling((maxE - minE) / cell));
         int rows = Math.Max(1, (int)Math.Ceiling((maxN - minN) / cell));
@@ -70,9 +80,27 @@ public sealed class FreeSpaceGrid
 
         var pivotFree = (bool[])inside.Clone();
         var inCrop = new bool[count];
+        var worked = new bool[count];
+        int workedCells = 0;
         if (crop is { Count: >= 3 })
         {
             Fill(crop, minE, minN, cell, cols, rows, inCrop);
+            // The crop already worked leaves the crop still to do: the pivot keeps its room only from
+            // what is left, and the implement and the wheels may be over what is done.
+            if (covered != null)
+                for (int r = 0; r < rows; r++)
+                {
+                    double n = minN + (r + 0.5) * cell;
+                    for (int c = 0; c < cols; c++)
+                    {
+                        int i = r * cols + c;
+                        if (!inCrop[i] || !inside[i]) continue;
+                        if (WorkedGround.Painted(covered, minE + (c + 0.5) * cell, n, cell) < WorkedGround.OnTheGrid) continue;
+                        worked[i] = true;
+                        inCrop[i] = false;
+                        workedCells++;
+                    }
+                }
             if (cropRoom > 0)
             {
                 var fromCrop = Distances(inCrop, cols, rows, cell);
@@ -114,7 +142,7 @@ public sealed class FreeSpaceGrid
                     if (o.HardForImplement && dist < hardClear[g]) hardClear[g] = dist;
                 }
         }
-        return new FreeSpaceGrid(minE, minN, cell, cols, rows, pivotFree, inCrop, fenceClear, hardClear);
+        return new FreeSpaceGrid(minE, minN, cell, cols, rows, pivotFree, inCrop, worked, workedCells, fenceClear, hardClear);
     }
 
     private static (double, double, double, double) Box(IReadOnlyList<Vec2> pts)
@@ -151,11 +179,18 @@ public sealed class FreeSpaceGrid
         return i < 0 ? 0.0 : _fenceClear[i];
     }
 
-    /// <summary>True when (e, n) is in the crop (inside the headland line).</summary>
+    /// <summary>True when (e, n) is in the crop still to do (inside the headland line, not worked).</summary>
     public bool InCrop(double e, double n)
     {
         int i = IndexOf(e, n);
         return i >= 0 && _inCrop[i];
+    }
+
+    /// <summary>True when (e, n) is in the crop and worked already (fork only, phase 2).</summary>
+    public bool OnWorked(double e, double n)
+    {
+        int i = IndexOf(e, n);
+        return i >= 0 && _worked[i];
     }
 
     /// <summary>How far (e, n) is from the nearest hard obstacle (m); +∞ with none near.</summary>
