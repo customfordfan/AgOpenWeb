@@ -51,6 +51,10 @@ public class ObstacleLevelTests
         var p = new BoundaryPolygon();
         b.AddNewObstacle(p);
         Assert.That(p.Level, Is.EqualTo(ObstacleLevel.Hard));
+
+        var wasLow = new BoundaryPolygon { Level = ObstacleLevel.Low };
+        b.AddNewObstacle(wasLow);
+        Assert.That(wasLow.Level, Is.EqualTo(ObstacleLevel.Hard), "a polygon that was low is added hard too");
     }
 
     [TestCase("soft", ObstacleLevel.Soft)]
