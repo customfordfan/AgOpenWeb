@@ -311,7 +311,7 @@ public partial class YouTurnCreationService
     /// try (fork only: a tester's field, the farm job harness).</param>
     private bool ClearsTurnObstacles(IReadOnlyList<Vec3> path, Boundary boundary, ConfigurationStore config,
         out int innerIndex, double exitReach = 0, int turnedAt = -1, List<TurnObstacle>? obstacles = null,
-        IReadOnlyList<int>? promoted = null, int arcFrom = 0)
+        IReadOnlyList<int>? promoted = null, int arcFrom = 0, List<Vec3>? exitAlong = null)
     {
         innerIndex = -1;
         obstacles ??= TurnObstacles(boundary, config.Guidance.UTurnDistanceFromBoundary, promoted, HardReach(config));
@@ -329,7 +329,9 @@ public partial class YouTurnCreationService
         {
             Vec3 a = path[^2], b = path[^1];
             double de = b.Easting - a.Easting, dn = b.Northing - a.Northing, len = Math.Sqrt(de * de + dn * dn);
-            if (len > 1e-6)
+            if (exitAlong != null && exitAlong.Count > 1 && len > 1e-6)
+                exit.AddRange(OnAlong(exitAlong, b, de / len, dn / len, exitReach));
+            else if (len > 1e-6)
                 for (double d = 0.5; d <= exitReach; d += 0.5)
                     exit.Add(new Vec3(b.Easting + de / len * d, b.Northing + dn / len * d, b.Heading));
             pivot.AddRange(exit);
@@ -384,6 +386,28 @@ public partial class YouTurnCreationService
             }
         }
         return true;
+    }
+
+    /// <summary>
+    /// A point every half metre along <paramref name="line"/> from the point of it nearest
+    /// <paramref name="from"/>, the way (<paramref name="ue"/>, <paramref name="un"/>) points, for
+    /// <paramref name="reach"/>: the exit of a turn whose path ends on a Go around bend of the next pass
+    /// goes on along the bend, as the line is steered (<see cref="LandsOnBend"/>), not straight on.
+    /// Held at the line's end. Fork only.
+    /// </summary>
+    private static IEnumerable<Vec3> OnAlong(List<Vec3> line, Vec3 from, double ue, double un, double reach)
+    {
+        int k = NearestIndex(line, from);
+        int step = 1;
+        int j = Math.Min(line.Count - 1, k + 1), i = Math.Max(0, j - 1);
+        if ((line[j].Easting - line[i].Easting) * ue + (line[j].Northing - line[i].Northing) * un < 0) step = -1;
+        for (double d = 0.5; d <= reach; d += 0.5)
+        {
+            var p = PointAlong(line, k, step, d);
+            var q = PointAlong(line, k, step, d + 0.5);
+            double h = Math.Atan2(q.Easting - p.Easting, q.Northing - p.Northing);
+            yield return new Vec3(p.Easting, p.Northing, h < 0 ? h + TWO_PI : h);
+        }
     }
 
     // The implement's four corner rails over the points [from, to) of a swept path.

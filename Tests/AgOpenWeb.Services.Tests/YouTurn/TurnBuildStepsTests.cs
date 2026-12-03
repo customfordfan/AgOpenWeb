@@ -229,7 +229,7 @@ public class TurnBuildStepsTests
         }
         // An obstacle across the pass, a tree on the next pass, a U-turn obstacle beside the next pass.
         Add(ObstacleTestField.Box(0, 40, length: 4, width: 24, angleDeg: 0), ObstacleAction.Turn, hard: true);
-        Add(ObstacleTestField.Circle(-17, 8, 1.5), ObstacleAction.GoRound, hard: false);
+        Add(ObstacleTestField.Circle(-20, 12, 1.5), ObstacleAction.GoRound, hard: true);
         Add(ObstacleTestField.Circle(-33, which == "beside north" ? 5 : -5, 2), ObstacleAction.Turn, hard: true);
         return field;
     }
