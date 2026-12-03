@@ -34,6 +34,8 @@ internal sealed class FakeSteering
     public double RightRateScale = 1.0;
     /// <summary>The firmware takes the left / right values (AiO_WEB of 30 Nov 2026); false: an older one that ignores them.</summary>
     public bool TakesSides = true;
+    /// <summary>False: a module that takes the balance (byte 10) and not a side's own Minimum To Move (byte 11).</summary>
+    public bool TakesSideMinExtra = true;
     /// <summary>Speed at the break-away PWM itself (a valve cracks open, a motor jumps free).</summary>
     public double RateAtBreakaway = 0.5;
     /// <summary>Top speed: the valve fully open, the motor at its limit.</summary>
@@ -128,7 +130,7 @@ internal sealed class FakeSteering
             _min = Math.Clamp(now.MinPwm, 1, 200);
             _invert = now.InvertMotor;
             _balance = TakesSides ? Math.Clamp(now.SideBalance, -50, 50) : 0;
-            _extra = TakesSides ? Math.Clamp(now.SideMinExtra, -50, 50) : 0;
+            _extra = TakesSides && TakesSideMinExtra ? Math.Clamp(now.SideMinExtra, -50, 50) : 0;
         }
 
         _noise = NoiseDeg > 0 ? (_random.NextDouble() * 2 - 1) * NoiseDeg : 0;
