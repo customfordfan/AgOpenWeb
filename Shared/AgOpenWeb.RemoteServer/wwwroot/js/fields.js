@@ -211,6 +211,9 @@ for (const [box, create] of [['nf-name', createNewField], ['fe-name', createFrom
   });
 
 // Cross-field Resume Job picker (all jobs, recency order from the host).
+// Each row has the job's work type under its status (In progress, Done...): the Work Type
+// picked from the list (or typed) when the job was started, as it was written. A job started
+// with none says so. Fork only.
 function openResumeJob() { lnOpen('resumejob', 'ln-fieldops', renderResumeJob); }
 document.getElementById('rj-back').addEventListener('pointerdown', e => { e.stopPropagation(); lnOpen('fieldops', 'ln-fieldops', renderFieldOps); });
 function renderResumeJob() {
@@ -220,11 +223,15 @@ function renderResumeJob() {
   for (const j of jobs) {
     const row = document.createElement('div');
     row.className = 'fj-jrow';
-    row.innerHTML = '<div class="fj-jtop"><span class="fj-jname"></span><span class="fj-jwt"></span><span class="fj-jst"></span></div><div class="fj-jsub"></div>';
+    row.innerHTML = '<div class="fj-jtop"><span class="fj-jname"></span><span class="fj-jwt"></span><span class="fj-jst"></span></div>'
+      + '<div class="fj-jbot"><span class="fj-jsub"></span><span class="fj-jwork"></span></div>';
     row.querySelector('.fj-jname').textContent = j.taskName;
     row.querySelector('.fj-jwt').textContent = j.fieldName;
     row.querySelector('.fj-jst').textContent = JOB_STATUS[j.status] || '';
     row.querySelector('.fj-jsub').textContent = tr('Last opened: {date}', { date: j.lastOpened });
+    const work = (j.workType || '').trim(), wk = row.querySelector('.fj-jwork');
+    wk.textContent = work || tr('No work type');
+    wk.classList.toggle('none', !work);
     row.addEventListener('pointerdown', ev => { ev.stopPropagation(); transport.send('field.resumeJob|' + j.fieldName + '\t' + j.taskName); lnCloseAll(); });
     list.appendChild(row);
   }
