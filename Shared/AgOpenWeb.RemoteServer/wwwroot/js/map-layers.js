@@ -226,6 +226,10 @@ function drawCoverageSk(canvas) {
     // GPU render target: draw only the aged pending NEW cells onto it, then snapshot (a GPU
     // texture COW — cheap). No whole-texture upload, so no regular per-rebuild stutter.
     if (cov.pending.length && cov.pending[0].t <= cutoff) {
+      // Let the last snapshot go first. While it is held, Skia keeps what it shows by copying the whole target
+      // before the first cell is drawn (copy on write): on a big field's 0.1 m grid (3000 x 4000 cells, 48 MB) a
+      // whole-image copy in every frame that paints, while the implement works (fork only).
+      if (cov.skImg) { cov.skImg.delete(); cov.skImg = null; }
       const sk = cov.surface.getCanvas(), paint = cov.covPaint, H = cov.height;
       let lastRgb = -1, drained = 0, budget = COV_DRAIN_BUDGET;
       for (const batch of cov.pending) {
@@ -479,6 +483,7 @@ function drawCoverageWorkSk(canvas, minE, minN, maxE, maxN) {
 // stroke was 0.6 m only where pxPerM holds; in 3D the ground further away is smaller on the
 // screen, and there it reached metres past the painted area and the field's edge (a tester's
 // tablet with the work's texture, 25 Nov 2026; in the plain colour too).
+const EDGE_PIECE = 8; // points a stroke of the edge is drawn in (below)
 function drawCoverageEdgeSk(canvas) {
   if (EDGE_OFF || !coverageEdges || !coverageEdges.length) return;
   const p = SKP.covEdge || (SKP.covEdge = (() => {
@@ -545,6 +550,15 @@ function drawCoverageEdgeSk(canvas) {
           }
           const xy = at(q.e, q.n);
           cmds.push(cmds.length ? CK.LINE_VERB : CK.MOVE_VERB, xy[0], xy[1]);
+          // A long line in pieces (fork only): Skia strokes a bent anti-aliased path through a mask the size of its
+          // box on the screen, so every pass's edge across the view cost a mask of the whole screen: with rows skipped
+          // both sides of each pass are edges, and 24 of them took 45 ms a frame (SwiftShader, 3D at 12 px/m), 2 ms
+          // in pieces. A piece is EDGE_PIECE points (about 14 m at the host's 2 m); the next one starts a segment
+          // back, so the join at the point where it was cut is drawn whole.
+          if (cmds.length >= EDGE_PIECE * 3) {
+            const n = cmds.length;
+            flush(cmds); cmds = [CK.MOVE_VERB, cmds[n - 5], cmds[n - 4], CK.LINE_VERB, xy[0], xy[1]];
+          }
         }
         prev = q; wPrev = w;
       }
@@ -664,32 +678,42 @@ function lightbarSk(canvas) {
   let k = hudK;
   while (k > 0.5 && inner0(k) + SIDE * (W + GAP) * k > 0.47 * vw) k -= 0.05;
   const inner = inner0(k), w = W * k, h = H * k, g = GAP * k, top = lbCy - h / 2;
+  // The 14 cells are drawn as five paths (shadows, dark cells, lit cells, upper and lower facets), not four
+  // paths each: 56 paths made and filled in every frame cost a slow tablet a millisecond and more (fork only).
+  const cmds = { shadow: [], dark: [], lit: [], upper: [], lower: [] };
   for (let i = 1; i <= SIDE; i++) {
     const off = inner + (i - 1) * (w + g);
     for (const left of [true, false]) {
       const on = left === steerLeft && i <= lit;
       const dir = left ? -1 : 1; // arrows point outwards, the way to steer
-      lbArrowSk(canvas, vw / 2 + dir * off, top, dir * w, h, k, on ? litCol : '#1c2230');
+      lbArrowCmds(cmds, vw / 2 + dir * off, top, dir * w, h, k, on);
     }
+  }
+  for (const [key, col] of [['shadow', 'rgba(0,0,0,0.45)'], ['dark', '#1c2230'], ['lit', litCol],
+                            ['upper', 'rgba(255,255,255,0.28)'], ['lower', 'rgba(0,0,0,0.22)']]) {
+    if (!cmds[key].length) continue;
+    const path = CK.Path.MakeFromCmds(cmds[key]);
+    if (!path) continue;
+    SKP.lbFill.setColor(ckColor(col));
+    canvas.drawPath(path, SKP.lbFill);
+    path.delete();
   }
 }
 // One light bar cell: a notched arrow from its tail at x (w < 0 points left), faceted to look
-// 3D (upper half lighter, lower half darker) over a small shadow.
-function lbArrowSk(canvas, x, y, w, h, k, col) {
+// 3D (upper half lighter, lower half darker) over a small shadow. Its outlines are added to the
+// light bar's paths (lightbarSk draws each once): the cells never overlap, so all the shadows,
+// then all the cells, then all the facets look as each cell drawn in turn.
+function lbArrowCmds(cmds, x, y, w, h, k, on) {
   const tail = [x, y], tip = [x + w, y + h / 2], foot = [x, y + h], notch = [x + w * 0.3, y + h / 2];
-  const poly = (pts, color, dy = 0) => {
-    const cmds = pts.flatMap(([px, py], i) => [i ? CK.LINE_VERB : CK.MOVE_VERB, px, py + dy]);
-    const path = CK.Path.MakeFromCmds([...cmds, CK.CLOSE_VERB]);
-    if (!path) return;
-    SKP.lbFill.setColor(ckColor(color));
-    canvas.drawPath(path, SKP.lbFill);
-    path.delete();
+  const poly = (out, pts, dy = 0) => {
+    pts.forEach(([px, py], i) => out.push(i ? CK.LINE_VERB : CK.MOVE_VERB, px, py + dy));
+    out.push(CK.CLOSE_VERB);
   };
   const all = [tail, tip, foot, notch];
-  poly(all, 'rgba(0,0,0,0.45)', 2 * k);
-  poly(all, col);
-  poly([tail, tip, notch], 'rgba(255,255,255,0.28)');
-  poly([notch, tip, foot], 'rgba(0,0,0,0.22)');
+  poly(cmds.shadow, all, 2 * k);
+  poly(on ? cmds.lit : cmds.dark, all);
+  poly(cmds.upper, [tail, tip, notch]);
+  poly(cmds.lower, [notch, tip, foot]);
 }
 // Steer bar (AgOpenGPS DrawSteerBarText): the steer angle error (actual − commanded) as a
 // yellow bar from the centre, its length the error (up to 12°), lying on the side away from
