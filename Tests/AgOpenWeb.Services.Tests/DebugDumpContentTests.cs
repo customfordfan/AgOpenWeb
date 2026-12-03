@@ -192,6 +192,39 @@ public class DebugDumpJobContentTests
         });
     }
 
+    // A tester's drill drawn round to 107° to the tractor and sprung back behind it (3 Dec 2026): the report could not
+    // say whether Tool › Hitch › Largest angle to the tractor was set, nor how the work switch was, and the drill's own
+    // GPS was not in it.
+    [Test]
+    public void Dump_carries_the_trailed_implements_largest_angle_the_work_switch_and_the_implements_gps()
+    {
+        var store = new ConfigurationStore();
+        store.Tool.TrailingMaxAngle = 75;
+        store.Tool.Length = 0.45;
+        store.Tool.IsWorkSwitchEnabled = true;
+        store.Tool.IsWorkSwitchActiveLow = true;
+        const string rows = "tablet_utc,impl_work_input\n2026-12-03T18:26:50.000Z,1\n";
+        var snap = DebugDumpService.Capture(Settings(), RuntimeStateCapture.From(new ApplicationState()), store,
+            implementGpsCsv: rows);
+
+        using var a = ZipFile.OpenRead(DebugDumpService.WriteDump(snap, outputDirectory: _dir));
+        using var cfg = JsonDocument.Parse(new StreamReader(a.GetEntry("configuration.json")!.Open()).ReadToEnd());
+        var tool = cfg.RootElement.GetProperty("Tool");
+        Assert.Multiple(() =>
+        {
+            Assert.That(tool.GetProperty("TrailingMaxAngle").GetDouble(), Is.EqualTo(75));
+            Assert.That(tool.GetProperty("Length").GetDouble(), Is.EqualTo(0.45));
+            Assert.That(tool.GetProperty("IsWorkSwitchEnabled").GetBoolean(), Is.True);
+            Assert.That(tool.GetProperty("IsWorkSwitchActiveLow").GetBoolean(), Is.True);
+            Assert.That(tool.GetProperty("IsWorkSwitchManualSections").GetBoolean(), Is.False);
+            Assert.That(new StreamReader(a.GetEntry("implement_gps_log.csv")!.Open()).ReadToEnd(), Is.EqualTo(rows));
+        });
+
+        var none = DebugDumpService.Capture(Settings(), RuntimeStateCapture.From(new ApplicationState()), store);
+        using var b = ZipFile.OpenRead(DebugDumpService.WriteDump(none, outputDirectory: _dir, filePrefix: "none"));
+        Assert.That(b.GetEntry("implement_gps_log.csv"), Is.Null, "no implement GPS: no file");
+    }
+
     // The report shows the state when the button was pressed: Capture reads it on the host loop,
     // and what changes while WriteDump runs in the background doesn't reach the dump.
     [Test]
