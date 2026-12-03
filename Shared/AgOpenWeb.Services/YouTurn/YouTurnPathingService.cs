@@ -1105,12 +1105,17 @@ public sealed class YouTurnPathingService
         // fixed snake (one pass in two), so the row count did nothing in this mode and changing it
         // planned the same turn again (a tester's field, 25 Nov 2026).
         step = Math.Max(2, step);
+        // After a turn the U-turn arrow sent to the other side, the way that turn went (fork only).
+        int way = turn.SnakeOrderWay;
+        turn.SnakeOrderWay = 0;
         turn.SnakeSequence = AgOpenWeb.Services.Track.SwathOrderingService.SkipAndFillFrom(
-            minPath, maxPath, guidance.HowManyPathsAway, step);
+            minPath, maxPath, guidance.HowManyPathsAway, step, way);
         turn.SnakeIndex = 0;
 
-        _logger.LogDebug("[YouTurn] Built snake sequence (every {Step} passes, from path {Cur}): [{Seq}]",
-            step, guidance.HowManyPathsAway, string.Join(", ", turn.SnakeSequence));
+        _logger.LogDebug("[YouTurn] Built snake sequence (every {Step} passes, from path {Cur}{Way}): [{Seq}]",
+            step, guidance.HowManyPathsAway, way > 0 ? ", higher passes first as the arrow's turn went"
+                : way < 0 ? ", lower passes first as the arrow's turn went" : "",
+            string.Join(", ", turn.SnakeSequence));
     }
 
     /// <summary>

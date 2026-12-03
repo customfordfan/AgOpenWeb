@@ -564,6 +564,7 @@ public sealed class YouTurnStateMachine
                 turn.IsTriggered = true;
                 turn.IsExecuting = true;
                 _missedSounded = false;
+                TurnStartsOnArrowSide(turn);
                 ForgetDirectionChoice(turn);
                 effects.StatusMessage = "YouTurn triggered!";
                 _logger.LogDebug("[YouTurn] Triggered on the path, {Dist:F1}m from the arc", distToArcStart);
@@ -592,6 +593,7 @@ public sealed class YouTurnStateMachine
                     turn.IsTriggered = true;
                     turn.IsExecuting = true;
                     _missedSounded = false;
+                    TurnStartsOnArrowSide(turn);
                     ForgetDirectionChoice(turn);
                     effects.StatusMessage = "YouTurn started from here: the planned arc was already behind the tractor";
                     _logger.LogDebug("[YouTurn] Arc start {Dist:F1}m behind the tractor - turning from here ({Count} points)",
@@ -1225,6 +1227,8 @@ public sealed class YouTurnStateMachine
     /// </summary>
     public static void ClearState(YouTurnWorkingState turn)
     {
+        turn.TurnOnArrowSide = false;
+        turn.SnakeOrderWay = 0;
         ForgetDirectionChoice(turn);
         DiscardPlannedTurn(turn);
         turn.IsExecuting = false;
@@ -1322,6 +1326,34 @@ public sealed class YouTurnStateMachine
         // The operator's side from the U-turn arrow goes into the next plan too (#577).
         if (!turn.IsExecuting && turn.HeldDirectionLeft is { } held)
             turn.NextUTurnDirectionLeftOverride ??= held;
+    }
+
+    /// <summary>
+    /// An automatic turn has started: whether it goes to the side the operator picked with the U-turn
+    /// arrow, which <see cref="ForgetDirectionChoice"/> then forgets. Read when it lands
+    /// (<see cref="SnakeWayAfterArrowTurn"/>). Fork only.
+    /// </summary>
+    private static void TurnStartsOnArrowSide(YouTurnWorkingState turn) =>
+        turn.TurnOnArrowSide = turn.HeldDirectionLeft != null;
+
+    /// <summary>
+    /// A snake turn that went to the side the operator picked with the U-turn arrow has landed on
+    /// <paramref name="landed"/>, off the order planned (<see cref="YouTurnPathingService.AdvanceSnakeSequence"/>
+    /// dropped it): the order planned again from there goes on the way the turn went
+    /// (<see cref="YouTurnWorkingState.SnakeOrderWay"/>). It was planned the way with the shorter
+    /// moves across the field, often back towards the side the operator had just turned away from,
+    /// so the next turn went the other way and the arrow had to be pressed again (a tester's field,
+    /// Eucaliptal, 3 Dec 2026: four rows skipped, the arrow sent the turn from 32L to 25L and the
+    /// next turn went back towards 30L). Fork only.
+    /// </summary>
+    private void SnakeWayAfterArrowTurn(YouTurnWorkingState turn, bool hadOrder, int passBefore, int landed)
+    {
+        bool arrowSide = turn.TurnOnArrowSide || turn.HeldDirectionLeft != null;
+        turn.TurnOnArrowSide = false;
+        if (!hadOrder || turn.SnakeSequence != null || !arrowSide || landed == passBefore) return;
+        turn.SnakeOrderWay = Math.Sign(landed - passBefore);
+        _logger.LogDebug("[YouTurn] The U-turn arrow's turn left the snake order: planned again from path {Path} "
+            + "going on to {Way} passes, as that turn went", landed, turn.SnakeOrderWay > 0 ? "higher" : "lower");
     }
 
     /// <summary>A turn has started: the arrow's side was for this turn, not the next.</summary>
@@ -3438,9 +3470,11 @@ public sealed class YouTurnStateMachine
             {
                 // On to the pass the turn landed on. A swapped turn (the U-turn arrow) left the
                 // planned order: the next turn plans the snake again from this pass, as a skip
-                // change does (#410).
+                // change does (#410), going on the way the arrow sent the turn (fork only).
+                bool hadOrder = turn.SnakeSequence != null;
                 _pathing.AdvanceSnakeSequence(turn, guidance.HowManyPathsAway,
                     WorkedPasses(in ctx, ctx.SelectedTrack, guidance, turn, atEndOf: null));
+                SnakeWayAfterArrowTurn(turn, hadOrder, passBefore, guidance.HowManyPathsAway);
                 _coveredPasses.Clear(); // decided again for the next turn
                 _cropLeft.Clear();
                 _openAtEnd.Clear();
@@ -3509,6 +3543,7 @@ public sealed class YouTurnStateMachine
 
         turn.LastTurnWasLeft = turn.IsTurnLeft;
         turn.PlannedNextPath = null;
+        turn.TurnOnArrowSide = false;
         ForgetDirectionChoice(turn);
         turn.HasCompletedFirstTurn = true;
         turn.IsTriggered = false;
