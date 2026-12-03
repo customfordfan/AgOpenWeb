@@ -97,6 +97,13 @@ public interface ICoverageMapService
     bool IsPointCovered(double easting, double northing);
 
     /// <summary>
+    /// The detection grid as it is now, for a reader on another thread (the way through the headland's
+    /// search, fork only): the bits and their place taken together under the map's lock. Null with no
+    /// field bounds. One small object per call: not for every cycle.
+    /// </summary>
+    Coverage.CoverageBits? DetectionBits();
+
+    /// <summary>
     /// Calculate coverage for a section segment using coordinate transform method.
     /// More accurate than point-based check as it detects partial overlaps and gaps.
     /// </summary>

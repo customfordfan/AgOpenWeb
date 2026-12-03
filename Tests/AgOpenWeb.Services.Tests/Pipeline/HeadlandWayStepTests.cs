@@ -199,4 +199,32 @@ public class HeadlandWayStepTests
         Assert.That(searchedAt, Is.EqualTo(new[] { 120.0, 125.0, 131.0, 136.0 }));
         Assert.That(notices, Is.EqualTo(new[] { HeadlandWayStep.NoWayNotice }), "told once, after the fourth");
     }
+    [Test]
+    public void The_way_checked_again_may_cross_passes_worked_and_never_crop_still_to_do()
+    {
+        // Phase 2: the way found is checked again on the cycle's thread with the coverage map as it is
+        // then. A way 20 m down a pass at E 80, inside the headland line.
+        var creation = new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance,
+            new Geometry.PolygonOffsetService(), ConfigurationStore.Instance);
+        var headland = new List<Vec3> { new(10, 30, 0), new(94, 30, 0), new(94, 188, 0), new(10, 188, 0) };
+        var path = Enumerable.Range(0, 81).Select(i => new Vec3(80, 100 + i * 0.25, 0)).ToList();
+        var way = new HeadlandWayFound(path, PrefixCount: 0, OnPassFrom: path.Count, Pass: 2, SameWay: true,
+            Length: 20, ExitToStart: 0, Why: "", Milliseconds: 1, WorkedLength: 20);
+
+        Assert.That(creation.HeadlandWayFits(way, headland, _boundary, out string why), Is.False, "phase 1: no map");
+        Assert.That(why, Is.EqualTo("it crosses the crop"));
+
+        Assert.That(creation.HeadlandWayFits(way, headland, _boundary, out why, (e, _) => e >= 66), Is.True,
+            "the passes from E 66 worked: " + why);
+
+        // A strip 0.2 m wide left between two passes is still a pass worked under the pivot.
+        Assert.That(creation.HeadlandWayFits(way, headland, _boundary, out why, (e, _) => e >= 66 && (e < 79.9 || e >= 80.1)),
+            Is.True, why);
+
+        // A piece of the crop still to do across the way (painted since the search began, then not: a
+        // new job), N 110 to 112: refused.
+        Assert.That(creation.HeadlandWayFits(way, headland, _boundary, out why, (e, n) => e >= 66 && (n < 110 || n >= 112)),
+            Is.False);
+        Assert.That(why, Does.StartWith("it crosses crop still to do at 80.0,1"));
+    }
 }

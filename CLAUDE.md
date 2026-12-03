@@ -1873,7 +1873,7 @@ straight and a front implement's reach before the crop; a pass further over cost
 headings, a Dubins shot to the goal tried as it goes, `DubinsCurve`) on a grid of the field (`FreeSpaceGrid`: 0.5 m
 cells, 1 m past 3 million; the crop, the fence's distance and the obstacles as a turn keeps out of them) with the real
 rig at every step (`RigFootprint`, the swept implement of `ImplementSweptPath`: the implement off the fence by the
-U-turn distance on a hard one, out of every obstacle not driven through, never over the crop; the pivot outside a
+U-turn distance on a hard one, out of every obstacle not driven through, never over the crop still to do; the pivot outside a
 U-turn obstacle's turn line and a Go around obstacle's room). It is made for the U-turn radius, 600 m at most, in
 3 s at most; the way found is checked again on the real outlines on the cycle's thread (`HeadlandWayFits`: off the
 crop between the two passes, `LeavesField`, `ManualTurnClearsHardBoundary`, `ClearsTurnObstacles`). **Ask** offers it
@@ -1905,16 +1905,40 @@ they keep (`HeadlandWayInput.Beyond`), where the pivot is clear of the crop's ro
 crop, as a U-turn leaves its pass at the turn line: half a metre past the crop's end, every search at the dead ends of
 the farm job harness on Tapada da Casa stopped at its first pose (1 Dec 2026; an 8 m front boom's end was over the crop
 for the first 25 m of a pass running on along the crop's edge), and a search that cannot leave its start now says what
-stops it ("no way on from where it starts: ...", `HybridAStar`). Phase 1 keeps the way in the headland; across
-the wheel marks of passes already done is phase 2 (Renato, 30 Nov 2026). It does not help where the pass ends at a
+stops it ("no way on from where it starts: ...", `HybridAStar`). It does not help where the pass ends at a
 U-turn obstacle in the field (the way starts at the headland line): every job of the farm job harness on Couto da
 Ribeira ends so. The farm job harness types it from the tester's profile. Tests:
 `HeadlandWaySearchTests` (Dubins words, the grid, the search on its own: a dead end, the cheaper goal, no room, a front
-boom, a trailed drill, a pass with no room for the rig, a way that cannot leave its start, cancelled),
+boom, a trailed drill, a pass with no room for the rig, a way that cannot leave its start, cancelled; worked crop on the
+grid, the way over passes worked, the headland kept when that is not much shorter),
 `HeadlandWayPipelineTests` (the real cycle: asked and taken, not answered, refused, driven, off, no way, an obstacle
-changed under it, the search in the background, a dead end not searched again, a pass leaving the crop at a slant),
-`HeadlandWayStepTests` (the step on its own with a search that answers as told: no way kept, out of time once more, a
-new blocked set searched again).
+changed under it, the search in the background, a dead end not searched again, a pass leaving the crop at a slant; over
+passes worked driven and offered, nothing worked no way), `HeadlandWayStepTests` (the step on its own with a search that
+answers as told: no way kept, out of time once more, a new blocked set searched again; the check again with the map).
+
+**Over passes already worked** (phase 2, 3 Dec 2026; Renato's choice of 30 Nov, "the headland now, the passes done
+next", and his idea of 14 Nov, a pass already done driven as a pass; fork only). With no way in the headland (a narrow
+one at the sides, trees along it) the way may also cross the crop already worked, never the crop still to do. The cycle
+gives the search the coverage map's detection bits as they are (`ICoverageMapService.DetectionBits`, `CoverageBits`:
+the map's own array, which it only sets bits in and replaces when it grows or a job starts; the search reads it on the
+thread pool, so the way is checked again on the cycle's thread), in `HeadlandWayInput.Worked`. A cell of the grid's crop
+with 15 of its 25 points painted (`WorkedGround.OnTheGrid`) is worked: free for the pivot and the implement
+(`FreeSpaceGrid.OnWorked`, `WorkedCells`); the rest is still to do (`InCrop`, the pivot keeping `CropRoom` from it), and a
+strip 0.2 m wide painted (a pass's overlap) is never a pass worked. The tractor's rear wheels (half the track either side
+of the pivot) keep off the crop still to do too; the front wheels are let onto the goal's pass. A metre over worked crop
+costs twice (`HybridAStar.WorkedFactor`: the wheel marks on the crop done, so the headland is taken while it is not twice
+as long there), the holonomic estimate counts a cell all worked the same, and the 600 m are the way's own length. The
+check again on the cycle's thread (`HeadlandWayFits`, `isPointCovered`: the live map) wants 10 of 25 points painted within
+0.5 m of each point of the way inside the headland line (`WorkedGround.UnderThePivot`: a strip left between two passes is
+still a pass worked), else "it crosses crop still to do at E,N" (a new job meanwhile). The offer says it
+(`deadend|<pass>|worked`, `GpsPipelineService.DeadEndOverWorked`: "No U-turn here. Drive through the headland and over
+passes already worked to pass N?"), as do the toast and the log (`... 158 m over passes already worked (grid 204x412,
+0.44 ha of the crop worked, in 38 ms)`). Without a job's map it is the headland only, as before. Speed: a Dubins shot to
+a goal is walked on the pivot's grid first, the rig followed only along one that stays on free ground, and stops once its
+worked metres make it dearer than the best way found: shots were nine tenths of the time. On the pipeline tests' field
+with the east headland open, the search over passes worked went from 3.1 s (out of time) to 0.12 s and the headland's own
+from 2.7 s to 1.1 s; with it closed (the tests), over the passes worked in 0.7 to 1.1 s, where the headland alone has
+no way.
 
 ## Passes outside a hard fence
 A pass lying wholly outside a hard outer boundary is never worked, so it is never shown or moved onto

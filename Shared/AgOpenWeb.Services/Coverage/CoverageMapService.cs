@@ -617,6 +617,16 @@ public class CoverageMapService : ICoverageMapService
             return _activeSections.Contains(zoneIndex);
     }
 
+    /// <summary>The detection grid for a reader on another thread, as <see cref="MeasureCoverage"/> reads it:
+    /// the array and its place taken under the lock (fork only).</summary>
+    public CoverageBits? DetectionBits()
+    {
+        lock (_coverageLock)
+            return _fieldBoundsSet && _detectionBits != null
+                ? new CoverageBits(_detectionBits, _bitmapOriginE, _bitmapOriginN, _bitmapWidth, _bitmapHeight, BITMAP_CELL_SIZE)
+                : null;
+    }
+
     public bool IsPointCovered(double easting, double northing)
     {
         // O(1) bit array lookup - convert to cell coordinates and check if covered

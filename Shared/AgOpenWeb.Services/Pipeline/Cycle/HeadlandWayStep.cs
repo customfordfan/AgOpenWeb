@@ -77,12 +77,15 @@ internal sealed class HeadlandWayStep
     /// <param name="Blocked">The Go around obstacles with no room round them on this pass, which the way
     /// keeps out of as U-turn obstacles (<c>GoAroundPasses.CurrentBlocked</c>, their places in the
     /// field's list; null is none). Compared one by one: another set is another search.</param>
+    /// <param name="IsPointCovered">The coverage map, read on the cycle's thread: a way found over the
+    /// crop is checked on it again (phase 2). Null: the way keeps to the headland.</param>
     internal readonly record struct View(
         DeadEndWayMode Mode, bool Wanted, bool Inline,
         Models.Track.Track? Track, int Pass, double Nudge, bool SameWay,
         Vec3 Pivot, double Speed,
         List<Vec3>? HeadlandLine, Boundary? Boundary, int SettingsStamp,
-        List<Vec3>? WayDriven, bool NoTurnHere = false, IReadOnlyList<int>? Blocked = null);
+        List<Vec3>? WayDriven, bool NoTurnHere = false, IReadOnlyList<int>? Blocked = null,
+        Func<double, double, bool>? IsPointCovered = null);
 
     /// <summary>What the cycle does with the way this time.</summary>
     internal enum Action
@@ -292,7 +295,7 @@ internal sealed class HeadlandWayStep
                     if (why != "cancelled") { _notice = NoWayNotice; _failedKey = key; }
                     return Outcome.Nothing;
                 }
-                if (!_youTurn.HeadlandWayFits(way, v.HeadlandLine!, v.Boundary!, out string unfit))
+                if (!_youTurn.HeadlandWayFits(way, v.HeadlandLine!, v.Boundary!, out string unfit, v.IsPointCovered))
                 {
                     _logger.LogInformation("[HeadlandWay] The way found to pass {Pass} does not pass the turn's checks: {Why} ({Search})",
                         GuidanceStep.PassName(way.Pass), unfit, why);
@@ -307,7 +310,7 @@ internal sealed class HeadlandWayStep
                 _foundDrawn = FromCropEnd(way);
                 _phase = Phase.Found;
                 _logger.LogInformation(string.Create(CultureInfo.InvariantCulture,
-                    $"[HeadlandWay] Way through the headland from pass {GuidanceStep.PassName(v.Pass)} to pass {GuidanceStep.PassName(way.Pass)}: {way.Length:F0} m, {way.Milliseconds} ms, {why}; {(v.Mode == DeadEndWayMode.Ask ? "offered" : "driven from near the end of the pass")}"));
+                    $"[HeadlandWay] Way through the headland{(way.WorkedLength > 0 ? " and over passes already worked" : "")} from pass {GuidanceStep.PassName(v.Pass)} to pass {GuidanceStep.PassName(way.Pass)}: {way.Length:F0} m, {way.Milliseconds} ms, {why}; {(v.Mode == DeadEndWayMode.Ask ? "offered" : "driven from near the end of the pass")}"));
                 if (v.Mode == DeadEndWayMode.Ask)
                 {
                     if (Along(v.Pivot, way.Path[way.PrefixCount]) > OfferEndsAlong(way)) { _phase = Phase.Done; return Outcome.Nothing; }
