@@ -74,8 +74,8 @@ public class HeadlandWayStepTests
 
     /// <summary>What the step sees with the tractor at <paramref name="n"/> on its pass, going north,
     /// no U-turn at the end ahead.</summary>
-    private HeadlandWayStep.View View(double n, long blocked = 0) =>
-        new(DeadEndWayMode.Ask, Wanted: true, Inline: true, _track, Pass: 0, Nudge: 0, SameWay: true,
+    private HeadlandWayStep.View View(double n, IReadOnlyList<int>? blocked = null, bool autoSteer = true) =>
+        new(DeadEndWayMode.Ask, Wanted: autoSteer, Inline: true, _track, Pass: 0, Nudge: 0, SameWay: true,
             new Vec3(64.5, n, 0), Speed: 2.2, _headland, _boundary, SettingsStamp: 1, WayDriven: null,
             NoTurnHere: true, Blocked: blocked);
 
@@ -84,17 +84,29 @@ public class HeadlandWayStepTests
         Array.Empty<Vec2>(), Array.Empty<Vec2>(), Array.Empty<GridObstacle>(), 0, 0, 100, 200, 0.5,
         default(ToolGeometry), 1.8, 2.5, 6, true, 1, 1, 600, HeadlandWayStep.SearchBudgetMs);
 
-    /// <summary>The tractor driven north a metre a cycle from N 120 to N 180; the notices told.</summary>
-    private List<string> Drive(Func<double, HeadlandWayStep.View>? view = null)
+    /// <summary>The tractor driven north a metre a cycle from N 120 to <paramref name="to"/>; the
+    /// notices told, and where each search was made (<paramref name="searchedAt"/>).</summary>
+    private List<string> Drive(Func<double, HeadlandWayStep.View>? view = null, double to = 180,
+        List<double>? searchedAt = null)
     {
         var notices = new List<string>();
-        for (double n = 120; n <= 180; n += 1)
+        for (double n = 120; n <= to; n += 1)
         {
+            int before = _searches;
             _step.Tick((view ?? (x => View(x)))(n), Input, answer: null);
+            if (_searches != before) searchedAt?.Add(n);
             if (_step.TakeNotice() is { } told) notices.Add(told);
         }
         return notices;
     }
+
+    private static string OutOfTime => $"{HybridAStar.OutOfTime} after 41000 poses (grid 212x412 in 10 ms)";
+
+    /// <summary>A way in the east headland, out of the crop and inside the fence, starting at N 170: it
+    /// passes the turn's checks on the real outlines.</summary>
+    private static HeadlandWayFound EastWay() => new(
+        Enumerable.Range(0, 40).Select(i => new Vec3(80, 150 + i, 0)).ToList(), PrefixCount: 20, OnPassFrom: 30,
+        Pass: -1, SameWay: true, Length: 40, ExitToStart: 2, Why: "found", Milliseconds: 5);
 
     [Test]
     public void A_search_that_found_no_way_is_not_made_again_at_the_same_end()
@@ -110,7 +122,7 @@ public class HeadlandWayStepTests
     {
         // Out of time is not no way: the first search in a process runs on code not yet compiled to
         // its quickest, and the machine may have been busy (Sourcery on fork #414).
-        _answer = _ => (null, $"{HybridAStar.OutOfTime} after 41000 poses (grid 212x412 in 10 ms)");
+        _answer = _ => (null, OutOfTime);
         var notices = Drive();
 
         Assert.That(_searches, Is.EqualTo(2), "once more, and no more");
@@ -121,12 +133,8 @@ public class HeadlandWayStepTests
     [Test]
     public void A_way_found_the_second_time_after_running_out_of_time_is_offered()
     {
-        // A way in the east headland, out of the crop and inside the fence, starting at N 170: it
-        // passes the turn's checks on the real outlines.
-        var way = new HeadlandWayFound(
-            Enumerable.Range(0, 40).Select(i => new Vec3(80, 150 + i, 0)).ToList(), PrefixCount: 20, OnPassFrom: 30,
-            Pass: -1, SameWay: true, Length: 40, ExitToStart: 2, Why: "found", Milliseconds: 5);
-        _answer = k => k == 1 ? (null, $"{HybridAStar.OutOfTime} after 41000 poses") : (way, "found after 9 poses");
+        var way = EastWay();
+        _answer = k => k == 1 ? (null, OutOfTime) : (way, "found after 9 poses");
         var notices = Drive(n => View(Math.Min(n, 160))); // stopped short of the way's start: the offer stays
 
         Assert.That(_searches, Is.EqualTo(2));
@@ -139,21 +147,56 @@ public class HeadlandWayStepTests
     {
         // The way keeps out of the Go around obstacles with no room on the pass as U-turn obstacles
         // (PrepareHeadlandWay, HeadlandWayFits): another set is another search (Sourcery on fork #414).
-        var notices = Drive(n => View(n, blocked: n < 150 ? 0 : HeadlandWayStep.BlockedStamp(new[] { 2 })));
+        var notices = Drive(n => View(n, blocked: n < 150 ? null : new[] { 2 }));
 
         Assert.That(_searches, Is.EqualTo(2));
         Assert.That(notices, Has.Count.EqualTo(2));
     }
 
     [Test]
-    public void The_blocked_stamp_tells_the_sets_apart()
+    public void Two_sets_of_blocked_obstacles_are_told_apart_one_by_one()
     {
-        var stamps = new[]
-        {
-            HeadlandWayStep.BlockedStamp(Array.Empty<int>()), HeadlandWayStep.BlockedStamp(new[] { 0 }),
-            HeadlandWayStep.BlockedStamp(new[] { 1 }), HeadlandWayStep.BlockedStamp(new[] { 0, 1 }),
-            HeadlandWayStep.BlockedStamp(new[] { 2 }),
-        };
-        Assert.That(stamps.Distinct().Count(), Is.EqualTo(stamps.Length));
+        // [0, 31] and [1, 0] gave the same number when the set was kept as one (Sourcery on fork #456).
+        var notices = Drive(n => View(n, blocked: n < 150 ? new[] { 0, 31 } : new[] { 1, 0 }));
+
+        Assert.That(_searches, Is.EqualTo(2), "another set, another search");
+        Assert.That(notices, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void The_same_set_given_again_is_not_searched_again()
+    {
+        // The same obstacles in a new list each cycle: the same end, so no way is kept.
+        var notices = Drive(n => View(n, blocked: new[] { 0, 31 }));
+
+        Assert.That(_searches, Is.EqualTo(1));
+        Assert.That(notices, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void The_search_once_more_waits_as_far_on_after_AutoSteer_off_and_on_again()
+    {
+        // Out of time at N 120, AutoSteer off at N 121 and on at N 122: the second search is still
+        // made 5 m on, not at once (Sourcery on fork #456).
+        _answer = _ => (null, OutOfTime);
+        var searchedAt = new List<double>();
+        var notices = Drive(n => View(n, autoSteer: n != 121), searchedAt: searchedAt);
+
+        Assert.That(searchedAt, Is.EqualTo(new[] { 120.0, 125.0 }));
+        Assert.That(notices, Is.EqualTo(new[] { HeadlandWayStep.NoWayNotice }));
+    }
+
+    [Test]
+    public void A_search_after_one_found_the_way_gets_its_own_search_once_more()
+    {
+        // Out of time, then found; AutoSteer off and on again: the next search that runs out of time is
+        // made once more too, not taken for no way at once (Sourcery on fork #456).
+        var way = EastWay();
+        _answer = k => k == 2 ? (way, "found after 9 poses") : (null, OutOfTime);
+        var searchedAt = new List<double>();
+        var notices = Drive(n => View(n, autoSteer: n != 130), to: 160, searchedAt: searchedAt);
+
+        Assert.That(searchedAt, Is.EqualTo(new[] { 120.0, 125.0, 131.0, 136.0 }));
+        Assert.That(notices, Is.EqualTo(new[] { HeadlandWayStep.NoWayNotice }), "told once, after the fourth");
     }
 }

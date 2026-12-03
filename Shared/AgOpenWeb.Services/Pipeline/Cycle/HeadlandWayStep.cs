@@ -75,13 +75,14 @@ internal sealed class HeadlandWayStep
     /// tests that drive the way cycle by cycle (<c>GpsPipelineService.HeadlandWayInline</c>).</param>
     /// <param name="NoTurnHere">No U-turn was made at the end of the pass ahead (<see cref="YouTurnStateMachine.NoTurnAtThisEnd"/>).</param>
     /// <param name="Blocked">The Go around obstacles with no room round them on this pass, which the way
-    /// keeps out of as U-turn obstacles (<see cref="BlockedStamp"/> of <c>GoAroundPasses.CurrentBlocked</c>).</param>
+    /// keeps out of as U-turn obstacles (<c>GoAroundPasses.CurrentBlocked</c>, their places in the
+    /// field's list; null is none). Compared one by one: another set is another search.</param>
     internal readonly record struct View(
         DeadEndWayMode Mode, bool Wanted, bool Inline,
         Models.Track.Track? Track, int Pass, double Nudge, bool SameWay,
         Vec3 Pivot, double Speed,
         List<Vec3>? HeadlandLine, Boundary? Boundary, int SettingsStamp,
-        List<Vec3>? WayDriven, bool NoTurnHere = false, long Blocked = 0);
+        List<Vec3>? WayDriven, bool NoTurnHere = false, IReadOnlyList<int>? Blocked = null);
 
     /// <summary>What the cycle does with the way this time.</summary>
     internal enum Action
@@ -109,7 +110,23 @@ internal sealed class HeadlandWayStep
     // Everything the search is made for. The track's points by their list: an edit of a track gives it
     // a new list (the GPS cycle may be reading the old one), as the cycle's other caches of a pass read it.
     private readonly record struct Key(Models.Track.Track Track, List<Vec3> TrackPoints, int Pass, bool SameWay,
-        double Nudge, long FieldStamp, int Settings, DeadEndWayMode Mode, long Blocked);
+        double Nudge, long FieldStamp, int Settings, DeadEndWayMode Mode, ObstacleSet Blocked);
+
+    /// <summary>Obstacles by their places in the field's list, compared one by one: a number made of
+    /// them can be the same for two sets ([0, 31] and [1, 0] gave one, Sourcery on fork #456).</summary>
+    private readonly struct ObstacleSet(int[] places) : IEquatable<ObstacleSet>
+    {
+        private readonly int[]? _places = places;
+        public ReadOnlySpan<int> Places => _places ?? Array.Empty<int>();
+        public bool Equals(ObstacleSet other) => Places.SequenceEqual(other.Places);
+        public override bool Equals(object? obj) => obj is ObstacleSet other && Equals(other);
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            foreach (int place in Places) hash.Add(place);
+            return hash.ToHashCode();
+        }
+    }
 
     private Key? _key;
     private Phase _phase;
@@ -121,6 +138,8 @@ internal sealed class HeadlandWayStep
     private Vec2? _lookedAt;               // where the crop's end was last looked for, with none near
     private Key? _failedKey;               // the end a search found no way from: not searched again
     private Key? _timedOutKey;             // the end a search ran out of time at: searched once more
+    private Vec2? _timedOutAt;             // where that search was made: the second one LookAgainAfter on
+    private ObstacleSet _blocked = new(Array.Empty<int>()); // the blocked obstacles last seen, a copy
     private string? _notice;
 
     private HeadlandWayFound? _driven;     // the way being driven: the pipeline's line-entry path
@@ -189,8 +208,11 @@ internal sealed class HeadlandWayStep
         }
 
         // ── Wanted, and for which end ──
+        var blocked = v.Blocked ?? Array.Empty<int>();
+        if (!SameObstacles(blocked, _blocked.Places))
+            _blocked = new ObstacleSet(blocked.ToArray()); // only when they change: nothing allocated per fix
         Key? key = v.Wanted && v.Track != null && v.Boundary != null && v.HeadlandLine != null
-            ? new Key(v.Track, v.Track.Points, v.Pass, v.SameWay, v.Nudge, FieldStamp(v.Boundary, v.HeadlandLine), v.SettingsStamp, v.Mode, v.Blocked)
+            ? new Key(v.Track, v.Track.Points, v.Pass, v.SameWay, v.Nudge, FieldStamp(v.Boundary, v.HeadlandLine), v.SettingsStamp, v.Mode, _blocked)
             : null;
         if (key != _key)
         {
@@ -199,7 +221,7 @@ internal sealed class HeadlandWayStep
             if (key is { } k)
             {
                 if (_failedKey is { } f && !SameEnd(f, k)) _failedKey = null;
-                if (_timedOutKey is { } t && !SameEnd(t, k)) _timedOutKey = null;
+                if (_timedOutKey is { } t && !SameEnd(t, k)) { _timedOutKey = null; _timedOutAt = null; }
             }
             if (_phase is Phase.Searching or Phase.Found && _key != null)
                 _logger.LogInformation("[HeadlandWay] The way {What} is dropped: {Why}",
@@ -218,6 +240,10 @@ internal sealed class HeadlandWayStep
                 if (!v.NoTurnHere || key == _failedKey) return Outcome.Nothing;
                 var at = new Vec2(v.Pivot.Easting, v.Pivot.Northing);
                 if (_lookedAt is { } last && GeometryMath.Distance(last, at) < LookAgainAfter) return Outcome.Nothing;
+                // The search made once more after one that ran out of time waits as far on from it,
+                // AutoSteer off and on again between the two too (Reset forgets _lookedAt).
+                if (key == _timedOutKey && _timedOutAt is { } first && GeometryMath.Distance(first, at) < LookAgainAfter)
+                    return Outcome.Nothing;
                 _lookedAt = at;
                 var input = prepare();
                 if (input == null) return Outcome.Nothing;
@@ -258,6 +284,7 @@ internal sealed class HeadlandWayStep
                         _logger.LogInformation("[HeadlandWay] No way through the headland from pass {Pass} yet: {Why}; looking once more",
                             GuidanceStep.PassName(v.Pass), why);
                         _timedOutKey = key;
+                        _timedOutAt = _lookedAt;
                         _phase = Phase.Idle;
                         return Outcome.Nothing;
                     }
@@ -273,6 +300,9 @@ internal sealed class HeadlandWayStep
                     _failedKey = key;
                     return Outcome.Nothing;
                 }
+                // Found: a later search at this end (AutoSteer off and on again) gets its own second try.
+                _timedOutKey = null;
+                _timedOutAt = null;
                 _found = way;
                 _foundDrawn = FromCropEnd(way);
                 _phase = Phase.Found;
@@ -371,12 +401,13 @@ internal sealed class HeadlandWayStep
     /// <summary>The same end of the same pass: what a search's answer is kept for.</summary>
     private static bool SameEnd(Key a, Key b) => a.Pass == b.Pass && a.SameWay == b.SameWay && ReferenceEquals(a.Track, b.Track);
 
-    /// <summary>The Go around obstacles with no room round them on the pass, as one number (no allocation).</summary>
-    internal static long BlockedStamp(IReadOnlyList<int> blocked)
+    /// <summary>The same blocked obstacles as those last seen, one by one.</summary>
+    private static bool SameObstacles(IReadOnlyList<int> now, ReadOnlySpan<int> seen)
     {
-        long h = blocked.Count;
-        for (int i = 0; i < blocked.Count; i++) h = h * 31 + blocked[i] + 1;
-        return h;
+        if (now.Count != seen.Length) return false;
+        for (int i = 0; i < seen.Length; i++)
+            if (now[i] != seen[i]) return false;
+        return true;
     }
 
     /// <summary>How far the pivot is past <paramref name="start"/> along its heading (m; negative before it).</summary>

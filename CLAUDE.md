@@ -1894,9 +1894,11 @@ scenario harnesses) and in the simulator's time-lapse (on the host loop), it hel
 "GPS data lost" took AutoSteer off, again each time the operator engaged it (the farm job harness on Tapada da Casa,
 1 Dec 2026). An end the search found no way from is not searched again until another pass, track or field
 (`_failedKey`), or until what the search is made for changes (the nudge, the field, a setting, the Go around obstacles
-with no room round them on the pass, `View.Blocked`: the way keeps out of those as U-turn obstacles); a search that ran
-out of its time is made once more 5 m on before it counts as no way (`_timedOutKey`, `HeadlandWaySearch.TimedOut`: the
-first search in a process runs on code not yet compiled to its quickest; Sourcery on fork #414), and a pass still to do is a goal only with the rig fitting straight where its run onto the pass ends
+with no room round them on the pass, `View.Blocked`, compared one by one: the way keeps out of those as U-turn
+obstacles); a search that ran out of its time is made once more 5 m on before it counts as no way, AutoSteer off and on
+again between the two too, and a search after one that found the way gets its own second try (`_timedOutKey`,
+`_timedOutAt`, `HeadlandWaySearch.TimedOut`: the first search in a process runs on code not yet compiled to its
+quickest; Sourcery on fork #414 and #456), and a pass still to do is a goal only with the rig fitting straight where its run onto the pass ends
 (a pass along a hard fence was searched for until the time ran out). Where the pass leaves the crop at a slant or
 runs on along its edge, the way starts further on along it, up to 40 m and never with the wheels nearer the fence than
 they keep (`HeadlandWayInput.Beyond`), where the pivot is clear of the crop's room on the grid and the implement off the

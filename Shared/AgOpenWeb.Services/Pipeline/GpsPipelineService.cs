@@ -2108,7 +2108,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         var pivot = new Vec3(e, n, headingRad);
         var view = new HeadlandWayStep.View(mode, wanted, HeadlandWayInline, track, passNumber, nudgeOffset, sameWay,
             pivot, speed, headlandLine, boundary, settings, _lineEntryPath,
-            _youTurnStateMachine.NoTurnAtThisEnd, HeadlandWayStep.BlockedStamp(_goAround.CurrentBlocked));
+            _youTurnStateMachine.NoTurnAtThisEnd, _goAround.CurrentBlocked);
 
         // The passes still to do, as the snake's tests and AutoSteer engaged in the headland judge them.
         var snakeView = tickCtx with { IsSkipWorkedMode = true };
