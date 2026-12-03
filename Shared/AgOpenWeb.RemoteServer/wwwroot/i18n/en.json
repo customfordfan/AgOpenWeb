@@ -902,6 +902,7 @@
   "No tracks in this field": "No tracks in this field",
   "No tram systems. Add one referencing a track or the boundary.": "No tram systems. Add one referencing a track or the boundary.",
   "No tram systems. The tram lines on the map are automatic: along the active AB line, or round the boundary without one. Add a system to set your own, or hide them with the Tram button.": "No tram systems. The tram lines on the map are automatic: along the active AB line, or round the boundary without one. Add a system to set your own, or hide them with the Tram button.",
+  "No U-turn here. Drive back along pass {n}, already worked, and turn onto pass {m} at its far end?": "No U-turn here. Drive back along pass {n}, already worked, and turn onto pass {m} at its far end?",
   "No U-turn here. Drive through the headland and over passes already worked to pass {n}?": "No U-turn here. Drive through the headland and over passes already worked to pass {n}?",
   "No U-turn here. Drive through the headland to pass {n}?": "No U-turn here. Drive through the headland to pass {n}?",
   "No value found": "No value found",

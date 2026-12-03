@@ -1940,6 +1940,28 @@ with the east headland open, the search over passes worked went from 3.1 s (out 
 from 2.7 s to 1.1 s; with it closed (the tests), over the passes worked in 0.7 to 1.1 s, where the headland alone has
 no way.
 
+**Back along one pass already worked** (phase 2b, 3 Dec 2026; Renato's idea of 14 Nov at Casa, "podia ser 2R"; fork only).
+The way over worked ground keeps the implement off the crop still to do, so it cannot run back along a single pass done
+exactly the implement's width (its ends hang over the passes beside). Such a pass is a goal of its own
+(`YouTurnCreationService.BackAlongGoals`): the tractor's pass and those up to 8 either side, entered at this end the other
+way, not still to do there and painted, each with a pass still to do at its far end for the U-turn there (`FarEndTarget`:
+the nearest to the tractor's pass, entered at that end). They are searched for **only when no way to a pass still to do
+was found**, in a search of their own with its own 3 s (`HeadlandWaySearch.Run`; in one search, with no way to a pass
+still to do, it went round every corner of the headland and ran out of time before it got to the pass done), the hard
+fence kept no less than the implement has on that pass (a pass along the fence was driven so). Offered as
+`deadend|<pass>|then|<pass>` ("No U-turn here. Drive back along pass N, already worked, and turn onto pass M at its far
+end?"), told and logged the same. Taken, the pass's line steers back along it (`HeadlandWayStep`'s `SwitchPass` with
+`HeadlandWayFound.Then`) and `YouTurnStateMachine.DriveBackAlong` has the U-turn at its far end aimed at that pass,
+whatever the skip mode (`TurnAtEndOfBackAlong`, as the snake aims one, `CreateTurnToPath`); not made there, the skip
+mode's turn is looked for, and a way from that end never goes back along another pass (`OnPassDrivenBackAlong`): two dead
+ends would send the tractor back and forth over the passes done. The plan goes with the turn, another pass or track, and
+the U-turn arrow (the operator's side). Sections in Auto stay off on it: it is painted. **A way that comes back
+over itself is cut behind the tractor** (`HeadlandWayStep.CutBehind`: once off the tractor's pass, every 10 m, 3 m left
+behind, the tractor followed only 8 m ahead of where it was): the follower steers to the nearest point of its path, and
+taken 70 m before the end of the pass, the pass before the way lay under the tractor coming back down: the anti-tangent
+guard steered it straight on, 4 m off the pass and across the fence. Tests: `HeadlandWayPipelineTests` (the bay: driven,
+asked, nothing painted no way).
+
 ## Passes outside a hard fence
 A pass lying wholly outside a hard outer boundary is never worked, so it is never shown or moved onto
 (`HardFencePasses`; fork only). With AutoSteer off the pass picked is the nearest one not wholly outside

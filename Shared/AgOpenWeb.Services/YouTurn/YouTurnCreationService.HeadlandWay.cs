@@ -20,7 +20,9 @@ namespace AgOpenWeb.Services.YouTurn;
 /// <param name="Pass">The pass.</param>
 /// <param name="SameWay">Driven along the track's own direction (true) or against it.</param>
 /// <param name="Goal">Where the way reaches it, straight on it before the crop, and the run into the crop.</param>
-public sealed record HeadlandWayGoal(int Pass, bool SameWay, HybridAStar.Goal Goal);
+/// <param name="Then">A pass already worked driven back along (phase 2b): the pass still to do the U-turn at its
+/// far end goes onto, driven the other way. Null: <paramref name="Pass"/> is still to do.</param>
+public sealed record HeadlandWayGoal(int Pass, bool SameWay, HybridAStar.Goal Goal, int? Then = null);
 
 /// <summary>
 /// Everything a search for a way through the headland needs (fork only), made on the GPS cycle's
@@ -35,6 +37,9 @@ public sealed record HeadlandWayGoal(int Pass, bool SameWay, HybridAStar.Goal Go
 /// where the rig is not clear of the crop at <paramref name="Start"/> (a pass leaving the crop at a slant).</param>
 /// <param name="Worked">The coverage map's bits (phase 2): the crop they show painted is worked, and the way
 /// may cross it. Read on the search's thread (<see cref="CoverageBits"/>). Null: none (phase 1).</param>
+/// <param name="BackAlong">Passes already worked to drive back along to their far end, each with the pass
+/// still to do the U-turn there goes onto (phase 2b, <see cref="HeadlandWayGoal.Then"/>): searched for only
+/// when no way to a pass still to do (<paramref name="Goals"/>) was found. Null or empty: none.</param>
 public sealed record HeadlandWayInput(
     int FromPass, bool FromSameWay,
     List<Vec3> Prefix, Vec3 Start, double ExitToStart, IReadOnlyList<Vec3> Beyond,
@@ -43,15 +48,18 @@ public sealed record HeadlandWayInput(
     double MinE, double MinN, double MaxE, double MaxN, double Cell,
     ToolGeometry Tool, double TrackWidth, double Wheelbase, double Radius,
     bool FenceIsHard, double FenceMargin, double HardMargin, double MaxLength, double BudgetMs,
-    CoverageBits? Worked = null);
+    CoverageBits? Worked = null, IReadOnlyList<HeadlandWayGoal>? BackAlong = null);
 
 /// <summary>A way found (fork only): the whole path from the tractor, the prefix along its pass first.</summary>
 /// <param name="PrefixCount">How many of <paramref name="Path"/>'s points are the tractor's own pass.</param>
 /// <param name="OnPassFrom">The first point on the pass it leads to (the goal).</param>
 /// <param name="ExitToStart">How far the way's start (<c>Path[PrefixCount]</c>) is past the crop's end along the tractor's pass (m).</param>
 /// <param name="WorkedLength">How much of the way is over passes already worked (m; phase 2).</param>
+/// <param name="Then">The way leads onto <paramref name="Pass"/>, already worked, to drive back along it, and
+/// the U-turn at its far end goes onto this pass, still to do (phase 2b). Null: <paramref name="Pass"/> is
+/// still to do.</param>
 public sealed record HeadlandWayFound(List<Vec3> Path, int PrefixCount, int OnPassFrom, int Pass, bool SameWay,
-    double Length, double ExitToStart, string Why, long Milliseconds, double WorkedLength = 0);
+    double Length, double ExitToStart, string Why, long Milliseconds, double WorkedLength = 0, int? Then = null);
 
 /// <summary>
 /// The search for a way through the headland (fork only): the grid of free ground built from the
@@ -135,10 +143,55 @@ public static class HeadlandWaySearch
             if (atStart < fenceMargin) fenceMargin = Math.Max(input.Cell, atStart - 0.05);
         }
 
-        var request = new HybridAStar.Request(start, input.Goals.Select(g => g.Goal).ToList(), input.Radius, grid, rig,
+        var goals = input.Goals;
+        var request = new HybridAStar.Request(start, goals.Select(g => g.Goal).ToList(), input.Radius, grid, rig,
             fenceMargin, input.FenceIsHard, input.HardMargin + GridSlack, rig.HalfTrack + GridSlack, input.MaxLength,
             BudgetMs: input.BudgetMs);
-        var result = HybridAStar.Search(request, ct, out string searchWhy);
+        HybridAStar.Result? result = null;
+        string searchWhy = "no pass still to do near";
+        if (request.Goals.Count > 0) result = HybridAStar.Search(request, ct, out searchWhy);
+
+        // No way to a pass still to do: back along a pass already worked, to turn at its far end onto one
+        // (phase 2b). A search of its own, with its own time: a way to a pass still to do is taken first
+        // (the pass driven back along and the U-turn at its end are a long way round), and searched for in
+        // one search the two ran together out of time: with no way to a pass still to do, the search went
+        // round every corner of the headland before it got to the pass done (the pipeline tests' bay).
+        // Said out of time when either ran out of it, so the step searches once more.
+        if (result == null && input.BackAlong is { Count: > 0 } back && searchWhy != "cancelled")
+        {
+            // A pass done keeps no less from a hard fence than its implement has on it: it was worked so
+            // (a pass along the fence, as the tractor's own at the start).
+            double backMargin = fenceMargin;
+            if (input.FenceIsHard)
+            {
+                var pts = new Vec2[rig.MaxImplementPoints];
+                foreach (var g in back)
+                    for (int t = -1; t < g.Goal.Tail.Count; t++)
+                    {
+                        var at = t < 0 ? g.Goal.Pose : g.Goal.Tail[t];
+                        int k = rig.ImplementPoints(rig.Seed(at), at, pts);
+                        for (int i = 0; i < k; i++)
+                        {
+                            double c = grid.FenceClear(pts[i].Easting, pts[i].Northing);
+                            if (c < backMargin) backMargin = Math.Max(input.Cell, c - 0.05);
+                        }
+                    }
+            }
+            var backResult = HybridAStar.Search(request with { Goals = back.Select(g => g.Goal).ToList(), FenceMargin = backMargin },
+                ct, out string backWhy);
+            if (backResult != null)
+            {
+                result = backResult;
+                goals = back;
+                searchWhy = $"{backWhy} (to a pass still to do: {searchWhy})";
+            }
+            else
+            {
+                searchWhy = HeadlandWaySearch.TimedOut(backWhy) && !HeadlandWaySearch.TimedOut(searchWhy)
+                    ? $"{backWhy} back along a pass already worked (to a pass still to do: {searchWhy})"
+                    : $"{searchWhy}; back along a pass already worked: {backWhy}";
+            }
+        }
         string gridSaid = grid.WorkedCells > 0
             ? FormattableString.Invariant($"grid {grid.Cols}x{grid.Rows}, {grid.WorkedCells * grid.Cell * grid.Cell / 10000:0.00} ha of the crop worked, in {gridMs} ms")
             : $"grid {grid.Cols}x{grid.Rows} in {gridMs} ms";
@@ -158,9 +211,9 @@ public static class HeadlandWaySearch
             for (int j = 0; j < walked - 1; j++) path.Add(input.Beyond[j]);
         }
         path.AddRange(result.Path);
-        var goal = input.Goals[result.GoalIndex];
+        var goal = goals[result.GoalIndex];
         return new HeadlandWayFound(path, prefixCount, prefixCount + result.OnGoalAt, goal.Pass, goal.SameWay,
-            result.Length, input.ExitToStart + walkedM, why, clock.ElapsedMilliseconds, result.Worked);
+            result.Length, input.ExitToStart + walkedM, why, clock.ElapsedMilliseconds, result.Worked, goal.Then);
     }
 }
 
@@ -207,10 +260,13 @@ public partial class YouTurnCreationService
     /// <param name="stillToDo">Whether a pass is still to do entered at a pose (the snake's tests).</param>
     /// <param name="worked">The coverage map's bits, taken on this thread for the search to read (phase 2:
     /// the way may cross the crop they show worked). Null: the headland only.</param>
+    /// <param name="backAlong">Passes already worked may be driven back along, to turn at their far end onto
+    /// a pass still to do (phase 2b, <see cref="BackAlongGoals"/>): not from a pass driven back along
+    /// already, nor without the job's map (<paramref name="worked"/>).</param>
     public HeadlandWayInput? PrepareHeadlandWay(Vec3 pivot, int passNumber, bool sameWayNow,
         Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
         IReadOnlyList<Vec3> headlandLine, Boundary boundary, double budgetMs, out string why,
-        CoverageBits? worked = null)
+        CoverageBits? worked = null, bool backAlong = false)
     {
         var config = _configStore;
         var outer = boundary.OuterBoundary;
@@ -261,16 +317,14 @@ public partial class YouTurnCreationService
                     if (GeometryMath.Distance(goalPose.Easting, goalPose.Northing, start.Easting, start.Northing) > HeadlandWayMaxLength / 2)
                         continue;
                     if (!stillToDo(pass, goalPose)) continue;
-                    var tail = new List<Vec3>();
-                    for (double s = goalS + LineEntrySpacing; s < entryS + LineEntryRunOn + 1e-9; s += LineEntrySpacing)
-                    {
-                        var tp = line.PointAt(s);
-                        tail.Add(new Vec3(tp.Easting, tp.Northing, line.HeadingAt(s)));
-                    }
                     goals.Add(new HeadlandWayGoal(pass, sameWay,
-                        new HybridAStar.Goal(goalPose, HeadlandWayPassBias * (k - 1), tail)));
+                        new HybridAStar.Goal(goalPose, HeadlandWayPassBias * (k - 1), GoalTail(line, goalS, entryS))));
                 }
-        if (goals.Count == 0) { why = "no pass still to do near"; return null; }
+        var back = backAlong && worked != null
+            ? BackAlongGoals(passNumber, sameWayNow, start, lead, passFor, stillToDo, headlandLine,
+                config.ActualToolWidth - config.Tool.Overlap)
+            : null;
+        if (goals.Count == 0 && back is not { Count: > 0 }) { why = "no pass still to do near"; return null; }
 
         // The obstacles as a turn keeps out of them: the pivot outside a U-turn obstacle's turn line
         // (the implement's reach more for a hard one) and a Go around obstacle's room; the implement
@@ -294,12 +348,97 @@ public partial class YouTurnCreationService
         var crop = headlandLine.Select(q => new Vec2(q.Easting, q.Northing)).ToArray();
         double minE = fence.Min(q => q.Easting) - 3, maxE = fence.Max(q => q.Easting) + 3;
         double minN = fence.Min(q => q.Northing) - 3, maxN = fence.Max(q => q.Northing) + 3;
-        why = $"{goals.Count} goals";
+        why = back is { Count: > 0 } ? $"{goals.Count} goals, {back.Count} back along a pass already worked" : $"{goals.Count} goals";
         return new HeadlandWayInput(passNumber, sameWayNow, prefix, start, startS - exit, beyond, goals, fence, crop, obstacles,
             minE, minN, maxE, maxN, HeadlandWaySearch.CellFor(minE, minN, maxE, maxN),
             tool, config.Vehicle.TrackWidth, config.Vehicle.Wheelbase,
             Math.Max(config.Guidance.UTurnRadius, MinManualTurnRadius),
-            outer.IsHard, distance, distance, HeadlandWayMaxLength, budgetMs, worked);
+            outer.IsHard, distance, distance, HeadlandWayMaxLength, budgetMs, worked, back);
+    }
+
+    /// <summary>The run onto a pass after a goal: straight on from <paramref name="goalS"/> into the crop,
+    /// <see cref="LineEntryRunOn"/> past where it enters it.</summary>
+    private static List<Vec3> GoalTail(EntryLine line, double goalS, double entryS)
+    {
+        var tail = new List<Vec3>();
+        for (double s = goalS + LineEntrySpacing; s < entryS + LineEntryRunOn + 1e-9; s += LineEntrySpacing)
+        {
+            var tp = line.PointAt(s);
+            tail.Add(new Vec3(tp.Easting, tp.Northing, line.HeadingAt(s)));
+        }
+        return tail;
+    }
+
+    /// <summary>
+    /// The passes already worked a way may lead onto to drive back along (phase 2b; fork only): the
+    /// tractor's own pass and those up to <see cref="HeadlandWayPassReach"/> either side, driven the
+    /// other way, entered at this end, not still to do there, and each with a pass still to do at its
+    /// far end for the U-turn there (<see cref="FarEndTarget"/>), searched for only when no way leads to a
+    /// pass still to do (<see cref="HeadlandWaySearch"/>). A way can use worked ground wider than
+    /// the implement (phase 2), not run back along one pass exactly the implement's width, whose ends
+    /// hang over the passes beside at once; driven back along on its line, the implement is on that
+    /// pass. Renato's idea (14 Nov 2026, Casa, 3R going south with no U-turn at the end): "podia ser 2R",
+    /// back north on the pass done beside it and the U-turn at the north end.
+    /// </summary>
+    private static List<HeadlandWayGoal> BackAlongGoals(int passNumber, bool sameWayNow, Vec3 start, double lead,
+        Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
+        IReadOnlyList<Vec3> headlandLine, double spacing)
+    {
+        var goals = new List<HeadlandWayGoal>();
+        bool backWay = !sameWayNow;
+        for (int k = 0; k <= HeadlandWayPassReach; k++)
+            foreach (int pass in k == 0 ? new[] { passNumber } : new[] { passNumber - k, passNumber + k })
+            {
+                if (passFor(pass, backWay) is not { Count: >= 2 } pts) continue;
+                var line = EntryLine.Build(pts, reverse: !backWay);
+                if (line == null || line.NearestEntry(headlandLine, start) is not { } entryS) continue;
+                double goalS = entryS - lead;
+                var gp = line.PointAt(goalS);
+                var goalPose = new Vec3(gp.Easting, gp.Northing, line.HeadingAt(goalS));
+                if (GeometryMath.Distance(goalPose.Easting, goalPose.Northing, start.Easting, start.Northing) > HeadlandWayMaxLength / 2)
+                    continue;
+                if (stillToDo(pass, goalPose)) continue; // a way onto it is a way to a pass still to do
+                if (line.FindExit(headlandLine, entryS + 1.0) is not { } farS) continue;
+                var fe = line.PointAt(farS);
+                if (FarEndTarget(passNumber, sameWayNow, pass, new Vec3(fe.Easting, fe.Northing, line.HeadingAt(farS)),
+                        passFor, stillToDo, headlandLine, spacing) is not { } then) continue;
+                goals.Add(new HeadlandWayGoal(pass, backWay,
+                    new HybridAStar.Goal(goalPose, HeadlandWayPassBias * k, GoalTail(line, goalS, entryS)), then));
+            }
+        return goals;
+    }
+
+    /// <summary>
+    /// The pass the U-turn at the far end of <paramref name="backPass"/> goes onto (phase 2b): still to do
+    /// there, driven the tractor's way now (a U-turn's), entered at that end, up to
+    /// <see cref="HeadlandWayPassReach"/> from <paramref name="backPass"/>; of those the nearest to the
+    /// tractor's pass, where the work is, and of two as near the one further from <paramref name="backPass"/>,
+    /// the way the work goes. Null when there is none.
+    /// </summary>
+    private static int? FarEndTarget(int passNumber, bool sameWayNow, int backPass, Vec3 farEnd,
+        Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
+        IReadOnlyList<Vec3> headlandLine, double spacing)
+    {
+        int? best = null;
+        int bestFromTractor = int.MaxValue, bestFromBack = -1;
+        for (int j = 1; j <= HeadlandWayPassReach; j++)
+            foreach (int pass in new[] { backPass - j, backPass + j })
+            {
+                int fromTractor = Math.Abs(pass - passNumber);
+                if (fromTractor > bestFromTractor || (fromTractor == bestFromTractor && j <= bestFromBack)) continue;
+                if (passFor(pass, sameWayNow) is not { Count: >= 2 } pts) continue;
+                var line = EntryLine.Build(pts, reverse: !sameWayNow);
+                if (line == null || line.NearestEntry(headlandLine, farEnd) is not { } entryS) continue;
+                var ep = line.PointAt(entryS);
+                // Its entry at that end of the field, not at the other.
+                if (GeometryMath.Distance(ep.Easting, ep.Northing, farEnd.Easting, farEnd.Northing) > j * Math.Max(spacing, 1.0) + 30.0)
+                    continue;
+                if (!stillToDo(pass, new Vec3(ep.Easting, ep.Northing, line.HeadingAt(entryS)))) continue;
+                best = pass;
+                bestFromTractor = fromTractor;
+                bestFromBack = j;
+            }
+        return best;
     }
 
     /// <summary>How far the implement reaches behind the pivot, driven straight (m; negative when it is all ahead).</summary>

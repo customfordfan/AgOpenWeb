@@ -138,12 +138,13 @@ public class HeadlandWayPipelineTests
             TestContext.Out.WriteLine(string.Join("\n", _log.Where(l => !l.Contains("[Guidance]")).Take(150)));
     }
 
-    private void OpenField(DeadEndWayMode mode, double eastFence = 100, List<Vec3>? headland = null, bool trees = true)
+    private void OpenField(DeadEndWayMode mode, double eastFence = 100, List<Vec3>? headland = null, bool trees = true,
+        List<BoundaryPoint>? fence = null)
     {
         _config.Guidance.DeadEndWay = mode;
         var outer = new BoundaryPolygon
         {
-            Points = new List<BoundaryPoint> { new(0, 0, 0), new(eastFence, 0, 0), new(eastFence, 200, 0), new(0, 200, 0) },
+            Points = fence ?? new List<BoundaryPoint> { new(0, 0, 0), new(eastFence, 0, 0), new(eastFence, 200, 0), new(0, 200, 0) },
             IsHard = true,
         };
         bool withTrees = trees;
@@ -534,5 +535,109 @@ public class HeadlandWayPipelineTests
         Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.False);
         Assert.That(_log, Has.None.Contains("over passes already worked"));
         AssertStoppedAtTheEndOfThePass(run);
+    }
+
+    // ── Phase 2b: back along a pass already worked ──────────────────────────────────────────────
+
+    /// <summary>The tractor's own pass is worked (painted) and is the only way to the other end: the crop
+    /// ends at its east edge (E 66) with the fence 1.5 m beyond, and pass 1L west of it is still to do, so
+    /// the implement, exactly as wide as the pass, cannot keep off the crop still to do going back down it
+    /// by the search's way (phase 2). Above the north end the fence makes room (a bay, E 55-100 and N 188-230)
+    /// to turn round onto the pass itself, going south; at its south end the fence makes room again
+    /// (E 67.5-100, N 0-25) for the U-turn onto 1L, a loop out east first. Renato's idea at Casa, 14 Nov
+    /// 2026: "podia ser 2R", back along a pass done.</summary>
+    private void OpenFieldBackAlongThePassDone(DeadEndWayMode mode, bool painted = true)
+    {
+        OpenField(mode,
+            fence: new List<BoundaryPoint>
+            {
+                new(0, 0, 0), new(100, 0, 0), new(100, 25, 0), new(67.5, 25, 0), new(67.5, 188, 0), new(100, 188, 0),
+                new(100, 230, 0), new(55, 230, 0), new(55, 200, 0), new(0, 200, 0),
+            },
+            headland: new List<Vec3> { new(10, 30, 0), new(66, 30, 0), new(66, CropEnd, 0), new(10, CropEnd, 0) });
+        _coverage.SetFieldBounds(0, 100, 0, 230);
+        if (!painted) return;
+        // Pass 1R (pass 0), E 63-66, north, over the crop: as the drill painted it on the way up.
+        _coverage.StartMapping(0, new Vec2(63, 30), new Vec2(66, 30));
+        for (double n = 31; n <= CropEnd; n += 1)
+            _coverage.AddCoveragePoint(0, new Vec2(63, n), new Vec2(66, n));
+        _coverage.StopMapping(0);
+        Assert.That(_coverage.IsPointCovered(64.6, 100.3), Is.True, "painted");
+    }
+
+    [Test]
+    public void With_no_way_to_a_pass_still_to_do_the_way_goes_back_along_the_pass_done_and_turns_at_its_far_end()
+    {
+        OpenFieldBackAlongThePassDone(DeadEndWayMode.Drive);
+        var run = Drive();
+
+        var last = run[^1];
+        Assert.That(OnPassWestInCrop(last.Pose, last.Result), Is.True,
+            $"on pass 1L in the crop at the end, not at {last.Pose.Easting:F1},{last.Pose.Northing:F1} " +
+            $"(pass {last.Result.Guidance?.HowManyPathsAway}, AutoSteer {last.Result.IsAutoSteerEngaged}: {last.Result.DisengageReason})");
+        Assert.That(last.Result.IsAutoSteerEngaged, Is.True);
+        Assert.That(_log, Has.Some.Contains("[HeadlandWay] Way through the headland from pass 1R to pass 1R, already worked, back along it to turn onto pass 1L at its far end"));
+        Assert.That(_log, Has.Some.Contains("[YouTurn] Driving back along pass 0, already worked: the U-turn at its far end goes onto pass -1"));
+        Assert.That(run.Select(x => x.Result.PassNotice).Where(t => t != null),
+            Has.Some.Contains("AutoSteer drives through the headland and back along pass 1R, already worked, to turn onto pass 1L at its far end"));
+
+        // Round in the bay, back down its own pass going south, on its line, then the U-turn at the
+        // south end onto 1L: never on the crop still to do (1L, E 60-63) before that turn.
+        bool inBay = false, backDown = false, turned = false;
+        foreach (var (p, r) in run)
+        {
+            Assert.That(GeometryMath.IsPointInPolygon(_boundary.OuterBoundary!.Points.Select(q => new Vec3(q.Easting, q.Northing, 0)).ToList(),
+                p.Easting, p.Northing), Is.True, $"inside the fence at {p.Easting:F1},{p.Northing:F1}");
+            if (p.Northing > CropEnd + 6) inBay = true;
+            if (inBay && Math.Cos(p.Heading) < -0.99 && p.Northing < 150 && p.Northing > 40)
+            {
+                backDown = true;
+                Assert.That(p.Easting, Is.EqualTo(TrackE + 1.5).Within(0.3), $"on its pass going back south at {p.Northing:F1}");
+                Assert.That(r.Guidance?.HowManyPathsAway, Is.EqualTo(0));
+            }
+            if (backDown && p.Northing < 30) turned = true;
+            if (!turned && inBay && p.Northing < CropEnd && p.Northing > 30)
+                Assert.That(p.Easting, Is.GreaterThan(63.5), $"off the crop still to do at {p.Easting:F1},{p.Northing:F1}");
+        }
+        Assert.That(inBay, Is.True, "round in the bay above the end of the pass");
+        Assert.That(backDown, Is.True, "back down its own pass");
+        Assert.That(turned, Is.True, "the U-turn at the south end");
+    }
+
+    /// <summary>Asked, the way is taken 70 m before the end of the pass (the offer shows at once): the way
+    /// runs north along the pass and comes back down over it. Left whole, the follower took the pass
+    /// before the way for the tractor coming back and steered straight on, 4 m off the pass and across
+    /// the fence; it is cut behind the tractor as it is driven (<see cref="HeadlandWayStep"/>).</summary>
+    [Test]
+    public void Asked_the_way_back_along_the_pass_done_names_both_passes()
+    {
+        OpenFieldBackAlongThePassDone(DeadEndWayMode.Ask);
+        var run = Drive(answer: true);
+        foreach (var (p, r) in run)
+            if (Math.Cos(p.Heading) < 0 && r.LineEntryPath is { Count: > 0 } way)
+                Assert.That(GeometryMath.Distance(way[0], p), Is.LessThan(14.0),
+                    $"the way cut behind the tractor at {p.Easting:F1},{p.Northing:F1}");
+
+        var offered = run.Select(x => x.Result).FirstOrDefault(IsDeadEndOffer);
+        Assert.That(offered, Is.Not.Null, "the way is offered");
+        Assert.That(offered!.LineEntryOfferPass,
+            Is.EqualTo(GpsPipelineService.DeadEndOfferPrefix + "1R" + GpsPipelineService.DeadEndBackAlong + "1L"));
+        var last = run[^1];
+        Assert.That(OnPassWestInCrop(last.Pose, last.Result), Is.True,
+            $"on pass 1L in the crop at the end, not at {last.Pose.Easting:F1},{last.Pose.Northing:F1} " +
+            $"(pass {last.Result.Guidance?.HowManyPathsAway}, AutoSteer {last.Result.IsAutoSteerEngaged}: {last.Result.DisengageReason})");
+    }
+
+    [Test]
+    public void With_the_pass_not_painted_there_is_no_way_back_along_it()
+    {
+        // The same field with nothing painted: the tractor's pass is still to do, so there is no pass done to
+        // drive back along, and no way.
+        OpenFieldBackAlongThePassDone(DeadEndWayMode.Ask, painted: false);
+        var run = Drive(answer: true);
+
+        Assert.That(run.Select(x => x.Result.LineEntryNotice), Has.Some.EqualTo(HeadlandWayStep.NoWayNotice));
+        Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.False);
+        Assert.That(_log, Has.None.Contains("back along"));
     }
 }
