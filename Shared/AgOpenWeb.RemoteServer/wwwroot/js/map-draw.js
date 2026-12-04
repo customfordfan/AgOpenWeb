@@ -1360,6 +1360,9 @@ function implSprite(src) {
   return skSprite(s);
 }
 let implementPictureOn = false, implPicFailed = false;
+// The widest implement a picture drawn from shapes is made for, m: a twin-disc spreader's 54 m bout; headers,
+// rakes, planters and air seeders are under 30 m.
+const IMPL_SHAPES_MAX_W = 60;
 // The implement's picture drew the tractor's lower links to its own pins this frame (iLowerLinks), so the tractor is
 // drawn without the links in its picture (vehicleTinted's noLinks): drawn before the tractor, in the same frame.
 let implOwnLinks = false;
@@ -1382,6 +1385,10 @@ function implementPictureSk(canvas) {
   if (!tl || !veh || !extraOn(FX.MAP_DRAWINGS)) return false; // Map drawings off: the section bars, as official
   const pic = IMPLEMENT_PICTURES.find(q => q.id === (tl.picture | 0));
   if (!pic || pic.type !== (tl.type | 0) || !pic.vehicles.includes(veh.type | 0)) return false;
+  // A picture drawn from shapes has its rows, discs, guards and snouts made from the tool's width on every frame,
+  // and a width typed wrong (64 sections of 50 m) made thousands of them a frame and stalled the map: wider than any
+  // implement drawn so (IMPL_SHAPES_MAX_W) it is the section bars (Sourcery on fork #333).
+  if (!pic.photo && !((tl.totalWidth || 0) <= IMPL_SHAPES_MAX_W)) return false;
   // A picture that fails is left out (the section bars instead), never the whole map: a throw in the frame's
   // draw leaves the map blank.
   const saves = canvas.getSaveCount(), col = implColour(tl);
