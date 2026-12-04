@@ -1144,9 +1144,11 @@ public partial class YouTurnCreationService
     /// 1.5 m from the fence on its right could not turn left, and nothing but driving on into the
     /// corner was left. <paramref name="intrusion"/> is how far the worst implement point is
     /// inside the U-turn distance (over the distance itself: across the fence).
+    /// <paramref name="keep"/>: the distance kept in place of the U-turn distance (a way back along a pass
+    /// done nearer the fence than that, <see cref="HeadlandWayFits"/>); never under 0.
     /// </summary>
     private static bool ManualTurnClearsHardBoundary(
-        IReadOnlyList<Vec3> path, Boundary? boundary, ConfigurationStore config, out double intrusion)
+        IReadOnlyList<Vec3> path, Boundary? boundary, ConfigurationStore config, out double intrusion, double? keep = null)
     {
         intrusion = 0.0;
         if (boundary?.OuterBoundary == null || !boundary.OuterBoundary.IsValid
@@ -1155,7 +1157,7 @@ public partial class YouTurnCreationService
 
         var outerPolygon = boundary.OuterBoundary.Points.Select(p => new Vec2(p.Easting, p.Northing)).ToList();
         var swept = ImplementSweptPath.Compute(path, BuildToolGeometry(config));
-        double margin = Math.Max(0.0, config.Guidance.UTurnDistanceFromBoundary);
+        double margin = Math.Max(0.0, keep ?? config.Guidance.UTurnDistanceFromBoundary);
         var clearance = TurnClearance.Evaluate(swept, outerPolygon, TurnClearance.KeepSide.Inside, margin);
         intrusion = clearance.MaxIntrusion;
         if (clearance.IsClear) return true;

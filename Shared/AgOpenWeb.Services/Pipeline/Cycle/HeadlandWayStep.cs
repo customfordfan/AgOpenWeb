@@ -274,6 +274,9 @@ internal sealed class HeadlandWayStep
                 _lookedAt = at;
                 var input = prepare();
                 if (input == null) return Outcome.Nothing;
+                // The search made once more also looks back along a pass already worked when the search for a
+                // pass still to do runs out of its time again: the first one left that out, for this one.
+                if (key == _timedOutKey) input = input with { BackAlongAfterTimeOut = true };
                 _logger.LogInformation("[HeadlandWay] No U-turn at the end of pass {Pass}: looking for a way through the headland to {Passes}{Back}",
                     GuidanceStep.PassName(v.Pass), string.Join(" ", input.Goals.Select(g => g.Pass).Distinct().Select(GuidanceStep.PassName)),
                     input.BackAlong is { Count: > 0 } back

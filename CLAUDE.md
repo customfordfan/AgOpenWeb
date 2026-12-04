@@ -2137,8 +2137,19 @@ the U-turn arrow (the operator's side). Sections in Auto stay off on it: it is p
 over itself is cut behind the tractor** (`HeadlandWayStep.CutBehind`: once off the tractor's pass, every 10 m, 3 m left
 behind, the tractor followed only 8 m ahead of where it was): the follower steers to the nearest point of its path, and
 taken 70 m before the end of the pass, the pass before the way lay under the tractor coming back down: the anti-tangent
-guard steered it straight on, 4 m off the pass and across the fence. Tests: `HeadlandWayPipelineTests` (the bay: driven,
-asked, nothing painted no way).
+guard steered it straight on, 4 m off the pass and across the fence. **After Sourcery's review** (fork #463, 4 Dec 2026):
+a pass is a goal only when worked nearly end to end (`WorkedAlong`: 90 % of its metres from this end to the far end,
+`BackAlongWorkedShare`), as "not still to do at this end" is also a pass half painted or only its piece here; the fence is
+kept per pass (`BackMargin`: each pass done searched with the clearance its own implement has, the passes further from the
+fence first), and the check again on the cycle's thread holds the way to the implement's clearance on that pass less
+0.35 m for the grid (`OnPassFenceClear`, `ManualTurnClearsHardBoundary`'s `keep`), where it held every way to the U-turn
+distance and refused the way the search found onto a pass along the fence; a search whose way to a pass still to do ran
+out of time does not look back along a pass done (it may find a pass still to do made once more), the search made once
+more does (`HeadlandWayInput.BackAlongAfterTimeOut`, set by `HeadlandWayStep`); and the pass the U-turn at the far end
+goes onto is asked again of the job's map before each turn is built onto it (`ToDoAtThisEnd`): worked meanwhile, the
+skip mode's turn is looked for. Tests: `HeadlandWayPipelineTests` (the bay: driven with the implement's ends off the crop
+and inside the fence, asked, nothing painted no way, a pass done only at this end no way, a pass along the fence, the
+pass to turn onto worked meanwhile), `HeadlandWayStepTests` (`The_search_once_more_also_looks_back_along_...`).
 
 ## Passes outside a hard fence
 A pass lying wholly outside a hard outer boundary is never worked, so it is never shown or moved onto

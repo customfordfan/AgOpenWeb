@@ -969,13 +969,24 @@ public sealed class YouTurnStateMachine
 
     /// <summary>
     /// The U-turn at the far end of a pass driven back along (phase 2b): onto the pass the way chose,
-    /// as the snake aims a turn at a pass (<see cref="CreateTurnToPath"/>). Not made, the skip mode's
-    /// turn is looked for the next time, and with none the way through the headland there, never back
-    /// along another pass.
+    /// as the snake aims a turn at a pass (<see cref="CreateTurnToPath"/>), while it is still to do there
+    /// (<see cref="ToDoAtThisEnd"/>). Not made, the skip mode's turn is looked for the next time, and with
+    /// none the way through the headland there, never back along another pass.
     /// </summary>
     private void TurnAtEndOfBackAlong(in TickContext ctx, Models.Track.Track track, double abHeading, double headingRadians,
         GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects, BackAlong back)
     {
+        // The pass the way chose may have been worked since it was found (by hand, from another screen): it is
+        // asked again of the job's map before each turn is built onto it, as the snake asks of a pass
+        // (Sourcery on fork #463). A build that goes on from the last cycle was asked when it started.
+        bool goesOn = _searchStopped is { } stopped && stopped.Tick == _ticks - 1;
+        if (!goesOn && ctx.IsPointCovered != null && !ToDoAtThisEnd(in ctx, track, abHeading, guidance, turn, back.Then))
+        {
+            _logger.LogInformation("[YouTurn] Pass {Then} is no longer to do at the far end of pass {Pass}, driven back along: the skip mode's turn is looked for",
+                back.Then, back.Pass);
+            _backAlong = back with { Failed = true };
+            return;
+        }
         StartSearch(in ctx, track, guidance, turn, EndFieldStamp(in ctx));
         CreateTurnToPath(in ctx, track, abHeading, headingRadians, guidance, turn, effects, back.Then, "Back along");
         if (turn.TurnPath != null || SearchGoesOnNextCycle) return;
