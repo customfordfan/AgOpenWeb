@@ -723,7 +723,7 @@ function vehicleTinted(img, kind, roll, noLinks) {
   const lightBox = VEH_LIGHTS[kind], linkBox = noLinks ? VEH_LINKS[kind] : null;
   if ((!spec && !tyres && !lightBox && !linkBox) || !img || !img.naturalWidth) return null;
   const t = vehTinted[kind];
-  if (t && t.rgb === c && t.roll === !!tyres && t.links === !!linkBox) return t.sk;
+  if (t && t.rgb === c && t.roll === !!tyres && t.links === !!linkBox && (t.sk || performance.now() < t.retryAt)) return t.sk;
   const w = img.naturalWidth, h = img.naturalHeight;
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
@@ -764,8 +764,11 @@ function vehicleTinted(img, kind, roll, noLinks) {
   }
   g2.putImageData(data, 0, 0);
   if (t && t.sk) t.sk.delete();
-  const sk = CK.MakeImageFromCanvasImageSource(cv);
-  vehTinted[kind] = { rgb: c, roll: !!tyres, links: !!linkBox, sk };
+  // An image that could not be made (the graphics context lost for a moment) is tried again a second later, not kept
+  // as none: the vehicle stayed in the picture's own colour until the colour was changed (Sourcery on fork #334). Not on
+  // the next frame, as each try reads every pixel of the picture.
+  const sk = CK.MakeImageFromCanvasImageSource(cv) || null;
+  vehTinted[kind] = { rgb: c, roll: !!tyres, links: !!linkBox, sk, retryAt: sk ? 0 : performance.now() + 1000 };
   return sk;
 }
 // The tail lights on the rear ends of the tractor picture's mudguards (fork only), in the picture's 256 px (the left
