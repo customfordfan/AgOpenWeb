@@ -61,8 +61,32 @@ public class GpsSimulationSteerLimitTests
         Assert.That(wheels, Is.EqualTo(40.0));
 
         config.Vehicle.MaxSteerAngle = 20; // another tractor's profile loaded, or the setting changed
+        sim.Tick(40, 1.0 / 30.0);
+        Assert.That(wheels, Is.EqualTo(20.0), "at the new lock from the next step, not 6 degrees a step down to it");
         for (int i = 0; i < 60; i++) sim.Tick(40, 1.0 / 30.0);
         Assert.That(wheels, Is.EqualTo(20.0));
+    }
+
+    [Test]
+    public void A_lock_set_lower_under_a_turn_turns_no_tighter_than_it_from_the_next_step()
+    {
+        var config = new ConfigurationStore();
+        config.Vehicle.MaxSteerAngle = 40;
+        var lowered = new GpsSimulationService(config);
+        var atLock = new GpsSimulationService(new ConfigurationStore { Vehicle = { MaxSteerAngle = 20 } });
+        foreach (var sim in new[] { lowered, atLock })
+        {
+            sim.Initialize(new Wgs84(40.7128, -74.006));
+            sim.StepDistance = 5.0 / 40.0;
+            for (int i = 0; i < 60; i++) sim.Tick(40, 1.0 / 30.0); // both wheels at their lock
+        }
+
+        config.Vehicle.MaxSteerAngle = 20;
+        double before = lowered.HeadingRadians, beforeAtLock = atLock.HeadingRadians;
+        for (int i = 0; i < 5; i++) { lowered.Tick(40, 1.0 / 30.0); atLock.Tick(40, 1.0 / 30.0); }
+
+        Assert.That(lowered.HeadingRadians - before, Is.EqualTo(atLock.HeadingRadians - beforeAtLock).Within(1e-12),
+            "the same turn as a tractor whose lock was 20 all along");
     }
 
     /// <summary>Ten seconds at 5 km/h with the wheels asked to <paramref name="steer"/>: how far the heading

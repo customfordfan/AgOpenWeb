@@ -330,8 +330,7 @@ public partial class MainViewModel
         get => _simulatorSteerAngle;
         set
         {
-            // The simulated wheels stop at the tractor's lock (Vehicle > Max Steer Angle), so the angle shown is the
-            // angle driven, whoever sets it: the sim bar, a key, guidance (fork only).
+            // Held to the tractor's lock (Vehicle > Max Steer Angle), also when it is set lower: the angle kept is the angle driven (fork).
             value = GpsSimulationService.LimitSteerAngle(value, ConfigStore.Vehicle.MaxSteerAngle);
             SetProperty(ref _simulatorSteerAngle, value);
             State.Simulator.SteerAngle = value; // mirror for the web-UI projector
