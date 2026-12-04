@@ -103,3 +103,22 @@ jobs:
           echo "The app sends to: $URL/v1/reports" | tee -a "$GITHUB_STEP_SUMMARY"
           sleep 5
           curl -fsS --retry 3 --retry-delay 5 "$URL/v1/health" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The first deploy only (the PR's branch; taken out with it before the merge): one report as
+      # the app sends it, a small dump of a build on implements-extras, to see the issue and the zip.
+      - name: Send a test report
+        if: steps.ready.outputs.go == 'true' && github.ref == 'refs/heads/feat/fork-bug-report-service'
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          git fetch -q --depth=1 origin implements-extras
+          sha=$(git rev-parse FETCH_HEAD)
+          dir=$(mktemp -d)
+          printf 'App Version: 26.7.8\nBuild Info: 26.7.8+%s\nOS: Linux (GitHub Actions test)\nRuntime: .NET 10\n' "${sha:0:12}" > "$dir/system_info.txt"
+          printf 'A test report sent by the deploy workflow. Close this issue.\n' > "$dir/user_notes.txt"
+          (cd "$dir" && zip -q dump.zip system_info.txt user_notes.txt)
+          meta='{"title":"Test of the fork report service (PR 510)","description":"A test report sent by the deploy workflow to check the new service: an issue here, the zip in the private reports repository. Close this issue.","version":"26.7.8","platform":"Linux","language":"en","github":"renatorgr"}'
+          code=$(curl -sS -o "$dir/answer.json" -w '%{http_code}' -X POST "$URL/v1/reports" \
+            --form-string "meta=$meta" -F "dump=@$dir/dump.zip;type=application/zip")
+          echo "HTTP $code"; cat "$dir/answer.json"; echo
+          [ "$code" = "201" ]
