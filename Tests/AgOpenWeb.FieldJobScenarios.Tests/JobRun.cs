@@ -448,7 +448,7 @@ public sealed class JobRun : IAsyncDisposable
         S.Step(F($"Vehicle & Tool: {Spec.V.Name}, {T.Name}, {Spec.Sys.Label}"));
         // On Windows the pace's waits need a 1 ms timer (WindowsTimer; fork only): say it when Windows refused it.
         if (WindowsTimer.Refused is { } refused)
-            S.Step(F($"harness: no 1 ms timer on this PC ({refused}): every wait of the pace takes about 16 ms, so the job runs slower than AGOPENWEB_SCENARIO_PACE={PaceMs} asks"));
+            S.Step(F($"harness: no 1 ms timer on this PC ({refused}): the pace waits on a high-resolution timer where Windows has one, else every wait takes about 16 ms (the waits' real time is at the end of the job)"));
         var settings = Spec.V.Settings(Spec.Sys).Concat(T.Settings()).ToList();
         if (!Spec.DefaultRelays)
             for (int s = 0; s < Math.Min(16, T.Sections); s++) settings.Add(F($"machine.pin:{s},{s + 1}"));
@@ -610,6 +610,18 @@ public sealed class JobRun : IAsyncDisposable
     /// <summary>The tractor rolls on for <paramref name="fixes"/> fixes with the wheels as
     /// <paramref name="steer"/> asks (straight without), each fix sent and the control loop run;
     /// nothing is measured (the operator getting ready).</summary>
+    private long _paceWaits;
+    private double _paceWaitedMs;
+
+    /// <summary>The wait between two fixes (<see cref="PaceMs"/>), timed: <see cref="WindowsTimer.Pace"/>.</summary>
+    private async Task PaceAsync()
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        await WindowsTimer.Pace(PaceMs);
+        _paceWaitedMs += System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        _paceWaits++;
+    }
+
     public async Task RollAsync(int fixes, Func<double>? steer = null)
     {
         for (int i = 0; i < fixes; i++)
@@ -619,7 +631,7 @@ public sealed class JobRun : IAsyncDisposable
             Module.TickNow(); Module.TickNow();
             SendFix();
             for (int t = 0; t < 10; t++) { SimTime?.AdvanceMs(10); Rig.TickLoop(1); }
-            await Task.Delay(PaceMs);
+            await PaceAsync();
         }
     }
 
@@ -960,7 +972,7 @@ public sealed class JobRun : IAsyncDisposable
             EndedBy = F($"a run from pass {StartedAtPass} on (a random start), the passes before it not worked");
             Did(EndedBy);
         }
-        for (int i = 0; i < 30; i++) { Truth.Advance(FixSeconds, 0); SendFix(); await Task.Delay(PaceMs); }
+        for (int i = 0; i < 30; i++) { Truth.Advance(FixSeconds, 0); SendFix(); await PaceAsync(); }
         await Rig.WaitForVmAsync();
         await SendAsync("autosteer.toggle");
         if (!await Rig.ReadAsync(() => Rig.Vm.IsAutoSteerEngaged)) { Harness("AutoSteer did not engage at the start: " + string.Join(" | ", Collect())); return false; }
@@ -1354,15 +1366,19 @@ public sealed class JobRun : IAsyncDisposable
             // evenly apart. Ten sent together, then a pause of ten, read a bend to AgOpenWeb's pose
             // estimator (heading change over the time between arrivals) as many times faster than it
             // is, and the implement was turned off the tractor's heading between fixes (#971).
-            // On Windows the wait needs a 1 ms timer (WindowsTimer, asked for when the first job starts).
-            await Task.Delay(PaceMs);
+            // On Windows the wait is a high-resolution timer (WindowsTimer.Pace): Task.Delay waits the system
+            // timer's tick, 15.6 ms unless something on the PC asks for less.
+            await PaceAsync();
         }
         CyclesAtEnd = Rig.CycleCount; FixesAtEnd = Fix;
+        // How long the pace's waits really took (Windows only, where they can be far longer than asked: WindowsTimer).
+        if (OperatingSystem.IsWindows() && _paceWaits > 0)
+            S.Step(F($"harness: the pace's waits took {_paceWaitedMs / _paceWaits:0.0} ms on average, {_paceWaits} of them (AGOPENWEB_SCENARIO_PACE={PaceMs})"));
         if (Fix >= maxFixes) Problems.Add(F($"stopped after {Seconds / 60:0} simulated minutes without AgOpenWeb reporting the end of the field"));
         S.Step(F($"drove {Seconds / 60:0.0} simulated minutes, {Turns.Count} U-turns, passes {_passEdges.Keys.DefaultIfEmpty(0).Min()}..{_passEdges.Keys.DefaultIfEmpty(0).Max()}; {(FieldDone ? (EndedBy.Length > 0 ? EndedBy : "AgOpenWeb reported the end of the field") : "the field was not reported done")}"));
         if (await Rig.ReadAsync(() => Rig.Vm.IsSectionMasterOn)) await SendAsync("section.master");
         if (await Rig.ReadAsync(() => Rig.Vm.IsAutoSteerEngaged)) await SendAsync("autosteer.toggle");
-        for (int i = 0; i < 10; i++) { Truth.Advance(FixSeconds, 0); SendFix(); await Task.Delay(PaceMs); }
+        for (int i = 0; i < 10; i++) { Truth.Advance(FixSeconds, 0); SendFix(); await PaceAsync(); }
         foreach (var e in Collect()) Said.Add(F($"{Seconds:0.0} s: {e}"));
         return true;
     }
