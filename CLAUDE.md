@@ -133,9 +133,12 @@ points that add nothing, made once per array; the host replaces its arrays, the 
 them); a line the page draws or edits uses `strokePtsSk`. Lines in one style share one path
 (`strokeCmdsSk`), as the extra guidelines do.
 **Frame rate on a slow tablet** (fork only; a tester's Surface, 7 to 10 fps, 3 Dec 2026): the painted area's crisp edge
-(`drawCoverageEdgeSk`) is stroked in pieces of `EDGE_PIECE` points, each starting a segment back: whole, every pass's edge
-across the view cost a mask of the screen, and with rows skipped both sides of each pass are edges (24 of them: 45 ms a
-frame in SwiftShader, 2 ms in pieces). A frame over 16.7 ms is followed by a third of its time without drawing
+(`drawCoverageEdgeSk`) is one triangle mesh in screen pixels (`drawVertices`: the 0.6 m band laid on the ground each side
+of its line, mitred at a gentle bend and rounded at a sharp one, taken to the screen by perspM, its sides faded over a device
+pixel), drawn in one call with no mask. Stroked, each line was a mask the size of its box on the screen; in pieces of 8
+points (3 Dec) it was a mask per piece, and the edge of a job painted live grows with the job: in an olive grove (sections
+off round the trees, 4 Dec 2026, a tester's sprayer on an Intel HD 520) the map fell to 3 or 4 fps in the turns with much
+of the field painted; in SwiftShader 1,000 edges of 18 m took a 3D frame to 233 ms in pieces, 1.4 ms as the mesh. A frame over 16.7 ms is followed by a third of its time without drawing
 (`FRAME_REST` in `js/frame.js`), not as long again, which halved the rate of every screen drawing in 17 to 33 ms. While new
 cells are painted onto the coverage target the last snapshot is let go first: held, Skia copied the whole target (48 MB on
 a 0.1 m grid) on every frame that painted. The light bar's 14 cells are five paths, not 56.
@@ -872,10 +875,10 @@ with two children, the coverage (its alpha; its colour for the pattern) and the 
 field fades to the work's mean colour), laid along the passes of the line in use (`scene.toolPass`; on a curve from its
 first point to its furthest, so the pattern keeps one direction), its edge on a pass edge. The crisp edge stroked along
 each side of a pass (`drawCoverageEdgeSk`, 0.6 m) carries the same tile, taken to the screen by the ground's projection
-(perspM's x, y and w rows): in a plain colour it hid the texture on more than half of a 2 m pass. Tilted, the edge
-is drawn under perspM in metres, 0.6 m on the ground everywhere (from above, in screen pixels as before: the same there,
-and quicker): drawn 0.6 m times pxPerM in pixels, far from the camera it covered metres past the painted area and the
-field's edge (a tester's Android tablet, the fps test's 3D views, 25 Nov 2026). A screen that draws the
+(perspM's x, y and w rows): in a plain colour it hid the texture on more than half of a 2 m pass. Tilted, the band is
+0.6 m on the ground everywhere, each side laid on the ground and then projected: drawn 0.6 m times pxPerM in pixels, far
+from the camera it covered metres past the painted area and the field's edge (a tester's Android tablet, the fps test's
+3D views, 25 Nov 2026). A screen that draws the
 map on the CPU (`drawnByCpu` in `js/alerts.js`: no WebGL context, or llvmpipe, SwiftShader...) keeps the plain colour:
 on SwiftShader the texture cost a fifth of the frame rate with the painted area filling the screen (20 to 16 fps on
 Tapada da Casa, the whole field the same), on a GPU it is two lookups a pixel. The texture is the tool's now, for the

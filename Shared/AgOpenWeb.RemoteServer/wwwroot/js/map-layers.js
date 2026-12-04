@@ -472,103 +472,170 @@ function drawCoverageWorkSk(canvas, minE, minN, maxE, maxN) {
   return true;
 }
 // Crisp worked-area edge — the server-fed vector perimeter (only segments that don't adjoin
-// another pass), stroked in the coverage colour over the raster so the soft alpha-AA feather
-// is replaced by a sharp boundary. Bounded by perimeter length, so cost is ~flat regardless
-// of field size. Stroke width 0.6 m (covers the feather): the host sends the line 0.3 m inside
-// the swept edge (EDGE_STROKE_WIDTH in CoverageMapService), so the stroke ends at the edge of the
-// tool, and the caps are butt so it doesn't run past the ends of a pass either (#325). Polylines
-// are broken at the near plane per vertex (see below). Reloaded fields have no perimeter
-// (graceful fall back to feather).
-// Tilted, the 0.6 m are on the ground (fork only): drawn in screen pixels, 0.6 m times pxPerM, the
-// stroke was 0.6 m only where pxPerM holds; in 3D the ground further away is smaller on the
-// screen, and there it reached metres past the painted area and the field's edge (a tester's
-// tablet with the work's texture, 25 Nov 2026; in the plain colour too).
-const EDGE_PIECE = 8; // points a stroke of the edge is drawn in (below)
+// another pass), drawn in the coverage colour over the raster so the soft alpha-AA feather
+// is replaced by a sharp boundary. Width 0.6 m on the ground (covers the feather): the host
+// sends the line 0.3 m inside the swept edge (EDGE_STROKE_WIDTH in CoverageMapService), so the
+// band ends at the edge of the tool, and its ends are square so it doesn't run past the ends of
+// a pass either (#325). Lines are cut at the near plane (see below). Reloaded fields have no
+// perimeter (graceful fall back to feather).
+// One mesh, not a stroke per line (fork only): Skia strokes an anti-aliased path through a CPU
+// mask the size of its box on the screen, every frame, and the edge of a job painted live
+// grows with the job: a tester's sprayer in an olive grove had 7 to 3 frames a second with
+// much of the field painted (4 Dec 2026), and 1,000 edges of 18 m drawn in pieces took the
+// frame to 233 ms in 3D (SwiftShader, 2,000 pieces, each its own mask). The band is now one
+// triangle mesh in screen pixels: the 0.6 m are laid on the ground on each side of the line
+// (mitred at a gentle bend, rounded at a sharp one, as the stroke's round join), each point
+// taken to the screen through the ground's projection, and both sides fade out over EDGE_FEATHER device pixels by the
+// vertices' alpha, as anti-aliasing does. The GPU draws it in one call, with no mask, and a
+// line off the screen costs its points' projection only. Seen from above the band is never
+// under a pixel wide, as the stroke was. Over a texture it carries the same texture, the
+// tile laid on the ground as the painted area's (perspM's x, y and w rows take the tile's
+// place on the ground to the screen, perspective too).
+const EDGE_HALF = 0.3;          // metres each side of the line (the band is 0.6 m)
+const EDGE_FEATHER = 1;         // device pixels the band's sides fade over
+const EDGE_MESH_POINTS = 16000; // points a mesh holds: 4 vertices each, under 16-bit indices
+const _edgePos = new Float32Array(EDGE_MESH_POINTS * 8), _edgeCol = new Uint32Array(EDGE_MESH_POINTS * 4);
+const _edgeIdx = new Uint16Array((EDGE_MESH_POINTS - 1) * 18);
+for (let v = 0; v < EDGE_MESH_POINTS * 4; v += 4) { // across the band: faded, solid, solid, faded
+  _edgeCol[v] = 0x00FFFFFF; _edgeCol[v + 1] = 0xFFFFFFFF; _edgeCol[v + 2] = 0xFFFFFFFF; _edgeCol[v + 3] = 0x00FFFFFF;
+}
+let _edgeRun = new Float64Array(2048); // one run of a line in front of the camera: e, n pairs
 function drawCoverageEdgeSk(canvas) {
   if (EDGE_OFF || !coverageEdges || !coverageEdges.length) return;
-  const p = SKP.covEdge || (SKP.covEdge = (() => {
-    const q = new CK.Paint(); q.setStyle(CK.PaintStyle.Stroke); q.setAntiAlias(true);
-    q.setStrokeCap(CK.StrokeCap.Butt); q.setStrokeJoin(CK.StrokeJoin.Round); return q;
-  })());
-  const c = covEdgeRgb;
-  p.setColor(CK.Color((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 1));
-  // Seen from straight above (pitch 0) the ground's scale is the same all over the screen, so the stroke is drawn in
-  // screen pixels, 0.6 m times pxPerM (at least a pixel), as it always was. Tilted (fork only), it is drawn in
-  // camera-relative metres under the ground's projection (perspM), so it is 0.6 m wide on the ground everywhere.
-  // Through the perspective matrix the zoomed-out top view with the texture drew at two thirds of its rate
-  // (SwiftShader, 8,500 edge points); tilted, both ways cost the same.
-  const M = perspM, flat = Math.abs(M[12]) + Math.abs(M[13]) <= 1e-9 * Math.abs(M[15]);
-  // Over a texture the stroke is the same texture (fork only), the tile laid on the ground as the painted area's:
-  // tilted, the canvas is on the ground; from above, the tile's place is taken to the screen by the ground's
-  // projection (perspM's x, y and w rows on a point of the ground).
-  let edgeSh = null;
+  const p = SKP.covEdge || (SKP.covEdge = new CK.Paint());
+  const c = covEdgeRgb, M = perspM;
+  // The colour, or the work's texture: the tile's place in camera-relative metres (covEdgeWork.lm) taken to the
+  // screen by the ground's projection, the 3 x 3 of perspM's x, y and w rows on the ground (z = 0).
+  const col = CK.Shader.MakeColor(CK.Color((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 1), CK.ColorSpace.SRGB);
+  let sh = col;
   if (covEdgeWork && covWorkFx) {
-    let lm = covEdgeWork.lm;
-    if (flat) {
-      const w = lm, H = [M[0], M[1], M[3], M[4], M[5], M[7], M[12], M[13], M[15]];
-      lm = new Array(9);
-      for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) lm[r * 3 + k] = H[r * 3] * w[k] + H[r * 3 + 1] * w[3 + k] + H[r * 3 + 2] * w[6 + k];
-    }
+    const w = covEdgeWork.lm, H = [M[0], M[1], M[3], M[4], M[5], M[7], M[12], M[13], M[15]], lm = new Array(9);
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) lm[r * 3 + k] = H[r * 3] * w[k] + H[r * 3 + 1] * w[3 + k] + H[r * 3 + 2] * w[6 + k];
     const tex = covEdgeWork.img.makeShaderOptions(CK.TileMode.Repeat, CK.TileMode.Repeat, CK.FilterMode.Linear, CK.MipmapMode.Linear, lm);
-    const col = CK.Shader.MakeColor(CK.Color((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, 1), CK.ColorSpace.SRGB);
-    edgeSh = covWorkFx.makeShaderWithChildren([covEdgeWork.mode, covEdgeWork.luma, 0.01], [col, tex]); // col is opaque: never cut
+    sh = covWorkFx.makeShaderWithChildren([covEdgeWork.mode, covEdgeWork.luma, 0.01], [col, tex]); // col is opaque: never cut
     tex.delete(); col.delete();
-    p.setShader(edgeSh);
   }
-  p.setStrokeWidth(flat ? Math.max(1, 0.6 * pxPerM) : 0.6);
-  // Near-plane gate: a vertex at/behind the near plane (homogeneous w < NEAR) projects to a
-  // huge/flipped coord, so a polyline crossing behind the camera would shoot a stroke to infinity
-  // (seen on zoom/tilt). Each run in front is drawn on its own, a segment that crosses the plane
-  // cut where it crosses, as lineCmds does (fork only): gated per vertex, a segment with one end
-  // behind was left out whole, its part in front too.
-  // Tilted, NEAR is the near plane (w = 1): the stroke's sides, 0.3 m off its line, change w by
-  // under 0.3, so they stay in front of the camera too.
+  p.setShader(sh);
+  // Near-plane gate: a point at/behind the near plane (homogeneous w < NEAR) projects to a huge/flipped place, so
+  // each run in front is drawn on its own, a segment that crosses the plane cut where it crosses. Tilted, NEAR is the
+  // near plane (w = 1); the band's sides, 0.3 m off its line, are a few hundredths of w further at most.
+  const flat = Math.abs(M[12]) + Math.abs(M[13]) <= 1e-9 * Math.abs(M[15]);
   const NEAR = flat ? 0.02 : 1;
-  // From above: screen pixels. Tilted: metres from the camera, subtracted here in f64 (see buildScreenMatrix).
-  const at = (e, n) => flat ? w2s(e, n) : [e - camE, n - camN];
-  const cut = (a, wa, b, wb) => { const t = (NEAR - wa) / (wb - wa); return at(a.e + (b.e - a.e) * t, a.n + (b.n - a.n) * t); };
-  const flush = (cmds) => {
-    if (cmds && cmds.length >= 6) { const path = CK.Path.MakeFromCmds(cmds); if (path) { canvas.drawPath(path, p); path.delete(); } }
+  const m0 = M[0], m1 = M[1], m3 = M[3], m4 = M[4], m5 = M[5], m7 = M[7], m12 = M[12], m13 = M[13], m15 = M[15];
+  const fade = EDGE_FEATHER / dpr / 2;  // CSS px each way of a side's true place
+  const MIN_HALF = 0.5;                 // CSS px: the band never under a pixel wide
+  const PAD = 16 + 6 * EDGE_HALF * pxPerM, W = vw + PAD, H = vh + PAD; // the band's width with room for a tilt's foreground
+  let n = 0, ni = 0;                    // points and indices in the mesh being built
+  const flush = () => {
+    if (ni) {
+      const pos = _edgePos.subarray(0, n * 8);
+      const verts = CK.MakeVertices(CK.VertexMode.Triangles, pos, pos, _edgeCol.subarray(0, n * 4), _edgeIdx.subarray(0, ni), false);
+      canvas.drawVertices(verts, CK.BlendMode.Modulate, p);
+      verts.delete();
+    }
+    n = 0; ni = 0;
   };
-  // The canvas and the shader are put back whatever happens: skFrame catches a throw and draws
-  // the next frame on the same canvas.
-  const saves = canvas.getSaveCount();
+  // One place of a run into the mesh: its four vertices across the band, the band's side (ox, oy) metres out on the
+  // ground from the centre (ce, cn camera-relative, on the screen at cx, cy) and the other side as far the other way,
+  // each moved by half the feather out (faded) and in (solid) along the line from the centre to it on the screen;
+  // joined to the place before by three bands (left fade, middle, right fade), two triangles each.
+  const put = (ce, cn, cx, cy, ox, oy, joined) => {
+    if (n === EDGE_MESH_POINTS) { // full: the run goes on in the next mesh from the last place again
+      const k = (n - 1) * 8, last = joined ? _edgePos.slice(k, k + 8) : null;
+      flush();
+      if (last) { _edgePos.set(last, 0); n = 1; }
+    }
+    let le = ce + ox, ln = cn + oy, lw = m12 * le + m13 * ln + m15;
+    let lx = (m0 * le + m1 * ln + m3) / lw - cx, ly = (m4 * le + m5 * ln + m7) / lw - cy;
+    le = ce - ox; ln = cn - oy; lw = m12 * le + m13 * ln + m15;
+    let rx = (m0 * le + m1 * ln + m3) / lw - cx, ry = (m4 * le + m5 * ln + m7) / lw - cy;
+    let ll = Math.hypot(lx, ly), rl = Math.hypot(rx, ry);
+    if (!(ll > 1e-9) || !(rl > 1e-9)) { lx = -1; ly = 0; rx = 1; ry = 0; ll = rl = 1e-9; }
+    const lh = Math.max(ll, MIN_HALF), rh = Math.max(rl, MIN_HALF);
+    const lo = (lh + fade) / ll, li = Math.max(0, lh - fade) / ll, ri = Math.max(0, rh - fade) / rl, ro = (rh + fade) / rl;
+    const k = n * 8;
+    _edgePos[k] = cx + lx * lo; _edgePos[k + 1] = cy + ly * lo;
+    _edgePos[k + 2] = cx + lx * li; _edgePos[k + 3] = cy + ly * li;
+    _edgePos[k + 4] = cx + rx * ri; _edgePos[k + 5] = cy + ry * ri;
+    _edgePos[k + 6] = cx + rx * ro; _edgePos[k + 7] = cy + ry * ro;
+    if (joined && n > 0) {
+      const a = (n - 1) * 4, b = n * 4;
+      for (let band = 0; band < 3; band++) {
+        _edgeIdx[ni++] = a + band; _edgeIdx[ni++] = a + band + 1; _edgeIdx[ni++] = b + band;
+        _edgeIdx[ni++] = a + band + 1; _edgeIdx[ni++] = b + band + 1; _edgeIdx[ni++] = b + band;
+      }
+    }
+    n++;
+  };
+  // A run of points in front of the camera into the mesh, unless it is wholly off the screen on one side. At each
+  // point the side is 0.3 m out on the ground along the normals of the segments either side: a gentle bend is
+  // mitred (under 30 degrees, the miter at most 3.5 % longer), a sharper one is rounded as the stroke's round join
+  // was, the side swung from one segment's normal to the other's in steps of 30 degrees at most, so the band never
+  // reaches further than 0.3 m from its line.
+  const run = (rs, rc) => {
+    if (rc < 2) return;
+    let allL = true, allR = true, allT = true, allB = true;
+    for (let i = 0; i < rc; i++) {
+      const e = rs[i * 2] - camE, nn = rs[i * 2 + 1] - camN, w = m12 * e + m13 * nn + m15;
+      const x = (m0 * e + m1 * nn + m3) / w, y = (m4 * e + m5 * nn + m7) / w;
+      if (x >= -PAD) allL = false; if (x <= W) allR = false; if (y >= -PAD) allT = false; if (y <= H) allB = false;
+      if (!allL && !allR && !allT && !allB) break;
+    }
+    if (allL || allR || allT || allB) return;
+    let pnx = NaN, pny = NaN, joined = false; // the normal of the segment before (NaN: none yet)
+    for (let i = 0; i < rc; i++) {
+      const e0 = rs[i * 2], n0 = rs[i * 2 + 1];
+      let qnx = NaN, qny = NaN;               // the normal of the segment after
+      if (i < rc - 1) {
+        const dx = rs[i * 2 + 2] - e0, dy = rs[i * 2 + 3] - n0, l = Math.hypot(dx, dy);
+        if (l > 1e-6) { qnx = -dy / l; qny = dx / l; } else { qnx = pnx; qny = pny; } // a repeated point: as before
+      }
+      if (pnx !== pnx) { pnx = qnx; pny = qny; }  // the first point (or after repeats): its own segment's
+      if (qnx !== qnx) { qnx = pnx; qny = pny; }  // the last point: the segment before's
+      if (pnx !== pnx) continue;                  // no segment of any length yet
+      const ce = e0 - camE, cn = n0 - camN;
+      const cw = m12 * ce + m13 * cn + m15, cx = (m0 * ce + m1 * cn + m3) / cw, cy = (m4 * ce + m5 * cn + m7) / cw;
+      const dot = pnx * qnx + pny * qny;
+      if (dot >= 0.866) { // mitred: the sum of the two normals, scaled to reach 0.3 m from both
+        const sx = pnx + qnx, sy = pny + qny, f = 2 * EDGE_HALF / (sx * sx + sy * sy);
+        put(ce, cn, cx, cy, sx * f, sy * f, joined);
+      } else {            // rounded
+        const cross = pnx * qny - pny * qnx, th = Math.atan2(cross, dot) || Math.PI;
+        const steps = Math.ceil(Math.abs(th) / (Math.PI / 6));
+        for (let s = 0; s <= steps; s++) {
+          const t = th * s / steps, cs = Math.cos(t), sn = Math.sin(t);
+          put(ce, cn, cx, cy, (pnx * cs - pny * sn) * EDGE_HALF, (pnx * sn + pny * cs) * EDGE_HALF, joined || s > 0);
+        }
+      }
+      joined = true;
+      pnx = qnx; pny = qny;
+    }
+  };
   try {
-    if (!flat) { canvas.save(); canvas.concat(M); }
     for (const pl of coverageEdges) {
       if (pl.length < 2) continue;
-      let cmds = null, prev = null, wPrev = 0;
+      if (_edgeRun.length < pl.length * 2 + 4) _edgeRun = new Float64Array(pl.length * 4 + 4);
+      const rs = _edgeRun;
+      let rc = 0, prev = null, wPrev = 0;
       for (let i = 0; i < pl.length; i++) {
         const q = pl[i], w = pw(q.e, q.n);
-        if (w < NEAR) { // behind the near plane: end the run where the segment crosses it
-          if (cmds) { const xy = cut(prev, wPrev, q, w); cmds.push(CK.LINE_VERB, xy[0], xy[1]); }
-          flush(cmds); cmds = null;
+        if (!(w >= NEAR)) { // behind the near plane: end the run where the segment crosses it
+          if (rc) { const t = (NEAR - wPrev) / (w - wPrev); rs[rc * 2] = prev.e + (q.e - prev.e) * t; rs[rc * 2 + 1] = prev.n + (q.n - prev.n) * t; rc++; }
+          run(rs, rc); rc = 0;
         } else {
-          if (!cmds) {
-            cmds = [];
-            if (prev && wPrev < NEAR) { const xy = cut(prev, wPrev, q, w); cmds.push(CK.MOVE_VERB, xy[0], xy[1]); }
-          }
-          const xy = at(q.e, q.n);
-          cmds.push(cmds.length ? CK.LINE_VERB : CK.MOVE_VERB, xy[0], xy[1]);
-          // A long line in pieces (fork only): Skia strokes a bent anti-aliased path through a mask the size of its
-          // box on the screen, so every pass's edge across the view cost a mask of the whole screen: with rows skipped
-          // both sides of each pass are edges, and 24 of them took 45 ms a frame (SwiftShader, 3D at 12 px/m), 2 ms
-          // in pieces. A piece is EDGE_PIECE points (about 14 m at the host's 2 m); the next one starts a segment
-          // back, so the join at the point where it was cut is drawn whole.
-          if (cmds.length >= EDGE_PIECE * 3) {
-            const n = cmds.length;
-            flush(cmds); cmds = [CK.MOVE_VERB, cmds[n - 5], cmds[n - 4], CK.LINE_VERB, xy[0], xy[1]];
-          }
+          if (!rc && prev && wPrev < NEAR) { const t = (NEAR - wPrev) / (w - wPrev); rs[0] = prev.e + (q.e - prev.e) * t; rs[1] = prev.n + (q.n - prev.n) * t; rc = 1; }
+          rs[rc * 2] = q.e; rs[rc * 2 + 1] = q.n; rc++;
         }
         prev = q; wPrev = w;
       }
-      flush(cmds);
+      run(rs, rc);
     }
+    flush();
   } finally {
-    canvas.restoreToCount(saves);
-    if (edgeSh) { p.setShader(null); edgeSh.delete(); }
+    p.setShader(null); sh.delete();
   }
 }
+
 // Tool/section footprint — section bars perpendicular to the (dead-reckoned) tool
 // heading, coloured by ColorCode. Same geometry as the 2D toolFootprint().
 // Tool footprint: each section a filled 2 m-deep rect (coloured by ColorCode) with a
