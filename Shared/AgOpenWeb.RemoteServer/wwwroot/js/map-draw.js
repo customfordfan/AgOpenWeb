@@ -891,8 +891,8 @@ function treadPaint(t) {
 // How far each wheel has rolled, in metres (rollDist, by a name per wheel): every frame the vehicle's move since the
 // last one (rollMotion: forward, sideways, the turn in radians, +right) is taken at the wheel, so in a turn the outer
 // wheels roll further and the steered ones follow their own heading. A jump (a new position, the simulator reset) is
-// not rolled.
-let rollLast = null, rollMove = { f: 0, l: 0, th: 0 };
+// not rolled. rollFrame counts the frames the vehicle is drawn in (an implement's wheels roll only from the frame before).
+let rollLast = null, rollMove = { f: 0, l: 0, th: 0 }, rollFrame = 0;
 const rollDistance = {};
 function rollMotion(p) {
   rollMove = { f: 0, l: 0, th: 0 };
@@ -1151,6 +1151,7 @@ function svennArrowSk(canvas, p) {
 function vehicleSk(canvas, p) {
   const veh = config && config.vehicle;
   const type = veh ? Math.max(0, Math.min(2, veh.type | 0)) : 0; // 0 Tractor / 1 Harvester / 2 Articulated
+  rollFrame++;
   if (vehRolling()) rollMotion(p); else rollLast = null; // once a frame, before any wheel is drawn
   if (type !== 0 && veh.trackWidth > 0.01 && veh.wheelbase > 0.01 && vehicleBodySk(canvas, p, veh, type)) return;
   if (type === 0 && tractorReady && veh && veh.trackWidth > 0.01 && veh.wheelbase > 0.01) {
@@ -1401,16 +1402,18 @@ const DRILL_BALLS_TO_PIN = 0.50, DRILL_BALL_SPREAD = 0.965;
 // wheels off the ground; lifted, it runs on them (the tester asked for it as the sign of which it is).
 const DRILL_WHEEL = { x: 1.06, y: 4.15, w: 0.52, d: 0.79 };
 // How far an implement's own wheel has rolled (rollDistance, by its name): the move of its place on the ground (e, n)
-// since the last frame, along the implement's heading h, counted only while the wheel is on the ground. A jump (a new
-// position, the simulator reset) is not rolled.
+// since the frame before, along the implement's heading h, counted only while the wheel is on the ground. Not rolled: a
+// jump (a new position, the simulator reset, the implement sprung back behind the tractor: 5 m or more, or its heading
+// turned half a radian, as rollMotion), nor the way since a frame it was not drawn in (Rolling Wheels off, another
+// picture, the map not drawn for a second): the tread took that in one step (Sourcery on fork #436).
 const implWheelAt = {};
 function implWheelRoll(id, e, n, h, onGround) {
-  const last = implWheelAt[id];
-  implWheelAt[id] = { e, n };
+  const last = implWheelAt[id], now = { e, n, h, f: rollFrame, t: performance.now() };
+  implWheelAt[id] = now;
   let d = rollDistance[id] || 0;
-  if (last && onGround) {
-    const de = e - last.e, dn = n - last.n;
-    if (Math.hypot(de, dn) < 5) d += de * Math.sin(h) + dn * Math.cos(h);
+  if (last && onGround && last.f === now.f - 1 && now.t - last.t < 1000) {
+    const de = e - last.e, dn = n - last.n, dh = Math.atan2(Math.sin(h - last.h), Math.cos(h - last.h));
+    if (Math.hypot(de, dn) < 5 && Math.abs(dh) < 0.5) d += de * Math.sin(h) + dn * Math.cos(h);
   }
   return (rollDistance[id] = d);
 }
