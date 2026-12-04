@@ -900,6 +900,11 @@ namespace AgOpenWeb.Services.YouTurn
                     int joinFrom = -1, joinTo = -1;
                     if (startClosestTurnPt.TurnLineIndex == goalClosestTurnPt.TurnLineIndex)
                     {
+                        // No walk: the second arc follows the first straight away. Where they meet is
+                        // a join like any other and is measured with them below (Sourcery on fork #455:
+                        // left unmeasured, a sharp arc-to-arc join was taken as a wide turn).
+                        joinFrom = cnt1 - 1;
+                        joinTo = ytList.Count;
                         for (int a = 0; a < cnt2; cnt2--)
                         {
                             ytList.Add(ytList2[cnt2 - 1]);
@@ -963,10 +968,16 @@ namespace AgOpenWeb.Services.YouTurn
                         // That slice leaves the joins themselves out (their 2 m chords run off it), and
                         // a walk under 4 m long has no point measured in it at all: the joins are
                         // measured too, once the legs are on (below).
+                        // Measured as it is and as it will be driven: the path is smoothed once it is made
+                        // (SmoothYouTurn, 6 points), which pulls a bend a little inward (round the tip of
+                        // WideTurnRoundTipTests the walk read 0.97 of the radius as built and 0.92 once
+                        // smoothed), so a walk let through just above the limit was driven under it
+                        // (Sourcery on fork #450).
                         if (startClosestTurnPt.TurnLineNum == 0)
                         {
                             int from = Math.Max(0, cnt1 - 2), to = Math.Min(ytList.Count, walkedTo + 2);
-                            double bend = FrontToolLine.TightestBend(ytList.GetRange(from, to - from));
+                            double bend = Math.Min(FrontToolLine.TightestBend(ytList.GetRange(from, to - from)),
+                                TightestBendOnceSmoothed(ytList, from, to));
                             if (bend < FrontToolLine.TightestBendShare * input.TurnRadius)
                             {
                                 FailCreate(acrossANeck
@@ -1469,6 +1480,43 @@ namespace AgOpenWeb.Services.YouTurn
 
         private static bool Blocked(YouTurnCreationInput input, Vec3 point) =>
             input.IsPointBlockedForTurn?.Invoke(point) ?? (input.IsPointInsideTurnArea(point) != 0);
+
+        /// <summary>
+        /// The tightest bend of <paramref name="path"/>'s points <paramref name="from"/> to
+        /// <paramref name="to"/> (not included) as the turn is driven: with a point at least every
+        /// metre, as the generator leaves the path once it is checked (the halving below), and
+        /// smoothed (<see cref="TurnPathSmoothing.SmoothYouTurn"/> with 6 points, which drops the
+        /// first point), measured as <see cref="FrontToolLine.TightestBend"/> does over that stretch.
+        /// Smoothed with the points as sparse as built, a rounded corner of the turn line (a point
+        /// every 2 to 3 m) read far tighter than it is driven.
+        /// </summary>
+        internal static double TightestBendOnceSmoothed(List<Vec3> path, int from, int to)
+        {
+            var dense = new List<Vec3>(path.Count * 2);
+            int denseFrom = 0, denseTo = -1;
+            for (int i = 0; i < path.Count; i++)
+            {
+                if (i == from) denseFrom = dense.Count;
+                if (i == to) denseTo = dense.Count;
+                dense.Add(path[i]);
+                if (i + 1 == path.Count) break;
+                double length = Distance(path[i], path[i + 1]);
+                int parts = 1;
+                while (length / parts > 1) parts *= 2;
+                for (int k = 1; k < parts; k++)
+                {
+                    double t = (double)k / parts;
+                    dense.Add(new Vec3(path[i].Easting + (path[i + 1].Easting - path[i].Easting) * t,
+                        path[i].Northing + (path[i + 1].Northing - path[i].Northing) * t, path[i].Heading));
+                }
+            }
+            if (denseTo < 0) denseTo = dense.Count;
+            int count = dense.Count;
+            TurnPathSmoothing.SmoothYouTurn(dense, 6);
+            if (dense.Count == count) return FrontToolLine.TightestBend(dense.GetRange(denseFrom, denseTo - denseFrom)); // too short to smooth
+            int a = Math.Max(0, denseFrom - 1), b = Math.Min(dense.Count, denseTo - 1);
+            return b - a < 3 ? double.PositiveInfinity : FrontToolLine.TightestBend(dense.GetRange(a, b - a));
+        }
 
         /// <summary>
         /// <paramref name="path"/> with a point <paramref name="metres"/> on straight past each end, the

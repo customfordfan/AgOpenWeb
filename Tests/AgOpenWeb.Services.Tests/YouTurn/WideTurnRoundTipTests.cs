@@ -160,17 +160,59 @@ public class WideTurnRoundTipTests
         var turn = TurnAcrossTwoBlocks(log, stripAtTheEnd);
         TestContext.Out.WriteLine(turn.Path == null ? "no turn" : $"{turn.Path.Count} points, tightest bend {FrontToolLine.TightestBend(turn.Path):F2} m, max north {turn.Path.Max(p => p.Northing):F1}, lands ({turn.Path[^1].Easting:F1},{turn.Path[^1].Northing:F1})");
         foreach (var l in log.Lines.Where(l => l.Contains("neck") || l.Contains("not built") || l.Contains("omega"))) TestContext.Out.WriteLine(l);
-        if (stripAtTheEnd)
+        // Both cases make a turn: a wide turn along the straight end, the omega where the walk would go
+        // round the neck's corners. Each is told by what the planner says it made, and checked as a
+        // turn (Sourcery on fork #450: a turn missing, or an omega taken for the wide turn, passed).
+        Assert.That(turn.Path, Is.Not.Null, "a turn");
+        var path = turn.Path!;
+        bool omega = log.Lines.Any(l => l.Contains("the omega turn instead"));
+        Assert.Multiple(() =>
         {
-            Assert.That(turn.Path, Is.Not.Null, "a turn");
-            Assert.That(turn.Path![^1].Easting, Is.EqualTo(70).Within(0.5), "onto x = 70");
-            Assert.That(turn.Path.Max(p => p.Easting), Is.LessThan(75), "the wide turn along the end, not round the field");
-        }
-        else if (turn.Path != null)
+            Assert.That(path.Count, Is.GreaterThanOrEqualTo(20), "a turn of many points");
+            Assert.That(Math.Abs(Math.IEEERemainder(path[0].Heading, 2 * Math.PI)), Is.LessThan(0.2), "it starts heading north, along the pass");
+            Assert.That(Math.Abs(Math.IEEERemainder(path[^1].Heading - Math.PI, 2 * Math.PI)), Is.LessThan(0.2), "it ends heading south, along the next pass");
+            Assert.That(path[^1].Easting, Is.EqualTo(70).Within(0.5), "onto x = 70");
+            Assert.That(path.Max(p => p.Easting), Is.LessThan(75), "across the end, not round the field");
+            if (stripAtTheEnd)
+            {
+                Assert.That(omega, Is.False, "the wide turn, not the omega");
+                Assert.That(log.Lines.Any(l => l.Contains("Turn not built: wide turn")), Is.False, "the wide turn built at the first try");
+                Assert.That(path.Max(p => p.Northing), Is.EqualTo(128 - FromBoundary).Within(0.5), "along the turn line at the end of the field");
+            }
+            else
+            {
+                Assert.That(log.Lines.Any(l => l.Contains("walked through a neck narrower than twice the radius")), Is.True,
+                    "the wide turn refused for the walk round the neck's corners");
+                Assert.That(omega, Is.True, "the omega in its place");
+                Assert.That(FrontToolLine.TightestBend(path), Is.GreaterThan(FrontToolLine.TightestBendShare * Radius),
+                    "no bend of the path tighter than the U-turn radius");
+            }
+        });
+    }
+
+    /// <summary>
+    /// A wide turn's walk along the turn line is judged as it is driven: the path is smoothed once it
+    /// is made, which pulls a bend a little inward. A bend of 5.0 m sampled every 0.54 m (the
+    /// generator's step at a 5.4 m radius) reads 4.92 m as built, just over 0.9 of the radius, and
+    /// 4.80 m smoothed, under it (Sourcery on fork #450: the walk was judged as built only).
+    /// </summary>
+    [Test]
+    public void A_bend_just_over_the_limit_as_built_is_under_it_once_smoothed()
+    {
+        const double r = 5.0, step = 0.54;
+        var line = new List<Vec3>();
+        for (double y = -10; y < 0; y += step) line.Add(new Vec3(0, y, 0));
+        for (double a = 0; a < Math.PI / 2; a += step / r) line.Add(new Vec3(r - r * Math.Cos(a), r * Math.Sin(a), a));
+        for (int k = 1; k < 25; k++) line.Add(new Vec3(r + k * step, r, Math.PI / 2));
+
+        double asBuilt = FrontToolLine.TightestBend(line);
+        double smoothed = YouTurnCreationService.TightestBendOnceSmoothed(line, 0, line.Count);
+        TestContext.Out.WriteLine($"as built {asBuilt:F3} m, smoothed {smoothed:F3} m, limit {FrontToolLine.TightestBendShare * Radius:F3} m");
+        Assert.Multiple(() =>
         {
-            Assert.That(FrontToolLine.TightestBend(turn.Path), Is.GreaterThan(FrontToolLine.TightestBendShare * Radius),
-                "no bend of the path tighter than the U-turn radius");
-        }
+            Assert.That(asBuilt, Is.GreaterThan(FrontToolLine.TightestBendShare * Radius), "as built, over the limit");
+            Assert.That(smoothed, Is.LessThan(FrontToolLine.TightestBendShare * Radius), "smoothed, under it");
+        });
     }
 
     // A tip of 90°: the end of the field rises at 35° to the passes' square from the west, and falls at
