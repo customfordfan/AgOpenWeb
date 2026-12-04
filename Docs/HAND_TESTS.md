@@ -30,7 +30,8 @@ drives and does every step himself.
 - **Done today** is one line for the tester's chat (`Hand tests 30 Nov: 73 ✅, 60 ❌ (the U-turn was 6 m off)`),
   with **Copy**. A test stopped has no result, so it leaves a verdict given earlier that day.
 - The note typed is sent before the step changes and before its box closes (**Note…** again), so it is never left in
-  the box.
+  the box. A step said twice, or late (a tap sent again after the screen moved on), is kept and leaves the step
+  shown where it is.
 - A pack loaded while a test is being done: the test goes on if the new pack has it with the same steps and setup (its
   title may change); otherwise it is stopped, as what was said of each step was said of the old ones.
 
@@ -56,7 +57,8 @@ sets it up himself.
    needs the real receiver: turn the simulator off, then Prepare again").
 2. **Loads the profiles** (`vehicle`, `tool`), the ones in use saved first, as the profile picker does. The ones
    that were in use are **put back when the test ends** (passed, failed or stopped), with a toast; not while
-   AutoSteer is on or the real tractor moves, when the toast says to load them by hand.
+   AutoSteer is on or the real tractor moves, when the toast says to load them by hand. A load the picker refuses
+   part way (the vehicle loaded, a tool that does not fit it) stops the setup, and the profiles are put back too.
 3. **Makes the copy** (`copy`) of the field (`field`) the first time: a new field folder, made from the field's
    boundary, headland and lines (not its flags, jobs or coverage), with the test's obstacles and tracks drawn in
    it. Then it is used as it is, so what the operator did in it is kept; to start it afresh, delete the copy in
@@ -74,7 +76,9 @@ sets it up himself.
    saves it; off, the skip in use before the test is **put back when the test ends** (as the extra was when the test
    set the skip: switching it during the test changes nothing), not while AutoSteer is on or the real tractor moves,
    when a toast says what to set it to.
-6. **Chooses the track** (`track`) by its name, as the tracks list does.
+6. **Chooses the track** (`track`) by its name, as the tracks list does. A field opened or a track chosen turns
+   Auto Track off, as from a screen (AgOpenGPS turns it off with the job and when a track is picked, so the line
+   is not swapped for the nearest one); when it was on, the setup says so.
 7. **Puts the simulator at the test's start** (`start`), standing, the wheels straight, facing the way given, as
    the simulator's GPS dialog places it. The operator then drives: the guide never speeds it up or steers.
 
@@ -86,10 +90,15 @@ start) and when the test ends (`HandTestSetupRules.HoldFor`). A new job, the U-t
 ever set in a copy: a setup without one that asks for them is refused, by the pack reader and again by Prepare.
 
 The copy is marked as made for the tests by a file in its folder, `handtest.json` (the test, the field it was made
-from, when, the obstacles and tracks drawn). A folder of the copy's name without it, or one whose name differs only
-in letter case, is a field of the operator's: it is left alone and the setup stops. The copy is built in a folder
-of its own (`<name>.handtest-building`) and moved into place whole, so a copy cut short is never taken for a
-finished one; a building folder left by one cut short is made again.
+from, when, the obstacles and tracks drawn, and `drawing`, a fingerprint of the field's name and every obstacle and
+track with every point). A folder of the copy's name without it, or one whose name differs only in letter case, is
+a field of the operator's: it is left alone and the setup stops. Several tests may share a copy when they draw the
+same in it; a copy drawn for other obstacles or tracks (or from another field) is not used: the setup stops and says
+to delete it, or to give the test a copy of its own. A mark written before the fingerprint was kept is judged by the
+field and the obstacles' and tracks' names. The copy is built in a folder of its own (`<name>.handtest-building`),
+marked as one first (`handtest-building.json`), and moved into place whole, so a copy cut short is never taken for a
+finished one; a building folder left by one cut short is made again, and a folder of that name without the mark is
+left alone.
 
 Obstacles are kept to the field as an obstacle drawn on the map is: a ditch drawn past the fence keeps the part
 inside. One wholly outside the field, or a tree (a circle) not wholly inside it, stops the setup and no copy is

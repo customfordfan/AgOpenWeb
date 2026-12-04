@@ -152,6 +152,20 @@ public class HandTestsPageTests
         (System.Text.RegularExpressions.Regex.Matches(js, @"transport\.send\s*\(").Count,
          System.Text.RegularExpressions.Regex.Matches(js, @"transport\.send\s*\(\s*(['""`])([^'""`|$]+)").Select(m => m.Groups[2].Value).ToList());
 
+    [Test]
+    public void Profiles_a_refused_load_changed_are_put_back_and_Auto_Track_turned_off_is_said()
+    {
+        // Sourcery on fork #405: a load that changed the vehicle and then refused the tool left the profiles to put back
+        // unrecorded. They are kept before the load (PutBack does nothing where they already are).
+        var runner = string.Join("\n", File.ReadAllLines(Path.Combine(Shared(), "AgOpenWeb.RemoteWiring", "HandTestSetupRunner.cs"))
+            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+        int kept = runner.IndexOf("_restoreVehicle = _store.ActiveVehicleProfileName;", StringComparison.Ordinal);
+        int load = runner.IndexOf("ProfilePicker.Apply(", StringComparison.Ordinal);
+        Assert.That(kept, Is.GreaterThan(0).And.LessThan(load));
+        Assert.That(runner, Does.Contain("_restoreTool = _store.ActiveToolProfileName;"));
+        Assert.That(runner, Does.Contain("if (_autoTrackWas && !_vm.IsAutoTrackEnabled)"));
+    }
+
     private static string Shared() => Path.GetDirectoryName(Path.GetDirectoryName(WwwRoot()))!;
 
     private static string WwwRoot()

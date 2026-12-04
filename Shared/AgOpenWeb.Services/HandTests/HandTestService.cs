@@ -266,17 +266,19 @@ public sealed class HandTestService
         Changed();
     }
 
-    /// <summary>What the operator said of a step; as expected moves on to the next step.</summary>
+    /// <summary>What the operator said of a step; as expected for the step on the screen moves on to the next step. A
+    /// mark for another step (a tap sent twice, or late, after the screen moved on) is kept and leaves the step shown.</summary>
     public void Mark(int step, HandTestMark mark)
     {
         OwnerThread.Assert(_host, "Hand tests");
         if (Running is not { } run || !StepsShown(run) || step < 0 || step >= run.Marks.Count) return;
         var marks = run.Marks.ToArray();
         marks[step] = mark;
-        int next = mark == HandTestMark.AsExpected && step + 1 < marks.Length ? step + 1 : step;
+        int next = step != run.Step ? run.Step
+            : mark == HandTestMark.AsExpected && step + 1 < marks.Length ? step + 1 : step;
         Running = run with { Marks = marks, Step = next };
         _log?.LogInformation("Test {Id} step {Step} of {Steps}: {Mark}", run.Id, step + 1, marks.Length, Words(mark));
-        if (next != step) LogStep();
+        if (next != run.Step) LogStep();
         Changed();
     }
 

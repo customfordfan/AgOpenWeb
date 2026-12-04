@@ -129,6 +129,23 @@ public class HandTestServiceTests
     }
 
     [Test]
+    public void A_mark_for_a_step_not_on_the_screen_is_kept_and_does_not_move_the_test_back()
+    {
+        // Sourcery on fork #405: a tap sent twice, or late after the screen moved on, took the test back a step.
+        var s = New();
+        s.Load(Pack);
+        s.Begin(73);
+        s.Mark(0, HandTestMark.AsExpected);
+        s.Mark(1, HandTestMark.AsExpected);
+        Assert.That(s.Running!.Step, Is.EqualTo(2));
+        s.Mark(0, HandTestMark.AsExpected);                    // the first tap again, late
+        Assert.That(s.Running.Step, Is.EqualTo(2));
+        s.Mark(0, HandTestMark.NotAsExpected);                 // kept, as said
+        Assert.That(s.Running.Step, Is.EqualTo(2));
+        Assert.That(s.Running.Marks[0], Is.EqualTo(HandTestMark.NotAsExpected));
+    }
+
+    [Test]
     public void Results_are_read_back_at_the_next_start_a_damaged_line_left_out()
     {
         var s = New();

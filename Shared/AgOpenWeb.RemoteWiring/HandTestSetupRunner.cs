@@ -76,6 +76,9 @@ internal sealed class HandTestSetupRunner
     // The skip before the test set it (its id, mode and rows) and whether the skip was kept per field then: put back when
     // the test ends only if it was not (each field keeps its own; the Fork Extra switched meanwhile changes nothing).
     private (int Test, int Mode, int Rows, bool PerField)? _restoreSkip;
+    // Auto Track on at Prepare: a field opened or a track chosen turns it off, as from a screen (AgOpenGPS: off with the
+    // job, and off when a track is picked, so the line is not swapped for the nearest one). Said, so it is not a surprise.
+    private bool _autoTrackWas;
 
     public HandTestSetupRunner(HandTestService tests, MainViewModel vm, ConfigurationStore store, IConfigurationService config,
         IFieldService fields, Func<string> fieldsRoot, Action<string> openField, Action<string> toast, IUiTimerFactory timers,
@@ -114,6 +117,7 @@ internal sealed class HandTestSetupRunner
         _waitForJob = false;
         _askedOpen = _announced = false;
         _jobName = "";
+        _autoTrackWas = _vm.IsAutoTrackEnabled;
         _tests.SetupBegun();
 
         // The pack reader refuses these without a copy; a setup made another way is refused here too, before anything.
@@ -126,14 +130,15 @@ internal sealed class HandTestSetupRunner
         if (vehicle != _store.ActiveVehicleProfileName || tool != _store.ActiveToolProfileName)
         {
             _tests.SetupDoing($"Loading the profiles {vehicle} and {tool}");
-            string wasVehicle = _store.ActiveVehicleProfileName, wasTool = _store.ActiveToolProfileName;
+            // Kept before the load: one that loads the vehicle and then refuses (a tool that does not fit it) has changed
+            // the profiles all the same, and they are put back when the test ends (PutBack does nothing where they are).
+            _restoreVehicle = _store.ActiveVehicleProfileName;
+            _restoreTool = _store.ActiveToolProfileName;
             if (AgOpenWeb.Services.Profile.ProfilePicker.Apply(_store, _config, "profile.load", vehicle + "\t" + tool) is { } why)
             {
                 Fail(why);
                 return;
             }
-            _restoreVehicle = wasVehicle;
-            _restoreTool = wasTool;
             Did($"profiles {vehicle} and {tool} loaded");
         }
 
@@ -257,6 +262,8 @@ internal sealed class HandTestSetupRunner
             _sim.SetHeading(start.Heading * Math.PI / 180.0);
             Did(string.Create(CultureInfo.InvariantCulture, $"simulator at the start, facing {start.Heading:0}°"));
         }
+        if (_autoTrackWas && !_vm.IsAutoTrackEnabled)
+            Did("Auto Track off, as a field opened or a track chosen turns it off");
         _setup = null;
         _tests.SetupDone(_done.Length > 0 ? Capital(_done) : "Everything was already as the test needs it", _restoreVehicle, _restoreTool);
     }
