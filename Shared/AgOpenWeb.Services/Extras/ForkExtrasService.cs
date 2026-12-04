@@ -109,9 +109,10 @@ public sealed class ForkExtrasService
     /// <summary>
     /// The page's <c>extras.set</c>: <paramref name="arg"/> is <c>key|1</c> (on) or <c>key|0</c> (off). Saves and logs
     /// a change; returns what the operator is told (a change that waits for the next start), or null.
-    /// <paramref name="simulator10xOn"/> is the simulator's 10x button as it stands (the view model's, on this thread).
+    /// <paramref name="simulator10xOn"/> is the simulator's 10x button as it stands (the view model's, on this thread):
+    /// asked of every caller, so none can switch the time-lapse under the 10x by leaving it out.
     /// </summary>
-    public string? Set(string arg, bool simulator10xOn = false)
+    public string? Set(string arg, bool simulator10xOn)
     {
         OwnerThread.Assert(_host, "The fork extras");
         int bar = arg.IndexOf('|');
