@@ -104,6 +104,15 @@ public interface ICoverageMapService
     Coverage.CoverageBits? DetectionBits();
 
     /// <summary>
+    /// Changes whenever the worked area is cleared or replaced wholesale (fork only): a new job, the
+    /// worked area deleted, a job or its tiles loaded, the field closed, a new grid. Not by painting (the
+    /// map only adds to the worked area then), nor by a grid grown with its worked area kept. What judged
+    /// ground worked by the map on another thread, or some cycles ago (the way through the headland over
+    /// passes already worked), judges it again when it changes (Sourcery on fork #461). A plain read.
+    /// </summary>
+    int WorkedGeneration => 0;
+
+    /// <summary>
     /// Calculate coverage for a section segment using coordinate transform method.
     /// More accurate than point-based check as it detects partial overlaps and gaps.
     /// </summary>

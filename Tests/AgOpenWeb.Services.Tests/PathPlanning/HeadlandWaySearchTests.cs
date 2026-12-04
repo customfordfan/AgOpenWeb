@@ -267,6 +267,59 @@ public class HeadlandWaySearchTests
     }
 
     [Test]
+    public void The_front_wheels_keep_off_the_crop_still_to_do_but_on_the_pass_the_way_leads_onto()
+    {
+        // The front wheels are a wheelbase ahead of the pivot and swing out further than the rear ones in
+        // a turn (1.5 m outside the pivot's track at a 6 m radius and a 2.6 m wheelbase): only the rear
+        // ones were kept off the crop still to do, so a way that weaves between passes still to do over
+        // those already worked, or turns towards the crop, could run it down with them (Sourcery on fork
+        // #461). Kept off it but on the pass the way leads onto, which they come onto a wheelbase before
+        // the pivot does. Over the passes worked, round by the headlands, and onto the pass beside.
+        var rig = new RigFootprint(RearDrill, 2.0, 2.6);
+        var cases = new (string Name, FreeSpaceGrid Grid, Vec3 Start, HybridAStar.Goal Goal)[]
+        {
+            ("over the passes worked", WorkedPassesField(true), new Vec3(64.5, 190.5, 0), GoalInto(61.5, 24, 0)),
+            ("round by the headlands", DeadEndField(out _, out _), new Vec3(63, 190.5, 0), GoalInto(66, 24, 0)),
+            ("onto the pass beside", FreeSpaceGrid.Build(-2, -2, 102, 202, 0.5, Rect(0, 0, 100, 200), Rect(10, 10, 90, 170),
+                Array.Empty<GridObstacle>(), 0), new Vec3(50, 172.5, 0), GoalInto(56, 172, Math.PI)),
+        };
+        foreach (var (name, grid, start, goal) in cases)
+        {
+            var result = HybridAStar.Search(Request(start, new[] { goal }, grid, RearDrill), CancellationToken.None, out string why);
+            Assert.That(result, Is.Not.Null, name + ": " + why);
+            for (int i = 0; i < result!.OnGoalAt; i++)
+            {
+                var (rr, rl, fr, fl) = rig.Wheels(result.Path[i]);
+                foreach (var (w, front) in new[] { (rr, false), (rl, false), (fr, true), (fl, true) })
+                {
+                    if (!grid.InCrop(w.Easting, w.Northing)) continue;
+                    Assert.That(front && rig.OnPassOf(goal.Pose, w.Easting, w.Northing, RigFootprint.GoalPassSlack), Is.True,
+                        $"{name}: a {(front ? "front" : "rear")} wheel on the crop still to do at {w.Easting:F1},{w.Northing:F1} ({why})");
+                }
+            }
+        }
+    }
+
+    [Test]
+    public void A_front_wheel_on_the_crop_still_to_do_stops_the_way()
+    {
+        // The tractor in the north headland of the dead end, heading south-west at the crop's corner: the
+        // pivot and the rear wheels off the crop, the left front wheel on it.
+        var grid = DeadEndField(out _, out _);
+        var start = new Vec3(71.0, 190.0, 1.25 * Math.PI);
+        var rig = new RigFootprint(RearDrill, 2.0, 2.6);
+        var (rr, rl, fr, fl) = rig.Wheels(start);
+        Assume.That(grid.PivotFree(start.Easting, start.Northing) && !grid.NearCrop(rr.Easting, rr.Northing)
+            && !grid.NearCrop(rl.Easting, rl.Northing), Is.True, "the pivot and the rear wheels off the crop");
+        Assume.That(grid.NearCrop(fr.Easting, fr.Northing) || grid.NearCrop(fl.Easting, fl.Northing), Is.True, "a front wheel on it");
+
+        var result = HybridAStar.Search(Request(start, new[] { GoalInto(66, 24, 0) }, grid, RearDrill), CancellationToken.None, out string why);
+        TestContext.Out.WriteLine(why);
+        Assert.That(result, Is.Null);
+        Assert.That(why, Does.Contain("already there, a front wheel on the crop still to do"));
+    }
+
+    [Test]
     public void A_way_over_the_passes_worked_a_little_shorter_is_not_taken_for_the_headland()
     {
         // The wide headlands of the dead end, and the passes west of the tractor's (E 46 to 61.5) worked:

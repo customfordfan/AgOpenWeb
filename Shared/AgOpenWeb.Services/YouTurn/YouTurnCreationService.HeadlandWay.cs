@@ -118,9 +118,10 @@ public static class HeadlandWaySearch
             if (!grid.PivotFree(at.Easting, at.Northing)) return false;
             int n = rig.ImplementPoints(rig.Seed(at), at, seedPts);
             for (int i = 0; i < n; i++) if (grid.NearCrop(seedPts[i].Easting, seedPts[i].Northing)) return false;
-            // The rear wheels too, half the track out from the pivot, as the search keeps them.
-            double ae = Math.Cos(at.Heading) * rig.HalfTrack, an = -Math.Sin(at.Heading) * rig.HalfTrack;
-            return !grid.NearCrop(at.Easting + ae, at.Northing + an) && !grid.NearCrop(at.Easting - ae, at.Northing - an);
+            // The wheels too, as the search keeps them (the front ones since Sourcery on fork #461).
+            var (rr, rl, fr, fl) = rig.Wheels(at);
+            return !grid.NearCrop(rr.Easting, rr.Northing) && !grid.NearCrop(rl.Easting, rl.Northing)
+                && !grid.NearCrop(fr.Easting, fr.Northing) && !grid.NearCrop(fl.Easting, fl.Northing);
         }
         if (!ClearOfCrop(start))
         {
@@ -467,20 +468,23 @@ public partial class YouTurnCreationService
     private const double OverCropSlack = 0.1;
 
     /// <summary>
-    /// The implement and the rear wheels of a way found, on the real headland line and the map (fork
+    /// The implement and the wheels of a way found, on the real headland line and the map (fork
     /// only): the search keeps them off the crop still to do on its grid, and the check of the pivot
     /// alone let the implement over it where the crop's edge runs between the grid's cells (Sourcery on
     /// fork #412). Followed from where the way leaves the pass to where it is on the next one, the
     /// implement as the search seeds it there; over worked crop as the pivot is
-    /// (<see cref="WorkedGround.UnderThePivot"/>). Null when it keeps off, else what is over the crop.
+    /// (<see cref="WorkedGround.UnderThePivot"/>). The front wheels too (Sourcery on fork #461), but on the
+    /// pass the way leads onto (<see cref="RigFootprint.OnPassOf"/> its first point there): they come onto
+    /// it a wheelbase before the pivot does. Null when it keeps off, else what is over the crop.
     /// </summary>
     private string? RigOverCrop(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Func<double, double, bool>? isPointCovered)
     {
         if (way.OnPassFrom <= way.PrefixCount || PolygonSlabIndex.Build(headlandLine) is not { } crop) return null;
         var config = _configStore;
         var rig = new RigFootprint(BuildToolGeometry(config), config.Vehicle.TrackWidth, config.Vehicle.Wheelbase);
-        var pts = new Vec2[rig.MaxImplementPoints + 2];
+        var pts = new Vec2[rig.MaxImplementPoints + 4];
         var path = way.Path;
+        var goal = path[Math.Min(way.OnPassFrom, path.Count - 1)];
         var state = rig.Seed(path[way.PrefixCount]);
         for (int i = way.PrefixCount; i < way.OnPassFrom; i++)
         {
@@ -488,19 +492,23 @@ public partial class YouTurnCreationService
             if (i > way.PrefixCount) state = rig.Advance(in state, pose);
             int k = rig.ImplementPoints(in state, pose, pts);
             int wheels = k;
-            double ae = Math.Cos(pose.Heading) * rig.HalfTrack, an = -Math.Sin(pose.Heading) * rig.HalfTrack;
-            pts[k++] = new Vec2(pose.Easting + ae, pose.Northing + an);
-            pts[k++] = new Vec2(pose.Easting - ae, pose.Northing - an);
+            var (rr, rl, fr, fl) = rig.Wheels(pose);
+            pts[k++] = rr;
+            pts[k++] = rl;
+            int front = k;
+            pts[k++] = fr;
+            pts[k++] = fl;
             for (int j = 0; j < k; j++)
             {
                 var p = pts[j];
                 if (!crop.Contains(p.Easting, p.Northing)) continue;
+                if (j >= front && rig.OnPassOf(goal, p.Easting, p.Northing, RigFootprint.GoalPassSlack)) continue;
                 if (isPointCovered != null
                     && WorkedGround.Painted(isPointCovered, p.Easting, p.Northing, WorkedGround.PivotPatch) >= WorkedGround.UnderThePivot)
                     continue;
                 if (DepthIn(headlandLine, p) <= OverCropSlack) continue;
                 return FormattableString.Invariant(
-                    $"{(j >= wheels ? "a rear wheel" : "the implement")} over the crop{(isPointCovered != null ? " still to do" : "")} at {p.Easting:F1},{p.Northing:F1}");
+                    $"{(j >= front ? "a front wheel" : j >= wheels ? "a rear wheel" : "the implement")} over the crop{(isPointCovered != null ? " still to do" : "")} at {p.Easting:F1},{p.Northing:F1}");
             }
         }
         return null;
@@ -520,7 +528,7 @@ public partial class YouTurnCreationService
     /// it leaves the pass to where it is on the next one, through the headland, or over the crop only
     /// where the coverage map has it worked (phase 2, <paramref name="isPointCovered"/>: the tractor's
     /// middle over ground <see cref="WorkedGround.UnderThePivot"/> of 25 points painted round it; null,
-    /// the headland only), the implement and the rear wheels off the crop still to do too
+    /// the headland only), the implement and the wheels off the crop still to do too
     /// (<see cref="RigOverCrop"/>), in the field and out of every obstacle not driven through, the implement off
     /// a hard fence as a manual U-turn keeps it, and clear of the obstacles as a turn.
     /// <paramref name="why"/> names the check that failed.

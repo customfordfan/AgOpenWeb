@@ -74,10 +74,23 @@ public class HeadlandWayStepTests
 
     /// <summary>What the step sees with the tractor at <paramref name="n"/> on its pass, going north,
     /// no U-turn at the end ahead.</summary>
-    private HeadlandWayStep.View View(double n, IReadOnlyList<int>? blocked = null, bool autoSteer = true) =>
+    private HeadlandWayStep.View View(double n, IReadOnlyList<int>? blocked = null, bool autoSteer = true, int worked = 0) =>
         new(DeadEndWayMode.Ask, Wanted: autoSteer, Inline: true, _track, Pass: 0, Nudge: 0, SameWay: true,
             new Vec3(64.5, n, 0), Speed: 2.2, _headland, _boundary, SettingsStamp: 1, WayDriven: null,
-            NoTurnHere: true, Blocked: blocked);
+            NoTurnHere: true, Blocked: blocked, WorkedGeneration: worked);
+
+    /// <summary>The crop to E 94 (phase 2): <see cref="EastWay"/>, at E 80, is over it from N 150.</summary>
+    private static readonly List<Vec3> WideHeadland = new() { new(10, 30, 0), new(94, 30, 0), new(94, 188, 0), new(10, 188, 0) };
+
+    /// <summary>The passes from E 66 east worked.</summary>
+    private static bool EastWorked(double e, double n) => e >= 66;
+
+    /// <summary>What the step sees with the crop to E 94, the map <paramref name="covered"/> of the worked area's
+    /// generation <paramref name="worked"/>, and the way driven, if any.</summary>
+    private HeadlandWayStep.View WorkedView(double n, Func<double, double, bool> covered, int worked, List<Vec3>? driven = null) =>
+        new(DeadEndWayMode.Ask, Wanted: driven == null, Inline: true, _track, Pass: 0, Nudge: 0, SameWay: true,
+            new Vec3(64.5, n, 0), Speed: 2.2, WideHeadland, _boundary, SettingsStamp: 1, WayDriven: driven,
+            NoTurnHere: true, IsPointCovered: covered, WorkedGeneration: worked);
 
     private static HeadlandWayInput Input() => new(
         0, true, new List<Vec3>(), new Vec3(64.5, 190, 0), 2, Array.Empty<Vec3>(), Array.Empty<HeadlandWayGoal>(),
@@ -200,6 +213,67 @@ public class HeadlandWayStepTests
         Assert.That(notices, Is.EqualTo(new[] { HeadlandWayStep.NoWayNotice }), "told once, after the fourth");
     }
     [Test]
+    public void A_worked_area_cleared_or_replaced_has_an_end_with_no_way_searched_again()
+    {
+        // The passes still to do and the ground the way may cross are the job's worked area: a new job, or
+        // another one loaded, is another search at the same end (Sourcery on fork #461). Painting does not
+        // change the generation.
+        var notices = Drive(n => View(n, worked: n < 150 ? 4 : 5));
+
+        Assert.That(_searches, Is.EqualTo(2));
+        Assert.That(notices, Is.EqualTo(new[] { HeadlandWayStep.NoWayNotice, HeadlandWayStep.NoWayNotice }));
+    }
+
+    [Test]
+    public void A_way_offered_is_dropped_when_the_worked_area_is_cleared_or_replaced()
+    {
+        // Found and offered over the passes worked; then the worked area cleared (a new job): the offer was
+        // judged on ground that is no longer worked. It is dropped and looked for again on the map as it is
+        // (Sourcery on fork #461: it stayed offered, and taken it was driven).
+        var way = EastWay();
+        _answer = k => k == 1 ? (way, "found after 9 poses") : (null, "no way through (12 poses)");
+        var offered = new List<bool>();
+        var notices = new List<string>();
+        for (double n = 120; n <= 145; n += 1)
+        {
+            bool cleared = n >= 140;
+            _step.Tick(WorkedView(n, cleared ? (_, _) => false : EastWorked, cleared ? 8 : 7), Input, answer: null);
+            offered.Add(ReferenceEquals(_step.Offer, way));
+            if (_step.TakeNotice() is { } told) notices.Add(told);
+        }
+
+        Assert.That(offered.Take(20), Is.All.True, "offered while the worked area stands");
+        Assert.That(offered.Skip(20), Is.All.False, "dropped when it is cleared");
+        Assert.That(_searches, Is.EqualTo(2), "looked for again");
+        Assert.That(notices, Is.EqualTo(new[] { HeadlandWayStep.NoWayNotice }));
+        Assert.That(_log, Has.One.Contains("the job's worked area was cleared or replaced"));
+    }
+
+    [Test]
+    public void A_way_driven_is_checked_again_when_the_worked_area_changes_and_stopped_when_it_no_longer_fits()
+    {
+        // Driven over the passes worked; the worked area changed under it. The same ground still worked
+        // (another grid, a job loaded again): it goes on. Cleared: AutoSteer off, as for the fence
+        // (Sourcery on fork #461).
+        var way = EastWay();
+        _answer = _ => (way, "found after 9 poses");
+        Assert.That(_step.Tick(WorkedView(120, EastWorked, 7), Input, answer: null).Action, Is.EqualTo(HeadlandWayStep.Action.Offered));
+        var start = _step.Tick(WorkedView(121, EastWorked, 7), Input, answer: true);
+        Assert.That(start.Action, Is.EqualTo(HeadlandWayStep.Action.Start));
+        var path = start.Way!.Path;
+
+        Assert.That(_step.Tick(WorkedView(122, EastWorked, 7, path), Input, answer: null).Action, Is.EqualTo(HeadlandWayStep.Action.None));
+        Assert.That(_step.Tick(WorkedView(123, EastWorked, 8, path), Input, answer: null).Action, Is.EqualTo(HeadlandWayStep.Action.None),
+            "the same ground worked: it still fits");
+        Assert.That(_log, Has.One.Contains("checked again, it still fits"));
+
+        var stop = _step.Tick(WorkedView(124, (_, _) => false, 9, path), Input, answer: null);
+        Assert.That(stop.Action, Is.EqualTo(HeadlandWayStep.Action.Stop));
+        Assert.That(stop.Reason, Is.EqualTo(HeadlandWayStep.WorkedChangedReason));
+        Assert.That(_log, Has.One.Contains("no longer fits: it crosses crop still to do"));
+    }
+
+    [Test]
     public void The_way_checked_again_may_cross_passes_worked_and_never_crop_still_to_do()
     {
         // Phase 2: the way found is checked again on the cycle's thread with the coverage map as it is
@@ -264,5 +338,37 @@ public class HeadlandWayStepTests
         config.Tool.SetSectionWidth(0, 100);
         Assert.That(creation.HeadlandWayFits(WayAt(66.5), _headland, _boundary, out why), Is.False);
         Assert.That(why, Does.StartWith("a rear wheel over the crop at 65.6,"));
+    }
+
+    [Test]
+    public void The_way_checked_again_keeps_the_front_wheels_off_the_crop_but_on_the_pass_it_leads_onto()
+    {
+        // The front wheels, a wheelbase ahead, were not checked (Sourcery on fork #461). The tractor heading
+        // north-west towards the crop's edge at E 66: the pivot and the rear wheels off the crop, the left
+        // front wheel over it.
+        var config = ConfigurationStore.Instance;
+        config.Vehicle.TrackWidth = 1.8;
+        config.Vehicle.Wheelbase = 2.5;
+        config.Tool.SetToolType("rear");
+        config.NumSections = 1;
+        config.Tool.SetSectionWidth(0, 100);
+        config.Tool.Overlap = 0;
+        config.Tool.Offset = 0;
+        var creation = new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance,
+            new Geometry.PolygonOffsetService(), config);
+        double nw = 1.75 * Math.PI;
+        var stretch = Enumerable.Range(0, 5).Select(i => new Vec3(68.6 - i * 0.25, 100 + i * 0.25, nw)).ToList();
+
+        // Leading onto a pass further on: refused.
+        var elsewhere = new List<Vec3>(stretch) { new(80, 150, 0) };
+        var way = new HeadlandWayFound(elsewhere, PrefixCount: 0, OnPassFrom: stretch.Count, Pass: 2, SameWay: true,
+            Length: 2, ExitToStart: 0, Why: "", Milliseconds: 1);
+        Assert.That(creation.HeadlandWayFits(way, _headland, _boundary, out string why), Is.False);
+        Assert.That(why, Does.StartWith("a front wheel over the crop at"));
+
+        // Leading onto the pass ahead of it: the front wheels come onto it first.
+        var onto = new List<Vec3>(stretch) { new(stretch[^1].Easting - 0.18, stretch[^1].Northing + 0.18, nw) };
+        way = way with { Path = onto };
+        Assert.That(creation.HeadlandWayFits(way, _headland, _boundary, out why), Is.True, why);
     }
 }
