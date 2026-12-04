@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 using AgOpenWeb.Models.Base;
 
@@ -67,10 +68,13 @@ public sealed class FreeSpaceGrid
     /// of the crop with <see cref="WorkedGround.OnTheGrid"/> of its points painted is worked, free ground
     /// for the pivot and the implement; the rest of the crop is still to do. Called on the thread that
     /// builds the grid. Null: the whole crop is still to do (phase 1).</param>
+    /// <param name="ct">A search no longer wanted: looked at between the stages of the build, which on a big
+    /// field take a while (Sourcery on fork #412); cancelled, it throws <see cref="OperationCanceledException"/>.</param>
     public static FreeSpaceGrid Build(double minE, double minN, double maxE, double maxN, double cell,
         IReadOnlyList<Vec2> fence, IReadOnlyList<Vec2>? crop, IEnumerable<GridObstacle> obstacles, double hardRoom,
-        double cropRoom = 0, Func<double, double, bool>? covered = null)
+        double cropRoom = 0, Func<double, double, bool>? covered = null, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         int cols = Math.Max(1, (int)Math.Ceiling((maxE - minE) / cell));
         int rows = Math.Max(1, (int)Math.Ceiling((maxN - minN) / cell));
         int count = cols * rows;
@@ -87,9 +91,11 @@ public sealed class FreeSpaceGrid
             Fill(crop, minE, minN, cell, cols, rows, inCrop);
             // The crop already worked leaves the crop still to do: the pivot keeps its room only from
             // what is left, and the implement and the wheels may be over what is done.
+            ct.ThrowIfCancellationRequested();
             if (covered != null)
                 for (int r = 0; r < rows; r++)
                 {
+                    if ((r & 63) == 0) ct.ThrowIfCancellationRequested();
                     double n = minN + (r + 0.5) * cell;
                     for (int c = 0; c < cols; c++)
                     {
@@ -103,6 +109,7 @@ public sealed class FreeSpaceGrid
                 }
             if (cropRoom > 0)
             {
+                ct.ThrowIfCancellationRequested();
                 var fromCrop = Distances(inCrop, cols, rows, cell);
                 for (int i = 0; i < count; i++) if (fromCrop[i] < cropRoom) pivotFree[i] = false;
             }
@@ -113,12 +120,14 @@ public sealed class FreeSpaceGrid
         // From the fence: the cells outside it are the source.
         var outside = new bool[count];
         for (int i = 0; i < count; i++) outside[i] = !inside[i];
+        ct.ThrowIfCancellationRequested();
         var fenceClear = Distances(outside, cols, rows, cell);
 
         var hardClear = new float[count];
         Array.Fill(hardClear, float.PositiveInfinity);
         foreach (var o in obstacles)
         {
+            ct.ThrowIfCancellationRequested();
             if (o.Outline.Count < 3) continue;
             // Only the box round the obstacle grown by the most either distance asks: further out
             // nothing is blocked and the implement is clear.
@@ -185,6 +194,23 @@ public sealed class FreeSpaceGrid
         int i = IndexOf(e, n);
         return i >= 0 && _inCrop[i];
     }
+
+    /// <summary>
+    /// True when (e, n) may be on the crop still to do: the centre of one of the four cells round it is.
+    /// A cell is crop when its centre is, so a point in a cell whose centre is outside can itself be in
+    /// the crop, up to half the cell's diagonal; where the crop's edge is straight across the four
+    /// centres round (e, n), one of them is on the crop's side when (e, n) is. The implement and the rear
+    /// wheels are kept off the crop by this: by <see cref="InCrop"/> the way checked again on the real
+    /// headland line could have the implement over it (Sourcery on fork #412).
+    /// </summary>
+    public bool NearCrop(double e, double n)
+    {
+        int c = (int)Math.Floor((e - OriginE) / Cell - 0.5);
+        int r = (int)Math.Floor((n - OriginN) / Cell - 0.5);
+        return CropAt(c, r) || CropAt(c + 1, r) || CropAt(c, r + 1) || CropAt(c + 1, r + 1);
+    }
+
+    private bool CropAt(int c, int r) => c >= 0 && r >= 0 && c < Cols && r < Rows && _inCrop[r * Cols + c];
 
     /// <summary>True when (e, n) is in the crop and worked already (fork only, phase 2).</summary>
     public bool OnWorked(double e, double n)

@@ -395,6 +395,34 @@ public class HeadlandWayPipelineTests
         _audio.Received().Play(SoundEffect.UTurnTooClose);
     }
 
+    [TestCase("headland")]
+    [TestCase("radius")]
+    public void The_headland_or_a_setting_changed_under_the_way_takes_AutoSteer_off(string what)
+    {
+        // Sourcery on fork #412: only the obstacles were looked at while the way is driven, so a way
+        // found for another headland or other settings was driven on.
+        OpenField(DeadEndWayMode.Drive);
+        bool changed = false;
+        var run = Drive(each: r =>
+        {
+            if (changed || r.Guidance?.HowManyPathsAway != -1) return;
+            changed = true; // off the tractor's pass
+            if (what == "headland")
+                _pipeline.SetHeadlandLine(new List<Vec3>
+                {
+                    new(10, 30, 0), new(70, 30, 0), new(70, CropEnd, 0), new(10, CropEnd, 0),
+                });
+            else
+                _config.Guidance.UTurnRadius += 1;
+        });
+
+        Assert.That(changed, Is.True);
+        var last = run[^1];
+        Assert.That(last.Result.IsAutoSteerEngaged, Is.False);
+        Assert.That(last.Result.DisengageReason, Is.EqualTo(HeadlandWayStep.FieldChangedReason));
+        _audio.Received().Play(SoundEffect.UTurnTooClose);
+    }
+
     [Test]
     public void In_the_background_the_cycle_does_not_wait_for_the_search()
     {

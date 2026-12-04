@@ -45,7 +45,7 @@ public static class DubinsCurve
         // The math frame: x east, y north, angles counter-clockwise from east.
         double th0 = Math.PI / 2 - start.Heading, th1 = Math.PI / 2 - goal.Heading;
         double dx = goal.Easting - start.Easting, dy = goal.Northing - start.Northing;
-        double d = Math.Sqrt(dx * dx + dy * dy) / radius;
+        double d = GeometryMath.Distance(start, goal) / radius;
         double theta = Mod2Pi(Math.Atan2(dy, dx));
         double alpha = Mod2Pi(th0 - theta), beta = Mod2Pi(th1 - theta);
         double sa = Math.Sin(alpha), sb = Math.Sin(beta), ca = Math.Cos(alpha), cb = Math.Cos(beta);

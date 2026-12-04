@@ -2024,8 +2024,14 @@ pass behind it left out: the follower steers to the nearest point of its path, a
 pass took it back onto that pass), for the tractor's pass until it leaves it, then for the pass it leads to
 (`Action.SwitchPass`: `HowManyPathsAway` and the way), and the line takes over at its end. Not taken, none found
 ("No way through the headland to a pass still to do - AutoSteer stops at the end of the pass", once), Off, a U-turn
-planned meanwhile, the pass, nudge, field or a turn setting changed: as before. An obstacle changed under a way driven
-takes AutoSteer off with the alarm. The guards (the hard fence, hard obstacles) still watch it. Threads: the cycle owns
+planned meanwhile, the pass, nudge, field or a turn setting changed: as before. An obstacle, the boundary, the headland
+or a setting the search was made for (`SettingsStamp`) changed under a way driven takes AutoSteer off with the alarm
+(`HeadlandWayStep.FieldChangedReason`). After Sourcery's review (fork #412, 4 Dec 2026): the implement and the rear
+wheels are kept off the crop by the four cells round each point (`FreeSpaceGrid.NearCrop`: a cell is crop by its
+centre, and by its own cell a point could be half a cell's diagonal over it), and checked again on the real headland
+line and the map (`RigOverCrop`, 0.1 m allowed for the rig followed in other steps); an answer is not taken in the
+cycle a manual U-turn is asked; the grid's build looks at the cancel and its time comes out of the 3 s; an AgOpenGPS
+profile read in gets *Ask*. The guards (the hard fence, hard obstacles) still watch it. Threads: the cycle owns
 the step; the search runs on the thread pool on an immutable `HeadlandWayInput`, **always**: in the cycle only for
 the tests that ask for it (`GpsPipelineService.HeadlandWayInline`). Run in the cycle in every synchronous one (the
 scenario harnesses) and in the simulator's time-lapse (on the host loop), it held the cycle up to its whole 3 s, and

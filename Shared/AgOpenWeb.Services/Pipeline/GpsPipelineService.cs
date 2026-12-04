@@ -185,6 +185,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // looked for in the background, offered or driven (HeadlandWayStep). Driven, it is the way onto
     // a line above (_lineEntryPath). Cycle-owned.
     private readonly HeadlandWayStep _headlandWay;
+    private readonly Func<HeadlandWayInput?> _prepareHeadlandWay;
 
     /// <summary>AutoSteer off when it joins a line beside a hard fence and no S onto it keeps the implement inside.</summary>
     public const string SideStepNoRoomReason =
@@ -267,6 +268,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _uTurnStep = new UTurnStep(youTurnStateMachine, audioService, configStore, _isPointCovered, logger);
         _youTurnStateMachine = youTurnStateMachine; // fork only
         _headlandWay = new HeadlandWayStep(youTurnStateMachine, logger); // fork only
+        _prepareHeadlandWay = PrepareHeadlandWay; // one delegate: the cycle makes none (Sourcery on fork #412)
         _audioService = audioService;
         _contourStep = new ContourStep(configStore, sectionControlService, _isPointCovered, audioService);
         _autoSteerRules = new AutoSteerRules(configStore, audioService);
@@ -2097,6 +2099,34 @@ public sealed class GpsPipelineService : IGpsPipelineService
     internal static string DeadEndOffer(HeadlandWayFound way) => DeadEndOfferPrefix + PassName(way.Pass)
         + (way.Then is { } then ? DeadEndBackAlong + PassName(then) : way.WorkedLength > 0 ? DeadEndOverWorked : "");
 
+    /// <summary>What a search for the way through the headland is made from, set by each cycle
+    /// (<see cref="UpdateHeadlandWay"/>) and read only when a search starts (<see cref="PrepareHeadlandWay"/>).</summary>
+    private readonly record struct HeadlandWayPrep(ConfigurationStore Config, Models.Track.Track? Track, int Pass,
+        double Nudge, bool SameWay, Vec3 Pivot, List<Vec3>? HeadlandLine, Boundary? Boundary,
+        YouTurnStateMachine.TickContext TickCtx);
+
+    private HeadlandWayPrep _headlandWayPrep;
+
+    /// <summary>
+    /// The search's input for the end ahead (<see cref="HeadlandWayStep"/> asks for it only when a search
+    /// starts, with the track, the headland line and the field there): the passes still to do, as the
+    /// snake's tests and AutoSteer engaged in the headland judge them.
+    /// </summary>
+    private HeadlandWayInput? PrepareHeadlandWay()
+    {
+        var a = _headlandWayPrep;
+        var snakeView = a.TickCtx with { IsSkipWorkedMode = true };
+        var input = _youTurnStateMachine.PrepareHeadlandWay(a.Pivot, a.Pass, a.SameWay,
+            (p, same) => EntryPassLine(a.Config, a.Track!, p, a.Nudge, same),
+            (p, at) => _youTurnStateMachine.IsPassToJoin(in snakeView, a.Track!, p, a.Nudge, at),
+            a.HeadlandLine!, a.Boundary!, HeadlandWayStep.SearchBudgetMs, out string why,
+            _coverageMapService.DetectionBits(), // phase 2: the passes already worked, read by the search
+            backAlong: !_youTurnStateMachine.OnPassDrivenBackAlong(a.Track, a.Pass)); // phase 2b, once
+        if (input == null && why != YouTurnCreationService.HeadlandWayEndNotNear)
+            _logger.LogDebug("[HeadlandWay] Nothing to look for at the end of pass {Pass}: {Why}", PassName(a.Pass), why);
+        return input;
+    }
+
     /// <summary>
     /// The way through the headland at a dead end (fork only, <see cref="HeadlandWayStep"/>): what the
     /// step sees this cycle, and what it does, taken on here. The way driven is the way onto a line
@@ -2130,25 +2160,16 @@ public sealed class GpsPipelineService : IGpsPipelineService
             pivot, speed, headlandLine, boundary, settings, _lineEntryPath,
             _youTurnStateMachine.NoTurnAtThisEnd, _goAround.CurrentBlocked, _isPointCovered);
 
-        // The passes still to do, as the snake's tests and AutoSteer engaged in the headland judge them.
-        var snakeView = tickCtx with { IsSkipWorkedMode = true };
-        int pass = passNumber;
-        HeadlandWayInput? Prepare()
-        {
-            var input = _youTurnStateMachine.PrepareHeadlandWay(pivot, pass, sameWay,
-                (p, same) => EntryPassLine(config, track!, p, nudgeOffset, same),
-                (p, at) => _youTurnStateMachine.IsPassToJoin(in snakeView, track!, p, nudgeOffset, at),
-                headlandLine!, boundary!, HeadlandWayStep.SearchBudgetMs, out string why,
-                _coverageMapService.DetectionBits(), // phase 2: the passes already worked, read by the search
-                backAlong: !_youTurnStateMachine.OnPassDrivenBackAlong(track, pass)); // phase 2b, once
-            if (input == null && why != YouTurnCreationService.HeadlandWayEndNotNear)
-                _logger.LogDebug("[HeadlandWay] Nothing to look for at the end of pass {Pass}: {Why}", PassName(pass), why);
-            return input;
-        }
+        // What the search's input is made from, if one starts (PrepareHeadlandWay): kept in a field and read
+        // by a delegate made once, so the cycle allocates no closure (Sourcery on fork #412).
+        _headlandWayPrep = new HeadlandWayPrep(config, track, passNumber, nudgeOffset, sameWay, pivot, headlandLine,
+            boundary, tickCtx);
 
-        // An answer counts for the offer that was on the screen (the line-entry offer is never shown with it).
-        bool? answer = _headlandWay.Offer != null ? intents.LineEntryAnswer : null;
-        var outcome = _headlandWay.Tick(in view, Prepare, answer);
+        // An answer counts for the offer that was on the screen (the line-entry offer is never shown with it),
+        // and not with a manual U-turn asked for in the same cycle: the operator's move, as for the S onto a
+        // line (Sourcery on fork #412: a manual turn refused for want of room left the answer to start the way).
+        bool? answer = _headlandWay.Offer != null && !intents.ManualYouTurn.HasValue ? intents.LineEntryAnswer : null;
+        var outcome = _headlandWay.Tick(in view, _prepareHeadlandWay, answer);
         switch (outcome.Action)
         {
             case HeadlandWayStep.Action.Offered:

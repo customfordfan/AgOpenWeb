@@ -99,6 +99,9 @@ public static class AgOpenGpsSettings
         store.Guidance.SetUTurnForTrailedTool(false, false);
         store.Guidance.UTurnTeardrop = false; // AgOpenGPS has no teardrop (fork only)
         store.Guidance.UTurnNearCrop = false; // AgOpenGPS turns at the turn line (fork only)
+        // AgOpenGPS has no way through the headland at a dead end: the setting's own default, not the
+        // choice of the implement open before (fork only; Sourcery on fork #412).
+        store.Guidance.DeadEndWay = GuidanceConfig.DefaultDeadEndWay;
         // AgOpenGPS has no low obstacles: an implement read in keeps out of them (fork only).
         store.Tool.PassesOverLowObstacles = false;
         store.Tool.TrailingMaxAngle = 0; // AgOpenGPS springs a jackknifed implement back instead (fork only)

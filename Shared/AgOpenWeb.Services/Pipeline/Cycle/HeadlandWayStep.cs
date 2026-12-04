@@ -155,6 +155,8 @@ internal sealed class HeadlandWayStep
     private bool _switched;                // it has left the tractor's own pass
     private int _progress;                 // after that, the point of its path the tractor is at
     private long _drivenObstacles;         // the obstacles it was checked against
+    private long _drivenField;             // the fence, the obstacles and the headland line it was found in
+    private int _drivenSettings;           // the rig and the turn's settings it was found for
 
     /// <summary>A search is running in the background, not yet read by the cycle (the tests; read from
     /// their thread between cycles).</summary>
@@ -206,6 +208,19 @@ internal sealed class HeadlandWayStep
                 _driven = null;
                 Reset();
                 return new Outcome(Action.Stop, Reason: ObstaclesChangedReason);
+            }
+            // The fence, the headland line or the settings it was found for changed under it (another
+            // outer boundary, the headland edited or switched off, another implement loaded): it was
+            // found for what is no longer there, and could cross the crop or the moved fence (Sourcery on
+            // fork #412). Stopped as for the obstacles; a U-turn being driven is not planned again either.
+            long field = v.Boundary != null && v.HeadlandLine != null ? FieldStamp(v.Boundary, v.HeadlandLine) : 0;
+            if (field != _drivenField || v.SettingsStamp != _drivenSettings)
+            {
+                _logger.LogInformation("[HeadlandWay] The {What} changed under the way to pass {Pass}: AutoSteer off",
+                    field != _drivenField ? "boundary or the headland" : "settings it was found for", GuidanceStep.PassName(driven.Pass));
+                _driven = null;
+                Reset();
+                return new Outcome(Action.Stop, Reason: FieldChangedReason);
             }
             if (!_switched && Along(v.Pivot, driven.Path[driven.PrefixCount]) >= 0)
             {
@@ -342,7 +357,7 @@ internal sealed class HeadlandWayStep
                         _phase = Phase.Done;
                         _logger.LogInformation("[HeadlandWay] The operator {Answer} the way to pass {Pass}",
                             take ? "took" : "did not take", GuidanceStep.PassName(way.Pass));
-                        return take && along < 0 ? StartDriving(way, v.Boundary!, v.Pivot) : Outcome.Nothing;
+                        return take && along < 0 ? StartDriving(way, in v) : Outcome.Nothing;
                     }
                     if (along > OfferEndsAlong(way))
                     {
@@ -356,7 +371,7 @@ internal sealed class HeadlandWayStep
                 if (along >= -Math.Max(DriveCommitMin, DriveCommitSeconds * Math.Abs(v.Speed)))
                 {
                     _phase = Phase.Done;
-                    return along < 0 ? StartDriving(way, v.Boundary!, v.Pivot) : Outcome.Nothing;
+                    return along < 0 ? StartDriving(way, in v) : Outcome.Nothing;
                 }
                 return Outcome.Nothing;
             }
@@ -379,15 +394,18 @@ internal sealed class HeadlandWayStep
     /// tractor's, can come back near where the tractor's pass was when the way was looked for: kept,
     /// that stretch of the tractor's pass took the tractor back onto it at the end of the way.
     /// </summary>
-    private Outcome StartDriving(HeadlandWayFound way, Boundary boundary, Vec3 pivot)
+    private Outcome StartDriving(HeadlandWayFound way, in View v)
     {
+        var pivot = v.Pivot;
         int from = 0;
         while (from + 1 < way.PrefixCount && Along(pivot, way.Path[from + 1]) >= 0) from++;
         if (from > 0)
             way = way with { Path = way.Path.GetRange(from, way.Path.Count - from), PrefixCount = way.PrefixCount - from };
         _driven = way;
         _switched = false;
-        _drivenObstacles = YouTurnCreationService.ObstacleStamp(boundary);
+        _drivenObstacles = YouTurnCreationService.ObstacleStamp(v.Boundary!);
+        _drivenField = FieldStamp(v.Boundary!, v.HeadlandLine!);
+        _drivenSettings = v.SettingsStamp;
         _logger.LogInformation("[HeadlandWay] Driving the way through the headland to pass {Pass}", GuidanceStep.PassName(way.Pass));
         return new Outcome(Action.Start, way);
     }
@@ -504,4 +522,8 @@ internal sealed class HeadlandWayStep
 
     /// <summary>AutoSteer goes off with this when an obstacle changes under the way being driven.</summary>
     public const string ObstaclesChangedReason = "AutoSteer off: the obstacles changed under the way through the headland. Steer by hand.";
+
+    /// <summary>AutoSteer goes off with this when the fence, the headland line or the settings the way was
+    /// found for change while it is driven.</summary>
+    public const string FieldChangedReason = "AutoSteer off: the boundary, the headland or the settings changed under the way through the headland. Steer by hand.";
 }

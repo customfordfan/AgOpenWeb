@@ -227,4 +227,42 @@ public class HeadlandWayStepTests
             Is.False);
         Assert.That(why, Does.StartWith("it crosses crop still to do at 80.0,1"));
     }
+
+    [Test]
+    public void The_way_checked_again_keeps_the_implement_and_the_rear_wheels_off_the_crop()
+    {
+        // The pivot alone was checked on the real headland line, and the search keeps the implement and
+        // the rear wheels off the crop on its grid, whose cells the crop's edge runs between (Sourcery on
+        // fork #412). A way 20 m north along the headland, the pivot 2.5 m east of the crop's edge at E 66,
+        // a rear implement 6 m wide right behind it: its west end is 0.5 m over the crop.
+        var config = ConfigurationStore.Instance;
+        config.Vehicle.TrackWidth = 1.8;
+        config.Tool.SetToolType("rear");
+        config.NumSections = 1;
+        config.Tool.SetSectionWidth(0, 600);
+        config.Tool.Overlap = 0;
+        config.Tool.Offset = 0;
+        var creation = new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance,
+            new Geometry.PolygonOffsetService(), config);
+        HeadlandWayFound WayAt(double e)
+        {
+            var path = Enumerable.Range(0, 81).Select(i => new Vec3(e, 100 + i * 0.25, 0)).ToList();
+            return new HeadlandWayFound(path, PrefixCount: 0, OnPassFrom: path.Count, Pass: 2, SameWay: true,
+                Length: 20, ExitToStart: 0, Why: "", Milliseconds: 1);
+        }
+
+        Assert.That(creation.HeadlandWayFits(WayAt(68.5), _headland, _boundary, out string why), Is.False);
+        Assert.That(why, Does.StartWith("the implement over the crop at 65.5,"));
+
+        // Worked there (phase 2): it may.
+        Assert.That(creation.HeadlandWayFits(WayAt(68.5), _headland, _boundary, out why, (e, _) => e >= 60), Is.True, why);
+
+        // Its end 5 cm in: the rig followed in other steps than the search's, not the crop.
+        Assert.That(creation.HeadlandWayFits(WayAt(68.95), _headland, _boundary, out why), Is.True, why);
+
+        // A narrow implement, a rear wheel 0.4 m over the crop: the search keeps the wheels off it too.
+        config.Tool.SetSectionWidth(0, 100);
+        Assert.That(creation.HeadlandWayFits(WayAt(66.5), _headland, _boundary, out why), Is.False);
+        Assert.That(why, Does.StartWith("a rear wheel over the crop at 65.6,"));
+    }
 }

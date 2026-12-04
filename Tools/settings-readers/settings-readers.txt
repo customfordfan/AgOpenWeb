@@ -2647,6 +2647,7 @@ vehicle.trackWidth
   app      YouTurnCreationService.EntryLegRunsInto
   app      YouTurnCreationService.GoAroundRoom
   app      YouTurnCreationService.PrepareHeadlandWay
+  app      YouTurnCreationService.RigOverCrop
   app      YouTurnStateMachine.EndKey
   page     SceneProjector.BuildConfig -> TrackWidth
   page     SceneProjector.BuildTick
@@ -2715,6 +2716,7 @@ vehicle.wheelbase
   app      VehicleDimensionsStepViewModel.OnEntering
   app      VehicleDimensionsStepViewModel.ReloadFromStore
   app      YouTurnCreationService.PrepareHeadlandWay
+  app      YouTurnCreationService.RigOverCrop
   page     SceneProjector.BuildConfig -> Wheelbase
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot

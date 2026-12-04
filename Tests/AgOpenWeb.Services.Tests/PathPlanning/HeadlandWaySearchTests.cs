@@ -95,6 +95,22 @@ public class HeadlandWaySearchTests
     }
 
     [Test]
+    public void A_point_in_the_crop_in_a_cell_whose_centre_is_outside_is_near_the_crop()
+    {
+        // The crop's edge at E 10.4, the crop east of it: the cell from E 10 to 10.5 has its centre
+        // (10.25) outside, so a point at E 10.45, in the crop, is not in a crop cell. The implement and
+        // the rear wheels are kept off the crop by the four cells round them (Sourcery on fork #412).
+        var grid = FreeSpaceGrid.Build(-5, -5, 105, 105, 0.5, Rect(0, 0, 100, 100), Rect(10.4, 10, 90, 90),
+            Array.Empty<GridObstacle>(), 5);
+
+        Assert.That(grid.InCrop(10.45, 50), Is.False, "its own cell's centre is outside");
+        Assert.That(grid.NearCrop(10.45, 50), Is.True, "in the crop");
+        Assert.That(grid.NearCrop(10.3, 50), Is.True, "0.1 m outside, a centre round it in the crop");
+        Assert.That(grid.NearCrop(9.9, 50), Is.False, "every centre round it outside");
+        Assert.That(grid.NearCrop(-10, 50), Is.False, "off the grid");
+    }
+
+    [Test]
     public void A_soft_obstacle_keeps_the_pivot_out_and_not_the_implement()
     {
         var fence = Rect(0, 0, 50, 50);
