@@ -41,8 +41,9 @@ Only the screen in control can start, mark or end a test, as for every command; 
 toast, alarm sound, module message and dialog (the `[Screen]` lines of the log, the same line again within 30 s
 once), and AutoSteer going on and off (with the speed when it goes off). The window shows the last three under the
 step (*0:28 · Toast: AutoSteer off: ...*, the time since the steps were shown); the result keeps the last 100, and
-a failed test's bug report has them in its description and in `hand_tests.txt`. So a result says what the app did
-as well as what the operator saw.
+a failed test's bug report has the last five in its description and every one kept in `hand_tests.txt`. Each is
+noted with the moment it was told, so a line told before the steps were shown (the end of the test before, posted
+from another thread) is not put with the test. So a result says what the app did as well as what the operator saw.
 
 ## What the app prepares (version 2)
 
@@ -57,9 +58,14 @@ sets it up himself.
    needs the real receiver: turn the simulator off, then Prepare again").
 2. **Loads the profiles** (`vehicle`, `tool`), the ones in use saved first, as the profile picker does. The ones
    that were in use are **put back when the test ends** (passed, failed or stopped), with a toast; not while
-   AutoSteer is on or the real tractor moves, when the toast says to load them by hand. A load the picker refuses
-   part way (the vehicle loaded, a tool that does not fit it) stops the setup, and the profiles are put back too.
-3. **Makes the copy** (`copy`) of the field (`field`) the first time: a new field folder, made from the field's
+   AutoSteer is on, the app drives the steering or the real tractor moves, when the toast says to load them by hand.
+   A load the picker refuses part way (the vehicle loaded, a tool that does not fit it) stops the setup, and the
+   profiles are put back too. The pair to put back is kept on the disk while the test runs (`putback.json`): if the
+   app stops during the test, the window says at the next start which profiles were in use before it and offers
+   **Put Them Back** (on the same rule) or **Leave Them**; the next test that loads profiles puts those back when it
+   ends instead of its own.
+3. **Makes the copy** (`copy`) of the field (`field`, found as Field Operations finds it: the exact name first, then
+   the same name in other capitals) the first time: a new field folder, made from the field's
    boundary, headland and lines (not its flags, jobs or coverage), with the test's obstacles and tracks drawn in
    it. Then it is used as it is, so what the operator did in it is kept; to start it afresh, delete the copy in
    Field Operations. **Nothing is ever drawn in a real field**, and the field the copy is made from is only read.
@@ -76,7 +82,8 @@ sets it up himself.
    saves it; off, the skip in use before the test is **put back when the test ends** (as the extra was when the test
    set the skip: switching it during the test changes nothing), not while AutoSteer is on or the real tractor moves,
    when a toast says what to set it to.
-6. **Chooses the track** (`track`) by its name, as the tracks list does. A field opened or a track chosen turns
+6. **Chooses the track** (`track`) by its name, as the tracks list does; a field with two tracks of that name stops
+   the setup (which one is meant can't be told). A field opened or a track chosen turns
    Auto Track off, as from a screen (AgOpenGPS turns it off with the job and when a track is picked, so the line
    is not swapped for the nearest one); when it was on, the setup says so.
 7. **Puts the simulator at the test's start** (`start`), standing, the wheels straight, facing the way given, as
@@ -84,7 +91,8 @@ sets it up himself.
 
 The first step that cannot be done stops it and says why (*⚠ The field Farm - test 9 did not open...*), with what
 was done before it; **Try Again** prepares again from the start, and steps already done are not done twice (the copy
-is there, the field is open). Nothing is changed while **AutoSteer is on**, nor with the real receiver while the
+is there, the field is open). Nothing is changed while **AutoSteer is on**, nor while the app drives the steering
+otherwise (**Free Drive**, the **steer wizard**, the simulator's **Bench**), nor with the real receiver while the
 tractor moves faster than 1 km/h: asked at Prepare, again once the field is open (before the skip, the track and the
 start) and when the test ends (`HandTestSetupRules.HoldFor`). A new job, the U-turn skip, obstacles and tracks are only
 ever set in a copy: a setup without one that asks for them is refused, by the pack reader and again by Prepare.
@@ -109,6 +117,7 @@ made.
 In the data folder, `HandTests/`:
 
 - `pack.json`: the pack last loaded, as it was written.
+- `putback.json`: while a test that loaded other profiles runs, the pair in use before it (deleted when it ends).
 - `results.jsonl`: one line per test ended, never rewritten:
 
 ```json

@@ -14,6 +14,9 @@ public enum HandTestHold
     None,
     /// <summary>AutoSteer is on: what it steers by is not changed under it.</summary>
     AutoSteerOn,
+    /// <summary>The app drives the steering otherwise: Free Drive, the steer wizard, or the simulator's Bench (the
+    /// simulator driving the real steer module).</summary>
+    SteeringDriven,
     /// <summary>A real tractor is moving: changed only standing still.</summary>
     Moving,
 }
@@ -29,12 +32,14 @@ public static class HandTestSetupRules
     public const double MaxSpeedKmh = 1.0;
 
     /// <summary>
-    /// Whether the setup must hold off now: AutoSteer on, or a real receiver's tractor faster than
-    /// <see cref="MaxSpeedKmh"/> (the simulator's speed is the operator's to set). Asked before each change, not
-    /// once: a field takes a while to open, and the test ends whenever the operator says.
+    /// Whether the setup must hold off now: AutoSteer on, the steering driven otherwise (Free Drive, the steer wizard,
+    /// Bench: <paramref name="steeringDriven"/>), or a real receiver's tractor faster than <see cref="MaxSpeedKmh"/>
+    /// (the simulator's speed is the operator's to set). Asked before each change, not once: a field takes a while to
+    /// open, and the test ends whenever the operator says.
     /// </summary>
-    public static HandTestHold HoldFor(bool autoSteerOn, bool simulatorOn, double speedKmh) =>
+    public static HandTestHold HoldFor(bool autoSteerOn, bool steeringDriven, bool simulatorOn, double speedKmh) =>
         autoSteerOn ? HandTestHold.AutoSteerOn
+        : steeringDriven ? HandTestHold.SteeringDriven
         : !simulatorOn && speedKmh > MaxSpeedKmh ? HandTestHold.Moving
         : HandTestHold.None;
 

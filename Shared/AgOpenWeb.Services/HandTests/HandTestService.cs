@@ -70,6 +70,13 @@ public sealed record HandTestResult(int Id, string Title, HandTestOutcome Outcom
 public sealed record HandTestSnapshot(long Version, string Json);
 
 /// <summary>
+/// Profiles a hand test loaded, to put back when it ends: the pair in use before it, and the test that loaded them.
+/// Kept on the disk while that test runs (<see cref="HandTestService.PutBackFile"/>), so an app stopped during the test
+/// still knows them at its next start.
+/// </summary>
+public sealed record HandTestPutBack(int Test, string Title, string Vehicle, string Tool);
+
+/// <summary>
 /// Guided hand tests (fork only, Docs/HAND_TESTS.md): the tester's pack of tests still to do
 /// (<see cref="HandTestPack"/>), the test being done and what was said of each step, and the results, kept in the data
 /// folder (<c>HandTests/pack.json</c>, <c>HandTests/results.jsonl</c>), told in the log as <c>[HandTest]</c> lines and
@@ -91,6 +98,8 @@ public sealed class HandTestService
 {
     public const string PackFile = "pack.json";
     public const string ResultsFile = "results.jsonl";
+    /// <summary>The profiles to put back, while a test that loaded others runs (<see cref="HandTestPutBack"/>).</summary>
+    public const string PutBackFile = "putback.json";
 
     /// <summary>The results kept in memory and told to the page (the file keeps every one; only these are read).</summary>
     public const int ResultsKept = 500;
@@ -152,6 +161,13 @@ public sealed class HandTestService
     /// <summary>The disk refused a result: what to tell the operator (on the host loop).</summary>
     public event Action<string>? WriteFailed;
 
+    /// <summary>
+    /// Profiles a test loaded before the app stopped during it (read at start from <see cref="PutBackFile"/>): the pair in
+    /// use before that test, never put back. The window offers to put them back (the setup runner, as at a test's end)
+    /// or to leave them; the next test that loads profiles puts them back when it ends instead. Null when none.
+    /// </summary>
+    public HandTestPutBack? Stranded { get; private set; }
+
     /// <summary>The state for the page, made new after every change (any thread may read it).</summary>
     public HandTestSnapshot Snapshot => _snapshot;
 
@@ -164,7 +180,9 @@ public sealed class HandTestService
         OwnerThread.Assert(_host, "Hand tests");
         Pack = null;
         PackRefusal = null;
+        Stranded = null;
         _results.Clear();
+        ReadPutBack();
         var packPath = Path.Combine(Folder, PackFile);
         try
         {
@@ -307,12 +325,8 @@ public sealed class HandTestService
     {
         OwnerThread.Assert(_host, "Hand tests");
         if (Running is not { Setup: HandTestSetupStage.Preparing } run) return;
-        Running = run with
-        {
-            Setup = HandTestSetupStage.Ready, SetupNote = done, StepsFrom = _now(),
-            RestoreVehicle = run.RestoreVehicle.Length > 0 ? run.RestoreVehicle : restoreVehicle,
-            RestoreTool = run.RestoreTool.Length > 0 ? run.RestoreTool : restoreTool,
-        };
+        Running = PutBackLater(run with { Setup = HandTestSetupStage.Ready, SetupNote = done, StepsFrom = _now() },
+            restoreVehicle, restoreTool);
         _log?.LogInformation("Test {Id} prepared: {Done}", run.Id, done);
         LogStep();
         Changed();
@@ -324,12 +338,7 @@ public sealed class HandTestService
     {
         OwnerThread.Assert(_host, "Hand tests");
         if (Running is not { Setup: HandTestSetupStage.Preparing } run) return;
-        Running = run with
-        {
-            Setup = HandTestSetupStage.Failed, SetupNote = why,
-            RestoreVehicle = run.RestoreVehicle.Length > 0 ? run.RestoreVehicle : restoreVehicle,
-            RestoreTool = run.RestoreTool.Length > 0 ? run.RestoreTool : restoreTool,
-        };
+        Running = PutBackLater(run with { Setup = HandTestSetupStage.Failed, SetupNote = why }, restoreVehicle, restoreTool);
         _log?.LogWarning("Test {Id} not prepared: {Why}", run.Id, why);
         Changed();
     }
@@ -345,19 +354,105 @@ public sealed class HandTestService
         Changed();
     }
 
+    // The profiles the test's setup loaded over (kept from its first Prepare that loaded any), kept on the disk until the
+    // test ends. Profiles left by a test the app stopped during are the ones put back instead: the pair in use before that
+    // test, not that test's own.
+    private HandTestRun PutBackLater(HandTestRun run, string vehicle, string tool)
+    {
+        if (run.RestoreVehicle.Length + run.RestoreTool.Length > 0 || vehicle.Length + tool.Length == 0) return run;
+        if (Stranded is { } st)
+        {
+            _log?.LogInformation("Test {Id} puts back the profiles in use before test {Before} when it ends: {Vehicle} and {Tool}",
+                run.Id, st.Test, st.Vehicle, st.Tool);
+            vehicle = st.Vehicle;
+            tool = st.Tool;
+            Stranded = null;
+        }
+        run = run with { RestoreVehicle = vehicle, RestoreTool = tool };
+        WritePutBack(new HandTestPutBack(run.Id, run.Title, vehicle, tool));
+        return run;
+    }
+
+    /// <summary>The profiles left by a test the app stopped during are put back (by the setup runner) or left as they
+    /// are: no longer offered.</summary>
+    public void ForgetStranded()
+    {
+        OwnerThread.Assert(_host, "Hand tests");
+        if (Stranded is not { } st) return;
+        Stranded = null;
+        _log?.LogInformation("The profiles in use before test {Test} are no longer offered", st.Test);
+        DeletePutBack();
+        Changed();
+    }
+
+    private void ReadPutBack()
+    {
+        var path = Path.Combine(Folder, PutBackFile);
+        try
+        {
+            if (!File.Exists(path)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path, Encoding.UTF8));
+            var r = doc.RootElement;
+            if (r.ValueKind == JsonValueKind.Object
+                && r.TryGetProperty("test", out var test) && test.ValueKind == JsonValueKind.Number && test.TryGetInt32(out int id)
+                && r.TryGetProperty("vehicle", out var v) && v.ValueKind == JsonValueKind.String
+                && r.TryGetProperty("tool", out var t) && t.ValueKind == JsonValueKind.String
+                && v.GetString()!.Length + t.GetString()!.Length > 0)
+            {
+                string title = r.TryGetProperty("title", out var ti) && ti.ValueKind == JsonValueKind.String ? ti.GetString()! : "";
+                Stranded = new HandTestPutBack(id, OneLine(title), OneLine(v.GetString()!), OneLine(t.GetString()!));
+                _log?.LogWarning("The app stopped during hand test {Test}, which had loaded other profiles: the ones in use before it were {Vehicle} and {Tool}",
+                    id, Stranded.Vehicle, Stranded.Tool);
+            }
+            else _log?.LogWarning("{File} in {Folder} does not read: left alone", PutBackFile, Folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log?.LogWarning("{File} in {Folder} could not be read: {Error}", PutBackFile, Folder, ex.Message);
+        }
+    }
+
+    private void WritePutBack(HandTestPutBack p)
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            var tmp = Path.Combine(Folder, PutBackFile + ".tmp");
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new { test = p.Test, title = p.Title, vehicle = p.Vehicle, tool = p.Tool }, Json),
+                new UTF8Encoding(false));
+            File.Move(tmp, Path.Combine(Folder, PutBackFile), overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log?.LogWarning("The profiles to put back after test {Test} could not be kept on the disk: {Error}", p.Test, ex.Message);
+        }
+    }
+
+    private void DeletePutBack()
+    {
+        try { File.Delete(Path.Combine(Folder, PutBackFile)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log?.LogWarning("{File} in {Folder} could not be deleted: {Error}", PutBackFile, Folder, ex.Message);
+        }
+    }
+
     /// <summary>
     /// Something the app told the operator (a toast, an alarm, a dialog, AutoSteer on or off), noted with the test being
     /// done while its steps are shown, so the result says what the app did as well as what the operator saw. Not
-    /// logged again: the log has it already.
+    /// logged again: the log has it already. <paramref name="at"/> is when it was told (it is posted here from other
+    /// threads): one told before the steps of the test being done were shown is not that test's.
     /// </summary>
-    public void Seen(string what)
+    public void Seen(string what, DateTimeOffset? at = null)
     {
         OwnerThread.Assert(_host, "Hand tests");
         if (Running is not { StepsFrom: { } from } run || !StepsShown(run)) return;
+        var when = at ?? _now();
+        if (when < from) return;
         what = OneLine(what);
         if (what.Length == 0) return;
         if (what.Length > MaxSeenText) what = what[..MaxSeenText];
-        int seconds = (int)Math.Clamp((_now() - from).TotalSeconds, 0, int.MaxValue);
+        int seconds = (int)Math.Clamp((when - from).TotalSeconds, 0, int.MaxValue);
         var seen = run.Seen.Count < MaxSeen ? new List<HandTestSeen>(run.Seen) : run.Seen.Skip(run.Seen.Count - MaxSeen + 1).ToList();
         seen.Add(new HandTestSeen(seconds, run.Step, what));
         Running = run with { Seen = seen, SeenCount = run.SeenCount + 1 };
@@ -401,6 +496,8 @@ public sealed class HandTestService
             },
         };
         Running = null;
+        // Its profiles are put back now (the setup runner, on Ended) or the operator is told to: no longer kept.
+        if (run.RestoreVehicle.Length + run.RestoreTool.Length > 0) DeletePutBack();
         Keep(result);
         _unwritten.Add(result);
         _log?.LogInformation("Test {Id} {Outcome}{Note}", run.Id, outcome.ToString().ToLowerInvariant(),
@@ -507,6 +604,8 @@ public sealed class HandTestService
         else sb.Append(PackRefusal is null ? "Pack: none\n" : "Pack: not read: " + OneLine(PackRefusal) + "\n");
         if (_unwritten.Count > 0)
             sb.Append(inv, $"NOT SAVED ON THE DISK: {_unwritten.Count} results, waiting ({OneLine(WriteError ?? "")})\n");
+        if (Stranded is { } st)
+            sb.Append(inv, $"The app stopped during test {st.Test}, which had loaded other profiles; the ones in use before it, not put back yet: {OneLine(st.Vehicle)} and {OneLine(st.Tool)}\n");
         if (Running is { } run)
         {
             sb.Append(inv, $"Being done: test {run.Id} \"{OneLine(run.Title)}\", step {run.Step + 1} of {run.Marks.Count}, since {run.Started:yyyy-MM-dd HH:mm:ss} UTC\n");
@@ -629,6 +728,7 @@ public sealed class HandTestService
                 restore = Running.RestoreVehicle.Length + Running.RestoreTool.Length > 0,
             },
             ["unsaved"] = _unwritten.Count == 0 ? null : new { count = _unwritten.Count, why = WriteError ?? "" },
+            ["stranded"] = Stranded is not { } sp ? null : new { test = sp.Test, title = sp.Title, vehicle = sp.Vehicle, tool = sp.Tool },
             ["results"] = _results.Select(r => new
             {
                 id = r.Id, title = r.Title, outcome = r.Outcome.ToString().ToLowerInvariant(), note = r.Note,

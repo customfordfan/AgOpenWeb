@@ -33,8 +33,8 @@ namespace AgOpenWeb.RemoteWiring;
 /// carry to the next field).
 /// <para>
 /// It never turns on AutoSteer, the sections, Bench or Free Drive, never switches the simulator, writes no field but
-/// the test's own copy and deletes nothing. It changes nothing while AutoSteer is on, nor with a real receiver while the
-/// tractor moves: asked before each change (<see cref="HandTestSetupRules.HoldFor"/>), as the field takes a while to open
+/// the test's own copy and deletes nothing. It changes nothing while AutoSteer is on or the app drives the steering
+/// otherwise (Free Drive, the steer wizard, Bench), nor with a real receiver while the tractor moves: asked before each change (<see cref="HandTestSetupRules.HoldFor"/>), as the field takes a while to open
 /// and the test ends whenever the operator says. The track, the skip and the start are set only once the field has
 /// finished opening (its last step announced and the busy overlay gone): the field's own open steps load its skip, its
 /// tracks and move the simulator, and would undo them. A new job counts only when it is the one asked for, by its name.
@@ -60,6 +60,7 @@ internal sealed class HandTestSetupRunner
     private readonly Action<string> _toast;
     private readonly IUiTimer _wait;
     private readonly IGpsSimulationService _sim;
+    private readonly IAutoSteerService _autoSteer;
     private readonly IJobService _jobs;
     private readonly Action<string, string, string> _startJob;
 
@@ -82,9 +83,10 @@ internal sealed class HandTestSetupRunner
 
     public HandTestSetupRunner(HandTestService tests, MainViewModel vm, ConfigurationStore store, IConfigurationService config,
         IFieldService fields, Func<string> fieldsRoot, Action<string> openField, Action<string> toast, IUiTimerFactory timers,
-        IGpsSimulationService sim, IJobService jobs, Action<string, string, string> startJob)
+        IGpsSimulationService sim, IAutoSteerService autoSteer, IJobService jobs, Action<string, string, string> startJob)
     {
         _sim = sim;
+        _autoSteer = autoSteer;
         _jobs = jobs;
         _startJob = startJob;
         _tests = tests;
@@ -107,10 +109,10 @@ internal sealed class HandTestSetupRunner
     public void Prepare()
     {
         if (_tests.Running is not { Setup: HandTestSetupStage.Planned or HandTestSetupStage.Failed } run
-            || _tests.Pack?.Find(run.Id)?.Setup is not { } setup)
+            || _tests.Pack?.Find(run.Id)?.Setup is not { } asked)
             return;
         _wait.Stop();
-        _setup = setup;
+        var setup = _setup = OnDisk(asked);
         _testId = run.Id;
         _done = "";
         _restoreVehicle = _restoreTool = "";
@@ -188,6 +190,17 @@ internal sealed class HandTestSetupRunner
         Opened();
     }
 
+    // The pack's field and copy by the names their folders have: a field written in other capitals than on the disk is
+    // found as Field Operations finds it (the exact name first), so the setup does not say it is missing or wait for an
+    // open field of another spelling (Sourcery on fork #406).
+    private HandTestSetup OnDisk(HandTestSetup setup)
+    {
+        string root = _fieldsRoot();
+        string field = setup.Field.Length > 0 ? FieldNames.ExistingTwin(root, setup.Field) ?? setup.Field : "";
+        string copy = setup.Copy.Length > 0 ? FieldNames.ExistingTwin(root, setup.Copy) ?? setup.Copy : "";
+        return field == setup.Field && copy == setup.Copy ? setup : setup with { Field = field, Copy = copy };
+    }
+
     /// <summary>The operator leaves the setup to himself, or the test ends: a wait for the field is dropped.</summary>
     public void Cancel()
     {
@@ -241,14 +254,21 @@ internal sealed class HandTestSetupRunner
         if (setup.Skip is { } skip && !SetSkip(skip)) return;
         if (setup.Track.Length > 0)
         {
-            int index = -1;
+            var named = new List<int>();
             for (int i = 0; i < _vm.SavedTracks.Count; i++)
-                if (_vm.SavedTracks[i].Name == setup.Track) { index = i; break; }
-            if (index < 0) { Fail($"The field {OpenFieldName()} has no track named {setup.Track}"); return; }
-            if (_vm.SelectedTrack?.Name != setup.Track)
+                if (_vm.SavedTracks[i].Name == setup.Track) named.Add(i);
+            if (named.Count == 0) { Fail($"The field {OpenFieldName()} has no track named {setup.Track}"); return; }
+            // Two of that name: which one the test means can't be told (Sourcery on fork #406).
+            if (named.Count > 1)
             {
-                _vm.SelectTrackAt(index);
-                if (_vm.SelectedTrack?.Name != setup.Track) { Fail($"The track {setup.Track} could not be chosen (is it hidden?)"); return; }
+                Fail($"The field {OpenFieldName()} has {named.Count} tracks named {setup.Track}: give each a name of its own, then Try Again");
+                return;
+            }
+            var track = _vm.SavedTracks[named[0]];
+            if (!ReferenceEquals(_vm.SelectedTrack, track))
+            {
+                _vm.SelectTrackAt(named[0]);
+                if (!ReferenceEquals(_vm.SelectedTrack, track)) { Fail($"The track {setup.Track} could not be chosen (is it hidden?)"); return; }
             }
             Did($"track {setup.Track} chosen");
         }
@@ -316,12 +336,19 @@ internal sealed class HandTestSetupRunner
         return null;
     }
 
-    // AutoSteer on, or a real tractor moving: nothing is changed now.
-    private HandTestHold Hold() => HandTestSetupRules.HoldFor(_vm.IsAutoSteerEngaged, _vm.IsSimulatorEnabled, _vm.SpeedKmh);
+    // AutoSteer on, the steering driven otherwise, or a real tractor moving: nothing is changed now.
+    private HandTestHold Hold() => HandTestSetupRules.HoldFor(_vm.IsAutoSteerEngaged, SteeringDriven(), _vm.IsSimulatorEnabled, _vm.SpeedKmh);
+
+    // The app drives the steer module with AutoSteer off: Free Drive (the AutoSteer page's or the module's), the steer
+    // wizard (its tests move the wheels), Bench (the simulator steering the real module). Read, never switched.
+    private bool SteeringDriven() =>
+        _autoSteer.IsInFreeDriveMode || _vm.AutoSteerConfigViewModel?.IsFreeDriveMode == true
+        || _vm.IsSteerWizardOpen || _vm.IsSimulatorDrivingSteering;
 
     private static string? HoldText(HandTestHold hold) => hold switch
     {
         HandTestHold.AutoSteerOn => "Turn AutoSteer off first: the test's field, line, skip and profiles are not changed while it steers",
+        HandTestHold.SteeringDriven => "Turn Free Drive, Bench and the steer wizard off first: the test's field, line, skip and profiles are not changed while the app drives the steering",
         HandTestHold.Moving => "Stop the tractor first: the test's field, line, skip and profiles are changed only standing still",
         _ => null,
     };
@@ -359,6 +386,33 @@ internal sealed class HandTestSetupRunner
         _toast(why is null ? $"Profiles put back: {vehicle} and {tool}" : "Profiles not put back: " + why);
     }
 
+    /// <summary>
+    /// The operator said to put back the profiles a test the app stopped during had loaded over (the window's offer at
+    /// start, <see cref="HandTestService.Stranded"/>): as at a test's end, not while AutoSteer is on, the app drives the
+    /// steering or a real tractor moves. Not while a test is being done (it may have set them).
+    /// </summary>
+    public void PutBackStranded()
+    {
+        if (_tests.Running is not null || _tests.Stranded is not { } st) return;
+        string vehicle = st.Vehicle.Length > 0 ? st.Vehicle : _store.ActiveVehicleProfileName;
+        string tool = st.Tool.Length > 0 ? st.Tool : _store.ActiveToolProfileName;
+        if (vehicle == _store.ActiveVehicleProfileName && tool == _store.ActiveToolProfileName)
+        {
+            _tests.ForgetStranded();
+            _toast($"The profiles in use are {vehicle} and {tool} already");
+            return;
+        }
+        if (Hold() is var hold && hold != HandTestHold.None)
+        {
+            _toast($"Profiles not put back {HoldWhile(hold)}: Put Them Back again when it is not");
+            return;
+        }
+        var why = AgOpenWeb.Services.Profile.ProfilePicker.Apply(_store, _config, "profile.load", vehicle + "\t" + tool);
+        if (why is not null) { _toast("Profiles not put back: " + why); return; }
+        _tests.ForgetStranded();
+        _toast($"Profiles put back: {vehicle} and {tool}");
+    }
+
     private void PutSkipBack(HandTestRun run)
     {
         if (_restoreSkip is not { } was || was.Test != run.Id) return;
@@ -374,7 +428,12 @@ internal sealed class HandTestSetupRunner
         for (int i = 0; i <= HandTestSkip.MaxRows && _vm.UTurnSkipRows != was.Rows; i++) _vm.CycleUTurnSkipRowsCommand?.Execute(null);
     }
 
-    private static string HoldWhile(HandTestHold hold) => hold == HandTestHold.AutoSteerOn ? "while AutoSteer is on" : "while the tractor moves";
+    private static string HoldWhile(HandTestHold hold) => hold switch
+    {
+        HandTestHold.AutoSteerOn => "while AutoSteer is on",
+        HandTestHold.SteeringDriven => "while the app drives the steering",
+        _ => "while the tractor moves",
+    };
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 

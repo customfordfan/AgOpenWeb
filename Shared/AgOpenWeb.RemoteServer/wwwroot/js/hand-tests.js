@@ -32,6 +32,7 @@ const HandTests = (() => {
   }
 
   const OUTCOME = { passed: '✅', failed: '❌', stopped: '⏹' };
+  const MAX_SEEN = 100; // HandTestService.MaxSeen: what a test keeps of what the app told the operator
   const localDay = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toDateString(); };
   const shortDate = d => isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
@@ -49,6 +50,13 @@ const HandTests = (() => {
   function renderList() {
     const info = $('ht-packinfo'), list = $('ht-list');
     list.replaceChildren();
+    // Profiles a test loaded before the app stopped during it: the ones in use before that test, offered back.
+    const stranded = state && state.stranded;
+    $('ht-stranded').hidden = !stranded;
+    $('ht-strandedtext').textContent = stranded
+      ? '⚠ ' + tr('The app stopped during test {n}, which had loaded other profiles. The ones in use before it were {vehicle} and {tool}.',
+          { n: stranded.test, vehicle: stranded.vehicle || '-', tool: stranded.tool || '-' })
+      : '';
     const pack = state && state.pack;
     if (!pack) {
       info.textContent = state && state.refusal
@@ -209,7 +217,8 @@ const HandTests = (() => {
       + (firstNot >= 0 ? 'at step ' + (firstNot + 1) + ', NOT as expected' : 'at step ' + (run.step + 1) + ', no step said NOT as expected') + '.\n'
       + (run.note ? 'Note: ' + run.note + '\n' : '') + '\n'
       + t.steps.map((st, i) => (i + 1) + '. ' + st.do + ' -> ' + said(run.marks[i])).join('\n')
-      + ((run.seen || []).length ? '\n\nSeen by the app (the last ' + run.seen.length + ' of ' + run.seenCount + '):\n'
+      + ((run.seen || []).length ? '\n\nSeen by the app (the last ' + run.seen.length + ' of ' + run.seenCount
+        + (run.seenCount > run.seen.length ? '; the last ' + Math.min(run.seenCount, MAX_SEEN) + ' in the report\'s hand_tests.txt' : '') + '):\n'
         + run.seen.map(x => clock(x.t) + ' step ' + (x.step + 1) + ': ' + x.what).join('\n') : '');
     for (const id of ['br-title', 'br-desc']) $(id).dispatchEvent(new Event('input'));
   }
@@ -256,6 +265,8 @@ const HandTests = (() => {
     on('ht-notesave', () => { saveNote(); noteOpen = false; render(); });
     on('ht-prepare', () => { if (run()) transport.send('handtest.prepare'); });
     on('ht-byhand', () => { if (run()) transport.send('handtest.byHand'); });
+    on('ht-putback', () => transport.send('handtest.putBack'));
+    on('ht-leave', () => transport.send('handtest.leave'));
     on('ht-passed', () => finish(true));
     on('ht-failed', () => finish(false));
     on('ht-stop', () => {

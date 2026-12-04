@@ -107,15 +107,50 @@ public class HandTestsPageTests
     [Test]
     public void The_setup_reads_AutoSteer_and_the_simulator_but_never_switches_them()
     {
-        // It prepares by the paths a screen uses (profiles, field, track) and stops while AutoSteer steers; the
-        // simulator, AutoSteer, the sections, Bench and Free Drive are the operator's.
-        var runner = string.Join("\n", File.ReadAllLines(Path.Combine(Shared(), "AgOpenWeb.RemoteWiring", "HandTestSetupRunner.cs"))
-            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));   // the code, not what its comments say
-        Assert.That(runner, Does.Contain("_vm.IsAutoSteerEngaged").And.Contain("_vm.IsSimulatorEnabled"));
-        Assert.That(System.Text.RegularExpressions.Regex.IsMatch(runner, @"\.(IsAutoSteerEngaged|IsSimulatorEnabled|IsSimulatorDrivingSteering)\s*=[^=]"), Is.False);
-        foreach (var never in new[] { "ToggleAutoSteer", "EngageAutoSteer", "SetSimulatorEnabled", "FreeDrive", "Bench", "Section", "Delete(", "transport" })
+        // It prepares by the paths a screen uses (profiles, field, track) and stops while AutoSteer steers or the app
+        // drives the steering otherwise; the simulator, AutoSteer, the sections, Bench and Free Drive are the operator's.
+        var runner = Code("HandTestSetupRunner.cs");
+        Assert.That(System.Text.RegularExpressions.Regex.IsMatch(runner,
+            @"\.(IsAutoSteerEngaged|IsSimulatorEnabled|IsSimulatorDrivingSteering|IsFreeDriveMode|IsInFreeDriveMode)\s*=[^=]"), Is.False);
+        foreach (var never in new[] { "ToggleAutoSteer", "EngageAutoSteer", "SetSimulatorEnabled", "EnableFreeDrive",
+                     "DisableFreeDrive", "StopFreeDrive", "ToggleFreeDrive", "SetFreeDriveAngle", "RequestSimulatorDrivesSteering",
+                     "Section", "Delete(", "transport" })
             Assert.That(runner, Does.Not.Contain(never), never);
     }
+
+    [Test]
+    public void The_setup_holds_off_by_the_rule_tested_in_Models_and_asks_it_before_every_change()
+    {
+        // Sourcery on fork #406: the test only looked for the property's name, so a guard turned round would pass. The rule
+        // is HandTestSetupRules.HoldFor (every case tested in Models: AutoSteer on, the steering driven, a real tractor
+        // moving); here the runner hands it the app's own state as it is, nothing turned round, and asks it at Prepare
+        // (WhyNotNow), once the field is open (Opened), at the end (PutBack) and before profiles left by a stopped app.
+        var runner = Code("HandTestSetupRunner.cs");
+        Assert.That(runner, Does.Contain(
+            "HandTestSetupRules.HoldFor(_vm.IsAutoSteerEngaged, SteeringDriven(), _vm.IsSimulatorEnabled, _vm.SpeedKmh)"));
+        Assert.That(runner, Does.Contain("_autoSteer.IsInFreeDriveMode || _vm.AutoSteerConfigViewModel?.IsFreeDriveMode == true"));
+        Assert.That(runner, Does.Contain("|| _vm.IsSteerWizardOpen || _vm.IsSimulatorDrivingSteering;"));
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(runner, @"HandTestSetupRules\.HoldFor\(").Count, Is.EqualTo(1),
+            "one place reads the app's state for the rule");
+        foreach (var method in new[] { "string? WhyNotNow(", "void Opened(", "void PutBack(", "void PutSkipBack(", "void PutBackStranded(" })
+        {
+            int at = runner.IndexOf(method, StringComparison.Ordinal);
+            Assert.That(at, Is.GreaterThan(0), method);
+            int next = runner.IndexOf("\n    private ", at + method.Length, StringComparison.Ordinal);
+            int nextPublic = runner.IndexOf("\n    public ", at + method.Length, StringComparison.Ordinal);
+            if (next < 0 || (nextPublic > 0 && nextPublic < next)) next = nextPublic;
+            var body = next < 0 ? runner[at..] : runner[at..next];
+            Assert.That(body, Does.Contain("Hold()"), method + " asks the hold");
+            Assert.That(body, Does.Not.Contain("!Hold()").And.Not.Contain("== HandTestHold.None)\n        {\n            _toast"), method);
+        }
+        // A hold is never taken for none: each place goes on only when the rule says None.
+        Assert.That(runner, Does.Contain("if (changes && HoldText(Hold()) is { } hold) return hold;"));
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(runner, @"Hold\(\) is var hold && hold != HandTestHold\.None").Count, Is.EqualTo(3));
+    }
+
+    private static string Code(string file) => string.Join("\n",
+        File.ReadAllLines(Path.Combine(Shared(), "AgOpenWeb.RemoteWiring", file))
+            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));   // the code, not what its comments say
 
     [Test]
     public void The_setup_waits_for_the_field_to_finish_opening_and_asks_again_before_each_change()

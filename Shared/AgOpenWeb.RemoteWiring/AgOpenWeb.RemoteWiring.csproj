@@ -22,4 +22,9 @@
     <ProjectReference Include="..\AgOpenWeb.RemoteServer\AgOpenWeb.RemoteServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The hand tests' setup runner, run on a view model with its services stood in (fork only). -->
+    <InternalsVisibleTo Include="AgOpenWeb.ViewModels.Tests" />
+  </ItemGroup>
+
 </Project>

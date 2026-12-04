@@ -421,6 +421,87 @@ public class HandTestServiceTests
 #endif
     }
 
+    [Test]
+    public void The_profiles_to_put_back_are_kept_on_the_disk_while_the_test_runs_and_offered_after_a_restart()
+    {
+        // Sourcery on fork #406: the pair to put back lived only in memory, so an app stopped during the test left the
+        // test's profiles in use and nothing knew the ones before.
+        var s = New();
+        Assert.That(s.Load(SetupPack), Is.Null);
+        s.Begin(9);
+        s.SetupBegun();
+        s.SetupDone("profiles Puma and Boom loaded", "Old tractor", "Old boom");
+        var file = Path.Combine(_folder, HandTestService.PutBackFile);
+        Assert.That(File.Exists(file), Is.True, "kept on the disk while the test runs");
+
+        var restarted = New();   // the app stopped during the test, and started again
+        restarted.ReadFolder();
+        Assert.That(restarted.Stranded, Is.EqualTo(new HandTestPutBack(9, "Ditch", "Old tractor", "Old boom")));
+        var stranded = Page(restarted).GetProperty("stranded");
+        Assert.That((stranded.GetProperty("test").GetInt32(), stranded.GetProperty("vehicle").GetString(), stranded.GetProperty("tool").GetString()),
+            Is.EqualTo((9, "Old tractor", "Old boom")));
+        Assert.That(restarted.Report(), Does.Contain("The app stopped during test 9").And.Contain("Old tractor and Old boom"));
+
+        // The next test that loads profiles puts back the ones before test 9, not test 9's own.
+        restarted.Begin(9);
+        restarted.SetupBegun();
+        restarted.SetupDone("profiles Puma and Boom loaded", "Puma", "Boom");
+        Assert.That((restarted.Running!.RestoreVehicle, restarted.Running.RestoreTool), Is.EqualTo(("Old tractor", "Old boom")));
+        Assert.That(restarted.Stranded, Is.Null);
+        Assert.That(File.Exists(file), Is.True);
+        restarted.Stop();
+        Assert.That(File.Exists(file), Is.False, "put back (or said to be put back by hand) at the end: no longer kept");
+        Assert.That(New().Stranded, Is.Null);
+    }
+
+    [Test]
+    public void Profiles_left_by_a_test_the_app_stopped_during_can_be_left_as_they_are()
+    {
+        var s = New();
+        Assert.That(s.Load(SetupPack), Is.Null);
+        s.Begin(9);
+        s.SetupBegun();
+        s.SetupFailed("The field Farm did not open", "Old tractor", "Old boom");   // a refused setup keeps them too
+        var restarted = New();
+        restarted.ReadFolder();
+        Assert.That(restarted.Stranded, Is.Not.Null);
+
+        restarted.ForgetStranded();
+        Assert.That(restarted.Stranded, Is.Null);
+        Assert.That(Page(restarted).GetProperty("stranded").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(File.Exists(Path.Combine(_folder, HandTestService.PutBackFile)), Is.False);
+    }
+
+    [TestCase("{\"test\":9,\"vehicle\":1,\"tool\":\"Boom\"}")]
+    [TestCase("{\"test\":\"9\",\"vehicle\":\"Puma\",\"tool\":\"Boom\"}")]
+    [TestCase("{\"test\":9,\"vehicle\":\"\",\"tool\":\"\"}")]
+    [TestCase("not json")]
+    public void A_put_back_file_that_does_not_read_is_left_alone(string text)
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, HandTestService.PutBackFile), text);
+        var s = New();
+        s.ReadFolder();
+        Assert.That(s.Stranded, Is.Null);
+        Assert.That(File.Exists(Path.Combine(_folder, HandTestService.PutBackFile)), Is.True);
+    }
+
+    [Test]
+    public void A_line_told_before_the_steps_were_shown_is_not_put_with_the_test()
+    {
+        // Sourcery on fork #406: lines are posted to the host loop from other threads; one told before this test's steps
+        // were shown (the end of the test before) is not this test's.
+        var s = New();
+        Assert.That(s.Load(SetupPack), Is.Null);
+        s.Begin(2);
+        var shown = _now;
+        s.Seen("Toast: told before", shown.AddMilliseconds(-5));
+        s.Seen("Toast: told during", shown.AddSeconds(3));
+        s.Seen("Toast: told now");
+        Assert.That(s.Running!.Seen.Select(x => x.What), Is.EqualTo(new[] { "Toast: told during", "Toast: told now" }));
+        Assert.That(s.Running.Seen[0].Seconds, Is.EqualTo(3), "timed from when it was told");
+    }
+
     private const string SetupPack = """
         { "format": "agopenweb-hand-tests", "version": 2, "name": "Pack",
           "tests": [
