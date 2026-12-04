@@ -94,6 +94,38 @@ public class TrailedMaxAngleToolPositionTests
         Assert.That(held, Is.EqualTo(60).Within(0.01));
     }
 
+    [TestCase("trailing", 75)]
+    [TestCase("tbt", 60)]
+    public void Under_its_largest_angle_the_implement_is_where_it_is_with_none(string mount, double maxDeg)
+    {
+        // Held only at the tyre: on the straight and in the turn until the free one passes the limit, the same place.
+        double r = 2.7 / Math.Tan(35 * Deg);
+        var (freeAngles, free) = Steps(mount, 0, r);
+        var (heldAngles, held) = Steps(mount, maxDeg, r);
+        int passes = freeAngles.FindIndex(a => a > maxDeg);
+        Assert.That(passes, Is.GreaterThan(300), "the free one passes the limit in the turn, not on the straight");
+        for (int i = 0; i < passes; i++)
+        {
+            Assert.That(held[i], Is.EqualTo(free[i]).Within(1e-12), $"step {i}");
+            Assert.That(heldAngles[i], Is.EqualTo(freeAngles[i]).Within(1e-9), $"step {i}");
+        }
+        Assert.That(heldAngles[250], Is.LessThan(1e-6), "straight behind on the straight");
+    }
+
+    /// <summary>Step by step, the angle of the tool (a TBT tool's tank) to the tractor, degrees, and the tool's heading.</summary>
+    private static (List<double> angles, List<double> headings) Steps(string mount, double maxDeg, double radius)
+    {
+        var t = new ToolPositionService(Rig(mount, maxDeg));
+        var angles = new List<double>(); var headings = new List<double>();
+        foreach (var (pivot, heading) in Path(radius))
+        {
+            t.Update(pivot, heading);
+            angles.Add(Off(mount == "tbt" ? t.TankPosition.Heading : t.ToolHeading, heading));
+            headings.Add(t.ToolHeading);
+        }
+        return (angles, headings);
+    }
+
     [Test]
     public void In_a_U_turn_at_the_turn_radius_nothing_changes()
     {

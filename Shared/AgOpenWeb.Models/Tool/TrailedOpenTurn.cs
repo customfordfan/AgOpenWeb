@@ -83,6 +83,12 @@ namespace AgOpenWeb.Models.Tool
         /// shift to one side does not change, and with it the tractor's arc would differ from a
         /// left turn to a right one. A turn planned for a front implement does the same.
         /// </para>
+        /// <para>
+        /// An implement with a largest angle to the tractor (<see cref="ToolGeometry.MaxAngle"/>) that would settle past it
+        /// on that circle gets a wider one, where it settles at that angle (<see cref="SteadyAngle"/>), within the same
+        /// most: past it the drawbar is against a rear tyre, which pushes the implement round, and the turn sized for a
+        /// free one is not the turn driven (Sourcery on fork #439). Fork only.
+        /// </para>
         /// </summary>
         public static double OpenRadius(ToolGeometry tool, double radius)
         {
@@ -94,8 +100,35 @@ namespace AgOpenWeb.Models.Tool
                 + tool.TrailingHitchLength * tool.TrailingHitchLength
                 + tank * tank
                 - pin * pin;
-            if (!double.IsFinite(squared) || squared <= radius * radius) return radius;
-            return Math.Min(Math.Sqrt(squared), radius * MaxOpenShare);
+            double open = !double.IsFinite(squared) || squared <= radius * radius ? radius : Math.Min(Math.Sqrt(squared), radius * MaxOpenShare);
+            return OffTheTyre(tool, open, radius * MaxOpenShare);
+        }
+
+        /// <summary><paramref name="open"/>, or the circle up to <paramref name="most"/> on which the implement settles at its
+        /// largest angle to the tractor when on <paramref name="open"/> it would settle past it.</summary>
+        private static double OffTheTyre(ToolGeometry tool, double open, double most)
+        {
+            double max = tool.MaxAngle;
+            if (!(max > 0) || SteadyAngle(tool, open) <= max) return open;
+            if (SteadyAngle(tool, most) > max) return most;
+            double lo = open, hi = most; // the angle falls as the circle grows
+            while (hi - lo > 1e-4) { double mid = (lo + hi) / 2; if (SteadyAngle(tool, mid) > max) lo = mid; else hi = mid; }
+            return hi;
+        }
+
+        /// <summary>
+        /// The angle a trailed implement (a TBT tool's tank) settles at to the tractor while the tractor's pivot runs on a
+        /// circle of <paramref name="pivotRadius"/> m, radians: the pin's own swing out from the tractor's heading,
+        /// atan(pin behind / radius), and the drawbar's in from the pin's way, asin(drawbar / the pin's radius). π when the
+        /// drawbar is as long as the pin's radius or longer: it never settles, it folds round. On full lock (3.86 m) the
+        /// tester's drill, its pin 1.70 m behind the rear axle and its wheels 4.15 m behind the pin, settles at 103°.
+        /// </summary>
+        public static double SteadyAngle(ToolGeometry tool, double pivotRadius)
+        {
+            double drawbar = Math.Abs(tool.Mount == ToolMount.TBT ? tool.TankTrailingHitchLength : tool.TrailingHitchLength);
+            double pin = Math.Sqrt(pivotRadius * pivotRadius + tool.AttachX * tool.AttachX);
+            if (!(drawbar < pin)) return Math.PI;
+            return Math.Atan2(-tool.AttachX, pivotRadius) + Math.Asin(drawbar / pin);
         }
 
         /// <summary>
