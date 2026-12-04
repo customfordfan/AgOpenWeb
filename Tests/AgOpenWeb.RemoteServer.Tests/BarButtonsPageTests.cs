@@ -85,13 +85,23 @@ public class BarButtonsPageTests
         var js = Read("js", "bar-buttons.js");
         Assert.Multiple(() =>
         {
-            Assert.That(js, Does.Contain("hide = !hide; show();"));
-            Assert.That(js, Does.Contain("transport.send('buttons.hide|' + b.key + '|' + (hide ? '1' : '0'));"));
+            Assert.That(js, Does.Contain("const next = !hide;"));
+            Assert.That(js, Does.Contain("transport.send('buttons.hide|' + b.key + '|' + (next ? '1' : '0'));"));
+            Assert.That(js, Does.Contain("hide = next; show(); wait(b.key, hide);"));
+            // A tap the host cannot take leaves the row as it was, and a Config frame sent before the host took a tap
+            // does not draw the row back (Sourcery on fork #429).
+            Assert.That(js, Does.Contain("if (connState !== 'connected') return;"));
+            Assert.That(js, Does.Contain("if (!iHoldControl) return;"));
+            Assert.That(js, Does.Contain("let hide = p ? p.hide : !!(hidden & b.bit);"));
             Assert.That(js, Does.Contain("const copy = svg.cloneNode(true);"));
-            // A button whose bar sets its picture only while drawn (no field open yet) has its row's icon.
+            // A button whose bar sets its picture only while drawn (no field open yet) has its row's icon: the six
+            // named here, each with a file (with every icon taken out the loop alone found nothing to check).
             Assert.That(js, Does.Contain("img && b.icon ? '/icons/' + b.icon : ''"));
-            foreach (var icon in Regex.Matches(js, @"icon: '([A-Za-z]+\.png)'").Select(m => m.Groups[1].Value))
-                Assert.That(File.Exists(Path.Combine(WwwRoot(), "icons", icon)), Is.True, icon);
+            var icons = Regex.Matches(js, @"\{ key: '(\w+)'[^}]*\bicon: '([A-Za-z]+\.png)'")
+                .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
+            Assert.That(icons.Keys, Is.EquivalentTo(new[] { "skipMode", "sectionsInHeadland", "headland", "tramLines", "contour", "autoTrack" }));
+            foreach (var (key, icon) in icons)
+                Assert.That(File.Exists(Path.Combine(WwwRoot(), "icons", icon)), Is.True, key + ": " + icon);
         });
     }
 
