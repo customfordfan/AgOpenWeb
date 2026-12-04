@@ -402,12 +402,13 @@ afresh). The input is taken as each sentence is heard, not when it is paired wit
 fixes' queue, the receiver keeps what the sender followed last said (`ImplementGpsReceiver.WorkInputAt`), but not from
 a copy that came late (heard by a second network link up to 2 s after: the receiver's time on it is older than on
 the sentence the input was taken from, `KeepWork`; more than 10 s back is a clock set and is taken, and another board's
-clock is not compared), or the sections went off and on again at each lowering. **A sentence with no position still
+clock is not compared; a sentence with no time is not taken within 3 s of one with a time, `LateCopyMs`, and once one
+is taken the next time is not compared with the one before), or the sections went off and on again at each lowering. **A sentence with no position still
 gives it**: the board sends its `$PANDA` / `$PAOGI` with the latitude and longitude empty while its receiver sees no
 satellites (no antenna on a bench, the sky lost), `ImplementGpsSentence.TryParse` refuses those as fixes and its
 `workWithNoPosition` says the input they end with, so the implement's GPS dropping out does not switch the sections
-off (they are placed by the tractor's GPS); a position that is there and does not read is a fault, and nothing is
-taken from that sentence. Such a sentence keeps its sender followed and never takes the place of
+off (they are placed by the tractor's GPS); a position that is there and does not read, or half of one, is a fault,
+and nothing is taken from that sentence. Such a sentence keeps its sender followed and never takes the place of
 one that is heard; a sender that gives no positions gives way at once to one that does (`Follows`). The Status
 frame's `ImplementGps` ends with `WorkInput` and `WorkUse` (u8 each; `ImplementWorkUse`: what the card says; the card
 reads "Heard, with no position" from `heard` false with a `WorkInput`). With the option on, UDP 9990 can switch the

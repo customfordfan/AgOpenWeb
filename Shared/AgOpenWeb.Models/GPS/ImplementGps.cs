@@ -59,8 +59,8 @@ public static class ImplementGpsSentence
 
     /// <summary>One sentence (a datagram may end in CR LF). False for anything else, and
     /// <paramref name="workWithNoPosition"/> says when what was refused is the board's own sentence with no position
-    /// in it: a right checksum, <c>$PANDA</c> / <c>$PAOGI</c>, its fields there, the latitude or the longitude empty
-    /// (the receiver has no antenna, or no sky yet; the board sends its sentences all the same). The board is there
+    /// in it: a right checksum, <c>$PANDA</c> / <c>$PAOGI</c>, its fields there, the latitude and the longitude both
+    /// empty (the receiver has no antenna, or no sky yet; the board sends its sentences all the same). The board is there
     /// and so is its WORK input: the one that sentence ends with (Unknown from a firmware that does not send it);
     /// null for a sentence with a position and for anything that is not the board's.</summary>
     public static bool TryParse(ReadOnlySpan<byte> data, out ImplementGpsFix fix, out ImplementWorkInput? workWithNoPosition)
@@ -108,14 +108,15 @@ public static class ImplementGpsSentence
         int time = ParseTime(F(1, body, starts, ends));
         var latField = F(2, body, starts, ends);
         var lonField = F(4, body, starts, ends);
-        if (latField.Length == 0 || lonField.Length == 0)
+        if (latField.Length == 0 && lonField.Length == 0)
         {
             workWithNoPosition = WorkField(body, starts, ends, n);
             timeCentiseconds = time;
             return false;
         }
-        // a position that does not read is not the board's sentence with no position: nothing is taken from it, its
-        // WORK input neither (a right checksum on a field that is not a number is a fault, not a receiver with no sky)
+        // a position that does not read, or half of one (a receiver with no sky leaves both empty), is not the board's
+        // sentence with no position: nothing is taken from it, its WORK input neither (a right checksum on a field that
+        // is not a number, or on one coordinate with no other, is a fault, not a receiver with no sky)
         double lat = ParseLatLon(latField);
         double lon = ParseLatLon(lonField);
         if (double.IsNaN(lat) || double.IsNaN(lon)) return false;

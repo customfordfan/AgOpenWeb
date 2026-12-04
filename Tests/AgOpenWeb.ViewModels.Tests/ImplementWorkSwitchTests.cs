@@ -81,12 +81,16 @@ public class ImplementWorkSwitchTests
 
     // one sentence from the implement's board, ending with its WORK input ("W1", "W0", or nothing: an older firmware),
     // heard agoMs ago; position false: its receiver sees no satellites, the sentence has no position in it
-    private void Heard(string? work, long agoMs = 0, bool position = true)
+    // position false: the board's sentence with none, from a receiver with no sky since it started (no time on it
+    // either), or with timed true from one that had the sky and lost it (its time still on it)
+    private void Heard(string? work, long agoMs = 0, bool position = true, bool timed = false)
     {
         string body = (position
             ? string.Create(CultureInfo.InvariantCulture,
                 $"PAOGI,{_time++}.00,3907.2345678,N,00851.6789012,W,4,30,0.5,85.1,0.8,3.9,271.35,-1.72,0.4,0")
-            : "PAOGI,,,,,,0,00,99.99,,,,,,,0") + (work == null ? "" : "," + work);
+            : timed
+                ? string.Create(CultureInfo.InvariantCulture, $"PAOGI,{_time++}.00,,N,,W,0,00,99.99,,,,,,,0")
+                : "PAOGI,,,,,,0,00,99.99,,,,,,,0") + (work == null ? "" : "," + work);
         byte sum = 0;
         foreach (char ch in body) sum ^= (byte)ch;
         _b.ImplementGps.Hear(Encoding.ASCII.GetBytes("$" + body + "*" + sum.ToString("X2", CultureInfo.InvariantCulture) + "\r\n"),
@@ -240,11 +244,11 @@ public class ImplementWorkSwitchTests
         _vm.FailureReported += told.Add;
         Heard("W1");
         Assume.That(_vm.IsSectionMasterOn, Is.True);
-        Heard("W1", position: false);
-        Heard("W1", position: false);
+        Heard("W1", position: false, timed: true);
+        Heard("W1", position: false, timed: true);
         Assert.That(_vm.IsSectionMasterOn, Is.True, "the sections are placed by the tractor's GPS: they stay with the input");
         Assert.That(told, Is.Empty, "the board is heard: nothing to tell");
-        Heard("W0", position: false);
+        Heard("W0", position: false, timed: true);
         Assert.That(_vm.IsSectionMasterOn, Is.False, "lifted at the headland, still with no position");
     }
 

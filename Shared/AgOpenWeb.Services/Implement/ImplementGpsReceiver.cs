@@ -47,8 +47,10 @@ public sealed class ImplementGpsReceiver : IDisposable
     // the WORK input on the last sentence of the sender followed, with when: its arrival (ms) * 4 + the input, one
     // value so the host loop never reads the input of one sentence with the time of another; -1 none yet
     private long _work = -1;
-    // the receiver's time on the sentence that input was taken from (hundredths of a second; -1 none): Take only
+    // the receiver's time on the sentence that input was taken from (hundredths of a second; -1 none), and when that
+    // sentence was heard (ms): Take only
     private int _workTimeCs = -1;
+    private long _workTimedMs;
     // read and written by Take only (the receive loop, one thread)
     private IPAddress? _followed;
     private long _followedMs;          // its last sentence, with a position or without
@@ -167,20 +169,35 @@ public sealed class ImplementGpsReceiver : IDisposable
     // A copy that came late (the datagram heard by a second network link, up to 2 s after it): the receiver's time on it
     // is older than on the sentence the input was taken from, and what it says is what the implement did a moment ago.
     // It is not taken, or the sections would go off and on again at each lowering and lifting. A time more than
-    // LateCopyCs back is not a copy (a receiver that set its clock) and is taken; a sentence with no time always is.
+    // LateCopyCs back is not a copy (a receiver that set its clock) and is taken. A sentence with no time can't be told
+    // by its time: within LateCopyMs of one with a time it is a late copy of one sent before the receiver had its time,
+    // and is not taken; later it is (a receiver with no sky since it started sends no time at all), and the next
+    // sentence with a time is then not compared with the time before it.
     private void KeepWork(ImplementWorkInput input, int timeCs, long nowMs)
     {
-        if (timeCs >= 0 && _workTimeCs >= 0)
+        if (timeCs >= 0)
         {
-            int back = (_workTimeCs - timeCs + DayCs) % DayCs;   // across midnight too
-            if (back > 0 && back <= LateCopyCs) return;
+            if (_workTimeCs >= 0)
+            {
+                int back = (_workTimeCs - timeCs + DayCs) % DayCs;   // across midnight too
+                if (back > 0 && back <= LateCopyCs) return;
+            }
+            _workTimeCs = timeCs;
+            _workTimedMs = nowMs;
         }
-        if (timeCs >= 0) _workTimeCs = timeCs;
+        else
+        {
+            if (_workTimeCs >= 0 && nowMs - _workTimedMs <= LateCopyMs) return;
+            _workTimeCs = -1;
+        }
         Interlocked.Exchange(ref _work, nowMs * 4 + (long)input);
     }
 
     private const int DayCs = 24 * 360000;
     private const int LateCopyCs = 1000;   // 10 s: the late copies measured came 1.5-1.7 s after
+    /// <summary>A sentence with no time is not taken for the WORK input this long (ms) after one with a time: a late
+    /// copy (the copies measured came 1.5-1.7 s after their sentence).</summary>
+    public const long LateCopyMs = 3000;
 
     /// <summary>The board's WORK input as the sender followed last said it, with a position or without one; Unknown
     /// when its firmware does not send it, and once nothing was heard from it for <paramref name="silentMs"/>.</summary>
