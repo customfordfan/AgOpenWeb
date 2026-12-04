@@ -50,6 +50,10 @@ public class ForkExtrasPageTests
         // extraOn() answers before the first Config frame from the rows marked so: a row the host has off by default and
         // the page not would show the diagnostics line until the first frame.
         Assert.That(RowsWith("offByDefault: true"), Is.EqualTo(ForkExtras.All.Where(x => x.OffByDefault).Select(x => x.Key)));
+        // ... and extraOn() reads those rows before the first frame (the page's code is not run here: read as written).
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fork-extras.js"));
+        Assert.That(js, Does.Contain("const FX_OFF_BY_DEFAULT = FORK_EXTRAS.reduce((off, x) => x.offByDefault ? off | x.bit : off, 0);"));
+        Assert.That(js, Does.Contain("function extraOn(bit) { return config ? !((config.forkExtrasOff >>> 0) & bit) : !(FX_OFF_BY_DEFAULT & bit); }"));
     }
 
     [Test]

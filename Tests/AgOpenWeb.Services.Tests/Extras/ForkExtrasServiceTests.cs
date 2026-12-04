@@ -48,7 +48,7 @@ public class ForkExtrasServiceTests
     {
         var s = Service();
         s.Start();
-        Assert.That(s.Set("rate|0"), Is.Null);
+        Assert.That(s.Set("rate|0", simulator10xOn: false), Is.Null);
         Assert.Multiple(() =>
         {
             Assert.That(_config.ForkExtras.IsOn(ForkExtra.RateBySectionsOn), Is.False);
@@ -56,7 +56,7 @@ public class ForkExtrasServiceTests
         });
         _configService.Received(1).SaveAppSettings();
 
-        s.Set("rate|1");
+        s.Set("rate|1", simulator10xOn: false);
         Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault));
         Assert.That(_log.Lines, Does.Contain("[Fork extras] Rate counts the sections on: on"));
         _configService.Received(2).SaveAppSettings();
@@ -112,7 +112,7 @@ public class ForkExtrasServiceTests
         foreach (var arg in new[] { "tramLines|x", "tramLines|0|x", "tramLines|", "tramLines|00", "all|1|x", "all|", "all|x" })
             s.SetButton(arg);
         foreach (var arg in new[] { "rate|x", "rate|", "rate|0|x", "rate| 0" })
-            s.Set(arg);
+            s.Set(arg, simulator10xOn: false);
         Assert.Multiple(() =>
         {
             Assert.That(_config.ForkExtras.HiddenButtons, Is.EqualTo(BarButton.TramLines));
@@ -126,9 +126,9 @@ public class ForkExtrasServiceTests
     {
         var s = Service();
         s.Start();
-        s.Set("kmh|1");            // already on
-        s.Set("nothing|0");        // no such extra
-        s.Set("kmh");              // no state
+        s.Set("kmh|1", simulator10xOn: false);            // already on
+        s.Set("nothing|0", simulator10xOn: false);        // no such extra
+        s.Set("kmh", simulator10xOn: false);              // no state
         Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault));
         _configService.DidNotReceive().SaveAppSettings();
     }
@@ -138,10 +138,10 @@ public class ForkExtrasServiceTests
     {
         var s = Service();
         s.Start();
-        s.Set("kmh|2");
-        s.Set("kmh|");
-        s.Set("kmh|off");
-        s.Set("kmh|0|1");
+        s.Set("kmh|2", simulator10xOn: false);
+        s.Set("kmh|", simulator10xOn: false);
+        s.Set("kmh|off", simulator10xOn: false);
+        s.Set("kmh|0|1", simulator10xOn: false);
         s.SetButton("tramLines|yes");
         s.SetButton("tramLines|");
         s.SetButton("all|1");
@@ -159,8 +159,8 @@ public class ForkExtrasServiceTests
     {
         var s = Service();
         s.Start();
-        s.Set("webCards|0");
-        s.Set("agShare|0");
+        s.Set("webCards|0", simulator10xOn: false);
+        s.Set("agShare|0", simulator10xOn: false);
         Assert.That(FeatureSwitches.WebCards || FeatureSwitches.AgShare, Is.False);
 
         // A settings reset or recovery loads the defaults into the store, not through the page's command.
@@ -185,11 +185,11 @@ public class ForkExtrasServiceTests
         var s = Service();
         s.Start();
         Assert.That(FeatureSwitches.WebCards && FeatureSwitches.AgShare, Is.True, "the fork runs them by default");
-        s.Set("webCards|0");
-        s.Set("agShare|0");
+        s.Set("webCards|0", simulator10xOn: false);
+        s.Set("agShare|0", simulator10xOn: false);
         Assert.That(FeatureSwitches.WebCards || FeatureSwitches.AgShare, Is.False);
         Assert.That(FeatureSwitches.Allows("webcard.save", "", FeatureSwitches.Enabled), Is.False, "their commands refused");
-        s.Set("webCards|1");
+        s.Set("webCards|1", simulator10xOn: false);
         Assert.That(FeatureSwitches.WebCards, Is.True);
     }
 
@@ -198,11 +198,11 @@ public class ForkExtrasServiceTests
     {
         var s = Service();
         s.Start();
-        Assert.That(s.Set("vt|0"), Is.EqualTo("ISOBUS virtual terminal: off the next time AgOpenWeb starts"));
+        Assert.That(s.Set("vt|0", simulator10xOn: false), Is.EqualTo("ISOBUS virtual terminal: off the next time AgOpenWeb starts"));
         Assert.That(FeatureSwitches.VirtualTerminal, Is.True, "it runs until the app starts again");
-        Assert.That(s.Set("vt|1"), Is.Null, "back to what runs: nothing to wait for");
+        Assert.That(s.Set("vt|1", simulator10xOn: false), Is.Null, "back to what runs: nothing to wait for");
 
-        s.Set("vt|0");
+        s.Set("vt|0", simulator10xOn: false);
         Service().Start(); // the next start, with the choice saved
         Assert.That(FeatureSwitches.VirtualTerminal, Is.False);
     }
@@ -231,7 +231,7 @@ public class ForkExtrasServiceTests
             Assert.That(_log.Lines, Is.Empty, "nothing switched away from its default");
         });
 
-        Assert.That(s.Set("diagLine|1"), Is.Null);
+        Assert.That(s.Set("diagLine|1", simulator10xOn: false), Is.Null);
         Assert.That(_config.ForkExtras.IsOn(ForkExtra.DiagnosticsLine), Is.True);
         Assert.That(_log.Lines, Does.Contain("[Fork extras] Diagnostics line (FPS, LINK, CTRL): on"));
         _configService.Received(1).SaveAppSettings();
@@ -248,20 +248,20 @@ public class ForkExtrasServiceTests
         _pipeline.IsAutoSteerEngaged.Returns(true);
         Assert.Multiple(() =>
         {
-            Assert.That(s.Set("frontBends|0"),
+            Assert.That(s.Set("frontBends|0", simulator10xOn: false),
                 Is.EqualTo("Switch AutoSteer off first: A front implement round bends changes the steering"));
-            Assert.That(s.Set("sideStep|0"), Does.StartWith("Switch AutoSteer off first"));
+            Assert.That(s.Set("sideStep|0", simulator10xOn: false), Does.StartWith("Switch AutoSteer off first"));
             Assert.That(_config.ForkExtras.Off, Is.EqualTo(ForkExtras.OffByDefault), "nothing changed");
             Assert.That(_log.Lines, Does.Contain("[Fork extras] A front implement round bends: not switched off, AutoSteer is on"));
-            Assert.That(s.Set("rate|0"), Is.Null, "an extra that does not steer is switched as before");
+            Assert.That(s.Set("rate|0", simulator10xOn: false), Is.Null, "an extra that does not steer is switched as before");
         });
         _configService.Received(1).SaveAppSettings();
 
         _pipeline.IsAutoSteerEngaged.Returns(false);
-        Assert.That(s.Set("frontBends|0"), Is.Null);
+        Assert.That(s.Set("frontBends|0", simulator10xOn: false), Is.Null);
         Assert.That(_config.ForkExtras.IsOn(ForkExtra.FrontImplementBends), Is.False);
         _pipeline.IsAutoSteerEngaged.Returns(true);
-        Assert.That(s.Set("frontBends|1"), Does.StartWith("Switch AutoSteer off first"), "nor back on with AutoSteer on");
+        Assert.That(s.Set("frontBends|1", simulator10xOn: false), Does.StartWith("Switch AutoSteer off first"), "nor back on with AutoSteer on");
         Assert.That(_config.ForkExtras.IsOn(ForkExtra.FrontImplementBends), Is.False);
     }
 
@@ -294,7 +294,7 @@ public class ForkExtrasServiceTests
         elsewhere.CheckAccess().Returns(false);
         var s = Service(elsewhere);
 #if DEBUG
-        Assert.Throws<InvalidOperationException>(() => s.Set("rate|0"));
+        Assert.Throws<InvalidOperationException>(() => s.Set("rate|0", simulator10xOn: false));
 #else
         Assert.Pass("checked in debug builds only");
 #endif

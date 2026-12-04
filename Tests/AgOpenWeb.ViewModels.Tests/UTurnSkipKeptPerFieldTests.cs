@@ -69,11 +69,11 @@ public class UTurnSkipKeptPerFieldTests
         vm.CycleUTurnSkipRowsCommand!.Execute(null);
         vm.CycleUTurnSkipRowsCommand!.Execute(null);   // 2 rows
         vm.ToggleUTurnSkipRowsCommand!.Execute(null);  // alternative
-        Assume.That(Skip(vm), Is.EqualTo((1, 2)));
+        Assert.That(Skip(vm), Is.EqualTo((1, 2)));
 
         // The tractor switched off: no close, no exit save. A new start opens the field.
         var again = NewApp();
-        Assume.That(Skip(again), Is.EqualTo((0, 0)), "a new start has nothing in memory");
+        Assert.That(Skip(again), Is.EqualTo((0, 0)), "a new start has nothing in memory");
         await again.OpenFieldAsync(_a, "A");
 
         Assert.That(Skip(again), Is.EqualTo((1, 2)));
@@ -124,7 +124,7 @@ public class UTurnSkipKeptPerFieldTests
         vm.CycleUTurnSkipRowsCommand!.Execute(null);   // the operator picks 2
         vm.ToggleUTurnSkipRowsCommand!.Execute(null);
         vm.ToggleUTurnSkipRowsCommand!.Execute(null);  // normal, 2 rows
-        Assume.That(Skip(vm), Is.EqualTo((0, 2)));
+        Assert.That(Skip(vm), Is.EqualTo((0, 2)));
 
         var again = NewApp();
         await again.OpenFieldAsync(_a, "A");
@@ -148,16 +148,16 @@ public class UTurnSkipKeptPerFieldTests
         vm.ToggleUTurnSkipRowsCommand!.Execute(null);
         vm.ToggleUTurnSkipRowsCommand!.Execute(null);  // ignore worked tracks, 1 row
         vm.CycleUTurnSkipRowsCommand!.Execute(null);   // 2 rows
-        Assume.That(Skip(vm), Is.EqualTo((2, 2)));
+        Assert.That(Skip(vm), Is.EqualTo((2, 2)));
 
         await vm.OpenFieldAsync(_a, "A");
         Assert.That(Skip(vm), Is.EqualTo((2, 2)), "the last field's choice carries over: A's own is not read");
         Assert.That(vm.IsSkipWorkedMode, Is.True);
         for (int i = 0; i < 8; i++) vm.CycleUTurnSkipRowsCommand!.Execute(null); // 2 -> 9 -> 0 rows
-        Assume.That(Skip(vm), Is.EqualTo((2, 0)));
+        Assert.That(Skip(vm), Is.EqualTo((2, 0)));
         await vm.OpenFieldAsync(_b, "B");
         Assert.That(Skip(vm), Is.EqualTo((2, 0)), "as it was left, not the 1 row a skip mode is opened with");
-        Assume.That(vm.SaveOpenFieldForExit(TimeSpan.FromSeconds(1)), Is.True);
+        Assert.That(vm.SaveOpenFieldForExit(TimeSpan.FromSeconds(1)), Is.True);
         await vm.CloseFieldAsync();
 
         Assert.That(File.Exists(Path.Combine(_b, UTurnSkipFileService.FileName)), Is.False, "nothing written for B");
@@ -172,7 +172,7 @@ public class UTurnSkipKeptPerFieldTests
     {
         var vm = NewApp();
         await vm.OpenFieldAsync(_a, "A");
-        Assume.That(vm.SaveOpenFieldForExit(TimeSpan.FromSeconds(1)), Is.True);
+        Assert.That(vm.SaveOpenFieldForExit(TimeSpan.FromSeconds(1)), Is.True);
         await vm.CloseFieldAsync();
 
         Assert.That(File.Exists(Path.Combine(_a, UTurnSkipFileService.FileName)), Is.False);
