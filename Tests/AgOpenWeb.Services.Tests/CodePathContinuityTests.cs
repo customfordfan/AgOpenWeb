@@ -323,6 +323,8 @@ public class CodePathContinuityTests
         "window.json", // the desktop window's size, place and maximized state, as AgOpenGPS keeps them (#571)
         "pack.json", // the guided hand tests' pack, in the data folder's HandTests/ (fork only, Docs/HAND_TESTS.md)
         "handtest.json", // marks a field folder as a hand test's copy, made by the app, so a field of the operator's is never written (fork only, Docs/HAND_TESTS.md)
+        "handtest-building.json", // marks a hand test's copy while it is built, so a folder of the operator's of that name is never deleted (fork only, Sourcery on #405)
+        "putback.json", // the profiles to put back while a hand test that loaded others runs, kept for an app stopped during it (fork only, Sourcery on #406)
         ".AutoSteer.json", ".tool.xml", ".env.xml",
         // Bug report dump
         "gps_data_log.csv", "logs.txt", "system_info.txt", "ntrip_rtcm.txt",
