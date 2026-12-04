@@ -63,7 +63,13 @@ public static class UTurnSpeed
 
     /// <summary>The look-ahead's settings (<c>GuidanceConfig</c>): the look-ahead the model is steered with is
     /// worked out from them, so a drive is made again when one changes.</summary>
-    public readonly record struct LookAheadSettings(double Hold, double AcquireFactor, double Mult, double Min);
+    public readonly record struct LookAheadSettings(double Hold, double AcquireFactor, double Mult, double Min)
+    {
+        /// <summary>The steering's look-ahead at <paramref name="speedKmh"/> with the last distance from the line
+        /// <paramref name="lastXte"/>, metres: the guidance's own (<c>GoalLookAheadDistance</c>) from these settings.</summary>
+        public double At(double speedKmh, double lastXte) =>
+            Pipeline.GoalLookAheadDistance.Of(Hold, AcquireFactor, Mult, Min, speedKmh, lastXte);
+    }
 
     /// <summary>The model's tractor: its wheelbase and steering, and how the U-turn steering is set.</summary>
     /// <param name="Wheelbase">Metres.</param>

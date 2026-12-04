@@ -7,8 +7,13 @@ using System.Collections.Generic;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.YouTurn;
+using AgOpenWeb.Services.Geometry;
+using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Pipeline;
+using AgOpenWeb.Services.Track;
 using AgOpenWeb.Services.YouTurn;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace AgOpenWeb.Services.Tests.YouTurn;
 
@@ -35,9 +40,12 @@ public class UTurnSpeedTests
 
     private static double LookAhead(double kmh, double xte) => GoalLookAheadDistance.For(Store, kmh, xte);
 
+    // The look-ahead settings are the store's, so the warning's drives (steered by them) are the ones Run makes with LookAhead.
     private static UTurnSpeed.Tractor Tractor(double wheelDegS) =>
         new(3.0, 35, wheelDegS, false, Store.Guidance.StanleyHeadingErrorGain, Store.Guidance.StanleyDistanceErrorGain,
-            Store.Guidance.UTurnCompensation, Store.Guidance.UTurnStyle);
+            Store.Guidance.UTurnCompensation, Store.Guidance.UTurnStyle,
+            new UTurnSpeed.LookAheadSettings(Store.Guidance.GoalPointLookAheadHold, Store.Guidance.GoalPointAcquireFactor,
+                Store.Guidance.GoalPointLookAheadMult, Store.Guidance.MinLookAheadDistance));
 
     private static UTurnSpeed.Drive Run(double kmh, double wheelDegS, List<Vec3>? path = null) =>
         UTurnSpeed.Run(path ?? Turn(), kmh, Tractor(wheelDegS), LookAhead, new YouTurnGuidanceService(), new YouTurnGuidanceInput());
@@ -85,7 +93,7 @@ public class UTurnSpeedTests
         var path = Turn();
         var track = new object();
         UTurnSpeedWarning.Warning? At(double n, int pass = 0) =>
-            w.Check(track, pass, true, path, 0, n, 0, 14, Tractor(12), 2, LookAhead);
+            w.Check(track, pass, true, path, 0, n, 0, 14, Tractor(12), 2);
 
         // 14 km/h: the lead is 8 s (31 m).
         Assert.That(At(-40), Is.Null, "40 m before the turn: not yet");
@@ -102,7 +110,7 @@ public class UTurnSpeedTests
     public void Slow_enough_nothing_is_said()
     {
         var w = new UTurnSpeedWarning();
-        Assert.That(w.Check(new object(), 0, true, Turn(), 0, -20, 0, 6, Tractor(12), 2, LookAhead), Is.Null);
+        Assert.That(w.Check(new object(), 0, true, Turn(), 0, -20, 0, 6, Tractor(12), 2), Is.Null);
     }
 
     [Test]
@@ -110,10 +118,10 @@ public class UTurnSpeedTests
     {
         var w = new UTurnSpeedWarning();
         // Under 2 km/h the model's time (three times the turn's) grows without end, for nothing to warn about.
-        Assert.That(w.Check(new object(), 0, true, Turn(), 0, -10, 0, 1.5, Tractor(12), 2, LookAhead), Is.Null);
+        Assert.That(w.Check(new object(), 0, true, Turn(), 0, -10, 0, 1.5, Tractor(12), 2), Is.Null);
         // A K-turn backs up in the middle, which the model does not drive.
         var kTurn = Tractor(12) with { UTurnStyle = (int)YouTurnType.KStyle };
-        Assert.That(w.Check(new object(), 0, true, Turn(), 0, -25, 0, 14, kTurn, 2, LookAhead), Is.Null);
+        Assert.That(w.Check(new object(), 0, true, Turn(), 0, -25, 0, 14, kTurn, 2), Is.Null);
         Assert.That(w.DrivesRun, Is.Zero);
     }
 
@@ -124,11 +132,11 @@ public class UTurnSpeedTests
         var path = Turn();
         var track = new object();
         var tractor = Tractor(12) with { LookAhead = new UTurnSpeed.LookAheadSettings(4, 0.75, 1, 2) };
-        Assert.That(w.Check(track, 0, true, path, 0, -25, 0, 14, tractor, 2, LookAhead), Is.Not.Null);
+        Assert.That(w.Check(track, 0, true, path, 0, -25, 0, 14, tractor, 2), Is.Not.Null);
         int runs = w.DrivesRun;
-        Assert.That(w.Check(track, 0, true, path, 0, -24, 0, 14, tractor, 2, LookAhead), Is.Null, "told once");
+        Assert.That(w.Check(track, 0, true, path, 0, -24, 0, 14, tractor, 2), Is.Null, "told once");
         Assert.That(w.DrivesRun, Is.EqualTo(runs), "the same settings: the drives kept");
-        w.Check(track, 0, true, path, 0, -23, 0, 14, tractor with { LookAhead = new UTurnSpeed.LookAheadSettings(3, 0.75, 1, 2) }, 2, LookAhead);
+        w.Check(track, 0, true, path, 0, -23, 0, 14, tractor with { LookAhead = new UTurnSpeed.LookAheadSettings(3, 0.75, 1, 2) }, 2);
         Assert.That(w.DrivesRun, Is.GreaterThan(runs), "another look-ahead: driven again");
     }
 
@@ -137,14 +145,14 @@ public class UTurnSpeedTests
     {
         var w = new UTurnSpeedWarning();
         var track = new object();
-        var told = w.Check(track, 0, true, Turn(), 0, -25, 0, 14, Tractor(12), 2, LookAhead);
+        var told = w.Check(track, 0, true, Turn(), 0, -25, 0, 14, Tractor(12), 2);
         Assert.That(told, Is.Not.Null);
-        Assert.That(w.Check(track, 0, true, Turn(), 0, -24, 0, 14, Tractor(12), 2, LookAhead), Is.Null,
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -24, 0, 14, Tractor(12), 2), Is.Null,
             "the same turn planned again (a new path): not told again");
         var tighter = Turn(2.5);
         int tighterSafe = UTurnSpeed.SafeKmh(v => Run(v, 12, tighter).Fine(UTurnSpeed.Room(2)), 14);
         Assert.That(tighterSafe, Is.LessThan(told!.Value.SafeKmh), "the tighter turn asks for a slower speed");
-        var again = w.Check(track, 0, true, tighter, 0, -23, 0, 14, Tractor(12), 2, LookAhead);
+        var again = w.Check(track, 0, true, tighter, 0, -23, 0, 14, Tractor(12), 2);
         Assert.That(again, Is.Not.Null, "a turn planned again that asks for a slower speed is told");
         Assert.That(again!.Value.SafeKmh, Is.EqualTo(tighterSafe));
     }
@@ -163,7 +171,7 @@ public class UTurnSpeedTests
             int whole = (int)Math.Floor(kmh), safe = 0;
             for (int s = whole; s >= UTurnSpeed.LowestKmh && safe == 0; s--) if (Fine(s)) safe = s;
             bool warn = !Fine(bucket) && !(safe > 0 && kmh <= safe + UTurnSpeedWarning.ToleranceKmh);
-            var told = new UTurnSpeedWarning().Check(new object(), 0, true, Turn(), 0, -20, 0, kmh, Tractor(12), 2, LookAhead);
+            var told = new UTurnSpeedWarning().Check(new object(), 0, true, Turn(), 0, -20, 0, kmh, Tractor(12), 2);
             Assert.That(told.HasValue, Is.EqualTo(warn), $"{kmh:F1} km/h");
             if (warn) Assert.That(told!.Value.SafeKmh, Is.EqualTo(safe), $"{kmh:F1} km/h");
             // The case a search from the speed less the tolerance got wrong: the whole km/h just below is driven well.
@@ -181,10 +189,63 @@ public class UTurnSpeedTests
     }
 
     [Test]
+    public void The_drives_are_steered_with_the_look_ahead_they_are_kept_by()
+    {
+        // One set of settings for both: the look-ahead the drives are steered with is worked out from the tractor's
+        // settings, which the drives are kept by (a separate look-ahead could drift from them; Sourcery on fork #462).
+        Assert.That(Tractor(12).LookAhead.At(9, 0.25), Is.EqualTo(LookAhead(9, 0.25)).Within(1e-12), "the guidance's own look-ahead");
+        var quick = Tractor(12) with { LookAhead = new UTurnSpeed.LookAheadSettings(1, 0.75, 1, 1) };
+        var slow = Tractor(12) with { LookAhead = new UTurnSpeed.LookAheadSettings(6, 0.75, 1, 4) };
+        foreach (var tractor in new[] { quick, slow })
+        {
+            var told = new UTurnSpeedWarning().Check(new object(), 0, true, Turn(), 0, -25, 0, 14, tractor, 2);
+            Assert.That(told, Is.Not.Null);
+            var drive = UTurnSpeed.Run(Turn(), 14, tractor, tractor.LookAhead.At, new YouTurnGuidanceService(), new YouTurnGuidanceInput());
+            Assert.That(told!.Value.Drive, Is.EqualTo(drive), $"look-ahead hold {tractor.LookAhead.Hold}");
+        }
+        Assert.That(UTurnSpeed.Run(Turn(), 14, quick, quick.LookAhead.At, new YouTurnGuidanceService(), new YouTurnGuidanceInput()),
+            Is.Not.EqualTo(UTurnSpeed.Run(Turn(), 14, slow, slow.LookAhead.At, new YouTurnGuidanceService(), new YouTurnGuidanceInput())),
+            "the settings change the drive");
+    }
+
+    [Test]
+    public void A_U_turn_end_forgotten_is_told_again()
+    {
+        var w = new UTurnSpeedWarning();
+        var track = new object();
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -25, 0, 14, Tractor(12), 2), Is.Not.Null);
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -24, 0, 14, Tractor(12), 2), Is.Null, "told once at this end");
+        w.Forget(); // the cycle that found it took AutoSteer off: nothing was said
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -23, 0, 14, Tractor(12), 2), Is.Not.Null, "told again");
+    }
+
+    [Test]
+    public void A_cycle_that_takes_AutoSteer_off_says_nothing_of_slowing_down()
+    {
+        // A bend (or a U-turn) found too fast in a cycle that then takes AutoSteer off (the end of a curve, a pass
+        // that does not fit ahead, a guard further on): no notice, no sound, no log line (Sourcery on fork #462).
+        var audio = Substitute.For<IAudioService>();
+        var step = new GuidanceStep(Store, Substitute.For<ITrackGuidanceService>(), new YouTurnGuidanceService(),
+            Substitute.For<IAutoSteerService>(), NullLogger.Instance, audio, new GoAroundPasses(Store, new PolygonOffsetService()));
+
+        step.AddSlowDown("Slow down to 8 km/h for the bend round Inner 2", "[Go around] Bend round Inner 2");
+        Assert.That(step.TakeSlowDownNotice(autoSteerOn: false), Is.Null);
+        audio.DidNotReceive().Play(Arg.Any<SoundEffect>());
+        Assert.That(step.TakeSlowDownNotice(autoSteerOn: true), Is.Null, "dropped, not kept for the next cycle");
+
+        step.AddSlowDown("Slow down to 8 km/h for the bend round Inner 2", "[Go around] Bend round Inner 2");
+        step.AddSlowDown("Slow down to 9 km/h for the U-turn", "[U-turn] U-turn 20 m ahead");
+        Assert.That(step.TakeSlowDownNotice(autoSteerOn: true),
+            Is.EqualTo("Slow down to 8 km/h for the bend round Inner 2. Slow down to 9 km/h for the U-turn"));
+        audio.Received(1).Play(SoundEffect.GoAroundSlowDown);
+        Assert.That(step.TakeSlowDownNotice(autoSteerOn: true), Is.Null, "told once");
+    }
+
+    [Test]
     public void Not_measured_the_log_says_so()
     {
         var w = new UTurnSpeedWarning();
-        var told = w.Check(new object(), 0, true, Turn(), 0, -20, 0, 14, Tractor(0), 0.3, LookAhead); // 15°/s goes 0.25 m past it
+        var told = w.Check(new object(), 0, true, Turn(), 0, -20, 0, 14, Tractor(0), 0.3); // 15°/s goes 0.25 m past it
         Assert.That(told, Is.Not.Null);
         Assert.That(told!.Value.LogLine, Does.Contain("wheels 15°/s (not measured"));
     }
