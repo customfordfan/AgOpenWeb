@@ -11,6 +11,7 @@ using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services.Interfaces;
+using Microsoft.Extensions.Logging;
 
 // Aliases to disambiguate from colliding namespaces.
 using TrackModel = AgOpenWeb.Models.Track.Track;
@@ -158,12 +159,14 @@ public class AutoSteerService : IAutoSteerService
         ITrackGuidanceService guidanceService,
         IUdpCommunicationService udpService,
         IGpsService gpsService,
-        ConfigurationStore configStore)
+        ConfigurationStore configStore,
+        ILogger<AutoSteerService>? logger = null)
     {
         _guidanceService = guidanceService;
         _udpService = udpService;
         _gpsService = gpsService;
         _configStore = configStore;
+        _logger = logger;
         GpsSentences = new AgOpenWeb.Services.Gps.GpsSentenceMonitor(() => _configStore.Connections.GpsUpdateRate);
 
         // Initialize state
@@ -519,10 +522,19 @@ public class AutoSteerService : IAutoSteerService
         // or WAS the wrong way round) takes AutoSteer off at once and says why. Judged only
         // while the module steers for AutoSteer: engaged, not paused, and its motor driving
         // (PWM above 0; the firmware drives 0 whenever it is not steering).
+        // The time the wheels followed the set point says the motor and the WAS are the right
+        // way round only for the directions they had then.
+        var steerSetup = _configStore.AutoSteer;
+        if (steerSetup.InvertMotor != _runawayInvertMotor || steerSetup.InvertWas != _runawayInvertWas)
+        {
+            _runaway.ForgetSteering();
+            _runawayInvertMotor = steerSetup.InvertMotor;
+            _runawayInvertWas = steerSetup.InvertWas;
+        }
         if (_isEngaged && !_state.IsSteerPaused && steerData.PwmDisplay > 0)
         {
-            if (_runaway.Add(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency,
-                    steerData.ActualSteerAngle, _state.SteerAngle))
+            if (_runaway.Add(RunawayClockS(),
+                    steerData.ActualSteerAngle, _state.SteerAngle, steerData.PwmDisplay))
                 RunawayKickout();
         }
         else _runaway.Reset();
@@ -584,17 +596,35 @@ public class AutoSteerService : IAutoSteerService
                 $"{sensor} sensor {_sensorPercent:F0}% reached the trip point ({tripPoint}%)"));
     }
 
+    // The runaway detector and the directions it last saw: the PGN 253 receive thread's own.
     private readonly SteerRunawayDetector _runaway = new();
+    private bool _runawayInvertMotor, _runawayInvertWas;
+
+    /// <summary>Test seam: the steady clock, in seconds, the runaway detector judges by.</summary>
+    internal Func<double> RunawayClockS { get; set; } =
+        () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+    private readonly ILogger<AutoSteerService>? _logger;
 
     /// <summary>The wheels ran away from the set point: off, and the reason through the same
-    /// event as a sensor kickout (the app takes AutoSteer off and shows it).</summary>
+    /// event as a sensor kickout (the app takes AutoSteer off and shows it). After the wheels
+    /// have followed the set point for a while (<see cref="SteerRunawayDetector.HasSteeredWell"/>)
+    /// the motor and the WAS are the right way round, so the message does not send the operator
+    /// to Invert Motor or Invert WAS, which would make a real runaway of it (fork). The readings
+    /// of the last 0.6 s go to the log.</summary>
     private void RunawayKickout()
     {
         bool wasEngaged = _isEngaged;
         Disengage();
-        if (wasEngaged)
-            SensorKickout?.Invoke(this, FormattableString.Invariant(
-                $"steering runaway: the wheels turned away from the steer angle (at {_runaway.LastActualDeg:F1}°, asked for {_runaway.LastSetPointDeg:F1}°). Check the motor direction and the WAS direction in the steer wizard (Invert Motor, Invert WAS)"));
+        _logger?.LogInformation(
+            "[AutoSteer] Runaway: the last {Seconds} s, seconds before, wheels/asked in degrees, PWM: {Trace}",
+            SteerRunawayDetector.LookBackS.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture),
+            _runaway.LastTrace);
+        if (!wasEngaged) return;
+        string at = FormattableString.Invariant(
+            $"at {_runaway.LastActualDeg:F1}°, asked for {_runaway.LastSetPointDeg:F1}°");
+        SensorKickout?.Invoke(this, _runaway.HadSteeredWell
+            ? $"steering runaway: the wheels moved away from the steer angle ({at}). AutoSteer had been steering well, so leave Invert Motor and Invert WAS as they are: look for a bump, a hand on the wheel or a loose wheel angle sensor"
+            : $"steering runaway: the wheels turned away from the steer angle ({at}). Check the motor direction and the WAS direction in the steer wizard (Invert Motor, Invert WAS)");
     }
 
     public void Engage()
