@@ -333,10 +333,9 @@ document.getElementById('br-download').addEventListener('pointerdown', e => {
 // So the panel asks, Renato first: Send Report then goes to his version's own service
 // (app.bugReport.sendFork, Tools/bugreport-worker src/fork-reports.js: an issue on
 // renatorgr/AgOpenWeb, the dump in a private repository), with no title or description needed.
-// When it can't be sent, the report is saved to the device, the title and description typed
-// now written into it (/bugreports/notes, BugReportNotes), and sent by hand in a Telegram chat
-// with him. The choice is this browser's.
-const FORK_AUTHOR_TELEGRAM = 'renato_rgr';
+// A report that can't be sent (a build of one's own, which the service refuses) is saved to the
+// device, the title and description typed now written into it (/bugreports/notes,
+// BugReportNotes). The choice is this browser's.
 let brTo = 'fork';
 try { if (localStorage.getItem('agopenweb.bugReportTo') === 'official') brTo = 'official'; } catch (_) { }
 // Fork Extras › Bug report off: the official way, Send Report to the official maintainers (the choice kept here).
@@ -390,12 +389,8 @@ document.getElementById('br-forksave').addEventListener('pointerdown', async e =
     if (written) brNotesWritten = notes;
   }
   openExternal(location.origin + '/bugreports/' + encodeURIComponent(file));
-  st.textContent = (written ? '' : tr('The title and description could not be put in the zip: write them in the chat.') + ' ')
-    + tr('The zip opens in the browser to be saved on this device (it may ask where to save it). If nothing opened, press Save the Report again. Then open the Telegram chat with Renato and send the zip there.');
-});
-document.getElementById('br-forkchat').addEventListener('pointerdown', e => {
-  e.stopPropagation();
-  openExternal('https://t.me/' + FORK_AUTHOR_TELEGRAM);
+  st.textContent = (written ? '' : tr('The title and description could not be put in the zip.') + ' ')
+    + tr('The zip opens in the browser to be saved on this device (it may ask where to save it). If nothing opened, press Save the Report again.');
 });
 document.getElementById('br-submit').addEventListener('pointerdown', e => {
   e.stopPropagation();

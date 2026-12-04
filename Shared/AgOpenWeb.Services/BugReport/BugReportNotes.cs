@@ -10,8 +10,8 @@ namespace AgOpenWeb.Services.BugReport;
 
 /// <summary>
 /// The title and description in a bug report dump (<c>user_notes.txt</c>), brought up to what
-/// the panel holds when the report is saved to be sent by hand (fork only: the report sent to
-/// Renato in a Telegram chat). Create Bug Report writes what was typed then, and the panel asks
+/// the panel holds when the report is saved on the device (fork only: a report Renato's report
+/// service can't take, such as a build of one's own). Create Bug Report writes what was typed then, and the panel asks
 /// for the report to be made the moment a problem shows and described after; Send Report takes
 /// the text at send time, so only the report saved by hand needs this.
 /// </summary>

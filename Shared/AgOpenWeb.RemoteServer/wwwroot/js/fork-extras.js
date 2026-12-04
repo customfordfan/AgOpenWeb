@@ -51,7 +51,7 @@ const FORK_EXTRAS = [
     on: tr('The implement drawn as a picture in its colour, the painted area with the texture of the work, the vehicle in its maker\'s colour, dual and rolling wheels, and brake lights.'),
     off: tr('The section bars, the plain coverage colour and the vehicle pictures as they are. Those settings are hidden, and kept for when it is switched on again.') },
   { key: 'bugReport', bit: FX.BUG_REPORT, name: tr('Bug report: screenshot, field image, send to Renato'),
-    on: tr('Take Screenshot, the field\'s background image left out unless ticked, and the choice to save the report for Renato and send it in a Telegram chat.'),
+    on: tr('Take Screenshot, the field\'s background image left out unless ticked, and the choice to send the report to Renato: an issue on his GitHub, the zip kept where only he can open it.'),
     off: tr('No screenshot button, the background image always in, and Send Report to the official maintainers.') },
   { key: 'uTurnSkipPerField', bit: FX.SKIP_PER_FIELD, name: tr('U-turn skip kept per field'),
     on: tr('Each field keeps its own U-turn skip mode and rows, also after AgOpenWeb is closed; a field with none opens in Normal.'),

@@ -110,7 +110,7 @@ public enum ForkExtra : uint
     MapDrawings = 262144,
     /// <summary>
     /// The fork's bug report: Take Screenshot, the choice to leave the field's background image out (off by default)
-    /// and who the report goes to (Renato: saved and sent in a Telegram chat, or the official maintainers). Off, as
+    /// and who the report goes to (Renato, by his version's own report service, or the official maintainers). Off, as
     /// official: no screenshot button, the background image always in, and Send Report to the official maintainers'
     /// service. The page only; the choice of who it goes to is kept in the browser.
     /// </summary>
