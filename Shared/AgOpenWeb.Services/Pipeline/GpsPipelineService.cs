@@ -17,6 +17,7 @@ using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.State;
 using AgOpenWeb.Models.Timing;
 using AgOpenWeb.Models.YouTurn;
+using AgOpenWeb.Services.AutoSteer;
 using AgOpenWeb.Services.Contour;
 using AgOpenWeb.Services.Geometry;
 using AgOpenWeb.Services.Gps;
@@ -1306,7 +1307,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // is AutoSteer's too. Fork only.
         if (!autoSteerEngaged)
         {
-            _autoSteerService.SetSteerPaused(false);
+            _autoSteerService.SetSteerPaused(SteerPause.None);
             if (_uTurnStep.HasTurn)
             {
                 _uTurnStep.ClearAsAutoSteerGoesOff(_guidance.Working);
@@ -1667,10 +1668,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // (5c) Reverse (#125), like AgOpenGPS: with Steer in reverse off, steering
         // stops while reversing but AutoSteer stays engaged; it also stops while a
         // single antenna with no IMU can't yet tell a direction change. PGN 254
-        // status goes to 0 for those cycles.
-        bool steerPaused = autoSteerEngaged
-            && ((_poseStep.IsReverse && !_configStore.AutoSteer.SteerInReverse) || _poseStep.IsChangingDirection);
-        _autoSteerService.SetSteerPaused(steerPaused);
+        // status goes to 0 for those cycles. The cause is kept, so a steer module that stops
+        // steering in answer is named so (ModuleSteeringStop; fork only).
+        _autoSteerService.SetSteerPaused(!autoSteerEngaged ? SteerPause.None
+            : _poseStep.IsReverse && !_configStore.AutoSteer.SteerInReverse ? SteerPause.Reverse
+            : _poseStep.IsChangingDirection ? SteerPause.DirectionUnsettled
+            : SteerPause.None);
 
         // U-turn lifecycle is bound to autosteer: when autosteer is not
         // engaged (user toggled off, boundary kickout, far-from-field guard,

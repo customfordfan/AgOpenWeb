@@ -65,7 +65,7 @@ autosteer.countsPerDegree
 autosteer.currentSensorEnabled
   writes   AutoSteerConfig.CurrentSensorEnabled
   app      AutoSteerService.ProcessSensorData
-  app      MainViewModel.ModuleStoppedSteeringReason
+  app      ModuleSteeringStop.Why
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting1Byte)
   app      PgnBuilder.SensorTripByte
   app      SpeedAndSensorsStepViewModel.OnEntering
@@ -80,7 +80,7 @@ autosteer.currentSensorEnabled
 autosteer.currentTripPoint
   writes   AutoSteerConfig.CurrentTripPoint
   app      AutoSteerService.ProcessSensorData
-  app      MainViewModel.ModuleStoppedSteeringReason
+  app      ModuleSteeringStop.Why
   app      PgnBuilder.SensorTripByte
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.StopKindFor
@@ -124,6 +124,7 @@ autosteer.externalEnable
   app      HardwareConfigStepViewModel.OnEntering
   app      MainViewModel.UpdateModuleSteeringState
   app      MainViewModel.UpdateModuleSwitches
+  app      ModuleSteeringStop.Why
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting0Byte)
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.StopKindFor
@@ -408,7 +409,7 @@ autosteer.nudgeDistance
 autosteer.pressureSensorEnabled
   writes   AutoSteerConfig.PressureSensorEnabled
   app      AutoSteerService.ProcessSensorData
-  app      MainViewModel.ModuleStoppedSteeringReason
+  app      ModuleSteeringStop.Why
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting1Byte)
   app      PgnBuilder.SensorTripByte
   app      SpeedAndSensorsStepViewModel.OnEntering
@@ -423,7 +424,7 @@ autosteer.pressureSensorEnabled
 autosteer.pressureTripPoint
   writes   AutoSteerConfig.PressureTripPoint
   app      AutoSteerService.ProcessSensorData
-  app      MainViewModel.ModuleStoppedSteeringReason
+  app      ModuleSteeringStop.Why
   app      PgnBuilder.SensorTripByte
   app      SteerSettingsLog.AutoSteerSettings
   app      TuneSteeringStepViewModel.StopKindFor

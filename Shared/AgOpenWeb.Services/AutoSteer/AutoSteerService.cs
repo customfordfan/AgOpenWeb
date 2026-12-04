@@ -10,6 +10,7 @@ using System.Threading;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Timing;
 using AgOpenWeb.Services.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -677,7 +678,32 @@ public class AutoSteerService : IAutoSteerService
         _state.IsAutoSteerEngaged = false;
     }
 
-    public void SetSteerPaused(bool paused) => _state.IsSteerPaused = paused;
+    /// <inheritdoc/>
+    public void SetSteerPaused(SteerPause why)
+    {
+        _state.IsSteerPaused = why != SteerPause.None;
+        if (why == SteerPause.None) return;
+        // The GPS cycle's thread writes, the host loop reads (RecentSteerPause): the time first,
+        // so a reader that sees the cause sees the time it was last asked for.
+        Volatile.Write(ref _steerPausedAt, Clock.Current.GetTimestamp());
+        Volatile.Write(ref _steerPause, (int)why);
+    }
+
+    private long _steerPausedAt;
+    private int _steerPause;
+
+    /// <inheritdoc/>
+    public SteerPause RecentSteerPause
+    {
+        get
+        {
+            var why = (SteerPause)Volatile.Read(ref _steerPause);
+            if (why == SteerPause.None) return SteerPause.None;
+            long at = Volatile.Read(ref _steerPausedAt);
+            return Clock.Current.ElapsedSeconds(at, Clock.Current.GetTimestamp()) <= ModuleSteeringStop.PauseAnswerSeconds
+                ? why : SteerPause.None;
+        }
+    }
 
     public void SetSimulatorHoldsSteering(bool hold) => _state.SimulatorHoldsSteering = hold;
 

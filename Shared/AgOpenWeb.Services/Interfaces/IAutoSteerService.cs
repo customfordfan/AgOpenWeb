@@ -4,6 +4,7 @@
 
 using System;
 using AgOpenWeb.Models;
+using AgOpenWeb.Services.AutoSteer;
 
 namespace AgOpenWeb.Services.Interfaces;
 
@@ -152,8 +153,15 @@ public interface IAutoSteerService
     void Disengage();
 
     /// <summary>Stop steering this cycle without disengaging: PGN 254 status 0 while
-    /// reversing with Steer in reverse off, or while a direction change is unclear (#125).</summary>
-    void SetSteerPaused(bool paused);
+    /// reversing with Steer in reverse off, or while a direction change is unclear (#125).
+    /// <see cref="SteerPause.None"/> steers again. Called by the GPS cycle's thread.</summary>
+    void SetSteerPaused(SteerPause why);
+
+    /// <summary>Why the steering was last paused, if within
+    /// <see cref="ModuleSteeringStop.PauseAnswerSeconds"/>; else <see cref="SteerPause.None"/>.
+    /// A steer module that stops steering then is answering the pause (its switch set to Button
+    /// or None takes status 0 for the screen's button). Read from the host loop. Fork only.</summary>
+    SteerPause RecentSteerPause { get; }
 
     /// <summary>The internal simulator is the GPS source and may not steer the module: PGN 254
     /// status stays 0, engaged or not, so a simulated drive does not move the real steering
