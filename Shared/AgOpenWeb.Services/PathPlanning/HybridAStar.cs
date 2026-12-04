@@ -250,7 +250,10 @@ public static class HybridAStar
             return null;
         }
 
-        var holo = Holonomic(grid, goals);
+        // Looked at while the map is made too: a search no longer wanted, or out of its time, ends there
+        // (Sourcery on fork #412).
+        var holo = Holonomic(grid, goals, ct, clock, q.BudgetMs, out bool late);
+        if (holo == null) { why = late ? $"{OutOfTime} while the map to the goals was made" : "cancelled"; return null; }
         double HoloAt(double e, double n)
         {
             int c = (int)Math.Floor((e - grid.OriginE) / HoloCell), rr = (int)Math.Floor((n - grid.OriginN) / HoloCell);
@@ -277,7 +280,7 @@ public static class HybridAStar
                 double fc = grid.FenceClear(p.Easting, p.Northing);
                 if (fc <= 0 || (q.FenceIsHard && fc < q.FenceMargin)) return false;
                 if (grid.HardClear(p.Easting, p.Northing) < q.HardMargin) return false;
-                if (!onPass && q.ImplementOffCrop && grid.InCrop(p.Easting, p.Northing)) return false;
+                if (!onPass && q.ImplementOffCrop && grid.NearCrop(p.Easting, p.Northing)) return false;
             }
             return true;
         }
@@ -290,7 +293,7 @@ public static class HybridAStar
         string? WheelOnCrop(double re, double rn, double sh, double ch)
         {
             double ae = ch * rig.HalfTrack, an = -sh * rig.HalfTrack; // half the track to the right
-            return grid.InCrop(re + ae, rn + an) || grid.InCrop(re - ae, rn - an) ? "a rear wheel" : null;
+            return grid.NearCrop(re + ae, rn + an) || grid.NearCrop(re - ae, rn - an) ? "a rear wheel" : null;
         }
 
         // What stops the rig a step straight on from where the search starts, for the log: a way that
@@ -334,7 +337,7 @@ public static class HybridAStar
                 if (q.FenceIsHard && fc < q.FenceMargin) return FormattableString.Invariant($"the implement {fc:0.0} m from the hard fence ({q.FenceMargin:0.0} m kept)");
                 double hc = grid.HardClear(p.Easting, p.Northing);
                 if (hc < q.HardMargin) return FormattableString.Invariant($"the implement {hc:0.0} m from a hard obstacle ({q.HardMargin:0.0} m kept)");
-                if (q.ImplementOffCrop && grid.InCrop(p.Easting, p.Northing)) return "the implement over the crop still to do";
+                if (q.ImplementOffCrop && grid.NearCrop(p.Easting, p.Northing)) return "the implement over the crop still to do";
             }
             return null;
         }
@@ -586,8 +589,12 @@ public static class HybridAStar
 
     private sealed record HoloGrid(int Cols, int Rows, double[] Cost);
 
-    private static HoloGrid Holonomic(FreeSpaceGrid grid, List<Goal> goals)
+    /// <summary>Null when <paramref name="ct"/> is cancelled while it is made, or the search's time runs
+    /// out (<paramref name="late"/>).</summary>
+    private static HoloGrid? Holonomic(FreeSpaceGrid grid, List<Goal> goals, CancellationToken ct, Stopwatch clock,
+        double budgetMs, out bool late)
     {
+        late = false;
         int cols = Math.Max(1, (int)Math.Ceiling(grid.Cols * grid.Cell / HoloCell));
         int rows = Math.Max(1, (int)Math.Ceiling(grid.Rows * grid.Cell / HoloCell));
         var free = new bool[cols * rows];
@@ -595,6 +602,12 @@ public static class HybridAStar
         // to cross, so the estimate knows the headland is cheaper and stays under the true cost.
         var factor = new double[cols * rows];
         for (int r = 0; r < rows; r++)
+        {
+            if ((r & 31) == 0)
+            {
+                if (ct.IsCancellationRequested) return null;
+                if (clock.ElapsedMilliseconds > budgetMs) { late = true; return null; }
+            }
             for (int c = 0; c < cols; c++)
             {
                 // Free when any of its fine cells is: the pivot's ground is narrow in places.
@@ -610,6 +623,7 @@ public static class HybridAStar
                 free[r * cols + c] = any;
                 factor[r * cols + c] = any && allWorked && grid.WorkedCells > 0 ? WorkedFactor : 1.0;
             }
+        }
         var cost = new double[cols * rows];
         Array.Fill(cost, double.PositiveInfinity);
         var queue = new PriorityQueue<int, double>();
@@ -622,8 +636,14 @@ public static class HybridAStar
             if (g.Bias < cost[i]) { cost[i] = g.Bias; queue.Enqueue(i, g.Bias); }
         }
         const double Diag = 1.41421356237;
+        int popped = 0;
         while (queue.TryDequeue(out int i, out double d))
         {
+            if ((++popped & 4095) == 0)
+            {
+                if (ct.IsCancellationRequested) return null;
+                if (clock.ElapsedMilliseconds > budgetMs) { late = true; return null; }
+            }
             if (d > cost[i] + 1e-9) continue;
             int r = i / cols, c = i % cols;
             for (int dr = -1; dr <= 1; dr++)

@@ -389,6 +389,24 @@ public class ToolProfileUTurnTramTests
     }
 
     [Test]
+    public void DeadEndWay_IsSavedWithTheToolProfile_AndItsDefaultInAnAgOpenGpsProfile()
+    {
+        // Fork only: the way through the headland at a dead end is the implement's choice, saved with its
+        // profile. An AgOpenGPS profile has none, and took the choice of the implement open before
+        // (Sourcery on fork #412): it gets the setting's default.
+        var spreader = new ConfigurationStore();
+        spreader.Guidance.DeadEndWay = DeadEndWayMode.Drive;
+        ToolProfileJsonService.Save(_tools, "Spreader", spreader);
+
+        var d = new ConfigurationStore();
+        Assert.That(ToolProfileJsonService.Load(_tools, "Spreader", d), Is.True);
+        Assert.That(d.Guidance.DeadEndWay, Is.EqualTo(DeadEndWayMode.Drive), "saved with the profile");
+
+        AgOpenWeb.Services.Profile.AgOpenGpsSettings.ApplyToStore(new System.Collections.Generic.Dictionary<string, string>(), "Imported", "Imported.xml", d);
+        Assert.That(d.Guidance.DeadEndWay, Is.EqualTo(GuidanceConfig.DefaultDeadEndWay), "an AgOpenGPS profile has no way through the headland");
+    }
+
+    [Test]
     public void UTurnRadiusAndExtension_OutOfRangeOrNoNumberInAFile_AreReadInsideTheirLimits()
     {
         // As the Go around radius above: the settings page holds the radius to 2-100 m and the
