@@ -367,6 +367,18 @@ public partial class YouTurnCreationService
         resumed.Path == null && alongPass.Path != null ? alongPass : resumed;
 
     /// <summary>
+    /// Whether a try that makes no turn ends on the simple fallback: only the pivot's own plan. The
+    /// fallback is a semicircle laid out for the pivot, and a turn planned for a front implement's
+    /// centre or sized for a trailed implement that is not made is planned for the pivot next
+    /// (<see cref="CreatePlannedTurnPath"/>), which makes the fallback where it may. Made for the
+    /// implement, it was thrown away there; kept, it would have stood in for a pivot's turn refused on
+    /// purpose (an obstacle in its way, the implement's distance from a hard fence), where no fallback
+    /// is made, and checked only to stay in the field. The malformed turn planned for the front
+    /// implement made it, the generator's failure did not (Sourcery on fork #449, 4 Dec 2026). Fork only.
+    /// </summary>
+    internal static bool MakesSimpleFallback(FrontToolPlan plan, TrailedOpenPlan open) => !plan.On && !open.On;
+
+    /// <summary>
     /// A try with the turn lines moved in that was walked far back along the pass, where the turn
     /// was seated along the pass instead (CreateTurnPathFor): the loop's state at that
     /// try, to go on from it with the lines moved in when no turn is seated along the pass. Fork only.
@@ -781,6 +793,14 @@ public partial class YouTurnCreationService
                         yield return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true, NoTurnBuilt = true };
                         yield break;
                     }
+                    // Planned for a front implement's centre: no fallback, the pivot's plan is next.
+                    if (!MakesSimpleFallback(plan, open))
+                    {
+                        _logger.LogDebug("[YouTurn] The turn planned for the front implement's centre was malformed (net={Net:F0}° cumulative={Cum:F0}°); planning for the pivot",
+                            netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI);
+                        yield return new TurnPathResult(null, UsedFallback: false);
+                        yield break;
+                    }
                     _logger.Log(refused, "[YouTurn] Service path rejected: net={Net:F0}° cumulative={Cum:F0}° - using simple fallback",
                         netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI);
                     var fallback = SimpleFallback(currentPosition, abHeading, turnLeft, boundary,
@@ -1041,7 +1061,7 @@ public partial class YouTurnCreationService
 
             // The simple fallback is laid out for the pivot: with none made for the implement,
             // the turn is planned for the pivot first (CreateTurnPath).
-            if (plan.On || open.On) { yield return new TurnPathResult(null, UsedFallback: false) { Failure = output.Failure }; yield break; }
+            if (!MakesSimpleFallback(plan, open)) { yield return new TurnPathResult(null, UsedFallback: false) { Failure = output.Failure }; yield break; }
 
             _logger.Log(refused, "[YouTurn] Service failed: {Reason} - using simple fallback",
                 output.FailureReason ?? "unknown");

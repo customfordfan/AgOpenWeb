@@ -13,7 +13,8 @@ namespace AgOpenWeb.Services.Tests.YouTurn;
 /// The two helpers of a turn walked far back along the pass (fork #393, Sourcery's review of
 /// 2 Dec 2026; fork only): how far back the turn leaves the pass is measured on the pass's
 /// stretches, not at its nearest point, and the simple fallback found along the pass is kept when
-/// the turn with the turn lines moved in has no path.
+/// the turn with the turn lines moved in has no path; and only the pivot's own plan makes that
+/// fallback (Sourcery's review of fork #449, 4 Dec 2026).
 /// </summary>
 [TestFixture]
 public class TurnSlidAlongPassTests
@@ -57,6 +58,25 @@ public class TurnSlidAlongPassTests
             Assert.That(YouTurnCreationService.AfterResume(fallback, none), Is.EqualTo(fallback));
             Assert.That(YouTurnCreationService.AfterResume(fallback, turn), Is.EqualTo(turn));
             Assert.That(YouTurnCreationService.AfterResume(none, none), Is.EqualTo(none));
+        });
+    }
+
+    [Test]
+    public void Only_the_pivot_s_own_plan_ends_on_the_simple_fallback()
+    {
+        // A turn planned for the implement that is not made is planned for the pivot next, which makes
+        // the fallback where it may: made for the implement, it could only be thrown away, or stand in
+        // for a pivot's turn refused on purpose (Sourcery on fork #449, 4 Dec 2026).
+        var pivot = default(YouTurnCreationService.FrontToolPlan);
+        var frontTool = new YouTurnCreationService.FrontToolPlan(4.7, 5.4);
+        var tractor = default(YouTurnCreationService.TrailedOpenPlan);
+        var trailedOpen = new YouTurnCreationService.TrailedOpenPlan(5.55, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(YouTurnCreationService.MakesSimpleFallback(pivot, tractor), Is.True, "the pivot's own plan");
+            Assert.That(YouTurnCreationService.MakesSimpleFallback(frontTool, tractor), Is.False, "planned for a front implement's centre");
+            Assert.That(YouTurnCreationService.MakesSimpleFallback(pivot, trailedOpen), Is.False, "sized for a trailed implement");
         });
     }
 }

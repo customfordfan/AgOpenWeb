@@ -1383,7 +1383,9 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   (`ArcBackFromEnd`, `SlidAllowance`) is not taken: the same setback is tried along the pass instead (`PassSeatWall`,
   every line where it is). Along the pass with no turn, the turn with the lines moved in is planned on from that try
   (`SlidTry`, the loop's state there; the tries before it are not made again): never no turn where there was one (a simple
-  fallback found along the pass is kept when that turn has no path, `AfterResume`; how far back a turn leaves the pass is
+  fallback found along the pass is kept when that turn has no path, `AfterResume`; only the pivot's own plan makes
+  that fallback, `MakesSimpleFallback`: a turn planned for the implement that is not made goes on to the pivot's, and
+  its fallback kept would stand in for a pivot's turn refused on purpose; how far back a turn leaves the pass is
   measured on the pass's stretch, `AlongPassTo`, not at its nearest point, which was out by up to half a stretch). A
   setback for the implement's clearance alone is left as it was: the fence beside the pass is as near along it, and those
   tries were turns built for nothing. Dropped: going along the pass for good (the boom's first turn on Couto da Ribeira
