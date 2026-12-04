@@ -54,6 +54,9 @@ public class ImplementGpsTrackerTests
     // ("W1", "W0", or nothing: an older firmware)
     private static byte[] NoPosition(string? work) =>
         Encoding.ASCII.GetBytes(Checked("PAOGI,,,,,,0,00,99.99,,,,,,,0" + (work == null ? "" : "," + work)));
+    // the same from a receiver that has its time (it had the sky once): the sky lost in the field
+    private static byte[] NoPositionAt(string time, string work) =>
+        Encoding.ASCII.GetBytes(Checked($"PAOGI,{time},,N,,W,0,00,99.99,,,,,,,0,{work}"));
 
     // the implement's antenna 3.3 m behind where the pin is at that time, slideE to the right
     private static ImplementGpsFix Implement(int timeCs, double slideE = 0) =>
@@ -633,9 +636,9 @@ public class ImplementGpsTrackerTests
         r.Take(Datagram("101530.40", work: "W1"), 1303, board);
         Assert.That(r.Repeated, Is.EqualTo(1));
         Assert.That(r.WorkInputAt(1350, silent), Is.EqualTo(ImplementWorkInput.Closed));
-        // the sky lost in the field: the sentences still come, and the input with them
-        r.Take(NoPosition("W1"), 1400, board);
-        r.Take(NoPosition("W0"), 1500, board);
+        // the sky lost in the field: the sentences still come, with the receiver's time, and the input with them
+        r.Take(NoPositionAt("101530.50", "W1"), 1400, board);
+        r.Take(NoPositionAt("101530.60", "W0"), 1500, board);
         Assert.That(r.WorkInputAt(1550, silent), Is.EqualTo(ImplementWorkInput.Open));
     }
 
@@ -659,9 +662,9 @@ public class ImplementGpsTrackerTests
         r.Take(Datagram("101531.00", "1111", "W1"), 2800, board);
         r.Take(Datagram("101531.10", "2222", "W0"), 2900, board);
         Assert.That(Now(r, 2950), Is.EqualTo(ImplementWorkInput.Open));
-        // a sentence with no time is taken as it comes: nothing to tell it by
+        // a sentence with no time just after one with a time: nothing to tell it by, so it is taken as a late copy
         r.Take(NoPosition("W1"), 3000, board);
-        Assert.That(Now(r, 3050), Is.EqualTo(ImplementWorkInput.Closed));
+        Assert.That(Now(r, 3050), Is.EqualTo(ImplementWorkInput.Open));
 
         // across midnight: 00:00:00.00 is after 23:59:59.90, and a copy of the one before is late
         r.Take(Datagram("235959.90", "3333", "W1"), 4000, board);
@@ -680,6 +683,43 @@ public class ImplementGpsTrackerTests
         r.Take(Datagram("115859.95", "7777", "W1"), t, other);
         Assert.That(r.Sender, Is.EqualTo("192.168.5.131"));
         Assert.That(Now(r, t + 50), Is.EqualTo(ImplementWorkInput.Closed));
+    }
+
+    [Test]
+    public void A_sentence_with_no_time_is_not_taken_just_after_one_with_a_time_and_then_the_times_start_afresh()
+    {
+        const long silent = ImplementWorkSwitch.SilentMs, late = ImplementGpsReceiver.LateCopyMs;
+        using var r = new ImplementGpsReceiver();
+        var board = IPAddress.Parse("192.168.5.130");
+        static ImplementWorkInput Now(ImplementGpsReceiver r, long at) => r.WorkInputAt(at, silent);
+
+        // the board started with no sky: no time on its sentences, each taken as it comes
+        r.Take(NoPosition("W0"), 0, board);
+        r.Take(NoPosition("W1"), 500, board);
+        Assert.That(Now(r, 550), Is.EqualTo(ImplementWorkInput.Closed), "the drill lowered");
+        // the receiver has its time at 10:15:31; the drill still in work
+        r.Take(NoPositionAt("101531.00", "W1"), 1000, board);
+        r.Take(NoPositionAt("101531.10", "W1"), 1100, board);
+        // the sentence of 0 ms, lifted, comes again 1.6 s late by the Wi-Fi: with no time on it, nothing but when it
+        // came tells it from the sentences after it
+        r.Take(NoPosition("W0"), 1600, board);
+        Assert.That(Now(r, 1650), Is.EqualTo(ImplementWorkInput.Closed), "what the drill does now, not before the receiver had its time");
+
+        // the receiver loses its time (started again): its sentences with none are not taken within the window, so the
+        // input is not known once the last one taken is 2 s old (never in work), and they are taken after it
+        r.Take(NoPosition("W0"), 1100 + late, board);
+        Assert.That(Now(r, 1100 + late), Is.EqualTo(ImplementWorkInput.Unknown), "the safe side, for a second at most");
+        long t = 1100 + late + 100;
+        r.Take(NoPosition("W0"), t, board);
+        Assert.That(Now(r, t + 50), Is.EqualTo(ImplementWorkInput.Open), "the drill lifted");
+        // its time back a little behind the one it had (a clock set again): not compared with the time before the
+        // sentences with none, so not taken for a late copy
+        r.Take(NoPositionAt("101529.00", "W1"), t + 100, board);
+        Assert.That(Now(r, t + 150), Is.EqualTo(ImplementWorkInput.Closed), "the drill lowered again");
+        // and the copies of it that come late are told by their time again
+        r.Take(NoPositionAt("101529.10", "W0"), t + 200, board);
+        r.Take(NoPositionAt("101529.00", "W1"), t + 1800, board);
+        Assert.That(Now(r, t + 1850), Is.EqualTo(ImplementWorkInput.Open));
     }
 
     [Test]

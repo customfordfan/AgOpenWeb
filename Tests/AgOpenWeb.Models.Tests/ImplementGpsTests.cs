@@ -116,8 +116,6 @@ public class ImplementGpsTests
             Assert.That(Work(Sentence(panda + ",W1")), Is.EqualTo(ImplementWorkInput.Closed));
             Assert.That(Work(Sentence(paogi + ",W0")), Is.EqualTo(ImplementWorkInput.Open));
             Assert.That(Work(Sentence(panda)), Is.EqualTo(ImplementWorkInput.Unknown), "the board's sentence from an older firmware: no input in it");
-            Assert.That(Work(Sentence("PANDA,101530.40,3907.2345678,N,,W,1,5,,,,,65535,0,0,0,W1")), Is.EqualTo(ImplementWorkInput.Closed),
-                "half a position is none");
             // not the board's sentence: nothing is read from it
             Assert.That(Work(Sentence("GNGGA,101530.40,,,,,0,00,99.99,,M,,M,,,W1")), Is.Null, "another sentence");
             Assert.That(Work(damaged), Is.Null, "a damaged sentence");
@@ -142,6 +140,9 @@ public class ImplementGpsTests
             {
                 "PANDA,101530.40,39O7.2345678,N,00851.6789012,W,4,22,0.7,85.123,1.2,4.321,1234,-25,3,0,W1",
                 "PAOGI,101530.40,3907.2345678,N,abc,W,4,30,0.5,85.1,0.8,3.9,271.35,-1.72,0.4,0,W1",
+                // half a position: a receiver with no sky leaves both empty, so one with no other is a fault too
+                "PANDA,101530.40,3907.2345678,N,,W,1,5,,,,,65535,0,0,0,W1",
+                "PAOGI,101530.40,,N,00851.6789012,W,0,0,,,,,,,,0,W0",
             })
             {
                 Assert.That(ImplementGpsSentence.TryParse(Sentence(body), out var f, out var work, out int time), Is.False, body);
