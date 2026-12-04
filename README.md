@@ -305,7 +305,10 @@ Flags, recorded paths and the worked area stay where the GPS put them.
 **Who a bug report goes to.** "Send Report" goes to the official AgOpenWeb maintainers (an issue on AgOpenGPS-Official/AgOpenWeb), not to Renato, and only they can download the report.
 
 - So after "Create Bug Report" the panel asks who it is for: **Renato (this version)**, the first choice, or **Official maintainers**.
-- For Renato: "1. Save the Report" writes the title and description typed in the panel into the zip and opens it in the browser to be saved on the device (the browser may ask where). "2. Open a Telegram Chat with Renato" (@renato_rgr) opens the chat to send it in.
+- For Renato: "Send Report" sends it to this version's own report service. It opens an issue here, on renatorgr/AgOpenWeb, and keeps the zip in a private repository: only a link to it is on the issue, and it opens only for Renato.
+- No title or description is needed, only a GitHub username or an email so Renato can reply. An email stays in the zip, never on the issue.
+- With no internet the report waits and goes by itself when the device is back online, as the official one does.
+- If it can't be sent at all (a build with changes of your own): "1. Save the Report" writes the title and description into the zip and opens it in the browser to be saved on the device. "2. Open a Telegram Chat with Renato" (@renato_rgr) opens the chat to send it in.
 - For the official maintainers, the panel says that is not Renato, then works as before.
 - Screenshots and files added in the panel go into the zip either way.
 

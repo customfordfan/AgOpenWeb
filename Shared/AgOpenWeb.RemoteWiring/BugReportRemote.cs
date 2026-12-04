@@ -28,6 +28,18 @@ internal static class BugReportRemote
 
     internal static string ReportsDirectory => Path.Combine(AppDataRoot.Documents, "BugReports");
 
+    /// <summary>
+    /// Fork only: Renato's version's own bug report service (Tools/bugreport-worker, src/fork-reports.js,
+    /// deployed to his Cloudflare account by .github/workflows/fork-bugreport-deploy.yml). The panel's
+    /// "Renato (this version)" sends there: an issue on renatorgr/AgOpenWeb, the dump kept in a private
+    /// repository. AGOPENWEB_FORK_BUGREPORT_URL points a test run at a local `wrangler dev`.
+    /// </summary>
+    internal static Uri ForkEndpoint =>
+        Uri.TryCreate(Environment.GetEnvironmentVariable("AGOPENWEB_FORK_BUGREPORT_URL"), UriKind.Absolute, out var u)
+            ? u : DefaultForkEndpoint;
+
+    internal static readonly Uri DefaultForkEndpoint = new("https://agopenweb-fork-reports.renatorgr.workers.dev/v1/reports");
+
     /// <summary>The backend stopped: let go of it. The next backend in this process (Android)
     /// starts the outbox again with its own state.</summary>
     public static void Stop()
@@ -52,8 +64,9 @@ internal static class BugReportRemote
         Kick();
     }
 
-    /// <summary>arg = zip name \t GitHub user \t email \t title \t description.</summary>
-    public static void Send(string arg, string language)
+    /// <summary>arg = zip name \t GitHub user \t email \t title \t description. <paramref name="endpoint"/>:
+    /// another service than the outbox's (fork only, <see cref="ForkEndpoint"/>).</summary>
+    public static void Send(string arg, string language, Uri? endpoint = null)
     {
         if (_outbox == null || _state == null) return;
         var a = arg.Split('\t');
@@ -65,7 +78,7 @@ internal static class BugReportRemote
                 Description: a.Length > 4 ? string.Join("\t", a, 4, a.Length - 4) : "",
                 GitHub: a.Length > 1 ? a[1].Trim() : "",
                 Language: language,
-                Email: a.Length > 2 ? a[2].Trim() : ""));
+                Email: a.Length > 2 ? a[2].Trim() : ""), endpoint);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {

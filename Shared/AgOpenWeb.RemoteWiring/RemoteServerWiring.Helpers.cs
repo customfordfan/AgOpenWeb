@@ -747,6 +747,10 @@ public static partial class RemoteServerWiring
             case "app.bugReport.send": // arg = zip name \t GitHub user \t email \t title \t description
                 BugReportRemote.Send(arg, services.GetRequiredService<ISettingsService>().Settings.Language ?? "");
                 return;
+            case "app.bugReport.sendFork": // the same, to Renato's version's own service (fork only)
+                BugReportRemote.Send(arg, services.GetRequiredService<ISettingsService>().Settings.Language ?? "",
+                    BugReportRemote.ForkEndpoint);
+                return;
         }
     }
 

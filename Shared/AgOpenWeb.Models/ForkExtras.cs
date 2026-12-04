@@ -202,6 +202,8 @@ public static class ForkExtras
     {
         "field.move" or "headland.alongPasses" or "area.select" => ForkExtra.FieldTools,
         "linetune.start" or "linetune.accept" or "sim.driveSteering" => ForkExtra.SteerTests,
+        // Send Report to Renato's version's own service: with the extra off the page sends to the official one.
+        "app.bugReport.sendFork" => ForkExtra.BugReport,
         // The obstacle tools (round obstacles, one drawn on the map) and the fork's two choices. U-turn, drive through,
         // hard, soft and deleting are the official app's and are taken with the extra off.
         "boundary.circle.add" or "boundary.circle.diameter" or "boundary.circle.diameterAll" or "boundary.circle.move"

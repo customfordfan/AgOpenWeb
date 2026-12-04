@@ -74,6 +74,9 @@ public sealed class BugReportOutbox
         public string Description { get; set; } = "";
         public string GitHub { get; set; } = "";
         public string Language { get; set; } = "";
+        // Fork only: the service this report goes to, when not the outbox's own (Renato's
+        // version's service, BugReportRemote.ForkEndpoint). Empty: the outbox's.
+        public string Endpoint { get; set; } = "";
         public int Attempts { get; set; }
         public DateTime CreatedUtc { get; set; }
         public DateTime NextAttemptUtc { get; set; }
@@ -86,8 +89,10 @@ public sealed class BugReportOutbox
     /// <summary>The dump entry that carries the reporter's email.</summary>
     public const string ContactEntry = "contact.txt";
 
-    /// <summary>Queue a dump (a zip in the reports directory) to send now.</summary>
-    public void Enqueue(string zipName, BugReportMeta meta)
+    /// <summary>Queue a dump (a zip in the reports directory) to send now. Fork only:
+    /// <paramref name="endpoint"/> sends it to another service than the outbox's (kept with it,
+    /// so a retry after a restart goes there too).</summary>
+    public void Enqueue(string zipName, BugReportMeta meta, Uri? endpoint = null)
     {
         if (zipName != Path.GetFileName(zipName) || !File.Exists(Path.Combine(_dir, zipName)))
             throw new FileNotFoundException("No such bug report", zipName);
@@ -98,6 +103,7 @@ public sealed class BugReportOutbox
         {
             Zip = zipName, Title = meta.Title, Description = meta.Description,
             GitHub = meta.GitHub, Language = meta.Language,
+            Endpoint = endpoint?.AbsoluteUri ?? "",
             CreatedUtc = now, NextAttemptUtc = now,
         });
     }
@@ -198,7 +204,8 @@ public sealed class BugReportOutbox
                 { Name = "\"dump\"", FileName = "\"" + e.Zip + "\"" };
             form.Add(dump);
 
-            using var res = await _http.PostAsync(_endpoint, form, ct).ConfigureAwait(false);
+            var to = Uri.TryCreate(e.Endpoint, UriKind.Absolute, out var own) ? own : _endpoint;
+            using var res = await _http.PostAsync(to, form, ct).ConfigureAwait(false);
             var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             return Classify(res.StatusCode, body);
         }

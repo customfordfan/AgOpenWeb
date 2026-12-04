@@ -44,10 +44,12 @@ public class BugReportOutboxTests
     {
         public Queue<Func<HttpResponseMessage>> Replies { get; } = new();
         public List<(string Meta, byte[] Dump, string? DumpType)> Posts { get; } = new();
+        public List<Uri?> Urls { get; } = new();
         public string LastContentType = "", LastBody = "";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            Urls.Add(request.RequestUri);
             var form = (MultipartFormDataContent)request.Content!;
             LastContentType = form.Headers.ContentType!.ToString();
             LastBody = await form.ReadAsStringAsync(ct);
@@ -180,6 +182,31 @@ public class BugReportOutboxTests
         _svc.Replies.Enqueue(() => Reply(HttpStatusCode.Created, "{\"issue\":8,\"url\":\"u\"}"));
         Assert.That(await _outbox.SendDueAsync(), Is.Empty, "no change: still waits for its 30 min");
         Assert.That((await _outbox.SendDueAsync(networkChanged: true)).Single().Result.Issue, Is.EqualTo(8));
+    }
+
+    [Test]
+    public async Task OwnService_IsWhereThatReportGoes_AfterARestartToo()
+    {
+        // Fork only: Renato's version's own service for one report, the outbox's for another.
+        var fork = new Uri("https://fork-reports.example/v1/reports");
+        const string Other = "bugreport_other_2026-10-20_090100.zip";
+        File.Copy(Path.Combine(_dir, Zip), Path.Combine(_dir, Other));
+        _svc.Replies.Enqueue(Offline);
+        _svc.Replies.Enqueue(Offline);
+        _outbox.Enqueue(Zip, Meta, fork);
+        _outbox.Enqueue(Other, Meta);
+        await _outbox.SendDueAsync();
+        Assert.That(_svc.Urls, Is.EqualTo(new[] { fork, new Uri("https://reports.example/v1/reports") }));
+
+        // After a restart each one still goes where it was sent.
+        using var svc = new FakeService();
+        svc.Replies.Enqueue(() => Reply(HttpStatusCode.Created, "{\"issue\":601,\"url\":\"u\"}"));
+        svc.Replies.Enqueue(() => Reply(HttpStatusCode.Created, "{\"issue\":9,\"url\":\"u\"}"));
+        _now = _now.AddHours(1);
+        var again = new BugReportOutbox(_dir, svc, new Uri("https://reports.example/v1/reports"), () => _now);
+        var results = await again.SendDueAsync();
+        Assert.That(results.Select(r => r.Zip), Is.EqualTo(new[] { Zip, Other }));
+        Assert.That(svc.Urls, Is.EqualTo(new[] { fork, new Uri("https://reports.example/v1/reports") }));
     }
 
     [Test]

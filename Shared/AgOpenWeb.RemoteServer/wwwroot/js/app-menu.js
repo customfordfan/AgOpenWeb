@@ -274,15 +274,19 @@ document.getElementById('br-screenshot').addEventListener('click', async e => {
 let brIssueUrl = null, brSendBusy = false, brSendKind = '';
 // Send needs what the bug report service checks too (Tools/bugreport-worker reports.js):
 // a title and description long enough to act on, and a GitHub username or an email to reply
-// to. Create needs nothing: it captures the moment.
+// to. Create needs nothing: it captures the moment. Renato's version's own service
+// (fork-reports.js, fork only) needs only the way to reply: a report from a tractor often has
+// no time for words.
 const BR_MIN_TITLE = 15, BR_MIN_DESC = 40;
 const brOne = id => document.getElementById(id).value.replace(/\t/g, ' ').trim();
 const brChars = s => [...s].length;
 function brMissing() {
-  const t = BR_MIN_TITLE - brChars(brOne('br-title'));
-  if (t > 0) return tr('Title: {n} more characters', { n: t });
-  const d = BR_MIN_DESC - brChars(document.getElementById('br-desc').value.trim());
-  if (d > 0) return tr('Description: {n} more characters', { n: d });
+  if (brToNow() !== 'fork') {
+    const t = BR_MIN_TITLE - brChars(brOne('br-title'));
+    if (t > 0) return tr('Title: {n} more characters', { n: t });
+    const d = BR_MIN_DESC - brChars(document.getElementById('br-desc').value.trim());
+    if (d > 0) return tr('Description: {n} more characters', { n: d });
+  }
   const gh = brOne('br-ghuser').replace(/^@/, ''), em = brOne('br-email');
   if (gh && !/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(gh)) return tr('Not a GitHub username');
   if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return tr('Not an email address');
@@ -307,7 +311,9 @@ document.getElementById('br-send').addEventListener('pointerdown', e => {
   try { localStorage.setItem('agopenweb.bugReportGitHub', gh); localStorage.setItem('agopenweb.bugReportEmail', em); } catch (_) { }
   document.getElementById('br-sendstatus').textContent = tr('Sending…');
   document.getElementById('br-send').disabled = true;
-  transport.send('app.bugReport.send|' + [brFile, gh, em, brOne('br-title'), document.getElementById('br-desc').value].join('\t'));
+  // Fork only: to Renato's version's own service, or the official one.
+  const cmd = brToNow() === 'fork' ? 'app.bugReport.sendFork' : 'app.bugReport.send';
+  transport.send(cmd + '|' + [brFile, gh, em, brOne('br-title'), document.getElementById('br-desc').value].join('\t'));
 });
 document.getElementById('br-docs').addEventListener('pointerdown', e => {
   e.stopPropagation();
@@ -322,9 +328,12 @@ document.getElementById('br-download').addEventListener('pointerdown', e => {
   if (brFile) openExternal(location.origin + '/bugreports/' + encodeURIComponent(brFile));
 });
 // Who the report goes to (fork only). This build is Renato's version, with changes the
-// official one does not have, and Send Report goes to the official maintainers' service (an
-// issue on AgOpenGPS-Official/AgOpenWeb that only they can download the dump from). So the
-// panel asks, Renato first: his report is saved to the device, the title and description typed
+// official one does not have, and the official Send Report goes to the official maintainers'
+// service (an issue on AgOpenGPS-Official/AgOpenWeb that only they can download the dump from).
+// So the panel asks, Renato first: Send Report then goes to his version's own service
+// (app.bugReport.sendFork, Tools/bugreport-worker src/fork-reports.js: an issue on
+// renatorgr/AgOpenWeb, the dump in a private repository), with no title or description needed.
+// When it can't be sent, the report is saved to the device, the title and description typed
 // now written into it (/bugreports/notes, BugReportNotes), and sent by hand in a Telegram chat
 // with him. The choice is this browser's.
 const FORK_AUTHOR_TELEGRAM = 'renato_rgr';
@@ -340,6 +349,7 @@ function brShowTo() {
   document.getElementById('bugreport').classList.toggle('br-tofork', brToNow() === 'fork');
   for (const b of document.querySelectorAll('#br-to .ln-segbtn')) b.classList.toggle('active', b.dataset.to === brTo);
   document.getElementById('br-attachstatus').textContent = brAttachHint();
+  brUpdateSend(); // the official service asks for more words
 }
 for (const b of document.querySelectorAll('#br-to .ln-segbtn'))
   b.addEventListener('pointerdown', e => {
@@ -357,11 +367,11 @@ document.getElementById('br-forksave').addEventListener('pointerdown', async e =
   e.stopPropagation();
   if (!brFile) return;
   const file = brFile, st = document.getElementById('br-forkstatus');
-  // One change to the zip at a time: an attachment being added, or this report on its way to
-  // the official maintainers (read from the disk as it goes), is let finish first.
+  // One change to the zip at a time: an attachment being added, or this report on its way
+  // (read from the disk as it goes), is let finish first.
   if (brAttaching) { st.textContent = tr('An attachment is being added: press again in a moment.'); return; }
   if (brSendKind === 'sending' || brSendKind === 'queued') {
-    st.textContent = tr('This report is being sent to the official maintainers. Wait until it is sent, or create a new report for Renato.');
+    st.textContent = tr('This report is being sent. Wait until it is sent, or create a new report.');
     return;
   }
   const title = brOne('br-title'), desc = document.getElementById('br-desc').value.trim();
