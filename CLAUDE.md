@@ -814,7 +814,8 @@ keeps what it had. The map (`tractorTyres`, `sizedRearTyresSk` in `js/map-draw.j
 that tall, centred half the track out on the rear axle, as the rolling tyres are drawn (the picture without its own),
 still while *Rolling Wheels* is off, and a dual tyre a `DUAL_GAP` beside it; the front wheel's picture is stretched so its
 tyre is that size. Empty, the picture's own, as before. A tractor only (the box is hidden for the other types); AgOpenGPS,
-an older profile and a new one have none. Drawing only. Tests: `TyreSizeTests` (Models), `VehicleWheelsProfileTests`.
+an older profile and a new one have none. Drawing only. Tests: `TyreSizeTests` (Models), `VehicleWheelsProfileTests`,
+`TyreSizeConfigSetTests` (ViewModels: a value refused leaves the size kept).
 
 **Rolling wheels on the map** (Screen & Alerts › *Rolling Wheels*, `DisplayConfig.RollingWheels`, `display.rollingWheels`,
 in AppSettings, on by default; the Display part of the Config frame ends with it; fork only): the tyres' tread moves as
