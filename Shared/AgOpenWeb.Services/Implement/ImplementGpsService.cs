@@ -32,6 +32,11 @@ namespace AgOpenWeb.Services.Implement;
 /// <param name="WorkInput">The board's WORK input as it last said it, with a position or without one; Unknown when the
 /// board is not heard or its firmware does not send it.</param>
 /// <param name="WorkUse">What that input does for the sections (<see cref="ImplementWorkSwitch"/>).</param>
+/// <param name="SteerOn"><i>Move the line so the implement stays on it</i> is on (and Implement GPS).</param>
+/// <param name="LineShiftM">How far the tractor's line is moved now, + right of the way driven
+/// (<see cref="ImplementLineShift.ShiftM"/>).</param>
+/// <param name="LineWouldM">How far it would be moved, with the option off too (<see cref="ImplementLineShift.WouldM"/>).</param>
+/// <param name="LineMeasuring">The implement's slip is being measured on this pass (<see cref="ImplementLineShift.Measuring"/>).</param>
 public sealed record ImplementGpsView(
     bool Enabled, bool Listening, string? Error, string? Sender, string? Sentence, bool Heard, double RateHz,
     int FixQuality, int Satellites, double AgeS, bool Paired, double TimeDiffS, double ReceiverHeadingDeg,
@@ -40,7 +45,8 @@ public sealed record ImplementGpsView(
     long Refused, string? LogName, long LogRows, double AntennaHeight, double AntennaRight, bool RollInvert,
     double RollZero, double BehindPin, bool Trailed, long Lost = 0, long Repeated = 0, string? OtherSender = null,
     long FromOthers = 0, ImplementWorkInput WorkInput = ImplementWorkInput.Unknown,
-    ImplementWorkUse WorkUse = ImplementWorkUse.Off)
+    ImplementWorkUse WorkUse = ImplementWorkUse.Off, bool SteerOn = false, double LineShiftM = 0, double LineWouldM = 0,
+    bool LineMeasuring = false)
 {
     public static readonly ImplementGpsView Off = new(false, false, null, null, null, false, 0, 0, 0, double.NaN, false,
         0, double.NaN, double.NaN, double.NaN, false, 0, 0, 0, double.NaN, 0, 0, null, 0, 0, null, 0, 0, 0, false, 0, 0, false);
@@ -52,9 +58,11 @@ public sealed record ImplementGpsView(
 /// tractor's fix of the same instant (<see cref="ImplementGpsTracker"/>), solved for where the implement really is
 /// (<see cref="ImplementGpsGeometry"/>: its heading from the antenna to the tractor's pin, the antenna's height through
 /// the roll and its side offset taken out, the working centre the model's distance behind the pin), drawn beside the
-/// model (the Tick's implement part) and written to a file of the day (<see cref="ImplementGpsLog"/>). It steers
-/// nothing and changes nothing the model does: it shows how far the model's implement is from the real one (a trailed
-/// drill on a slope slides downhill; the model follows the pin) and records it to decide what to do about it.
+/// model (the Tick's implement part) and written to a file of the day (<see cref="ImplementGpsLog"/>). It changes
+/// nothing the model does: it shows how far the model's implement is from the real one (a trailed drill on a slope
+/// slides downhill; the model follows the pin) and records it. When asked (off by default) it moves the line the
+/// tractor steers on a pass by that slip, the other way, slowly and within limits (<see cref="ImplementLineShift"/>,
+/// <see cref="LineShiftChanged"/>), so the implement works on the pass.
 /// One thing it can do for the model's work, when asked (off by default): the board's WORK input, a sensor that says
 /// the implement is in work or lifted, in the place of the tractor module's work switch
 /// (<see cref="WorkSwitchHigh"/>, <see cref="ImplementWorkSwitch"/>).
@@ -109,6 +117,21 @@ public sealed class ImplementGpsService : IDisposable
     private string? _bindError;
     private bool _workWasInWork;                // the work switch was "in work" by it at the last look
 
+    // The line moved for the implement's slip (ImplementLineShift): stepped once per tractor fix, from the slips the
+    // fixes drained since the last step measured (their mean), over the distance the tractor drove.
+    private readonly ImplementLineShift _lineShift = new();
+    private double _slipSum;
+    private int _slipCount;
+    private double _lastPivotE = double.NaN, _lastPivotN = double.NaN;
+    private double _pushedShift;
+
+    /// <summary>A trusted slip needs the implement nearly behind the model's (degrees off its heading): further, the
+    /// rig is turning and the model's own lag in the turn is in the measure.</summary>
+    public const double SlipMaxHeadingDiffDeg = 5.0;
+
+    /// <summary>A trusted slip needs the tractor moving at least this fast (km/h).</summary>
+    public const double SlipMinSpeedKmh = 2.0;
+
     public ImplementGpsService(
         ConfigurationStore configStore,
         IUiDispatcher uiDispatcher,
@@ -128,6 +151,11 @@ public sealed class ImplementGpsService : IDisposable
 
     /// <summary>Something the operator must be told (a toast), on the host loop. The view model shows it.</summary>
     public event Action<string>? FailureReported;
+
+    /// <summary>The line steered on a pass is to be moved this far right of the way driven (metres; 0 none), on the host
+    /// loop, after a tractor fix, when it changed. <c>WebBackend.WireCrossServices</c> gives it to the GPS cycle
+    /// (<c>IGpsPipelineService.SetImplementLineShift</c>).</summary>
+    public event Action<double>? LineShiftChanged;
 
     /// <summary>Starts the 5 Hz look at the setting and at what was heard. Called once, on the host loop, by the
     /// backend (<c>WebBackend.StartServices</c>); the port is only opened with the setting on.</summary>
@@ -198,7 +226,26 @@ public sealed class ImplementGpsService : IDisposable
         _last = null;
         _why = null;
         _lastFixMs = 0; _lastPoseMs = 0;
+        ResetLineShift();
         _view = ImplementGpsView.Off;
+    }
+
+    // no implement heard any more: the line back on its pass at once (the shift is never applied in a turn, and the
+    // listener goes off only with the setting, so this is the operator's own act)
+    private void ResetLineShift()
+    {
+        _lineShift.Reset();
+        _slipSum = 0; _slipCount = 0;
+        _lastPivotE = double.NaN; _lastPivotN = double.NaN;
+        PushLineShift();
+    }
+
+    private void PushLineShift()
+    {
+        double shift = _lineShift.ShiftM;
+        if (shift == _pushedShift) return;
+        _pushedShift = shift;
+        LineShiftChanged?.Invoke(shift);
     }
 
     /// <summary>The board's WORK input now: what its last sentence said, with a position or without one (a board whose
@@ -280,6 +327,43 @@ public sealed class ImplementGpsService : IDisposable
                 Environment.TickCount64);
         }
         Drain();
+        StepLineShift(result);
+    }
+
+    /// <summary>What the tractor is on, for <see cref="ImplementLineShift.Step"/>: the same for the whole of one pass driven
+    /// one way (the track, the pass, the way along it), null on none (a U-turn, a way onto the line, contour, no line,
+    /// backing).</summary>
+    internal static object? PassOf(GpsCycleResult result)
+    {
+        var g = result.Guidance;
+        if (g is not { ActiveTrack: { } track, IsContourMode: false } || result.IsReverse) return null;
+        if (result.YouTurn is { IsTriggered: true } or { IsExecuting: true }) return null;
+        if (result.LineEntryPath != null) return null;
+        return new LinePass(track, g.HowManyPathsAway, g.IsHeadingSameWay);
+    }
+
+    private readonly record struct LinePass(Models.Track.Track Track, int Pass, bool SameWay);
+
+    /// <summary>A slip measured on this fix that can be trusted: both receivers RTK fixed, the same instant, the implement
+    /// in work by its board's WORK input, the tractor moving and the implement nearly behind the model's.</summary>
+    internal static bool SlipTrusted(in ImplementGpsSample s, bool workActiveLow) =>
+        s.Pose is { } p && s.Paired && s.Fix.FixQuality == 4 && s.Tractor.FixQuality == 4
+        && s.Tractor.SpeedKmh >= SlipMinSpeedKmh && Math.Abs(p.HeadingDiffDeg) <= SlipMaxHeadingDiffDeg
+        && ImplementWorkSwitch.InWork(s.Fix.WorkInput, workActiveLow);
+
+    private void StepLineShift(GpsCycleResult result)
+    {
+        double step = 0;
+        if (double.IsFinite(_lastPivotE) && double.IsFinite(result.Easting) && double.IsFinite(result.Northing))
+            step = Math.Sqrt((result.Easting - _lastPivotE) * (result.Easting - _lastPivotE)
+                + (result.Northing - _lastPivotN) * (result.Northing - _lastPivotN));
+        _lastPivotE = result.Easting; _lastPivotN = result.Northing;
+        double slip = _slipCount > 0 ? _slipSum / _slipCount : double.NaN;
+        _slipSum = 0; _slipCount = 0;
+        var c = _configStore.Connections;
+        bool enabled = c.ImplementGpsEnabled && c.ImplementGpsSteer && RigGeometry.Mount(_configStore.Tool) == ToolMount.Trailing;
+        _lineShift.Step(step, PassOf(result), slip, enabled);
+        PushLineShift();
     }
 
     /// <param name="flush">The listener is stopping: nothing waits for a tractor fix still to come.</param>
@@ -307,9 +391,15 @@ public sealed class ImplementGpsService : IDisposable
 
         var utc = DateTime.UtcNow;
         var log = _log;
+        bool activeLow = _configStore.Tool.IsWorkSwitchActiveLow;
         foreach (var s in _samples)
         {
-            string row = ImplementGpsLog.Row(utc, s, fitting);
+            if (SlipTrusted(s, activeLow))
+            {
+                _slipSum += s.Pose!.Value.AcrossM;
+                _slipCount++;
+            }
+            string row = ImplementGpsLog.Row(utc, s, fitting, _lineShift.WouldM, _lineShift.ShiftM);
             log?.Add(utc, row);
             Remember(utc, row);
             _last = s;
@@ -404,6 +494,7 @@ public sealed class ImplementGpsService : IDisposable
             c.ImplementGpsAntennaHeight, c.ImplementGpsAntennaRight, c.ImplementGpsRollInvert, c.ImplementGpsRollZero,
             fitting.BehindPin, fitting.Trailed,
             r.Lost + _tracker.Lost + (log?.Dropped ?? 0), r.Repeated, r.OtherSenderAt(now), r.FromOthers,
-            workInput, ImplementWorkSwitch.Use(c.ImplementGpsWorkSwitch, tool.IsWorkSwitchEnabled, workInput, tool.IsWorkSwitchActiveLow));
+            workInput, ImplementWorkSwitch.Use(c.ImplementGpsWorkSwitch, tool.IsWorkSwitchEnabled, workInput, tool.IsWorkSwitchActiveLow),
+            c.ImplementGpsSteer, _lineShift.ShiftM, _lineShift.WouldM, _lineShift.Measuring);
     }
 }

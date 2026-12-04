@@ -662,6 +662,7 @@ conn.implementGpsAntennaRight
 conn.implementGpsEnabled
   writes   ConnectionConfig.ImplementGpsEnabled
   app      ImplementGpsService.OwnsWorkSwitch
+  app      ImplementGpsService.StepLineShift
   app      ImplementGpsService.SyncListener
   save     ConfigurationService
 
@@ -675,6 +676,12 @@ conn.implementGpsRollZero
   writes   ConnectionConfig.ImplementGpsRollZero
   app      ImplementGpsService.FittingNow
   app      ImplementGpsService.PublishView
+  save     ConfigurationService
+
+conn.implementGpsSteer
+  writes   ConnectionConfig.ImplementGpsSteer
+  app      ImplementGpsService.PublishView
+  app      ImplementGpsService.StepLineShift
   save     ConfigurationService
 
 conn.implementGpsWorkSwitch
@@ -1436,6 +1443,7 @@ tool.isSteerSwitchManualSections
 
 tool.isWorkSwitchActiveLow
   writes   ToolConfig.IsWorkSwitchActiveLow
+  app      ImplementGpsService.Drain
   app      ImplementGpsService.PublishView
   app      ImplementGpsService.WorkSwitchHigh
   app      ModuleCommunicationService.IsWorkSwitchActiveLow

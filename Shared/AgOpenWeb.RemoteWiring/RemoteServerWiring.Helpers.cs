@@ -119,6 +119,8 @@ public static partial class RemoteServerWiring
             case "conn.implementGpsRollInvert": con.ImplementGpsRollInvert = B(); cfg.SaveAppSettings(); return;
             case "conn.implementGpsRollZero": if (D(out var igz)) { con.ImplementGpsRollZero = igz; cfg.SaveAppSettings(); } return;
             case "conn.implementGpsWorkSwitch": con.ImplementGpsWorkSwitch = B(); cfg.SaveAppSettings(); return;
+            // the line moved for the implement's slip: taken with AutoSteer on too, as the shift eases in and out
+            case "conn.implementGpsSteer": con.ImplementGpsSteer = B(); cfg.SaveAppSettings(); return;
             case "conn.sendCorrectedPosition": con.SendCorrectedPosition = B(); cfg.SaveAppSettings(); return;
             case "conn.ntripEnabled": con.NtripEnabled = B(); cfg.SaveAppSettings(); return; // the VM connects / disconnects
             case "conn.ntripProfilePerField": con.NtripProfilePerField = B(); cfg.SaveAppSettings(); return; // the VM applies the mode

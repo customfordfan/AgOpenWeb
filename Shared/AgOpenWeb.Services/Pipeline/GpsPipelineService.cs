@@ -482,6 +482,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// (GuidanceStep). Fork only.</remarks>
     public void SetGuidanceGainsOverride(Models.Pipeline.GuidanceGainsOverride? gains) => _guidance.SetGainsOverride(gains);
 
+    /// <inheritdoc/>
+    public void SetImplementLineShift(double metresRight) => _guidance.SetImplementLineShift(metresRight);
+
     /// <summary>A front implement's line is followed by <see cref="Track.FrontToolFollower"/> near it
     /// (true, the default); false leaves it to Pure Pursuit, as before, for tests that compare the two.
     /// Fork only.</summary>

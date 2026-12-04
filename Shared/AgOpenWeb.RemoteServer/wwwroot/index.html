@@ -1030,9 +1030,9 @@
       <button id="nio-svc-switch" class="cfg-act rn-gated" hidden></button>
     </div>
     <!-- A GPS on a trailed implement (fork only): an AiO board in its Implement role sends its positions to UDP 9990.
-         Drawn beside the model and written to a file; it steers nothing. -->
+         Drawn beside the model and written to a file; it steers only by moving the line, with its own option below. -->
     <hr class="nio-rule">
-    <label class="nio-bcrow" title="Listen on UDP 9990 for an AiO board on a trailed implement, set to its Implement role. Its position is drawn beside the model and written to a file. It steers nothing.">
+    <label class="nio-bcrow" title="Listen on UDP 9990 for an AiO board on a trailed implement, set to its Implement role. Its position is drawn beside the model and written to a file. It steers only with the option below that moves the line.">
       <input type="checkbox" class="nio-chk" id="nio-impl-on" data-key="conn.implementGpsEnabled">
       <span class="nio-mod" style="font-weight:700">Implement GPS</span>
       <span class="nio-dot" id="nio-impl-dot"></span>
@@ -1059,6 +1059,12 @@
       </label>
       <div class="sa-hint">The sections go on and off with the implement's own sensor, as Tool › Switches › Work switch is set. The tractor module's work switch is then not used. With the board silent it reads as not in work.</div>
       <div class="nio-warn" id="nio-impl-workwarn" hidden></div>
+      <label class="nio-bcrow" title="On a slope a trailed implement slides downhill. Its own GPS measures by how much, and the tractor's line is moved the other way, slowly and by at most 20 cm, so the implement works on the pass.">
+        <input type="checkbox" class="nio-chk" id="nio-impl-steer" data-key="conn.implementGpsSteer">
+        <span class="nio-mod">Move the line so the implement stays on it</span>
+      </label>
+      <div class="sa-hint">The slip is averaged over the last 10 m driven, only in work (its WORK input), with both receivers RTK fixed, on a pass. The line moves at most 2 cm a metre and goes back to its pass at each U-turn. Check the antenna's measures and Zero roll first.</div>
+      <div class="sa-hint" id="nio-impl-shift"></div>
     </div>
   </div>
   <!-- NTRIP Settings — chain sub-panel of Network IO, opened from its NTRIP line: the connection in

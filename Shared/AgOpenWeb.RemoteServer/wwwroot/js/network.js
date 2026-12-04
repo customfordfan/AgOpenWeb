@@ -207,6 +207,22 @@ function renderImplementGps(s) {
     : '';
   ww.hidden = !wwText;
   ww.textContent = wwText;
+  const steer = document.getElementById('nio-impl-steer');
+  if (document.activeElement !== steer) steer.checked = !!g.steerOn;
+  document.getElementById('nio-impl-shift').textContent = implGpsShiftLine(g);
+}
+// The tractor's line moved for the implement's slip (+ right of the way driven): what it is now, or with the option
+// off what it would be
+function implGpsShiftLine(g) {
+  const cm = m => Math.round(Math.abs(m) * 100);
+  const side = m => m > 0 ? tr('{n} cm right', { n: cm(m) }) : tr('{n} cm left', { n: cm(m) });
+  if (g.steerOn) {
+    if (cm(g.lineShift) === 0) return g.lineMeasuring ? tr('Line not moved: the implement is on it')
+      : tr('Line not moved: no slip measured on this pass yet');
+    return g.lineMeasuring ? tr('Line moved {side} so the implement stays on it', { side: side(g.lineShift) })
+      : tr('Line moved {side}, going back to its pass (no slip measured)', { side: side(g.lineShift) });
+  }
+  return cm(g.lineWould) === 0 ? '' : tr('Would move the line {side} (the option is off)', { side: side(g.lineWould) });
 }
 // The board's WORK input on its last sentence heard, with a position or without one (0 not known, 1 open, 2 closed to
 // ground), and with the option on what it means for the sections (2 in work, 3 not in work)

@@ -321,7 +321,12 @@ public class ImplementGpsTrackerTests
                 ImplementGpsLog.Row(DateTime.UtcNow, s with { Fix = s.Fix with { WorkInput = w } }, Fitting).Split(',')[Array.IndexOf(cols, "impl_work_input")];
             Assert.That(Work(ImplementWorkInput.Closed), Is.EqualTo("1"));
             Assert.That(Work(ImplementWorkInput.Open), Is.EqualTo("0"));
-            Assert.That(cols[^1], Is.EqualTo("impl_work_input"), "a new column goes at the end: the ones before keep their place");
+            Assert.That(cols[^3..], Is.EqualTo(new[] { "impl_work_input", "line_would_cm", "line_shift_cm" }),
+                "a new column goes at the end: the ones before keep their place");
+            Assert.That(V("line_would_cm"), Is.Empty, "no line shift given: empty cells");
+            string[] shifted = ImplementGpsLog.Row(DateTime.UtcNow, s, Fitting, 0.083, 0.0).Split(',');
+            Assert.That(shifted[Array.IndexOf(cols, "line_would_cm")], Is.EqualTo("8.3"), "the line moved for the slip, in cm");
+            Assert.That(shifted[Array.IndexOf(cols, "line_shift_cm")], Is.EqualTo("0.0"));
 
             // no pose: the same columns, the solved ones empty
             var none = ImplementGpsTracker.Solve(Implement(1000), Tractor(1000), false, 0, Fitting with { Trailed = false }, Plane);
