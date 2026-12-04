@@ -23,6 +23,18 @@ public sealed record HandTest(int Id, string Title, string Group, int Minutes, s
 {
     /// <summary>What the app prepares for the test, or null: the operator sets everything himself.</summary>
     public HandTestSetup? Setup { get; init; }
+
+    /// <summary>
+    /// Whether <paramref name="other"/> is done the same way: the same number, steps (their words, in order) and setup.
+    /// Its title, group, minutes and place may differ: the marks said of each step still hold.
+    /// </summary>
+    public bool DoneAs(HandTest other)
+    {
+        if (Id != other.Id || Steps.Count != other.Steps.Count) return false;
+        for (int i = 0; i < Steps.Count; i++)
+            if (Steps[i] != other.Steps[i]) return false;
+        return Setup is null ? other.Setup is null : other.Setup is not null && Setup.SameAs(other.Setup);
+    }
 }
 
 /// <summary>
@@ -65,7 +77,8 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
     /// <summary>
     /// Read a pack file. Returns the pack, or why it is refused (in words for the operator). Fields it does not
     /// know are left alone; a field it knows with the wrong kind of value, a test without steps, two tests with
-    /// one number or text past its limit refuse the whole pack, so a pack is used as it was written or not at all.
+    /// one number, text past its limit or a line break in a text that is one line (the pack's name and date, a test's
+    /// title, group and place) refuse the whole pack, so a pack is used as it was written or not at all.
     /// </summary>
     public static (HandTestPack? Pack, string? Refusal) Parse(string json)
     {
@@ -103,6 +116,11 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
         if (tests.GetArrayLength() > MaxTests)
             return (null, string.Create(CultureInfo.InvariantCulture, $"The pack has more than {MaxTests} tests"));
 
+        if (!Text(root, "name", MaxTitle, required: false, out var name, oneLine: true))
+            return (null, "The pack's name is not one line of text, or is too long");
+        if (!Text(root, "made", MaxTitle, required: false, out var made, oneLine: true))
+            return (null, "The pack's date is not one line of text, or is too long");
+
         var list = new List<HandTest>();
         var ids = new HashSet<int>();
         foreach (var t in tests.EnumerateArray())
@@ -113,7 +131,7 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
                 return (null, string.Create(CultureInfo.InvariantCulture, $"Two tests are number {test.Id}"));
             list.Add(test);
         }
-        return (new HandTestPack(Clip(Str(root, "name"), MaxTitle), Clip(Str(root, "made"), MaxTitle), list), null);
+        return (new HandTestPack(name, made, list), null);
     }
 
     private static (HandTest?, string?) ReadTest(JsonElement t, int position, int version)
@@ -125,9 +143,12 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
             return (null, At("no number from 1 to 99999"));
         string Of(string what) => string.Create(CultureInfo.InvariantCulture, $"Test {id}: {what}");
 
-        if (!Text(t, "title", MaxTitle, required: true, out var title)) return (null, Of("no title, or one too long"));
-        if (!Text(t, "group", MaxGroup, required: false, out var group)) return (null, Of("its group is too long"));
-        if (!Text(t, "where", MaxTitle, required: false, out var where)) return (null, Of("its place is too long"));
+        if (!Text(t, "title", MaxTitle, required: true, out var title, oneLine: true))
+            return (null, Of("no title, or one too long or on more than one line"));
+        if (!Text(t, "group", MaxGroup, required: false, out var group, oneLine: true))
+            return (null, Of("its group is too long or on more than one line"));
+        if (!Text(t, "where", MaxTitle, required: false, out var where, oneLine: true))
+            return (null, Of("its place is too long or on more than one line"));
         int minutes = 0;
         if (t.TryGetProperty("minutes", out var m)
             && (m.ValueKind != JsonValueKind.Number || !m.TryGetInt32(out minutes) || minutes < 0 || minutes > 600))
@@ -159,19 +180,28 @@ public sealed record HandTestPack(string Name, string Made, IReadOnlyList<HandTe
         return (new HandTest(id, title, group.Length == 0 ? OtherGroup : group, minutes, where, list) { Setup = setup }, null);
     }
 
-    // A text field: absent is "" (refused when required), a value that is not text is refused, as is one past the limit.
-    private static bool Text(JsonElement o, string name, int max, bool required, out string value)
+    // A text field: absent is "" (refused when required), a value that is not text is refused, as is one past the limit
+    // and, for a text that is one line, one with a line break or another control character in it: it is written as one
+    // line of the bug report's hand_tests.txt, and a line break there would start a line of its own.
+    private static bool Text(JsonElement o, string name, int max, bool required, out string value, bool oneLine = false)
     {
         value = "";
         if (!o.TryGetProperty(name, out var el) || el.ValueKind == JsonValueKind.Null) return !required;
         if (el.ValueKind != JsonValueKind.String) return false;
         value = (el.GetString() ?? "").Trim();
         if (value.Length > max) return false;
+        if (oneLine && !IsOneLine(value)) return false;
         return !required || value.Length > 0;
+    }
+
+    /// <summary>No line break (CR, LF, the Unicode line and paragraph separators) or other control character in it.</summary>
+    public static bool IsOneLine(string s)
+    {
+        foreach (char c in s)
+            if (char.IsControl(c) || c is '\u2028' or '\u2029') return false;
+        return true;
     }
 
     private static string Str(JsonElement o, string name) =>
         o.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? (el.GetString() ?? "").Trim() : "";
-
-    private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 }

@@ -463,6 +463,8 @@ body.maptap #ck { cursor: crosshair; }
 #ht-setupnote { margin-top: 8px; font: 600 13px/1.35 system-ui, sans-serif; white-space: pre-wrap; }
 #ht-setupnote.ht-doing { color: var(--text-muted); }
 #ht-setupnote.ht-failed { color: #e06c5a; }
+#ht-unsaved { color: #e06c5a; margin: 6px 0; }
+#ht-stranded { color: #d9a43a; margin: 6px 0; }
 #ht-prepared { font: 600 12px/1.35 system-ui, sans-serif; color: #2c9a52; margin-top: 2px; }
 #ht-seen { margin: 2px 0 0; padding-left: 16px; font: 500 12px/1.35 system-ui, sans-serif; color: var(--text-2); }
 #ht-seen li { margin-top: 1px; overflow-wrap: anywhere; }

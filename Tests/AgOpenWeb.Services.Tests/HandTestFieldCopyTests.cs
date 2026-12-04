@@ -121,15 +121,57 @@ public class HandTestFieldCopyTests
     }
 
     [Test]
-    public void A_copy_already_made_is_used_as_it_is()
+    public void A_copy_already_made_is_used_as_it_is_by_every_test_that_draws_the_same()
     {
-        Assert.That(HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Ditch }), 9, Now).Done, Is.EqualTo(HandTestFieldCopy.Outcome.Made));
+        Assert.That(HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Ditch }, new[] { Curve }), 9, Now).Done, Is.EqualTo(HandTestFieldCopy.Outcome.Made));
         var made = Snapshot(Dir("Farm - test 9"));
 
-        var (done, refusal) = HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Ditch, Tree }), 9, Now.AddHours(1));
+        // Another test sharing the copy: the same field, obstacles and tracks, whatever else it sets.
+        var (done, refusal) = HandTestFieldCopy.Ensure(_fields, _root,
+            Setup(new[] { Ditch }, new[] { Curve }) with { Track = "Tight curve", NewJob = true }, 10, Now.AddHours(1));
 
         Assert.That((done, refusal), Is.EqualTo(((HandTestFieldCopy.Outcome?)HandTestFieldCopy.Outcome.AlreadyThere, (string?)null)));
         Assert.That(Snapshot(Dir("Farm - test 9")), Is.EqualTo(made), "not made again: what the operator did in it is kept");
+    }
+
+    [Test]
+    public void A_copy_drawn_for_other_obstacles_or_tracks_is_not_used_for_this_test()
+    {
+        // Sourcery on fork #405: any copy with the mark was taken, so a test ran on a copy drawn without its obstacles.
+        Assert.That(HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Ditch }), 9, Now).Done, Is.EqualTo(HandTestFieldCopy.Outcome.Made));
+        var made = Snapshot(Dir("Farm - test 9"));
+
+        foreach (var other in new[]
+        {
+            Setup(new[] { Ditch, Tree }),                                                          // one more obstacle
+            Setup(new[] { Ditch with { Points = new[] { (40.0, 100.0), (160.0, 100.0), (160.0, 105.0) } } }), // a corner moved
+            Setup(new[] { Ditch with { Level = ObstacleLevel.Hard } }),                            // another level
+            Setup(new[] { Ditch }, new[] { Curve }),                                               // a track more
+            Setup(new[] { Ditch }) with { Field = "Other farm" },                                  // another field
+        })
+        {
+            var (done, refusal) = HandTestFieldCopy.Ensure(_fields, _root, other, 11, Now.AddHours(1));
+            Assert.That(done, Is.Null);
+            Assert.That(refusal, Does.Contain("was made for the hand tests from another field, or with other obstacles or tracks (by test 9)")
+                .And.Contain("delete it"));
+        }
+        Assert.That(Snapshot(Dir("Farm - test 9")), Is.EqualTo(made), "left as it is");
+    }
+
+    [Test]
+    public void A_copy_marked_before_its_drawing_was_kept_is_judged_by_its_field_and_names()
+    {
+        // Copies made by the first builds of the guide (a tester's tablet has them): their mark has the field and the
+        // obstacles' and tracks' names only.
+        Assert.That(HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Ditch }, new[] { Curve }), 9, Now).Done, Is.EqualTo(HandTestFieldCopy.Outcome.Made));
+        var mark = Path.Combine(Dir("Farm - test 9"), HandTestFieldCopy.MarkerFile);
+        File.WriteAllText(mark, "{\"madeFor\":\"AgOpenWeb hand tests\",\"test\":9,\"from\":\"Farm\",\"made\":\"2026-11-30T15:00:00Z\",\"obstacles\":[\"Ditch\"],\"tracks\":[\"Tight curve\"]}");
+
+        Assert.That(HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Ditch }, new[] { Curve }), 12, Now).Done,
+            Is.EqualTo(HandTestFieldCopy.Outcome.AlreadyThere));
+        Assert.That(HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Ditch, Tree }, new[] { Curve }), 12, Now).Refusal, Does.Contain("other obstacles"));
+        File.WriteAllText(mark, "{ cut");
+        Assert.That(HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Ditch }, new[] { Curve }), 12, Now).Refusal, Does.Contain("does not read"));
     }
 
     [Test]
@@ -195,8 +237,9 @@ public class HandTestFieldCopyTests
     [Test]
     public void A_copy_cut_short_before_is_made_again_whole()
     {
-        var building = Dir("Farm - test 9") + ".handtest-building";
+        var building = Dir("Farm - test 9") + HandTestFieldCopy.BuildingSuffix;
         Directory.CreateDirectory(building);
+        File.WriteAllText(Path.Combine(building, HandTestFieldCopy.BuildingMarkerFile), "{}");   // marked when it was begun
         File.WriteAllText(Path.Combine(building, "field.geojson"), "half written");
 
         var (done, refusal) = HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Tree }), 9, Now);
@@ -204,6 +247,23 @@ public class HandTestFieldCopyTests
         Assert.That((done, refusal), Is.EqualTo(((HandTestFieldCopy.Outcome?)HandTestFieldCopy.Outcome.Made, (string?)null)));
         Assert.That(Directory.Exists(building), Is.False);
         Assert.That(_fields.LoadField(Dir("Farm - test 9")).Boundary!.InnerBoundaries, Has.Count.EqualTo(1));
+        Assert.That(File.Exists(Path.Combine(Dir("Farm - test 9"), HandTestFieldCopy.BuildingMarkerFile)), Is.False, "the copy has its own mark only");
+    }
+
+    [Test]
+    public void A_folder_of_the_building_s_name_not_begun_by_the_hand_tests_is_never_deleted()
+    {
+        // Sourcery on fork #405 (critical): any folder of that name was deleted whole before building.
+        var building = Dir("Farm - test 9") + HandTestFieldCopy.BuildingSuffix;
+        Directory.CreateDirectory(building);
+        File.WriteAllText(Path.Combine(building, "field.geojson"), "the operator's own");
+
+        var (done, refusal) = HandTestFieldCopy.Ensure(_fields, _root, Setup(new[] { Tree }), 9, Now);
+
+        Assert.That(done, Is.Null);
+        Assert.That(refusal, Does.Contain("was not made for the hand tests: it is left alone"));
+        Assert.That(File.ReadAllText(Path.Combine(building, "field.geojson")), Is.EqualTo("the operator's own"));
+        Assert.That(Directory.Exists(Dir("Farm - test 9")), Is.False);
     }
 
     [Test]

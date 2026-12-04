@@ -119,6 +119,25 @@ public sealed record HandTestSetup(
     /// <summary>Nothing for the app to do but check what the test needs.</summary>
     public bool OpensNothing => Vehicle.Length == 0 && Tool.Length == 0 && Field.Length == 0 && Track.Length == 0 && Start is null;
 
+    /// <summary>Whether <paramref name="other"/> prepares the same: every value and every point, in order (a record
+    /// compares its lists by reference, so two packs read from the same words are not equal by it).</summary>
+    public bool SameAs(HandTestSetup other)
+    {
+        if (Vehicle != other.Vehicle || Tool != other.Tool || Field != other.Field || Copy != other.Copy || Track != other.Track
+            || Start != other.Start || NewJob != other.NewJob || Skip != other.Skip
+            || !Needs.SequenceEqual(other.Needs) || Obstacles.Count != other.Obstacles.Count || Tracks.Count != other.Tracks.Count)
+            return false;
+        for (int i = 0; i < Obstacles.Count; i++)
+        {
+            HandTestObstacle a = Obstacles[i], b = other.Obstacles[i];
+            if (a.Name != b.Name || a.Circle != b.Circle || a.Level != b.Level || a.At != b.At || !a.Points.SequenceEqual(b.Points))
+                return false;
+        }
+        for (int i = 0; i < Tracks.Count; i++)
+            if (Tracks[i].Name != other.Tracks[i].Name || !Tracks[i].Points.SequenceEqual(other.Tracks[i].Points)) return false;
+        return true;
+    }
+
     /// <summary>The field the test runs in: the copy when there is one, else the field itself, or "".</summary>
     public string FieldToOpen => Copy.Length > 0 ? Copy : Field;
 

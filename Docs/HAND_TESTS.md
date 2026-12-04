@@ -22,12 +22,18 @@ drives and does every step himself.
   **Note…** and **Stop Test**. When the last step is said, or a step went wrong, it asks *Passed* or *Failed*
   (or *Next Step* to go on after a step that went wrong). The list is back when the test ends.
 - **Failed** offers a bug report with the title and the description already written: the test, the step it failed
-  at, the note, and each step with what was said of it. The report has the last minutes of the log, so the
+  at (the first said *Not as Expected*), the note, and each step with what was said of it. These texts are in
+  English whatever the screen's language, as the dump's files and the log: the report is read by whoever fixes the app. The report has the last minutes of the log, so the
   `[HandTest]` lines sit beside what the app did.
 - The window is not a menu panel: tapping the map or opening a menu (a step may need the Boundary menu) leaves it
   where it is. ▾ folds it to its top line.
 - **Done today** is one line for the tester's chat (`Hand tests 30 Nov: 73 ✅, 60 ❌ (the U-turn was 6 m off)`),
-  with **Copy**.
+  with **Copy**. A test stopped has no result, so it leaves a verdict given earlier that day.
+- The note typed is sent before the step changes and before its box closes (**Note…** again), so it is never left in
+  the box. A step said twice, or late (a tap sent again after the screen moved on), is kept and leaves the step
+  shown where it is.
+- A pack loaded while a test is being done: the test goes on if the new pack has it with the same steps and setup (its
+  title may change); otherwise it is stopped, as what was said of each step was said of the old ones.
 
 Only the screen in control can start, mark or end a test, as for every command; an observer sees the window.
 
@@ -35,8 +41,9 @@ Only the screen in control can start, mark or end a test, as for every command; 
 toast, alarm sound, module message and dialog (the `[Screen]` lines of the log, the same line again within 30 s
 once), and AutoSteer going on and off (with the speed when it goes off). The window shows the last three under the
 step (*0:28 · Toast: AutoSteer off: ...*, the time since the steps were shown); the result keeps the last 100, and
-a failed test's bug report has them in its description and in `hand_tests.txt`. So a result says what the app did
-as well as what the operator saw.
+a failed test's bug report has the last five in its description and every one kept in `hand_tests.txt`. Each is
+noted with the moment it was told, so a line told before the steps were shown (the end of the test before, posted
+from another thread) is not put with the test. So a result says what the app did as well as what the operator saw.
 
 ## What the app prepares (version 2)
 
@@ -51,8 +58,15 @@ sets it up himself.
    needs the real receiver: turn the simulator off, then Prepare again").
 2. **Loads the profiles** (`vehicle`, `tool`), the ones in use saved first, as the profile picker does. The ones
    that were in use are **put back when the test ends** (passed, failed or stopped), with a toast; not while
-   AutoSteer is on or the real tractor moves, when the toast says to load them by hand.
-3. **Makes the copy** (`copy`) of the field (`field`) the first time: a new field folder, made from the field's
+   AutoSteer is on, the app drives the steering or the real tractor moves, when the toast says to load them by hand.
+   A load the picker refuses part way (the vehicle loaded, a tool that does not fit it) stops the setup, and the
+   profiles are put back too, as they are when the operator takes the setup over or stops the test while the field
+   opens: the pair goes with the test as soon as it is loaded. It is kept on the disk while the test runs (`putback.json`): if the
+   app stops during the test, the window says at the next start which profiles were in use before it and offers
+   **Put Them Back** (on the same rule) or **Leave Them**; the next test that loads profiles puts those back when it
+   ends instead of its own.
+3. **Makes the copy** (`copy`) of the field (`field`, found as Field Operations finds it: the exact name first, then
+   the same name in other capitals) the first time: a new field folder, made from the field's
    boundary, headland and lines (not its flags, jobs or coverage), with the test's obstacles and tracks drawn in
    it. Then it is used as it is, so what the operator did in it is kept; to start it afresh, delete the copy in
    Field Operations. **Nothing is ever drawn in a real field**, and the field the copy is made from is only read.
@@ -69,22 +83,31 @@ sets it up himself.
    saves it; off, the skip in use before the test is **put back when the test ends** (as the extra was when the test
    set the skip: switching it during the test changes nothing), not while AutoSteer is on or the real tractor moves,
    when a toast says what to set it to.
-6. **Chooses the track** (`track`) by its name, as the tracks list does.
+6. **Chooses the track** (`track`) by its name, as the tracks list does; a field with two tracks of that name stops
+   the setup (which one is meant can't be told). A field opened or a track chosen turns
+   Auto Track off, as from a screen (AgOpenGPS turns it off with the job and when a track is picked, so the line
+   is not swapped for the nearest one); when it was on, the setup says so.
 7. **Puts the simulator at the test's start** (`start`), standing, the wheels straight, facing the way given, as
    the simulator's GPS dialog places it. The operator then drives: the guide never speeds it up or steers.
 
 The first step that cannot be done stops it and says why (*⚠ The field Farm - test 9 did not open...*), with what
 was done before it; **Try Again** prepares again from the start, and steps already done are not done twice (the copy
-is there, the field is open). Nothing is changed while **AutoSteer is on**, nor with the real receiver while the
+is there, the field is open). Nothing is changed while **AutoSteer is on**, nor while the app drives the steering
+otherwise (**Free Drive**, the **steer wizard**, the simulator's **Bench**), nor with the real receiver while the
 tractor moves faster than 1 km/h: asked at Prepare, again once the field is open (before the skip, the track and the
 start) and when the test ends (`HandTestSetupRules.HoldFor`). A new job, the U-turn skip, obstacles and tracks are only
 ever set in a copy: a setup without one that asks for them is refused, by the pack reader and again by Prepare.
 
 The copy is marked as made for the tests by a file in its folder, `handtest.json` (the test, the field it was made
-from, when, the obstacles and tracks drawn). A folder of the copy's name without it, or one whose name differs only
-in letter case, is a field of the operator's: it is left alone and the setup stops. The copy is built in a folder
-of its own (`<name>.handtest-building`) and moved into place whole, so a copy cut short is never taken for a
-finished one; a building folder left by one cut short is made again.
+from, when, the obstacles and tracks drawn, and `drawing`, a fingerprint of the field's name and every obstacle and
+track with every point). A folder of the copy's name without it, or one whose name differs only in letter case, is
+a field of the operator's: it is left alone and the setup stops. Several tests may share a copy when they draw the
+same in it; a copy drawn for other obstacles or tracks (or from another field) is not used: the setup stops and says
+to delete it, or to give the test a copy of its own. A mark written before the fingerprint was kept is judged by the
+field and the obstacles' and tracks' names. The copy is built in a folder of its own (`<name>.handtest-building`),
+marked as one first (`handtest-building.json`), and moved into place whole, so a copy cut short is never taken for a
+finished one; a building folder left by one cut short is made again, and a folder of that name without the mark is
+left alone.
 
 Obstacles are kept to the field as an obstacle drawn on the map is: a ditch drawn past the fence keeps the part
 inside. One wholly outside the field, or a tree (a circle) not wholly inside it, stops the setup and no copy is
@@ -95,6 +118,7 @@ made.
 In the data folder, `HandTests/`:
 
 - `pack.json`: the pack last loaded, as it was written.
+- `putback.json`: while a test that loaded other profiles runs, the pair in use before it (deleted when it ends).
 - `results.jsonl`: one line per test ended, never rewritten:
 
 ```json
@@ -105,10 +129,17 @@ In the data folder, `HandTests/`:
 pack); `steps` holds what was said of each step: `ok`, `not`, or `""` for a step not said; `setup` how the test
 was set up: `app` (prepared by the app), `by hand`, `not prepared` (stopped before), or `""` for a test with none;
 `seen` what the app told the operator (above), each as *minutes:seconds step N: what*. A line that does not
-read (a power cut while writing) is left out. The window lists the last 500.
+read whole (a power cut while writing, a hand edit: the number, title, outcome, the two times and the steps must be
+there and of their kind) is left out, and the next result is written on a line of its own after it. The file keeps
+every result; only the newest 500 are read, back from its end, and the window lists them.
+
+A result the disk refuses (a full card, a folder that cannot be written) is still shown, and the operator is told at
+once (a toast) and in the window until it is written: it waits in memory and is written before the next result, in
+order. One still waiting when the app stops is lost; the bug report says how many wait.
 
 The log has a `[HandTest]` line for each test started, step shown, step said, note, and the end. A bug report has
-`hand_tests.txt`: the pack, the test being done with each step, and the last 30 results.
+`hand_tests.txt`: the pack, the test being done with each step's words and what was said of it, the last 30
+results, and, with no test being done, the steps of the last test ended (a failed test's report is made just after it).
 
 A test being done is not saved: an app restarted in the middle of one shows the list again.
 
@@ -176,13 +207,16 @@ know are left alone.
 |---|---|---|
 | `format` | required | `agopenweb-hand-tests` |
 | `version` | required | `1` (words only) or `2` (a test may have a `setup`). A pack of a later version is refused ("made for a newer AgOpenWeb"): an app that cannot do what a later version asks must not show a step that says it did. A `setup` in a version 1 pack is refused. |
-| `name`, `made` | | Shown above the list (up to 200 characters). |
+| `name`, `made` | | Shown above the list: one line of text, up to 200 characters. |
 | `tests` | required | 1 to 200 tests. |
 | `tests[].id` | required | The tester's own number for the test, 1 to 99999, one per test. Results are kept by it, so keep a test's number when the pack is rewritten. |
-| `tests[].title` | required | Up to 200 characters. |
-| `tests[].group` | | The list's group (the machine or the place), up to 80 characters; `Other` when left out. Groups are shown in the order they first appear. |
+| `tests[].title` | required | One line, up to 200 characters. |
+| `tests[].group` | | The list's group (the machine or the place), one line, up to 80 characters; `Other` when left out. Groups are shown in the order they first appear. |
 | `tests[].minutes` | | 0 to 600. |
 | `tests[].where` | | One line on where it is done (field, vehicle, implement), up to 200 characters. |
+
+A text the table calls one line with a line break (or another control character) in it refuses the pack: it is
+written as one line of `hand_tests.txt`. A step's `do` and `should` may have several lines.
 | `tests[].steps` | required | 1 to 30 steps. |
 | `steps[].do` | required | What the operator does, up to 2000 characters. |
 | `steps[].should` | | What should happen, up to 2000 characters. |

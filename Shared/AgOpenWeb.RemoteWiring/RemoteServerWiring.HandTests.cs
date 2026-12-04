@@ -22,17 +22,26 @@ public static partial class RemoteServerWiring
     {
         if (tests is null) return null;
         server.HandTestsProvider = () => { var s = tests.Snapshot; return (s.Version, s.Json); };
+        // A result the disk refused is said at once (the window says it too until it is written).
+        tests.WriteFailed += server.ShowToast;
 
-        // Told from any thread (a toast from the GPS cycle's results, a sound): noted on the host loop, which owns the test.
+        // Told from any thread (a toast from the GPS cycle's results, a sound): noted on the host loop, which owns the test,
+        // with the moment it was told, so a line posted just before a test's steps are shown is not put with it (Sourcery
+        // on fork #406).
         var ui = services.GetRequiredService<IUiDispatcher>();
-        operatorLog.Told += line => ui.Post(() => tests.Seen(line));
+        operatorLog.Told += line =>
+        {
+            var at = DateTimeOffset.UtcNow;
+            ui.Post(() => tests.Seen(line, at));
+        };
         vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(vm.IsAutoSteerEngaged)) return;
+            var at = DateTimeOffset.UtcNow;
             string what = vm.IsAutoSteerEngaged
                 ? "AutoSteer on"
                 : string.Create(CultureInfo.InvariantCulture, $"AutoSteer off at {vm.SpeedKmh:0.0} km/h");
-            ui.Post(() => tests.Seen(what));
+            ui.Post(() => tests.Seen(what, at));
         };
 
         var settings = services.GetRequiredService<ISettingsService>();
@@ -45,6 +54,7 @@ public static partial class RemoteServerWiring
             server.ShowToast,
             services.GetRequiredService<IUiTimerFactory>(),
             services.GetRequiredService<IGpsSimulationService>(),
+            services.GetRequiredService<IAutoSteerService>(),
             services.GetRequiredService<IJobService>(),
             // field \t work type \t notes \t job name, as Field Operations' Start New Job sends it.
             (name, job, notes) => ApplyFieldCommand(vm, "field.startJob", string.Join('\t', name, "", notes, job)));
@@ -55,7 +65,8 @@ public static partial class RemoteServerWiring
     /// <c>handtest.load|json</c> (a pack file picked on the page), <c>handtest.start|id</c>, <c>handtest.step|n</c>
     /// (show step n, from 0), <c>handtest.mark|n|ok|not|none</c>, <c>handtest.note|text</c>,
     /// <c>handtest.finish|passed|failed</c> and <c>handtest.stop</c>; for a test with a setup, <c>handtest.prepare</c>
-    /// (the app prepares it) and <c>handtest.byHand</c> (the operator does). A refusal is a toast.
+    /// (the app prepares it) and <c>handtest.byHand</c> (the operator does); <c>handtest.putBack</c> and
+    /// <c>handtest.leave</c> for the profiles a test the app stopped during had loaded over. A refusal is a toast.
     /// </summary>
     internal static void HandTestCommand(HandTestService tests, HandTestSetupRunner? setup,
         AgOpenWeb.RemoteServer.RemoteServerHost server, string cmd, string arg)
@@ -101,6 +112,12 @@ public static partial class RemoteServerWiring
             case "handtest.byHand":
                 setup?.Cancel();
                 tests.SetupByHand();
+                return;
+            case "handtest.putBack":
+                setup?.PutBackStranded();
+                return;
+            case "handtest.leave":
+                tests.ForgetStranded();
                 return;
         }
     }

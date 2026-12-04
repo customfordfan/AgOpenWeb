@@ -23,7 +23,8 @@ const HandTests = (() => {
   const test = id => state && state.pack ? state.pack.tests.find(t => t.id === id) : null;
   const running = () => state && state.run && test(state.run.id) ? state.run : null;
 
-  // The last result of each test, by its number.
+  // The last result of each test, by its number: a test's number is the tester's, kept for good on his list (a test
+  // reworded keeps its number and its results), so it is never another test's.
   function lastResults() {
     const by = new Map();
     for (const r of (state && state.results) || []) by.set(r.id, r);
@@ -31,10 +32,12 @@ const HandTests = (() => {
   }
 
   const OUTCOME = { passed: '✅', failed: '❌', stopped: '⏹' };
+  const MAX_SEEN = 100; // HandTestService.MaxSeen: what a test keeps of what the app told the operator
   const localDay = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toDateString(); };
   const shortDate = d => isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
   // One line for the tester's chat: today's results, the newest of each test ("Hand tests 30 Nov: 73 ✅, 60 ❌ (note)").
+  // A test stopped is written "with no result" (Stop Test's question), so it leaves a verdict given earlier that day.
   function summary() {
     const today = new Date().toDateString(), seen = new Map();
     for (const r of (state && state.results) || [])
@@ -47,6 +50,13 @@ const HandTests = (() => {
   function renderList() {
     const info = $('ht-packinfo'), list = $('ht-list');
     list.replaceChildren();
+    // Profiles a test loaded before the app stopped during it: the ones in use before that test, offered back.
+    const stranded = state && state.stranded;
+    $('ht-stranded').hidden = !stranded;
+    $('ht-strandedtext').textContent = stranded
+      ? '⚠ ' + tr('The app stopped during test {n}, which had loaded other profiles. The ones in use before it were {vehicle} and {tool}.',
+          { n: stranded.test, vehicle: stranded.vehicle || '-', tool: stranded.tool || '-' })
+      : '';
     const pack = state && state.pack;
     if (!pack) {
       info.textContent = state && state.refusal
@@ -169,6 +179,12 @@ const HandTests = (() => {
     const win = $('ht-win'), run = running();
     win.hidden = !(open || run);
     if (win.hidden) return;
+    // Results the disk refused: kept on the host and saved with the next one, lost if the app stops before.
+    const unsaved = state && state.unsaved;
+    $('ht-unsaved').hidden = !unsaved;
+    $('ht-unsaved').textContent = unsaved
+      ? '⚠ ' + tr('{n} results not saved on the disk ({why}). They are saved with the next result.', { n: unsaved.count, why: unsaved.why })
+      : '';
     win.classList.toggle('ht-folded', folded);
     $('ht-fold').textContent = folded ? '▴' : '▾';
     $('ht-close').hidden = !!run;          // a test being done ends with its verdict or Stop Test
@@ -188,15 +204,21 @@ const HandTests = (() => {
     return note;
   }
 
-  // A failed test: the bug report panel, its title and description already written (the steps and what was said).
+  // A failed test: the bug report panel, its title and description already written (the steps and what was said). The
+  // step it failed at is the first one said NOT as expected (the operator may have gone on past it), else the one shown.
+  // In English, not tr(): the report is read by whoever fixes the app, like the dump's hand_tests.txt and the log, and
+  // the steps are the pack's own words.
   function bugReport(t, run) {
     const said = m => m === 'ok' ? 'as expected' : m === 'not' ? 'NOT as expected' : 'not said';
+    const firstNot = run.marks.indexOf('not');
     lnOpen('bugreport', 'ln-filemenu', renderBugReport);
     $('br-title').value = 'Hand test ' + t.id + ' failed: ' + t.title;
-    $('br-desc').value = 'Hand test ' + t.id + ' (' + t.title + ') failed at step ' + (run.step + 1) + '.\n'
+    $('br-desc').value = 'Hand test ' + t.id + ' (' + t.title + ') failed '
+      + (firstNot >= 0 ? 'at step ' + (firstNot + 1) + ', NOT as expected' : 'at step ' + (run.step + 1) + ', no step said NOT as expected') + '.\n'
       + (run.note ? 'Note: ' + run.note + '\n' : '') + '\n'
       + t.steps.map((st, i) => (i + 1) + '. ' + st.do + ' -> ' + said(run.marks[i])).join('\n')
-      + ((run.seen || []).length ? '\n\nSeen by the app (the last ' + run.seen.length + ' of ' + run.seenCount + '):\n'
+      + ((run.seen || []).length ? '\n\nSeen by the app (the last ' + run.seen.length + ' of ' + run.seenCount
+        + (run.seenCount > run.seen.length ? '; the last ' + Math.min(run.seenCount, MAX_SEEN) + ' in the report\'s hand_tests.txt' : '') + '):\n'
         + run.seen.map(x => clock(x.t) + ' step ' + (x.step + 1) + ': ' + x.what).join('\n') : '');
     for (const id of ['br-title', 'br-desc']) $(id).dispatchEvent(new Event('input'));
   }
@@ -236,12 +258,15 @@ const HandTests = (() => {
     const run = () => running();
     on('ht-back', () => { if (run()) { saveNote(); transport.send('handtest.step|' + (run().step - 1)); } });
     on('ht-next', () => { if (run()) { saveNote(); noteOpen = false; transport.send('handtest.step|' + (run().step + 1)); } });
-    on('ht-ok', () => { if (run()) transport.send('handtest.mark|' + run().step + '|ok'); });
-    on('ht-not', () => { if (run()) { transport.send('handtest.mark|' + run().step + '|not'); noteOpen = true; render(); } });
-    on('ht-notebtn', () => { noteOpen = !noteOpen; render(); if (noteOpen) $('ht-note').focus(); });
+    // The note typed is sent before anything that changes the step, and before its box closes: never left in the box.
+    on('ht-ok', () => { if (run()) { saveNote(); transport.send('handtest.mark|' + run().step + '|ok'); } });
+    on('ht-not', () => { if (run()) { saveNote(); transport.send('handtest.mark|' + run().step + '|not'); noteOpen = true; render(); } });
+    on('ht-notebtn', () => { if (noteOpen) saveNote(); noteOpen = !noteOpen; render(); if (noteOpen) $('ht-note').focus(); });
     on('ht-notesave', () => { saveNote(); noteOpen = false; render(); });
     on('ht-prepare', () => { if (run()) transport.send('handtest.prepare'); });
     on('ht-byhand', () => { if (run()) transport.send('handtest.byHand'); });
+    on('ht-putback', () => transport.send('handtest.putBack'));
+    on('ht-leave', () => transport.send('handtest.leave'));
     on('ht-passed', () => finish(true));
     on('ht-failed', () => finish(false));
     on('ht-stop', () => {

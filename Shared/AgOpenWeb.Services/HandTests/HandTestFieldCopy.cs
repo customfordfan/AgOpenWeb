@@ -21,9 +21,11 @@ namespace AgOpenWeb.Services.HandTests;
 /// A hand test's copy of a field (fork only, <see cref="HandTestSetup.Copy"/>): made once, on disk, from the field the
 /// test names, with the test's obstacles and tracks drawn in it, and marked as made for the tests
 /// (<see cref="MarkerFile"/>). The field it is made from is only read. A folder of that name already there is used
-/// as it is when it is a copy made for the tests, and refused when it is not: a field of the operator's is never
-/// written. The copy is built in a folder of its own and moved into place whole, so a copy cut short (the tablet
-/// switched off) is never taken for a finished one.
+/// as it is when it is a copy made for the tests from the same field with the same obstacles and tracks (several tests
+/// share a copy), and refused when it is not: a field of the operator's is never written, and a test never runs on a
+/// copy drawn for another. The copy is built in a folder of its own, marked as such before anything is written in it
+/// (<see cref="BuildingMarkerFile"/>), and moved into place whole, so a copy cut short (the tablet switched off) is
+/// never taken for a finished one, and only a folder so marked is cleared to build again.
 /// <para>Runs on the host loop (the hand test setup), as the field files are written there; not while the field is open.</para>
 /// </summary>
 public static class HandTestFieldCopy
@@ -31,7 +33,11 @@ public static class HandTestFieldCopy
     /// <summary>The file that marks a field folder as a copy made for the hand tests.</summary>
     public const string MarkerFile = "handtest.json";
 
-    private const string BuildingSuffix = ".handtest-building";
+    /// <summary>The file that marks a folder as a copy being built for the hand tests (taken out before it is moved into place).</summary>
+    public const string BuildingMarkerFile = "handtest-building.json";
+
+    /// <summary>What the folder a copy is built in is named: the copy's name and this.</summary>
+    public const string BuildingSuffix = ".handtest-building";
 
     /// <summary>What <see cref="Ensure"/> did.</summary>
     public enum Outcome { Made, AlreadyThere }
@@ -47,7 +53,7 @@ public static class HandTestFieldCopy
         var copyDir = Path.Combine(fieldsRoot, setup.Copy);
         if (Directory.Exists(copyDir))
             return File.Exists(Path.Combine(copyDir, MarkerFile))
-                ? (Outcome.AlreadyThere, null)
+                ? (WhyNotThisTests(copyDir, setup) is { } other ? (null, other) : (Outcome.AlreadyThere, null))
                 : (null, $"A field named {setup.Copy} is already there and was not made for the hand tests: it is left alone");
         if (FieldNames.ExistingTwin(fieldsRoot, setup.Copy) is { } twin)
             return (null, $"A field named {twin} is already there and was not made for the hand tests: it is left alone");
@@ -55,10 +61,16 @@ public static class HandTestFieldCopy
         var sourceDir = Path.Combine(fieldsRoot, setup.Field);
         if (!Directory.Exists(sourceDir)) return (null, $"There is no field named {setup.Field}");
 
+        // A folder of the building's name is cleared only when it is one of ours cut short (marked when it was begun): a
+        // folder of the operator's that happens to have that name is left alone.
         var building = copyDir + BuildingSuffix;
+        if (Directory.Exists(building) && !File.Exists(Path.Combine(building, BuildingMarkerFile)))
+            return (null, $"A folder named {Path.GetFileName(building)} is already there and was not made for the hand tests: it is left alone. Move it away, then Try Again");
         try
         {
             if (Directory.Exists(building)) Directory.Delete(building, recursive: true); // ours, cut short before
+            Directory.CreateDirectory(building);
+            File.WriteAllText(Path.Combine(building, BuildingMarkerFile), Marker(setup, testId, now), new UTF8Encoding(false));
             FieldCopyService.CreateFromExisting(fields, sourceDir, building, setup.Copy,
                 copyFlags: false, copyMapping: false, copyHeadland: true, copyLines: true);
 
@@ -78,6 +90,7 @@ public static class HandTestFieldCopy
                 GeoJsonFieldService.SaveTracks(building, tracks);
             }
             File.WriteAllText(Path.Combine(building, MarkerFile), Marker(setup, testId, now), new UTF8Encoding(false));
+            File.Delete(Path.Combine(building, BuildingMarkerFile));
             Directory.Move(building, copyDir);
             return (Outcome.Made, null);
         }
@@ -142,5 +155,55 @@ public static class HandTestFieldCopy
         made = now.ToString("o", CultureInfo.InvariantCulture),
         obstacles = setup.Obstacles.Select(o => o.Name),
         tracks = setup.Tracks.Select(t => t.Name),
+        drawing = Drawing(setup),
     });
+
+    /// <summary>
+    /// What a copy holds for a test (the field it is made from, every obstacle and track with every point), as one
+    /// fingerprint: two tests' setups that would make the same copy have the same one, whatever else they set.
+    /// </summary>
+    public static string Drawing(HandTestSetup setup)
+    {
+        var what = JsonSerializer.Serialize(new
+        {
+            from = setup.Field,
+            obstacles = setup.Obstacles.Select(o => new
+            {
+                name = o.Name, level = o.Level.ToName(), at = o.At.ToName(),
+                points = o.Points.Select(p => new[] { p.E, p.N }),
+                circle = o.Circle is { } c ? new[] { c.CenterEasting, c.CenterNorthing, c.Diameter } : null,
+            }),
+            tracks = setup.Tracks.Select(t => new { name = t.Name, points = t.Points.Select(p => new[] { p.E, p.N }) }),
+        });
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(what)));
+    }
+
+    // Why a copy made for the hand tests is not this test's (made from another field, or with other obstacles or
+    // tracks), or null when it is. A mark written before the fingerprint was kept says the field and the names only.
+    private static string? WhyNotThisTests(string copyDir, HandTestSetup setup)
+    {
+        string Other(string made) =>
+            $"The field {setup.Copy} was made for the hand tests {made}: delete it to have it made again for this test, or give this test a copy of its own";
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(copyDir, MarkerFile), Encoding.UTF8));
+            var o = doc.RootElement;
+            string? S(string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            string by = o.TryGetProperty("test", out var t) && t.TryGetInt32(out var n) ? string.Create(CultureInfo.InvariantCulture, $" (by test {n})") : "";
+            if (S("drawing") is { } drawing)
+                return drawing == Drawing(setup) ? null : Other($"from another field, or with other obstacles or tracks{by}");
+            IEnumerable<string> Names(string k) => o.TryGetProperty(k, out var a) && a.ValueKind == JsonValueKind.Array
+                ? a.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : "\0")
+                : new[] { "\0" };
+            return S("from") == setup.Field
+                   && Names("obstacles").SequenceEqual(setup.Obstacles.Select(x => x.Name))
+                   && Names("tracks").SequenceEqual(setup.Tracks.Select(x => x.Name))
+                ? null
+                : Other($"from another field, or with other obstacles or tracks{by}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return Other("but its mark (handtest.json) does not read");
+        }
+    }
 }

@@ -14,15 +14,19 @@ namespace AgOpenWeb.Models.Tests;
 /// </summary>
 public class HandTestSetupRulesTests
 {
-    [TestCase(false, false, 0.0, HandTestHold.None)]
-    [TestCase(false, false, 1.0, HandTestHold.None)]
-    [TestCase(false, false, 1.5, HandTestHold.Moving)]
-    [TestCase(false, true, 8.0, HandTestHold.None)]       // the simulator's speed is the operator's to set
-    [TestCase(true, true, 0.0, HandTestHold.AutoSteerOn)]  // AutoSteer on: never, simulator or not, standing or not
-    [TestCase(true, false, 6.0, HandTestHold.AutoSteerOn)]
-    public void The_setup_holds_off_while_AutoSteer_is_on_or_a_real_tractor_moves(bool autoSteer, bool simulator, double kmh, HandTestHold expected)
+    [TestCase(false, false, false, 0.0, HandTestHold.None)]
+    [TestCase(false, false, false, 1.0, HandTestHold.None)]
+    [TestCase(false, false, false, 1.5, HandTestHold.Moving)]
+    [TestCase(false, false, true, 8.0, HandTestHold.None)]          // the simulator's speed is the operator's to set
+    [TestCase(true, false, true, 0.0, HandTestHold.AutoSteerOn)]    // AutoSteer on: never, simulator or not, standing or not
+    [TestCase(true, false, false, 6.0, HandTestHold.AutoSteerOn)]
+    [TestCase(true, true, true, 0.0, HandTestHold.AutoSteerOn)]
+    [TestCase(false, true, true, 0.0, HandTestHold.SteeringDriven)] // Bench, Free Drive or the steer wizard (Sourcery on fork #406)
+    [TestCase(false, true, false, 0.0, HandTestHold.SteeringDriven)]
+    [TestCase(false, true, false, 6.0, HandTestHold.SteeringDriven)]
+    public void The_setup_holds_off_while_AutoSteer_is_on_or_a_real_tractor_moves(bool autoSteer, bool driven, bool simulator, double kmh, HandTestHold expected)
     {
-        Assert.That(HandTestSetupRules.HoldFor(autoSteer, simulator, kmh), Is.EqualTo(expected));
+        Assert.That(HandTestSetupRules.HoldFor(autoSteer, driven, simulator, kmh), Is.EqualTo(expected));
     }
 
     [Test]
