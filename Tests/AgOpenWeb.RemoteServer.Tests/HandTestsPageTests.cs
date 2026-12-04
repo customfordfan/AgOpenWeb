@@ -63,10 +63,34 @@ public class HandTestsPageTests
     public void The_window_sends_only_hand_test_commands()
     {
         // It guides and records; it changes nothing else in the app (no AutoSteer, sections, Bench, settings).
-        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "hand-tests.js"));
-        var sent = System.Text.RegularExpressions.Regex.Matches(js, @"transport\.send\('([^'|]+)").Select(m => m.Groups[1].Value).Distinct().ToList();
+        var sent = Sent(File.ReadAllText(Path.Combine(WwwRoot(), "js", "hand-tests.js")));
         Assert.That(sent, Is.Not.Empty);
         Assert.That(sent, Has.All.StartsWith("handtest."));
+    }
+
+    [Test]
+    public void A_send_in_any_quotes_is_read_and_one_by_a_name_alone_is_refused()
+    {
+        // Sourcery on fork #403: single quotes alone let a command in double quotes or a template through the test above.
+        var quoted = Sends("transport.send('handtest.a|' + x); transport.send(\"autosteer.on\"); transport.send( `sim.x|${y}`);");
+        Assert.That(quoted.Read, Is.EqualTo(new[] { "handtest.a", "autosteer.on", "sim.x" }));
+        Assert.That(quoted.All, Is.EqualTo(3));
+        var byName = Sends("const c = 'autosteer.on'; transport.send(c);");
+        Assert.That((byName.All, byName.Read.Count), Is.EqualTo((1, 0)), "a send not read is counted, and Sent fails on it");
+    }
+
+    [Test]
+    public void The_note_typed_is_sent_before_its_box_closes_and_the_bug_report_names_the_step_said_not_as_expected()
+    {
+        // Sourcery on fork #403: closing the note box put the saved note back over the one typed, and a failed test's
+        // bug report named the step on the screen, not the one said NOT as expected.
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "hand-tests.js"));
+        Assert.That(js, Does.Contain("on('ht-notebtn', () => { if (noteOpen) saveNote();"));
+        Assert.That(js, Does.Contain("on('ht-ok', () => { if (run()) { saveNote();"));
+        Assert.That(js, Does.Contain("on('ht-not', () => { if (run()) { saveNote();"));
+        Assert.That(js, Does.Contain("const firstNot = run.marks.indexOf('not');"));
+        // Results the disk refused are said in the window until they are written.
+        Assert.That(js, Does.Contain("$('ht-unsaved').hidden = !unsaved;"));
     }
 
     [Test]
@@ -74,7 +98,7 @@ public class HandTestsPageTests
     {
         var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "hand-tests.js"));
         var wiring = File.ReadAllText(Path.Combine(Shared(), "AgOpenWeb.RemoteWiring", "RemoteServerWiring.HandTests.cs"));
-        var sent = System.Text.RegularExpressions.Regex.Matches(js, @"transport\.send\('([^'|]+)").Select(m => m.Groups[1].Value).Distinct().ToList();
+        var sent = Sent(js);
         Assert.That(sent, Does.Contain("handtest.prepare").And.Contain("handtest.byHand"));
         foreach (var cmd in sent)
             Assert.That(wiring, Does.Contain("case \"" + cmd + "\":"), cmd);
@@ -114,6 +138,19 @@ public class HandTestsPageTests
         // Put back by what was true when the test set the skip, not by the Fork Extra at the end.
         Assert.That(Method("PutSkipBack"), Does.Contain("was.PerField").And.Contain("Hold()").And.Not.Contain("ForkExtras"));
     }
+
+    // The command of every transport.send in the script: each must start with the command written in quotes (' " or `),
+    // so a send these tests cannot read (a command in a variable) fails them rather than passing unseen.
+    private static List<string> Sent(string js)
+    {
+        var (all, read) = Sends(js);
+        Assert.That(read, Has.Count.EqualTo(all), "every transport.send starts with its command in quotes");
+        return read.Distinct().ToList();
+    }
+
+    private static (int All, List<string> Read) Sends(string js) =>
+        (System.Text.RegularExpressions.Regex.Matches(js, @"transport\.send\s*\(").Count,
+         System.Text.RegularExpressions.Regex.Matches(js, @"transport\.send\s*\(\s*(['""`])([^'""`|$]+)").Select(m => m.Groups[2].Value).ToList());
 
     private static string Shared() => Path.GetDirectoryName(Path.GetDirectoryName(WwwRoot()))!;
 

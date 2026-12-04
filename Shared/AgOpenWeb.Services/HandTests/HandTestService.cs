@@ -79,14 +79,20 @@ public sealed record HandTestSnapshot(long Version, string Json);
 /// the web commands that change them are run there), and read there (the bug report). The page reads
 /// <see cref="Snapshot"/>, a whole new record made on the host loop after each change and swapped in, so the
 /// broadcaster's thread reads it without a lock. The files are written on the host loop, one small write per tap.
-/// Lives as long as the backend; <see cref="Start"/> reads the files once.
+/// Lives as long as the backend; <see cref="Start"/> reads the files once (of the results, only the newest
+/// <see cref="ResultsKept"/>, from the end of the file).
+/// <para>
+/// A result is kept in memory and shown once the test ends; it is on the disk once appended to <c>results.jsonl</c>.
+/// One the disk refuses waits (<see cref="Unwritten"/>), is said to the operator (<see cref="WriteFailed"/>, the page,
+/// the bug report) and is written before the next one, in order: not lost while the app runs.
+/// </para>
 /// </summary>
 public sealed class HandTestService
 {
     public const string PackFile = "pack.json";
     public const string ResultsFile = "results.jsonl";
 
-    /// <summary>The results kept in memory and told to the page (the file keeps every one).</summary>
+    /// <summary>The results kept in memory and told to the page (the file keeps every one; only these are read).</summary>
     public const int ResultsKept = 500;
 
     /// <summary>The most a note may be.</summary>
@@ -107,6 +113,7 @@ public sealed class HandTestService
     private readonly ILogger? _log;
     private readonly Func<DateTimeOffset> _now;
     private readonly List<HandTestResult> _results = new();
+    private readonly List<HandTestResult> _unwritten = new();
     private long _version;
     private volatile HandTestSnapshot _snapshot;
 
@@ -135,6 +142,15 @@ public sealed class HandTestService
 
     /// <summary>The last <see cref="ResultsKept"/> results, oldest first.</summary>
     public IReadOnlyList<HandTestResult> Results => _results;
+
+    /// <summary>How many results the disk refused, waiting to be written before the next one (lost if the app stops).</summary>
+    public int Unwritten => _unwritten.Count;
+
+    /// <summary>Why the last write of the results failed, while any is waiting; null when all are on the disk.</summary>
+    public string? WriteError { get; private set; }
+
+    /// <summary>The disk refused a result: what to tell the operator (on the host loop).</summary>
+    public event Action<string>? WriteFailed;
 
     /// <summary>The state for the page, made new after every change (any thread may read it).</summary>
     public HandTestSnapshot Snapshot => _snapshot;
@@ -169,7 +185,7 @@ public sealed class HandTestService
         {
             var resultsPath = Path.Combine(Folder, ResultsFile);
             if (File.Exists(resultsPath))
-                foreach (var line in File.ReadLines(resultsPath, Encoding.UTF8))
+                foreach (var line in NewestLines(resultsPath, ResultsKept))
                     if (ReadResult(line) is { } r) Keep(r);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -183,7 +199,8 @@ public sealed class HandTestService
 
     /// <summary>
     /// Take a pack (the file the operator picked), keep it in the folder and use it. Returns why it is refused,
-    /// or null. A test being done when the pack changes goes on if the new pack has it, else it is stopped.
+    /// or null. A test being done when the pack changes goes on if the new pack has it done the same way (its steps
+    /// and setup, <see cref="HandTest.DoneAs"/>), else it is stopped: what was said of each step was said of those steps.
     /// </summary>
     public string? Load(string json)
     {
@@ -202,15 +219,20 @@ public sealed class HandTestService
         {
             return "The pack could not be saved: " + ex.Message;
         }
+        var before = Running is { } r ? Pack?.Find(r.Id) : null;
         Pack = pack;
         PackRefusal = null;
         _log?.LogInformation("Pack \"{Name}\" ({Made}) loaded: {Count} tests", pack.Name, pack.Made, pack.Tests.Count);
         if (Running is { } run)
         {
-            if (pack.Find(run.Id) is { } t)
-                Running = run with { Title = t.Title, Step = Math.Min(run.Step, t.Steps.Count - 1), Marks = Resize(run.Marks, t.Steps.Count) };
+            if (pack.Find(run.Id) is { } t && before is not null && before.DoneAs(t))
+                Running = run with { Title = t.Title };
             else
+            {
+                _log?.LogInformation("Test {Id} is stopped: the pack loaded {Why}", run.Id,
+                    pack.Find(run.Id) is null ? "has no test of that number" : "has its steps or its setup changed");
                 Stop();
+            }
         }
         Changed();
         return null;
@@ -378,57 +400,164 @@ public sealed class HandTestService
         };
         Running = null;
         Keep(result);
-        try
-        {
-            Directory.CreateDirectory(Folder);
-            File.AppendAllText(Path.Combine(Folder, ResultsFile), WriteResult(result) + "\n", new UTF8Encoding(false));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log?.LogWarning("Test {Id}: the result could not be written to {Folder}: {Error}", run.Id, Folder, ex.Message);
-        }
+        _unwritten.Add(result);
         _log?.LogInformation("Test {Id} {Outcome}{Note}", run.Id, outcome.ToString().ToLowerInvariant(),
             run.Note.Length == 0 ? "" : " (note: " + run.Note + ")");
+        WriteWaiting();
         Changed();
         Ended?.Invoke(run);
         return result;
     }
 
-    /// <summary>The bug report's <c>hand_tests.txt</c>: the pack, the test being done and the last results.</summary>
+    // Every result not on the disk yet, oldest first, appended to results.jsonl. One the disk refuses stays with the rest
+    // after it, said once each time (the log, the operator), and is tried again with the next result.
+    private void WriteWaiting()
+    {
+        if (_unwritten.Count == 0) return;
+        var path = Path.Combine(Folder, ResultsFile);
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            while (_unwritten.Count > 0)
+            {
+                AppendLine(path, WriteResult(_unwritten[0]));
+                _unwritten.RemoveAt(0);
+            }
+            if (WriteError is not null) _log?.LogInformation("The hand test results waiting are written to {Folder}", Folder);
+            WriteError = null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            WriteError = ex.Message;
+            _log?.LogWarning("{Count} hand test results could not be written to {Folder}: {Error}", _unwritten.Count, Folder, ex.Message);
+            WriteFailed?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"The hand test result is not saved on the disk ({ex.Message}). It is kept on the screen and saved with the next result; {_unwritten.Count} waiting."));
+        }
+    }
+
+    // One line at the end of the file. A last line cut short (a power cut while it was written) gets its line break
+    // first, so the new line is read as one of its own and not as the end of the cut one.
+    private static void AppendLine(string path, string line)
+    {
+        using var fs = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+        bool cut = false;
+        if (fs.Length > 0)
+        {
+            fs.Seek(-1, SeekOrigin.End);
+            cut = fs.ReadByte() != '\n';
+        }
+        fs.Seek(0, SeekOrigin.End);
+        var bytes = new UTF8Encoding(false).GetBytes((cut ? "\n" : "") + line + "\n");
+        fs.Write(bytes, 0, bytes.Length);
+        fs.Flush(flushToDisk: true);
+    }
+
+    // The last <paramref name="count"/> whole lines of a file (a record ends with '}'; a line cut short by a power cut
+    // does not), oldest first, read back from its end a block at a time: a file of years of results is not read whole at
+    // the start (on the host loop). A line break is one byte in UTF-8 and never part of another character, so the text
+    // is decoded from a line's start only.
+    internal static List<string> NewestLines(string path, int count)
+    {
+        const int Block = 64 * 1024;
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        long end = fs.Length, start = end;
+        int whole = 0;
+        int lastByte = -1;            // the last byte of the line being read back that is not a space, -1 for none yet
+        var buffer = new byte[Block];
+        bool enough = false;
+        while (start > 0 && !enough)
+        {
+            int n = (int)Math.Min(Block, start);
+            long at = start - n;
+            fs.Seek(at, SeekOrigin.Begin);
+            fs.ReadExactly(buffer, 0, n);
+            start = at;
+            for (int i = n - 1; i >= 0; i--)
+            {
+                byte c = buffer[i];
+                if (c == '\n')
+                {
+                    if (lastByte == '}' && ++whole == count) { start = at + i + 1; enough = true; break; }
+                    lastByte = -1;
+                }
+                else if (lastByte < 0 && c is not ((byte)' ' or (byte)'\r' or (byte)'\t'))
+                    lastByte = c;
+            }
+        }
+        fs.Seek(start, SeekOrigin.Begin);
+        var bytes = new byte[end - start];
+        fs.ReadExactly(bytes, 0, bytes.Length);
+        var lines = Encoding.UTF8.GetString(bytes).Split('\n').Where(l => l.TrimEnd().EndsWith('}')).ToList();
+        return lines.Count > count ? lines.GetRange(lines.Count - count, count) : lines;
+    }
+
+    /// <summary>
+    /// The bug report's <c>hand_tests.txt</c>: the pack, the test being done and the last results, and the steps of the
+    /// test being done or, with none, of the last one ended (a failed test's bug report is made just after it ends), each
+    /// with what was said of it. Every text from the pack or the results file on one line of its own.
+    /// </summary>
     public string Report()
     {
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
         sb.Append(inv, $"Folder: {Folder}\n");
-        if (Pack is { } p) sb.Append(inv, $"Pack: \"{p.Name}\" ({p.Made}), {p.Tests.Count} tests\n");
-        else sb.Append(PackRefusal is null ? "Pack: none\n" : "Pack: not read: " + PackRefusal + "\n");
+        if (Pack is { } p) sb.Append(inv, $"Pack: \"{OneLine(p.Name)}\" ({OneLine(p.Made)}), {p.Tests.Count} tests\n");
+        else sb.Append(PackRefusal is null ? "Pack: none\n" : "Pack: not read: " + OneLine(PackRefusal) + "\n");
+        if (_unwritten.Count > 0)
+            sb.Append(inv, $"NOT SAVED ON THE DISK: {_unwritten.Count} results, waiting ({OneLine(WriteError ?? "")})\n");
         if (Running is { } run)
         {
-            sb.Append(inv, $"Being done: test {run.Id} \"{run.Title}\", step {run.Step + 1} of {run.Marks.Count}, since {run.Started:yyyy-MM-dd HH:mm:ss} UTC\n");
+            sb.Append(inv, $"Being done: test {run.Id} \"{OneLine(run.Title)}\", step {run.Step + 1} of {run.Marks.Count}, since {run.Started:yyyy-MM-dd HH:mm:ss} UTC\n");
             if (run.Setup != HandTestSetupStage.None)
-                sb.Append(inv, $"  setup: {run.Setup}{(run.SetupNote.Length > 0 ? ": " + run.SetupNote : "")}\n");
-            for (int i = 0; i < run.Marks.Count; i++) sb.Append(inv, $"  step {i + 1}: {Words(run.Marks[i])}\n");
-            if (run.Note.Length > 0) sb.Append("  note: ").Append(run.Note).Append('\n');
+                sb.Append(inv, $"  setup: {run.Setup}{(run.SetupNote.Length > 0 ? ": " + OneLine(run.SetupNote) : "")}\n");
+            AppendSteps(sb, Pack?.Find(run.Id), run.Marks);
+            if (run.Note.Length > 0) sb.Append("  note: ").Append(OneLine(run.Note)).Append('\n');
             if (run.SeenCount > run.Seen.Count) sb.Append(inv, $"  seen by the app: the last {run.Seen.Count} of {run.SeenCount}\n");
-            foreach (var x in run.Seen) sb.Append("  seen: ").Append(x.ToString()).Append('\n');
+            foreach (var x in run.Seen) sb.Append("  seen: ").Append(OneLine(x.ToString())).Append('\n');
         }
         sb.Append(inv, $"Results (last {Math.Min(30, _results.Count)} of {_results.Count} kept):\n");
         foreach (var r in _results.Skip(Math.Max(0, _results.Count - 30)))
         {
             sb.Append(inv, $"  {r.Finished:yyyy-MM-dd HH:mm} test {r.Id} {r.Outcome.ToString().ToLowerInvariant()}");
             sb.Append(" [").Append(string.Join(' ', r.Marks.Select(m => m == HandTestMark.None ? "-" : Short(m)))).Append(']');
-            if (r.Setup.Length > 0) sb.Append(" setup: ").Append(r.Setup);
-            if (r.Note.Length > 0) sb.Append(" note: ").Append(r.Note);
-            sb.Append(inv, $" ({r.Build})\n");
+            if (r.Setup.Length > 0) sb.Append(" setup: ").Append(OneLine(r.Setup));
+            if (r.Note.Length > 0) sb.Append(" note: ").Append(OneLine(r.Note));
+            sb.Append(inv, $" ({OneLine(r.Build)})\n");
         }
-        // What the app told the operator during the last test (a failed test's bug report is made just after it).
+        // The last test ended (a failed test's bug report is made just after it): its steps and what the app told the operator.
+        if (Running is null && _results.Count > 0)
+        {
+            var last = _results[^1];
+            sb.Append(inv, $"Last test ended: test {last.Id} \"{OneLine(last.Title)}\", {last.Outcome.ToString().ToLowerInvariant()}\n");
+            AppendSteps(sb, Pack?.Find(last.Id), last.Marks);
+        }
         if (_results.Count > 0 && _results[^1] is { Seen.Count: > 0 } lastResult)
         {
             sb.Append(inv, $"Seen by the app during test {lastResult.Id}:\n");
-            foreach (var x in lastResult.Seen) sb.Append("  ").Append(x).Append('\n');
+            foreach (var x in lastResult.Seen) sb.Append("  ").Append(OneLine(x)).Append('\n');
         }
         return sb.ToString();
     }
+
+    // Each step with what was said of it, and its words from the pack when the pack has the test with those steps.
+    private static void AppendSteps(StringBuilder sb, HandTest? test, IReadOnlyList<HandTestMark> marks)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        bool words = test is not null && test.Steps.Count == marks.Count;
+        if (!words) sb.Append("  (the steps' words are not in the pack loaded now)\n");
+        for (int i = 0; i < marks.Count; i++)
+        {
+            sb.Append(inv, $"  step {i + 1}: {Words(marks[i])}\n");
+            if (!words) continue;
+            sb.Append("    do: ").Append(Clip(OneLine(test!.Steps[i].Do), MaxStepText)).Append('\n');
+            if (test.Steps[i].Should.Length > 0) sb.Append("    should: ").Append(Clip(OneLine(test.Steps[i].Should), MaxStepText)).Append('\n');
+        }
+    }
+
+    // The most of a step's words the bug report keeps (the pack holds them whole).
+    private const int MaxStepText = 400;
+
+    private static string Clip(string s, int max) => s.Length <= max ? s : s[..max] + "...";
 
     // The steps are shown once the setup is done or left to the operator (or the test has none).
     private static bool StepsShown(HandTestRun run) =>
@@ -497,6 +626,7 @@ public sealed class HandTestService
                 setupNote = Running.SetupNote,
                 restore = Running.RestoreVehicle.Length + Running.RestoreTool.Length > 0,
             },
+            ["unsaved"] = _unwritten.Count == 0 ? null : new { count = _unwritten.Count, why = WriteError ?? "" },
             ["results"] = _results.Select(r => new
             {
                 id = r.Id, title = r.Title, outcome = r.Outcome.ToString().ToLowerInvariant(), note = r.Note,
@@ -520,40 +650,64 @@ public sealed class HandTestService
         build = r.Build,
     }, Json);
 
-    // One line of results.jsonl, or null for a line that is not one (a line cut by a power cut, a hand edit).
-    private static HandTestResult? ReadResult(string line)
+    // One line of results.jsonl as WriteResult writes it, or null for a line that is not one (a line cut by a power cut,
+    // a hand edit): the test's number, a title, an outcome, the two times and the steps said must be there and read; the
+    // note, the build, the setup and what was seen may be missing (lines written before them), never of another kind.
+    // A row taken with a field it could not read would be another result than the one done (stopped for a word not
+    // known, the year 1 for a time).
+    internal static HandTestResult? ReadResult(string line)
     {
         if (string.IsNullOrWhiteSpace(line)) return null;
         try
         {
             using var doc = JsonDocument.Parse(line);
             var o = doc.RootElement;
-            if (o.ValueKind != JsonValueKind.Object || !o.TryGetProperty("test", out var id) || !id.TryGetInt32(out var n)) return null;
-            string S(string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-            DateTimeOffset T(string k) => DateTimeOffset.TryParse(S(k), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) ? d : default;
-            var outcome = S("outcome") switch { "passed" => HandTestOutcome.Passed, "failed" => HandTestOutcome.Failed, _ => HandTestOutcome.Stopped };
-            var marks = new List<HandTestMark>();
-            if (o.TryGetProperty("steps", out var st) && st.ValueKind == JsonValueKind.Array)
-                foreach (var m in st.EnumerateArray())
-                    marks.Add(m.ValueKind == JsonValueKind.String ? FromShort(m.GetString()) : HandTestMark.None);
-            var seenList = new List<string>();
-            if (o.TryGetProperty("seen", out var sn) && sn.ValueKind == JsonValueKind.Array)
-                foreach (var x in sn.EnumerateArray())
-                    if (x.ValueKind == JsonValueKind.String) seenList.Add(x.GetString() ?? "");
-            return new HandTestResult(n, S("title"), outcome, S("note"), T("started"), T("finished"), marks, S("build"))
+            if (o.ValueKind != JsonValueKind.Object || !o.TryGetProperty("test", out var id) || id.ValueKind != JsonValueKind.Number
+                || !id.TryGetInt32(out var n) || n < 1) return null;
+            bool bad = false;
+            string S(string k, bool required)
             {
-                Setup = S("setup"),
+                if (!o.TryGetProperty(k, out var v)) { bad |= required; return ""; }
+                if (v.ValueKind != JsonValueKind.String) { bad = true; return ""; }
+                return v.GetString() ?? "";
+            }
+            DateTimeOffset T(string k)
+            {
+                if (DateTimeOffset.TryParseExact(S(k, true), "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d)) return d;
+                bad = true;
+                return default;
+            }
+            HandTestOutcome? outcome = S("outcome", true) switch
+            {
+                "passed" => HandTestOutcome.Passed, "failed" => HandTestOutcome.Failed, "stopped" => HandTestOutcome.Stopped, _ => null,
+            };
+            string title = S("title", true), note = S("note", false), build = S("build", false), setup = S("setup", false);
+            DateTimeOffset started = T("started"), finished = T("finished");
+            var marks = new List<HandTestMark>();
+            if (!o.TryGetProperty("steps", out var st) || st.ValueKind != JsonValueKind.Array) return null;
+            foreach (var m in st.EnumerateArray())
+            {
+                if (m.ValueKind != JsonValueKind.String || FromShort(m.GetString()) is not { } mark) return null;
+                marks.Add(mark);
+            }
+            var seenList = new List<string>();
+            if (o.TryGetProperty("seen", out var sn))
+            {
+                if (sn.ValueKind != JsonValueKind.Array) return null;
+                foreach (var x in sn.EnumerateArray())
+                {
+                    if (x.ValueKind != JsonValueKind.String) return null;
+                    seenList.Add(x.GetString() ?? "");
+                }
+            }
+            if (bad || outcome is null) return null;
+            return new HandTestResult(n, title, outcome.Value, note, started, finished, marks, build)
+            {
+                Setup = setup,
                 Seen = seenList,
             };
         }
         catch (JsonException) { return null; }
-    }
-
-    private static IReadOnlyList<HandTestMark> Resize(IReadOnlyList<HandTestMark> marks, int count)
-    {
-        var a = new HandTestMark[count];
-        for (int i = 0; i < Math.Min(count, marks.Count); i++) a[i] = marks[i];
-        return a;
     }
 
     private static string Short(HandTestMark m) => m switch
@@ -563,11 +717,13 @@ public sealed class HandTestService
         _ => "",
     };
 
-    private static HandTestMark FromShort(string? s) => s switch
+    // A step's mark as written, or null for a word that is not one.
+    private static HandTestMark? FromShort(string? s) => s switch
     {
         "ok" => HandTestMark.AsExpected,
         "not" => HandTestMark.NotAsExpected,
-        _ => HandTestMark.None,
+        "" => HandTestMark.None,
+        _ => null,
     };
 
     private static string Words(HandTestMark m) => m switch

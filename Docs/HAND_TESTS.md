@@ -22,12 +22,17 @@ drives and does every step himself.
   **Note…** and **Stop Test**. When the last step is said, or a step went wrong, it asks *Passed* or *Failed*
   (or *Next Step* to go on after a step that went wrong). The list is back when the test ends.
 - **Failed** offers a bug report with the title and the description already written: the test, the step it failed
-  at, the note, and each step with what was said of it. The report has the last minutes of the log, so the
+  at (the first said *Not as Expected*), the note, and each step with what was said of it. These texts are in
+  English whatever the screen's language, as the dump's files and the log: the report is read by whoever fixes the app. The report has the last minutes of the log, so the
   `[HandTest]` lines sit beside what the app did.
 - The window is not a menu panel: tapping the map or opening a menu (a step may need the Boundary menu) leaves it
   where it is. ▾ folds it to its top line.
 - **Done today** is one line for the tester's chat (`Hand tests 30 Nov: 73 ✅, 60 ❌ (the U-turn was 6 m off)`),
-  with **Copy**.
+  with **Copy**. A test stopped has no result, so it leaves a verdict given earlier that day.
+- The note typed is sent before the step changes and before its box closes (**Note…** again), so it is never left in
+  the box.
+- A pack loaded while a test is being done: the test goes on if the new pack has it with the same steps and setup (its
+  title may change); otherwise it is stopped, as what was said of each step was said of the old ones.
 
 Only the screen in control can start, mark or end a test, as for every command; an observer sees the window.
 
@@ -105,10 +110,17 @@ In the data folder, `HandTests/`:
 pack); `steps` holds what was said of each step: `ok`, `not`, or `""` for a step not said; `setup` how the test
 was set up: `app` (prepared by the app), `by hand`, `not prepared` (stopped before), or `""` for a test with none;
 `seen` what the app told the operator (above), each as *minutes:seconds step N: what*. A line that does not
-read (a power cut while writing) is left out. The window lists the last 500.
+read whole (a power cut while writing, a hand edit: the number, title, outcome, the two times and the steps must be
+there and of their kind) is left out, and the next result is written on a line of its own after it. The file keeps
+every result; only the newest 500 are read, back from its end, and the window lists them.
+
+A result the disk refuses (a full card, a folder that cannot be written) is still shown, and the operator is told at
+once (a toast) and in the window until it is written: it waits in memory and is written before the next result, in
+order. One still waiting when the app stops is lost; the bug report says how many wait.
 
 The log has a `[HandTest]` line for each test started, step shown, step said, note, and the end. A bug report has
-`hand_tests.txt`: the pack, the test being done with each step, and the last 30 results.
+`hand_tests.txt`: the pack, the test being done with each step's words and what was said of it, the last 30
+results, and, with no test being done, the steps of the last test ended (a failed test's report is made just after it).
 
 A test being done is not saved: an app restarted in the middle of one shows the list again.
 
@@ -176,13 +188,16 @@ know are left alone.
 |---|---|---|
 | `format` | required | `agopenweb-hand-tests` |
 | `version` | required | `1` (words only) or `2` (a test may have a `setup`). A pack of a later version is refused ("made for a newer AgOpenWeb"): an app that cannot do what a later version asks must not show a step that says it did. A `setup` in a version 1 pack is refused. |
-| `name`, `made` | | Shown above the list (up to 200 characters). |
+| `name`, `made` | | Shown above the list: one line of text, up to 200 characters. |
 | `tests` | required | 1 to 200 tests. |
 | `tests[].id` | required | The tester's own number for the test, 1 to 99999, one per test. Results are kept by it, so keep a test's number when the pack is rewritten. |
-| `tests[].title` | required | Up to 200 characters. |
-| `tests[].group` | | The list's group (the machine or the place), up to 80 characters; `Other` when left out. Groups are shown in the order they first appear. |
+| `tests[].title` | required | One line, up to 200 characters. |
+| `tests[].group` | | The list's group (the machine or the place), one line, up to 80 characters; `Other` when left out. Groups are shown in the order they first appear. |
 | `tests[].minutes` | | 0 to 600. |
 | `tests[].where` | | One line on where it is done (field, vehicle, implement), up to 200 characters. |
+
+A text the table calls one line with a line break (or another control character) in it refuses the pack: it is
+written as one line of `hand_tests.txt`. A step's `do` and `should` may have several lines.
 | `tests[].steps` | required | 1 to 30 steps. |
 | `steps[].do` | required | What the operator does, up to 2000 characters. |
 | `steps[].should` | | What should happen, up to 2000 characters. |

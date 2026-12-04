@@ -1714,6 +1714,7 @@
   "{n} pass": "{n} pass",
   "{n} positions came twice and were taken once": "{n} positions came twice and were taken once",
   "{n} positions not written (too many a second, the app busy, or the disk)": "{n} positions not written (too many a second, the app busy, or the disk)",
+  "{n} results not saved on the disk ({why}). They are saved with the next result.": "{n} results not saved on the disk ({why}). They are saved with the next result.",
   "{n} s ago": "{n} s ago",
   "{n} sentences refused (checksum, or not a position)": "{n} sentences refused (checksum, or not a position)",
   "{n} steps": "{n} steps",

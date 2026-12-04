@@ -157,7 +157,7 @@ public class HandTestServiceTests
     }
 
     [Test]
-    public void A_new_pack_keeps_the_test_being_done_if_it_has_it_and_stops_it_if_not()
+    public void A_new_pack_keeps_the_test_being_done_if_it_has_it_done_the_same_way_and_stops_it_if_not()
     {
         var s = New();
         s.Load(Pack);
@@ -165,14 +165,152 @@ public class HandTestServiceTests
         s.Mark(0, HandTestMark.AsExpected);
         s.Mark(1, HandTestMark.AsExpected);
 
-        // Test 73 now has two steps: the marks are cut to two, the step shown is the last.
-        s.Load(Pack.Replace("{ \"do\": \"Conduz\" }, { \"do\": \"Mede\" }", "{ \"do\": \"Conduz\" }"));
-        Assert.That(s.Running!.Marks, Has.Count.EqualTo(2));
-        Assert.That(s.Running.Step, Is.EqualTo(1));
+        // Test 73 reworded and another test changed: what was said of its steps still holds.
+        s.Load(Pack.Replace("Viragem antes da vala", "Viragem antes da vala funda").Replace("Desliga o Wi-Fi", "Desliga"));
+        Assert.That(s.Running!.Title, Is.EqualTo("Viragem antes da vala funda"));
+        Assert.That(s.Running.Marks, Is.EqualTo(new[] { HandTestMark.AsExpected, HandTestMark.AsExpected, HandTestMark.None }));
+        Assert.That(s.Running.Step, Is.EqualTo(2));
 
-        s.Load(Pack.Replace("\"id\": 73", "\"id\": 74"));
+        // Sourcery on fork #403: test 73's steps changed (one less). The marks were kept by place, said of other steps:
+        // it is stopped, with what was said of the steps it had.
+        s.Load(Pack.Replace("{ \"do\": \"Conduz\" }, { \"do\": \"Mede\" }", "{ \"do\": \"Conduz\" }"));
         Assert.That(s.Running, Is.Null);
-        Assert.That(s.Results.Single().Outcome, Is.EqualTo(HandTestOutcome.Stopped));
+        var stopped = s.Results.Single();
+        Assert.That((stopped.Id, stopped.Outcome), Is.EqualTo((73, HandTestOutcome.Stopped)));
+        Assert.That(stopped.Marks, Has.Count.EqualTo(3));
+
+        // A step's words changed, at the same place: stopped too.
+        s.Load(Pack);
+        s.Begin(73);
+        s.Mark(0, HandTestMark.NotAsExpected);
+        s.Load(Pack.Replace("Tracejado castanho", "Tracejado preto"));
+        Assert.That(s.Running, Is.Null);
+
+        s.Begin(60);
+        s.Load(Pack.Replace("\"id\": 60", "\"id\": 61"));
+        Assert.That(s.Running, Is.Null);
+        Assert.That(s.Results.Select(r => (r.Id, r.Outcome)).Last(), Is.EqualTo((60, HandTestOutcome.Stopped)));
+    }
+
+    [Test]
+    public void A_result_the_disk_refuses_is_kept_said_and_written_with_the_next_one_in_order()
+    {
+        // Sourcery on fork #403: a result the disk refused was only a warning in the log, shown as done, and lost at the
+        // next start. Now it waits, the operator is told (a toast, the window, the bug report) and it is written before
+        // the next result.
+        var s = New();
+        s.Load(Pack);
+        var told = new List<string>();
+        s.WriteFailed += told.Add;
+        var results = Path.Combine(_folder, HandTestService.ResultsFile);
+        Directory.CreateDirectory(results);                    // a folder where the file goes: the disk refuses it
+
+        s.Begin(73);
+        s.Mark(0, HandTestMark.AsExpected);
+        var r = s.Finish(passed: true);
+        Assert.That(r, Is.Not.Null);
+        Assert.That(s.Results.Single().Id, Is.EqualTo(73));   // shown as done
+        Assert.That((s.Unwritten, s.WriteError is not null), Is.EqualTo((1, true)));
+        Assert.That(told.Single(), Does.Contain("not saved on the disk").And.Contain("1 waiting"));
+        var unsaved = Page(s).GetProperty("unsaved");
+        Assert.That(unsaved.GetProperty("count").GetInt32(), Is.EqualTo(1));
+        Assert.That(unsaved.GetProperty("why").GetString(), Is.Not.Empty);
+        Assert.That(s.Report(), Does.Contain("NOT SAVED ON THE DISK: 1 results"));
+
+        s.Begin(60);
+        s.Stop();
+        Assert.That(s.Unwritten, Is.EqualTo(2));
+        Assert.That(told, Has.Count.EqualTo(2));
+
+        Directory.Delete(results);                             // the disk takes it again
+        s.Begin(73);
+        s.Finish(passed: false);
+        Assert.That((s.Unwritten, s.WriteError), Is.EqualTo((0, (string?)null)));
+        Assert.That(Page(s).GetProperty("unsaved").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(s.Report(), Does.Not.Contain("NOT SAVED"));
+
+        var again = New();
+        Assert.That(again.Results.Select(x => (x.Id, x.Outcome)), Is.EqualTo(new[]
+        {
+            (73, HandTestOutcome.Passed), (60, HandTestOutcome.Stopped), (73, HandTestOutcome.Failed),
+        }));
+    }
+
+    [Test]
+    public void A_result_after_a_line_cut_short_is_written_on_a_line_of_its_own()
+    {
+        // Sourcery on fork #403: a power cut can leave the last line without its line break, and the next result was
+        // appended onto it, so both were lost.
+        var s = New();
+        s.Load(Pack);
+        s.Begin(73);
+        s.Finish(passed: true);
+        var results = Path.Combine(_folder, HandTestService.ResultsFile);
+        File.AppendAllText(results, "{\"test\":60,\"outc");     // cut short: no line break
+        s.Begin(60);
+        s.Stop();
+
+        Assert.That(File.ReadAllText(results), Does.EndWith("}\n"));
+        var again = New();
+        Assert.That(again.Results.Select(r => (r.Id, r.Outcome)),
+            Is.EqualTo(new[] { (73, HandTestOutcome.Passed), (60, HandTestOutcome.Stopped) }));
+    }
+
+    private static string ResultLine(int id) =>
+        "{\"test\":" + id + ",\"title\":\"Teste " + id + " ção\",\"outcome\":\"passed\",\"note\":\"\",\"started\":\"2026-11-30T15:00:00.0000000+00:00\"," +
+        "\"finished\":\"2026-11-30T15:10:00.0000000+00:00\",\"steps\":[\"ok\",\"\"],\"seen\":[\"0:05 step 1: Toast: " + new string('x', 150) + "\"],\"setup\":\"\",\"build\":\"b\"}";
+
+    [Test]
+    public void Only_the_newest_results_are_read_from_a_long_file_from_its_end()
+    {
+        // Sourcery on fork #403: the file keeps every result, and all of it was read on the host loop at each start.
+        // Now only the newest ResultsKept are read, back from the end (the file is several blocks long here).
+        Directory.CreateDirectory(_folder);
+        var lines = Enumerable.Range(1, 1200).Select(ResultLine).ToList();
+        lines.Insert(1190, "{\"test\":9999,\"ti");             // a line cut short in the middle
+        File.WriteAllText(Path.Combine(_folder, HandTestService.ResultsFile), string.Join("\n", lines) + "\n{\"test\":77,\"tit");
+        Assert.That(new FileInfo(Path.Combine(_folder, HandTestService.ResultsFile)).Length, Is.GreaterThan(3 * 64 * 1024));
+
+        var s = New();
+        Assert.That(s.Results.Select(r => r.Id), Is.EqualTo(Enumerable.Range(1200 - HandTestService.ResultsKept + 1, HandTestService.ResultsKept)));
+        Assert.That(s.Results[^1].Title, Is.EqualTo("Teste 1200 ção"));
+
+        // A file shorter than that is read whole, its last line's break or none.
+        File.WriteAllText(Path.Combine(_folder, HandTestService.ResultsFile), ResultLine(1) + "\n" + ResultLine(2));
+        Assert.That(New().Results.Select(r => r.Id), Is.EqualTo(new[] { 1, 2 }));
+        File.WriteAllText(Path.Combine(_folder, HandTestService.ResultsFile), "\n" + ResultLine(3) + "\n\n");
+        Assert.That(New().Results.Select(r => r.Id), Is.EqualTo(new[] { 3 }));
+    }
+
+    [TestCase("\"outcome\":\"passed\",", "", "no outcome")]
+    [TestCase("\"outcome\":\"passed\",", "\"outcome\":\"maybe\",", "an outcome not known")]
+    [TestCase("\"started\":\"2026-11-30T15:00:00.0000000+00:00\",", "\"started\":\"yesterday\",", "a time that does not read")]
+    [TestCase("\"started\":\"2026-11-30T15:00:00.0000000+00:00\",", "", "no start")]
+    [TestCase("\"steps\":[\"ok\",\"\"],", "", "no steps")]
+    [TestCase("\"steps\":[\"ok\",\"\"],", "\"steps\":[\"ok\",\"perhaps\"],", "a mark not known")]
+    [TestCase("\"steps\":[\"ok\",\"\"],", "\"steps\":[\"ok\",1],", "a mark that is not text")]
+    [TestCase("\"title\":\"Teste 5 ção\",", "\"title\":7,", "a title that is not text")]
+    [TestCase("\"test\":5,", "\"test\":\"5\",", "a number in quotes")]
+    [TestCase("\"test\":5,", "\"test\":0,", "test 0")]
+    [TestCase("\"note\":\"\",", "\"note\":5,", "a note that is not text")]
+    [TestCase("\"setup\":\"\",", "\"setup\":true,", "a setup that is not text")]
+    public void A_results_line_with_a_field_that_does_not_read_is_left_out(string field, string written, string what)
+    {
+        // Sourcery on fork #403: such a line was taken, its outcome "stopped", its times the year 1.
+        Assert.That(HandTestService.ReadResult(ResultLine(5)), Is.Not.Null);
+        var line = ResultLine(5).Replace(field, written);
+        Assert.That(line, Is.Not.EqualTo(ResultLine(5)), "the case changes the line");
+        Assert.That(HandTestService.ReadResult(line), Is.Null, what);
+    }
+
+    [Test]
+    public void A_results_line_written_before_the_setup_and_what_was_seen_is_still_read()
+    {
+        var older = ResultLine(5).Replace(",\"seen\":[\"0:05 step 1: Toast: " + new string('x', 150) + "\"]", "").Replace(",\"setup\":\"\"", "").Replace(",\"build\":\"b\"", "");
+        Assert.That(older, Does.Not.Contain("seen").And.Not.Contain("setup").And.Not.Contain("build"));
+        var r = HandTestService.ReadResult(older)!;
+        Assert.That((r.Id, r.Outcome, r.Seen.Count, r.Setup, r.Build), Is.EqualTo((5, HandTestOutcome.Passed, 0, "", "")));
+        Assert.That(r.Marks, Is.EqualTo(new[] { HandTestMark.AsExpected, HandTestMark.None }));
     }
 
     [Test]
@@ -226,10 +364,33 @@ public class HandTestServiceTests
         var report = s.Report();
         Assert.That(report, Does.Contain("Pack: \"Pack\" (2026-11-30), 2 tests"));
         Assert.That(report, Does.Contain("Being done: test 73 \"Viragem antes da vala\", step 1 of 3"));
-        Assert.That(report, Does.Contain("step 1: NOT as expected"));
+        Assert.That(report, Does.Contain("  step 1: NOT as expected\n    do: Toca em Low\n    should: Tracejado castanho\n  step 2: not said\n    do: Conduz\n"));
         Assert.That(report, Does.Contain("note: vala longe"));
         Assert.That(report, Does.Contain("test 60 passed [-]"), "a step not said");
         Assert.That(report, Does.Contain("test 73 failed [ok not -]"));
+    }
+
+    [Test]
+    public void The_bug_report_made_after_a_test_fails_has_its_steps_and_what_was_said_of_each()
+    {
+        // Sourcery on fork #403: a failed test's bug report is made just after it ends, and hand_tests.txt had its marks
+        // only ("[ok not -]"), not the steps they were said of.
+        var s = New();
+        s.Load(Pack);
+        s.Begin(73);
+        s.Mark(0, HandTestMark.AsExpected);
+        s.Mark(1, HandTestMark.NotAsExpected);
+        s.Finish(passed: false);
+
+        var report = s.Report();
+        Assert.That(report, Does.Contain("Last test ended: test 73 \"Viragem antes da vala\", failed\n"
+            + "  step 1: as expected\n    do: Toca em Low\n    should: Tracejado castanho\n"
+            + "  step 2: NOT as expected\n    do: Conduz\n"
+            + "  step 3: not said\n    do: Mede\n"));
+
+        // The pack loaded since has other steps for it: said, not guessed.
+        s.Load(Pack.Replace("{ \"do\": \"Conduz\" }, { \"do\": \"Mede\" }", "{ \"do\": \"Conduz\" }"));
+        Assert.That(s.Report(), Does.Contain("(the steps' words are not in the pack loaded now)\n  step 1: as expected\n  step 2: NOT as expected\n"));
     }
 
     [Test]

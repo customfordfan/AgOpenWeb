@@ -22,6 +22,8 @@ public static partial class RemoteServerWiring
     {
         if (tests is null) return null;
         server.HandTestsProvider = () => { var s = tests.Snapshot; return (s.Version, s.Json); };
+        // A result the disk refused is said at once (the window says it too until it is written).
+        tests.WriteFailed += server.ShowToast;
 
         // Told from any thread (a toast from the GPS cycle's results, a sound): noted on the host loop, which owns the test.
         var ui = services.GetRequiredService<IUiDispatcher>();
