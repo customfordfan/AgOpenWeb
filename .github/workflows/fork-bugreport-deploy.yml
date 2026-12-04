@@ -12,11 +12,14 @@ name: Fork bug report service
 on:
   workflow_dispatch:
   push:
-    branches: [implements-extras]
+    # The PR's branch only for the first deploy (the workflow is not on implements-extras yet, so it
+    # can't be run by hand); taken out again before the merge.
+    branches: [implements-extras, feat/fork-bug-report-service]
     paths:
       - 'Tools/bugreport-worker/src/**'
       - 'Tools/bugreport-worker/wrangler.fork.toml'
       - 'Tools/bugreport-worker/package.json'
+      - '.github/workflows/fork-bugreport-deploy.yml'
 
 permissions:
   contents: read
@@ -85,6 +88,7 @@ jobs:
         env:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
+          echo "::notice title=Service::The app sends to $URL/v1/reports"
           echo "The app sends to: $URL/v1/reports" | tee -a "$GITHUB_STEP_SUMMARY"
           sleep 5
           curl -fsS --retry 3 --retry-delay 5 "$URL/v1/health" | tee -a "$GITHUB_STEP_SUMMARY"
