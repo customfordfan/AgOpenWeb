@@ -1,5 +1,5 @@
 // AgOpenWeb
-// Copyright (C) 2026 AgOpenWeb Contributors
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
 using AgOpenWeb.Models.Configuration;
@@ -70,8 +70,9 @@ public class TyreSizeTests
         Assert.That(v.RearTyre, Is.EqualTo(""), "what is not a size draws the picture's own");
     }
 
+    // The size kept staying is held where a screen's value is applied (TyreSizeConfigSetTests, ViewModels).
     [Test]
-    public void A_screen_that_sends_what_is_not_a_size_is_told_and_the_size_stays()
+    public void A_screen_that_sends_what_is_not_a_size_is_told()
     {
         var store = new ConfigurationStore();
         store.Vehicle.RearTyre = "540/65R38";

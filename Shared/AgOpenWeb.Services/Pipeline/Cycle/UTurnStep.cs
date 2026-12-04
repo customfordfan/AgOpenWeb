@@ -58,6 +58,10 @@ internal sealed class UTurnStep
     // thread, here. ApplyGpsCycleResult mirrors it back to the observable State.YouTurn on the UI
     // thread, from the snapshot.
     private readonly YouTurnWorkingState _youTurn = new();
+    // The side the operator picked with the U-turn arrow for a turn planned and not started when
+    // AutoSteer went off, with the end it was for: the track, the pass and the way along it
+    // (ClearAsAutoSteerGoesOff). Fork only.
+    private (bool Left, Models.Track.Track? Track, int Pass, bool SameWay)? _arrowKept;
     private Models.Track.Track? _youTurnTrack; // the track _youTurn was planned on
     private List<Vec3>? _youTurnTrackPoints; // its points then: a moved line is a new set of passes
     private double _youTurnPassSpacing;      // width less overlap then: another spacing is a new set too
@@ -92,7 +96,32 @@ internal sealed class UTurnStep
     public bool HasTurn => _youTurn.IsTriggered || _youTurn.IsExecuting || _youTurn.TurnPath != null;
 
     /// <summary>Drop the turn, whatever it was doing.</summary>
-    public void Clear() => YouTurnStateMachine.ClearState(_youTurn);
+    public void Clear()
+    {
+        _arrowKept = null;
+        YouTurnStateMachine.ClearState(_youTurn);
+    }
+
+    /// <summary>
+    /// AutoSteer went off: drop the turn, as <see cref="Clear"/>, but keep the side the operator
+    /// picked with the U-turn arrow for a turn not yet started, for the same end: when AutoSteer
+    /// plans a turn again on the same track, the same pass and the same way along it, the
+    /// arrow's side goes into it (<see cref="Tick"/>). Anywhere else it is forgotten: turned round
+    /// or moved to another pass by hand, the left or right it said is another side of the field.
+    /// The arrow was forgotten with the turn, so a turn the operator had sent off the painted
+    /// side went back onto it once AutoSteer was on again (a tester's olive grove, 4 Dec 2026: the
+    /// pressure sensor took AutoSteer off as he pressed the arrow, and engaged again 10 s later the
+    /// turn went back onto the pass already sprayed). Fork only.
+    /// </summary>
+    public void ClearAsAutoSteerGoesOff(GuidanceWorkingState guidance)
+    {
+        bool? arrow = _youTurn.IsExecuting ? null : _youTurn.NextUTurnDirectionLeftOverride ?? _youTurn.HeldDirectionLeft;
+        YouTurnStateMachine.ClearState(_youTurn);
+        _arrowKept = arrow is { } left ? (left, _youTurnTrack, guidance.HowManyPathsAway, guidance.IsHeadingSameWay) : null;
+        if (arrow is { } kept)
+            _logger.LogDebug("[YouTurn] AutoSteer off with the U-turn arrow set {Side}: kept for pass {Pass} going the same way",
+                kept ? "left" : "right", guidance.HowManyPathsAway);
+    }
 
     /// <summary>Drop a planned turn so the next tick plans again.</summary>
     public void DiscardPlanned() => YouTurnStateMachine.DiscardPlannedTurn(_youTurn);
@@ -122,6 +151,7 @@ internal sealed class UTurnStep
             _youTurnPassesOverLow = passesOverLow;
             _youTurnNearCrop = nearCrop;
             _youTurnTeardrop = teardrop;
+            _arrowKept = null;
             _youTurnStateMachine.ForgetTrack(_youTurn);
         }
         else if (track != null
@@ -134,6 +164,7 @@ internal sealed class UTurnStep
             // open at this end, an end with no turn) and the snake order go, and a turn planned but
             // not yet driven is planned again. Kept, the snake turned past the clean passes of the
             // moved line (Tapada da Casa). Fork only.
+            _arrowKept = null;
             _youTurnTrackPoints = track?.Points;
             _youTurnPassSpacing = passSpacing;
             _youTurnToolReach = toolReach;
@@ -280,6 +311,19 @@ internal sealed class UTurnStep
         {
             // No line to turn on (no track, contour, a recorded path): the press is answered too. Fork only.
             youTurnTickEffects = new YouTurnEffects { StatusMessage = YouTurnEffects.NoLineForManualTurn, TellOperator = true };
+        }
+
+        // The arrow's side kept when AutoSteer went off, for the end it was for (fork only).
+        if (autoSteerEngaged && _arrowKept is { } kept)
+        {
+            _arrowKept = null;
+            if (ReferenceEquals(kept.Track, track) && kept.Pass == guidance.HowManyPathsAway
+                && kept.SameWay == guidance.IsHeadingSameWay && !_youTurn.IsExecuting)
+            {
+                _youTurn.NextUTurnDirectionLeftOverride ??= kept.Left;
+                _logger.LogDebug("[YouTurn] AutoSteer on again on pass {Pass}: the U-turn arrow's side ({Side}) goes into the turn",
+                    kept.Pass, kept.Left ? "left" : "right");
+            }
         }
 
         // Not while the way to the start of the pass is driven: the tractor crosses the headland

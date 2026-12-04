@@ -1347,8 +1347,22 @@ function boundaryMenuSelectedRing() {
 // Each picture is drawn only with the tool type it is made for; otherwise the section bars and the
 // hitch line, as before. Over a picture the section bars shrink to a strip where it works.
 const implPics = {}; // loaded the first time a picture is drawn
-function implSprite(src) { return skSprite(implPics[src] || (implPics[src] = loadSprite(src))); }
+// A picture that failed to load (a second screen's Wi-Fi dropping the request) is asked for again 5 s later, not left as
+// none: the map drew the section bars for good, with the picture chosen (Sourcery on fork #331).
+const IMPL_PIC_RETRY_MS = 5000;
+function implSprite(src) {
+  let s = implPics[src];
+  if (s && s.failedAt && performance.now() - s.failedAt > IMPL_PIC_RETRY_MS) s = null;
+  if (!s) {
+    const t = s = implPics[src] = loadSprite(src);
+    t.img.onerror = () => { t.failedAt = performance.now(); };
+  }
+  return skSprite(s);
+}
 let implementPictureOn = false, implPicFailed = false;
+// The widest implement a picture drawn from shapes is made for, m: a twin-disc spreader's 54 m bout; headers,
+// rakes, planters and air seeders are under 30 m.
+const IMPL_SHAPES_MAX_W = 60;
 // The implement's picture drew the tractor's lower links to its own pins this frame (iLowerLinks), so the tractor is
 // drawn without the links in its picture (vehicleTinted's noLinks): drawn before the tractor, in the same frame.
 let implOwnLinks = false;
@@ -1371,6 +1385,10 @@ function implementPictureSk(canvas) {
   if (!tl || !veh || !extraOn(FX.MAP_DRAWINGS)) return false; // Map drawings off: the section bars, as official
   const pic = IMPLEMENT_PICTURES.find(q => q.id === (tl.picture | 0));
   if (!pic || pic.type !== (tl.type | 0) || !pic.vehicles.includes(veh.type | 0)) return false;
+  // A picture drawn from shapes has its rows, discs, guards and snouts made from the tool's width on every frame,
+  // and a width typed wrong (64 sections of 50 m) made thousands of them a frame and stalled the map: wider than any
+  // implement drawn so (IMPL_SHAPES_MAX_W) it is the section bars (Sourcery on fork #333).
+  if (!pic.photo && !((tl.totalWidth || 0) <= IMPL_SHAPES_MAX_W)) return false;
   // A picture that fails is left out (the section bars instead), never the whole map: a throw in the frame's
   // draw leaves the map blank.
   const saves = canvas.getSaveCount(), col = implColour(tl);
