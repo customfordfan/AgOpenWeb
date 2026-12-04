@@ -1092,7 +1092,7 @@ public partial class MainViewModel : ObservableObject
             if (IsAutoSteerEngaged)
             {
                 _offFromModule = true;
-                try { ToggleAutoSteerCommand?.Execute(ModuleStoppedSteeringReason()); }
+                try { ToggleAutoSteerCommand?.Execute(ModuleStoppedSteering().Reason); }
                 finally { _offFromModule = false; }
             }
             else
@@ -1189,13 +1189,14 @@ public partial class MainViewModel : ObservableObject
         if (_moduleSteeredSinceEngage)
         {
             _moduleSteeredSinceEngage = false;
-            _audioService.Play(Services.Interfaces.SoundEffect.AutoSteerOff);
             // With a Switch or Button set, UpdateModuleSwitches turns AutoSteer off next and
-            // logs why; with None it stays on, so say so here.
+            // logs why; with None it stays on, so say so here. No notice: the app's own pause.
+            var stop = ModuleStoppedSteering();
             if (ConfigStore.AutoSteer.ExternalEnable == 0)
-                _logger.LogInformation("[AutoSteer] {Reason}; AutoSteer stays on (steer switch / button: None)",
-                    ModuleStoppedSteeringReason());
-            ReportFailure("Steer module stopped steering (kickout, switch or button)");
+                _logger.LogInformation("[AutoSteer] {Reason}; AutoSteer stays on (steer switch / button: None)", stop.Reason);
+            if (stop.Notice is null) return;
+            _audioService.Play(Services.Interfaces.SoundEffect.AutoSteerOff);
+            ReportFailure(stop.Notice);
         }
     }
 

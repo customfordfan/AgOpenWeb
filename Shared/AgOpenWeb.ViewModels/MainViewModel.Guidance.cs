@@ -96,21 +96,13 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// Why the steer module stopped steering, as far as the app can tell. The module's own
-    /// pressure or current kickout clears the same PGN 253 bit as its switch and button, so
-    /// the latest sensor reading (PGN 250) goes with it when a sensor is in use.
+    /// Why the steer module stopped steering, as far as the app can tell (ModuleSteeringStop):
+    /// the reason for the log and the operator's notice, null when AutoSteer stays on after the
+    /// app's own pause. The module's pressure or current kickout clears the same PGN 253 bit as
+    /// its switch and button, so the latest sensor reading (PGN 250) goes with it.
     /// </summary>
-    private string ModuleStoppedSteeringReason()
-    {
-        const string reason = "steer module stopped steering (switch, button or kickout)";
-        var a = ConfigStore.AutoSteer;
-        double pct = _autoSteerService.SensorPercent;
-        if (a.PressureSensorEnabled)
-            return FormattableString.Invariant($"{reason}, pressure sensor {pct:F0}% (trip point {a.PressureTripPoint}%)");
-        if (a.CurrentSensorEnabled)
-            return FormattableString.Invariant($"{reason}, current sensor {pct:F0}% (trip point {a.CurrentTripPoint}%)");
-        return reason;
-    }
+    private (string Reason, string? Notice) ModuleStoppedSteering() => ModuleSteeringStop.Why(
+        ConfigStore.AutoSteer, _autoSteerService.SensorPercent, _autoSteerService.RecentSteerPause);
 
     private void OnAutoSteerStateUpdated(object? sender, VehicleStateSnapshot state)
     {

@@ -266,6 +266,19 @@ guard, the screen button), the module reporting "steering" is its answer to that
 each time (Button, a bench module with the simulator driving it). After the module's own stop (its button, a
 kickout) the next press counts at once. Fork only.
 
+**A stop that answers the app's own pause** (fork only): while reversing with Steer in reverse off, or while a single
+antenna can't yet tell the direction, the cycle pauses the steering (PGN 254 status 0, AutoSteer still on), and a
+module with its switch set to Button or None takes status 0 for the screen's button: the AiO latches its switch off
+(`steerOffByProgram`, its log "Autosteer OFF: by the program") and reports "not steering". The app said "Steer module
+stopped steering (kickout, switch or button)", and a tester looked at his hands and his button twice with the pressure
+at 12 % (an olive grove, 4 Dec 2026). The cycle now gives the cause (`IAutoSteerService.SetSteerPaused(SteerPause)`),
+the service keeps it for `ModuleSteeringStop.PauseAnswerSeconds` (1 s) after it was last asked (`RecentSteerPause`:
+the module answers on its next PGN 253), and a stop within it is named by `ModuleSteeringStop.Why`
+(`Services/AutoSteer`, pure): "AutoSteer off: reversing (Steer in reverse is off)" with Button, nothing said and no
+sound with None (it steers again when the app asks), and as before with Switch (the module reads its own pin). A press
+of the module's button while reversing is told as the pause too: the module can't tell them apart. Tests:
+`ModuleSteeringStopTests` (the rule, the second, the real cycle reversing), `AutoSteerOffReasonTests`.
+
 ### A module heard on two network links
 An installation fault (a tablet on cable and on Wi-Fi to the modules' router): every broadcast comes once per link,
 the Wi-Fi copy late (1.49-1.73 s, 8 every 205 ms, half lost, measured on a tester's router 22 Nov 2026), and on a
