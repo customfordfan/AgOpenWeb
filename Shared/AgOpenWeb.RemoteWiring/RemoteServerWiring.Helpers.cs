@@ -45,6 +45,11 @@ public static partial class RemoteServerWiring
         return true;
     }
 
+    /// <summary>Parse a choice from a list (an enum's value): a whole number as sent, never rounded. "1.4" is no
+    /// choice, where <see cref="TryParseRoundedInt"/> would make it the choice 1 (Sourcery on fork #331).</summary>
+    internal static bool TryParseChoice(string val, out int i) =>
+        int.TryParse(val, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out i);
+
     // config.set as the web client sends it, with the Vehicle & Tool values no machine has
     // refused (VehicleToolLimits: a negative wheelbase steers away from the line, an overlap as
     // wide as the implement puts every pass on one line). Returns why a value was refused, or
@@ -86,6 +91,7 @@ public static partial class RemoteServerWiring
         // Whole-number settings accept a decimal and round it: metric input like "12.5" was
         // silently dropped by a strict int parse (imperial input was already rounded, #112).
         bool I(out int i) => TryParseRoundedInt(val, out i);
+        bool C(out int i) => TryParseChoice(val, out i); // a choice from a list: never rounded
         bool B() => val == "1";
         bool IDX(out int i, out string rest) // "i,rest" — indexed array writes
         {
@@ -180,7 +186,7 @@ public static partial class RemoteServerWiring
                 tool.SetToolType(veh.Type == AgOpenWeb.Models.VehicleType.Harvester ? "front" : val); return;
             case "tool.hitchType": if (I(out var th)) tool.HitchType = th; return;
             // The implement's picture on the map: 0 none, then one value per picture (ToolPicture; fork only).
-            case "tool.picture": if (I(out var pic) && System.Enum.IsDefined(typeof(AgOpenWeb.Models.Configuration.ToolPicture), pic))
+            case "tool.picture": if (C(out var pic) && System.Enum.IsDefined(typeof(AgOpenWeb.Models.Configuration.ToolPicture), pic))
                     tool.Picture = (AgOpenWeb.Models.Configuration.ToolPicture)pic; return;
             // Its colour on the map: 0xRRGGBB as hex (fork only).
             case "tool.pictureColor":
@@ -188,7 +194,7 @@ public static partial class RemoteServerWiring
                 return;
             // How the painted area looks with a picture: 0 the work's texture, 1 the colour with its pattern, 2 the plain
             // colour (PaintedAreaLook; fork only).
-            case "tool.paintedArea": if (I(out var look) && System.Enum.IsDefined(typeof(AgOpenWeb.Models.Configuration.PaintedAreaLook), look))
+            case "tool.paintedArea": if (C(out var look) && System.Enum.IsDefined(typeof(AgOpenWeb.Models.Configuration.PaintedAreaLook), look))
                     tool.PaintedArea = (AgOpenWeb.Models.Configuration.PaintedAreaLook)look; return;
             // The implement passes over low obstacles, a ditch: 1 or 0, saved with the tool profile; only a front- or
             // rear-fixed tool does (ToolConfig.MayPassOverLowObstacles; fork only).
