@@ -22,4 +22,8 @@
     <ProjectReference Include="..\AgOpenWeb.RemoteServer\AgOpenWeb.RemoteServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgOpenWeb.ViewModels.Tests" />
+  </ItemGroup>
+
 </Project>

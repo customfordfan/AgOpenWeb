@@ -1347,7 +1347,18 @@ function boundaryMenuSelectedRing() {
 // Each picture is drawn only with the tool type it is made for; otherwise the section bars and the
 // hitch line, as before. Over a picture the section bars shrink to a strip where it works.
 const implPics = {}; // loaded the first time a picture is drawn
-function implSprite(src) { return skSprite(implPics[src] || (implPics[src] = loadSprite(src))); }
+// A picture that failed to load (a second screen's Wi-Fi dropping the request) is asked for again 5 s later, not left as
+// none: the map drew the section bars for good, with the picture chosen (Sourcery on fork #331).
+const IMPL_PIC_RETRY_MS = 5000;
+function implSprite(src) {
+  let s = implPics[src];
+  if (s && s.failedAt && performance.now() - s.failedAt > IMPL_PIC_RETRY_MS) s = null;
+  if (!s) {
+    const t = s = implPics[src] = loadSprite(src);
+    t.img.onerror = () => { t.failedAt = performance.now(); };
+  }
+  return skSprite(s);
+}
 let implementPictureOn = false, implPicFailed = false;
 // The implement's picture drew the tractor's lower links to its own pins this frame (iLowerLinks), so the tractor is
 // drawn without the links in its picture (vehicleTinted's noLinks): drawn before the tractor, in the same frame.
