@@ -1442,7 +1442,12 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   snake's checks, and taken when it leaves less to do (`SnakeTeardropBesideTests`: 7.5 m against 15.5 m); otherwise the first
   turn is taken again as built. On his field the snake on 28R, with no turn onto the order's 31R, turned onto 24R seated
   back 20 m and never looked at 27R. A build within the live cycle's budget, as every snake build (`_searchTurnsMade`
-  keeps a turn built when the time runs out before the pass beside). **After Sourcery's review** (fork #413, 3 Dec 2026):
+  keeps a turn built when the time runs out before the pass beside). With the teardrop off, a turn onto the order's pass seated back for an obstacle
+  (`ObstacleSetback`) is weighed the same way against a usual turn onto any pass still to do nearer than the order's
+  (`UnworkedAtEnds` is measured for every turn built): on Casa (the farm job harness, 3 Dec 2026, an 8 m front boom) the
+  turn from -6 onto the order's -10 was seated back 41 m for Inner 29, 117 m of -6 left to do, where the turn onto -9 is
+  made 3.7 m back (fork #472 had made the seated-back turn buildable; the jobs fell from 46 to 25 %). Test:
+  `SnakeTeardropBesideTests` (`With_the_setting_off_and_the_order_s_turn_seated_back...`). **After Sourcery's review** (fork #413, 3 Dec 2026):
   a turn made for the trailed implement (its exit swung or the whole turn sized for it, *U-turns planned for*) is kept
   and no teardrop tried in its place (the teardrop is a tractor's turn: the drill would come onto the next pass at an
   angle); a teardrop that would hand over past the end of an open curve's next line (`TurnLanding.PastLineEnd`, refused

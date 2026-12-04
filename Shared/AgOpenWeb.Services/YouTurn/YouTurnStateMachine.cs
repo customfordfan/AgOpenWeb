@@ -2198,7 +2198,15 @@ public sealed class YouTurnStateMachine
             return Search.Turn;
         }
 
+        // With the teardrop, the passes it reaches. Without it, a turn seated back for an obstacle
+        // leaves the end of this pass to do (and lands far from the next pass's end): any pass still
+        // to do nearer than the order's is looked at, as a turn onto one may need no setback. On a
+        // tester's field (Casa, the farm job harness, 3 Dec 2026, an 8 m front boom, one row skipped)
+        // the turn from -6 onto the order's -10 was seated back 41 m for Inner 29, 117 m of -6 left
+        // to do, where the turn onto -9 is made 3.7 m back; before fork #472 the turn onto -10 was not
+        // built and -9 was taken. Fork only.
         double reach = YouTurnCreationService.TeardropReach(_configStore);
+        if (reach <= 0 && first.ObstacleSetback > 0) reach = double.PositiveInfinity;
         if (reach <= 0 || !(first.AtObstacle || first.ObstacleSetback > 0)) return KeepFirst();
         if (made && double.IsNaN(first.UnworkedAtEnds)) return KeepFirst();
         int current = guidance.HowManyPathsAway;
