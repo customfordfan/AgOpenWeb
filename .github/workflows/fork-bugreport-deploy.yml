@@ -34,6 +34,8 @@ jobs:
     runs-on: ubuntu-26.04
     defaults:
       run:
+        # bash, not the default sh: -o pipefail, so a wrangler that fails behind a pipe fails the step.
+        shell: bash
         working-directory: Tools/bugreport-worker
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -66,11 +68,19 @@ jobs:
         if: steps.ready.outputs.go == 'true'
         run: npm install --no-audit --no-fund
 
+      # The fork is public, so is this log: wrangler names the token's owner by email (and an
+      # account is named after it), so every wrangler line goes through this filter.
+      - name: What the token reaches
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          npx wrangler whoami 2>&1 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
+
       - name: Deploy
         id: deploy
         if: steps.ready.outputs.go == 'true'
         run: |
-          npx wrangler deploy -c wrangler.fork.toml 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          npx wrangler deploy -c wrangler.fork.toml 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' | tee "$RUNNER_TEMP/deploy.log"
           url=$(grep -o 'https://[A-Za-z0-9.-]*\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -1)
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
@@ -80,8 +90,9 @@ jobs:
         run: |
           umask 077
           jq -n --arg id "$APP_ID" --arg key "$APP_KEY" '{GITHUB_APP_ID: $id, GITHUB_APP_KEY: $key}' > "$RUNNER_TEMP/secrets.json"
-          npx wrangler secret bulk "$RUNNER_TEMP/secrets.json" -c wrangler.fork.toml
-          rm -f "$RUNNER_TEMP/secrets.json"
+          trap 'rm -f "$RUNNER_TEMP/secrets.json"' EXIT
+          npx wrangler secret bulk "$RUNNER_TEMP/secrets.json" -c wrangler.fork.toml 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
 
       - name: Check it answers
         if: steps.ready.outputs.go == 'true'
