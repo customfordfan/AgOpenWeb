@@ -123,6 +123,19 @@ public sealed record HandTestSetup(
     public string FieldToOpen => Copy.Length > 0 ? Copy : Field;
 
     /// <summary>
+    /// What this setup would write in a field that only a copy may have (a new job, the U-turn skip, obstacles,
+    /// tracks), when it has no <see cref="Copy"/>; null when it has a copy or writes none of them. The pack reader
+    /// refuses such a setup, and the app that prepares it asks again: a setup can be made without the reader.
+    /// </summary>
+    public string? NeedsACopyFor =>
+        Copy.Length > 0 ? null
+        : NewJob ? "a new job"
+        : Skip is not null ? "the U-turn skip"
+        : Obstacles is { Count: > 0 } ? "obstacles"
+        : Tracks is { Count: > 0 } ? "tracks"
+        : null;
+
+    /// <summary>
     /// Read a test's <c>setup</c>. Returns the setup or why it is refused (after <c>Test N: </c>).
     /// </summary>
     internal static (HandTestSetup? Setup, string? Refusal) Read(JsonElement s)

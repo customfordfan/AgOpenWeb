@@ -34,7 +34,10 @@ namespace AgOpenWeb.RemoteWiring;
 /// <para>
 /// It never turns on AutoSteer, the sections, Bench or Free Drive, never switches the simulator, writes no field but
 /// the test's own copy and deletes nothing. It changes nothing while AutoSteer is on, nor with a real receiver while the
-/// tractor moves.
+/// tractor moves: asked before each change (<see cref="HandTestSetupRules.HoldFor"/>), as the field takes a while to open
+/// and the test ends whenever the operator says. The track, the skip and the start are set only once the field has
+/// finished opening (its last step announced and the busy overlay gone): the field's own open steps load its skip, its
+/// tracks and move the simulator, and would undo them. A new job counts only when it is the one asked for, by its name.
 /// </para>
 /// <para>Thread: the host loop only (the web commands run there; its wait for the field is a host-loop timer).</para>
 /// </summary>
@@ -44,7 +47,7 @@ internal sealed class HandTestSetupRunner
     public static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(20);
 
     /// <summary>The fastest a real tractor may go while the setup changes its field, line or profiles, km/h.</summary>
-    public const double MaxSpeedKmh = 1.0;
+    public const double MaxSpeedKmh = HandTestSetupRules.MaxSpeedKmh;
 
     private readonly HandTestService _tests;
     private readonly MainViewModel _vm;
@@ -67,8 +70,12 @@ internal sealed class HandTestSetupRunner
     private DateTimeOffset _openBy;
     private bool _waitForJob;
     private Guid? _jobBefore;
-    // The skip before the test set it (its id, mode and rows), put back when it ends if the skip is not kept per field.
-    private (int Test, int Mode, int Rows)? _restoreSkip;
+    private string _jobName = "";
+    // This Prepare asked for the field to open, and the field's open has since been announced (its last step).
+    private bool _askedOpen, _announced;
+    // The skip before the test set it (its id, mode and rows) and whether the skip was kept per field then: put back when
+    // the test ends only if it was not (each field keeps its own; the Fork Extra switched meanwhile changes nothing).
+    private (int Test, int Mode, int Rows, bool PerField)? _restoreSkip;
 
     public HandTestSetupRunner(HandTestService tests, MainViewModel vm, ConfigurationStore store, IConfigurationService config,
         IFieldService fields, Func<string> fieldsRoot, Action<string> openField, Action<string> toast, IUiTimerFactory timers,
@@ -90,6 +97,7 @@ internal sealed class HandTestSetupRunner
         _wait.Interval = TimeSpan.FromMilliseconds(250);
         _wait.Tick += (_, _) => WaitForField();
         tests.Ended += PutBack;
+        vm.FieldFullyLoaded += OnFieldLoaded;
     }
 
     /// <summary>The operator said Prepare: the test being done is prepared, or the screen says why not.</summary>
@@ -104,8 +112,12 @@ internal sealed class HandTestSetupRunner
         _done = "";
         _restoreVehicle = _restoreTool = "";
         _waitForJob = false;
+        _askedOpen = _announced = false;
+        _jobName = "";
         _tests.SetupBegun();
 
+        // The pack reader refuses these without a copy; a setup made another way is refused here too, before anything.
+        if (setup.NeedsACopyFor is { } what) { Fail($"This test sets {what}, which is done only in a copy of the field, and it has none"); return; }
         if (WhyNotNow(setup) is { } notNow) { Fail(notNow); return; }
 
         // The profiles, the outgoing pair saved first (as the profile picker does).
@@ -140,10 +152,11 @@ internal sealed class HandTestSetupRunner
             // Always: a copy open from a test before has its painting, and a job resumed by hand has its own.
             _tests.SetupDoing($"Starting a new job in the field {field}");
             _jobBefore = _jobs.ActiveJob?.Id;
+            _jobName = HandTestSetupRules.NewJobName(run.Id, DateTime.Now);
             _waitForJob = true;
+            _askedOpen = true;
             _openBy = DateTimeOffset.UtcNow + OpenTimeout;
-            var now = DateTime.Now;
-            _startJob(field, string.Create(CultureInfo.InvariantCulture, $"Hand test {run.Id} {now:yyyy-MM-dd HH-mm}"),
+            _startJob(field, _jobName,
                 string.Create(CultureInfo.InvariantCulture, $"Started by hand test {run.Id} so that nothing is painted"));
             if (FieldReady()) { Opened(); return; }
             _wait.Start();
@@ -152,9 +165,18 @@ internal sealed class HandTestSetupRunner
         if (field.Length > 0 && OpenFieldName() != field)
         {
             _tests.SetupDoing($"Opening the field {field}");
+            _askedOpen = true;
             _openBy = DateTimeOffset.UtcNow + OpenTimeout;
             _openField(field);
-            if (OpenFieldName() == field) { Opened(); return; }
+            if (FieldReady()) { Opened(); return; }
+            _wait.Start();
+            return;
+        }
+        if (field.Length > 0 && _state.UI.IsBusy)
+        {
+            // Open already, but an open or close by a screen is still under way: its steps would undo the track, skip, start.
+            _tests.SetupDoing($"Waiting for the field {field} to finish opening");
+            _openBy = DateTimeOffset.UtcNow + OpenTimeout;
             _wait.Start();
             return;
         }
@@ -183,11 +205,20 @@ internal sealed class HandTestSetupRunner
             : $"The field {_setup.FieldToOpen} did not open. If the screen asks something (a job to save), answer it, then Prepare again");
     }
 
-    // The field to open is open, and with the new job asked for: one started since Prepare, in that field.
+    // The field's open announced: its last step, after every step that loads its skip and tracks and moves the simulator.
+    private void OnFieldLoaded(Field? field)
+    {
+        if (_setup is not null && _askedOpen && field is not null && field.Name == _setup.FieldToOpen) _announced = true;
+    }
+
+    // The field to open is open and done opening (asked for here: announced since; and no open or close under way, the
+    // busy overlay), and with the new job asked for: the one this Prepare started, by its name, not any other.
     private bool FieldReady()
     {
+        if (_state.UI.IsBusy) return false;
         if (OpenFieldName() != _setup!.FieldToOpen) return false;
-        return !_waitForJob || _jobs.ActiveJob is { } job && job.Id != _jobBefore && job.FieldName == _setup.FieldToOpen;
+        if (_askedOpen && !_announced) return false;
+        return !_waitForJob || HandTestSetupRules.IsTheJobAsked(_jobs.ActiveJob, _setup.FieldToOpen, _jobName, _jobBefore);
     }
 
     // The field is open (or none was asked for): the track, then done.
@@ -196,6 +227,12 @@ internal sealed class HandTestSetupRunner
         var setup = _setup!;
         if (setup.FieldToOpen.Length > 0 && OpenFieldName() == setup.FieldToOpen)
             Did(_waitForJob ? $"field {setup.FieldToOpen} open with the new job {_jobs.ActiveJob?.TaskName}" : $"field {setup.FieldToOpen} open");
+        // Asked again: the field took a while to open, and AutoSteer may be on now or the tractor moving.
+        if ((setup.Skip is not null || setup.Track.Length > 0 || setup.Start is not null) && HoldText(Hold()) is { } hold)
+        {
+            Fail(hold);
+            return;
+        }
         if (setup.Skip is { } skip && !SetSkip(skip)) return;
         if (setup.Track.Length > 0)
         {
@@ -236,7 +273,8 @@ internal sealed class HandTestSetupRunner
         int mode = (int)skip.Mode;
         if (_vm.UTurnSkipMode != mode || _vm.UTurnSkipRows != skip.Rows)
         {
-            if (_restoreSkip is not { } kept || kept.Test != _testId) _restoreSkip = (_testId, _vm.UTurnSkipMode, _vm.UTurnSkipRows);
+            if (_restoreSkip is not { } kept || kept.Test != _testId)
+                _restoreSkip = (_testId, _vm.UTurnSkipMode, _vm.UTurnSkipRows, _store.ForkExtras.IsOn(ForkExtra.UTurnSkipPerField));
             for (int i = 0; i < 3 && _vm.UTurnSkipMode != mode; i++) _vm.ToggleUTurnSkipRowsCommand?.Execute(null);
             for (int i = 0; i <= HandTestSkip.MaxRows && _vm.UTurnSkipRows != skip.Rows; i++) _vm.CycleUTurnSkipRowsCommand?.Execute(null);
             if (_vm.UTurnSkipMode != mode || _vm.UTurnSkipRows != skip.Rows)
@@ -253,10 +291,7 @@ internal sealed class HandTestSetupRunner
     private string? WhyNotNow(HandTestSetup setup)
     {
         bool changes = !setup.OpensNothing || setup.Copy.Length > 0;
-        if (changes && _vm.IsAutoSteerEngaged)
-            return "Turn AutoSteer off first: the test's field, line and profiles are not changed while it steers";
-        if (changes && !_vm.IsSimulatorEnabled && _vm.SpeedKmh > MaxSpeedKmh)
-            return "Stop the tractor first: the test's field, line and profiles are changed only standing still";
+        if (changes && HoldText(Hold()) is { } hold) return hold;
         foreach (var need in setup.Needs)
         {
             switch (need)
@@ -274,20 +309,32 @@ internal sealed class HandTestSetupRunner
         return null;
     }
 
+    // AutoSteer on, or a real tractor moving: nothing is changed now.
+    private HandTestHold Hold() => HandTestSetupRules.HoldFor(_vm.IsAutoSteerEngaged, _vm.IsSimulatorEnabled, _vm.SpeedKmh);
+
+    private static string? HoldText(HandTestHold hold) => hold switch
+    {
+        HandTestHold.AutoSteerOn => "Turn AutoSteer off first: the test's field, line, skip and profiles are not changed while it steers",
+        HandTestHold.Moving => "Stop the tractor first: the test's field, line, skip and profiles are changed only standing still",
+        _ => null,
+    };
+
     private void Did(string what) => _done = _done.Length == 0 ? what : _done + "; " + what;
 
     private void Fail(string why)
     {
         _wait.Stop();
         _waitForJob = false;
+        _askedOpen = false;
         _setup = null;
         _tests.SetupFailed(_done.Length > 0 ? why + " (done before it: " + _done + ")" : why, _restoreVehicle, _restoreTool);
     }
 
     private string OpenFieldName() => _state.Field.ActiveField?.Name ?? "";
 
-    // The test ended: the profiles it loaded are put back, unless AutoSteer is on (they change the steering); the U-turn
-    // skip it set too, where it is not kept per field (it would carry over to the next field, as the official app's).
+    // The test ended: the profiles it loaded are put back, and the U-turn skip it set where it was not kept per field (it
+    // would carry over to the next field, as the official app's); neither while AutoSteer is on or a real tractor moves
+    // (the profiles change the steering and the sections, the skip the U-turns): the operator is told what to put back.
     private void PutBack(HandTestRun run)
     {
         Cancel();
@@ -296,9 +343,9 @@ internal sealed class HandTestSetupRunner
         string vehicle = run.RestoreVehicle.Length > 0 ? run.RestoreVehicle : _store.ActiveVehicleProfileName;
         string tool = run.RestoreTool.Length > 0 ? run.RestoreTool : _store.ActiveToolProfileName;
         if (vehicle == _store.ActiveVehicleProfileName && tool == _store.ActiveToolProfileName) return;
-        if (_vm.IsAutoSteerEngaged)
+        if (Hold() is var hold && hold != HandTestHold.None)
         {
-            _toast($"Profiles not put back while AutoSteer is on: load {vehicle} and {tool} yourself");
+            _toast($"Profiles not put back {HoldWhile(hold)}: load {vehicle} and {tool} yourself");
             return;
         }
         var why = AgOpenWeb.Services.Profile.ProfilePicker.Apply(_store, _config, "profile.load", vehicle + "\t" + tool);
@@ -309,10 +356,18 @@ internal sealed class HandTestSetupRunner
     {
         if (_restoreSkip is not { } was || was.Test != run.Id) return;
         _restoreSkip = null;
-        if (_store.ForkExtras.IsOn(ForkExtra.UTurnSkipPerField)) return; // each field keeps its own: the copy keeps the test's
+        if (was.PerField) return; // each field kept its own when the test set it: the copy keeps the test's
+        if (_vm.UTurnSkipMode == was.Mode && _vm.UTurnSkipRows == was.Rows) return;
+        if (Hold() is var hold && hold != HandTestHold.None)
+        {
+            _toast($"U-turn skip not put back {HoldWhile(hold)}: set it to {new HandTestSkip((HandTestSkipMode)was.Mode, was.Rows).Text} yourself");
+            return;
+        }
         for (int i = 0; i < 3 && _vm.UTurnSkipMode != was.Mode; i++) _vm.ToggleUTurnSkipRowsCommand?.Execute(null);
         for (int i = 0; i <= HandTestSkip.MaxRows && _vm.UTurnSkipRows != was.Rows; i++) _vm.CycleUTurnSkipRowsCommand?.Execute(null);
     }
+
+    private static string HoldWhile(HandTestHold hold) => hold == HandTestHold.AutoSteerOn ? "while AutoSteer is on" : "while the tractor moves";
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 

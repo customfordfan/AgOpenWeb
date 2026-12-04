@@ -51,19 +51,24 @@ sets it up himself.
    needs the real receiver: turn the simulator off, then Prepare again").
 2. **Loads the profiles** (`vehicle`, `tool`), the ones in use saved first, as the profile picker does. The ones
    that were in use are **put back when the test ends** (passed, failed or stopped), with a toast; not while
-   AutoSteer is on, when the toast says to load them by hand.
+   AutoSteer is on or the real tractor moves, when the toast says to load them by hand.
 3. **Makes the copy** (`copy`) of the field (`field`) the first time: a new field folder, made from the field's
    boundary, headland and lines (not its flags, jobs or coverage), with the test's obstacles and tracks drawn in
    it. Then it is used as it is, so what the operator did in it is kept; to start it afresh, delete the copy in
    Field Operations. **Nothing is ever drawn in a real field**, and the field the copy is made from is only read.
 4. **Opens the field** (the copy, or `field` when there is no copy), as Field Operations › Open does, and waits
-   for it: a field not open within 20 s (the screen asking something first) stops the setup, which says to answer
-   it and Prepare again. With `job` the copy is opened **with a new job** at every Prepare, as Fields and Jobs ›
-   Start New Job does, named *Hand test N* and the time, so the test starts with nothing painted; the jobs before it
-   are kept, and a screen asking whether to save the painted area of a field with no job is answered by the operator.
+   for it to **finish opening** (its last step done, the busy overlay gone: the field's own steps load its U-turn
+   skip and tracks and move the simulator, and would undo the steps below): a field not open within 20 s (the screen
+   asking something first) stops the setup, which says to answer it and Prepare again. With `job` the copy is opened
+   **with a new job** at every Prepare, as Fields and Jobs › Start New Job does, named *Hand test N* and the time to
+   the second, so the test starts with nothing painted; only that job counts (another one started in the copy
+   meanwhile, by a screen or by hand, is not it, and the setup stops); the jobs before it are kept, and a screen asking
+   whether to save the painted area of a field with no job is answered by the operator.
 5. **Sets the U-turn skip** (`skip`): the mode and the rows, by the skip mode and rows buttons' own commands, in the
    copy only. With Fork Extras › *U-turn skip kept per field* on it is saved in the copy, as a tap on the buttons
-   saves it; off, the skip in use before the test is **put back when the test ends**.
+   saves it; off, the skip in use before the test is **put back when the test ends** (as the extra was when the test
+   set the skip: switching it during the test changes nothing), not while AutoSteer is on or the real tractor moves,
+   when a toast says what to set it to.
 6. **Chooses the track** (`track`) by its name, as the tracks list does.
 7. **Puts the simulator at the test's start** (`start`), standing, the wheels straight, facing the way given, as
    the simulator's GPS dialog places it. The operator then drives: the guide never speeds it up or steers.
@@ -71,7 +76,9 @@ sets it up himself.
 The first step that cannot be done stops it and says why (*⚠ The field Farm - test 9 did not open...*), with what
 was done before it; **Try Again** prepares again from the start, and steps already done are not done twice (the copy
 is there, the field is open). Nothing is changed while **AutoSteer is on**, nor with the real receiver while the
-tractor moves faster than 1 km/h.
+tractor moves faster than 1 km/h: asked at Prepare, again once the field is open (before the skip, the track and the
+start) and when the test ends (`HandTestSetupRules.HoldFor`). A new job, the U-turn skip, obstacles and tracks are only
+ever set in a copy: a setup without one that asks for them is refused, by the pack reader and again by Prepare.
 
 The copy is marked as made for the tests by a file in its folder, `handtest.json` (the test, the field it was made
 from, when, the obstacles and tracks drawn). A folder of the copy's name without it, or one whose name differs only
@@ -212,6 +219,7 @@ nothing to do, or too much*), so a pack is used as written or not at all. A refu
 |---|---|
 | `Models/HandTests/HandTestPack.cs` | The pack and its reading (`HandTestPack.Parse`) |
 | `Models/HandTests/HandTestSetup.cs` | A test's setup (version 2) and its reading |
+| `Models/HandTests/HandTestSetupRules.cs` | The setup's rules that need no app: when it holds off (`HoldFor`), the new job's name and whether a job is the one asked for (`IsTheJobAsked`) |
 | `Services/HandTests/HandTestFieldCopy.cs` | The test's copy of a field: made once, marked, built aside and moved into place |
 | `RemoteWiring/HandTestSetupRunner.cs` | Prepare: the checks, the profiles, the copy, the field opened (with a new job), the U-turn skip, the track chosen, the simulator put at the start; the profiles (and the skip, when not kept per field) put back when the test ends. Host loop, by the paths a screen uses (`ProfilePicker`, `field.openOnly`, `field.startJob`, the skip buttons' commands, `SelectTrackAt`, `SetSimulatorCoordinates`) |
 | `Services/Logging/OperatorMessageLog.cs` (`Told`), `RemoteServerWiring.WireHandTests` | Seen by the app: each `[Screen]` line and AutoSteer on and off, posted to the host loop and noted with the test (`HandTestService.Seen`) |
@@ -220,6 +228,7 @@ nothing to do, or too much*), so a pack is used as written or not at all. A refu
 | `WireCodec.EncodeHandTests`, `MapBroadcaster.HandTestsProvider` | The HandTests frame (type 100, fork only): the service's state as one JSON object, in the seed and again when it changes |
 | `wwwroot/js/hand-tests.js`, `#ht-win` in `index.html`, `map-hud.css` | The window |
 
-Tests: `HandTestPackTests`, `HandTestSetupTests` (Models), `HandTestServiceTests`, `HandTestFieldCopyTests` (Services),
-`HandTestsPageTests` (RemoteServer: also that the setup reads AutoSteer and the simulator and never switches them),
+Tests: `HandTestPackTests`, `HandTestSetupTests`, `HandTestSetupRulesTests` (Models), `HandTestServiceTests`,
+`HandTestFieldCopyTests` (Services), `HandTestsPageTests` (RemoteServer: also that the setup reads AutoSteer and the
+simulator and never switches them, waits for the field to finish opening and asks again before each change),
 `OperatorMessageLogTests` (its `Told` event).

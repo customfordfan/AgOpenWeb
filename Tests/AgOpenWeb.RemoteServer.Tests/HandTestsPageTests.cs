@@ -93,6 +93,28 @@ public class HandTestsPageTests
             Assert.That(runner, Does.Not.Contain(never), never);
     }
 
+    [Test]
+    public void The_setup_waits_for_the_field_to_finish_opening_and_asks_again_before_each_change()
+    {
+        // Sourcery on fork #433. The field's own open steps load its U-turn skip and its tracks and move the simulator
+        // after it counts as open: the setup sets them once the open is announced and the busy overlay gone, the new
+        // job only when it is the one asked for, and nothing while AutoSteer is on or a real tractor moves, at Prepare,
+        // once the field is open and when the test ends (HandTestSetupRules, tested in Models).
+        var runner = string.Join("\n", File.ReadAllLines(Path.Combine(Shared(), "AgOpenWeb.RemoteWiring", "HandTestSetupRunner.cs"))
+            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+        Assert.That(runner, Does.Contain("FieldFullyLoaded += OnFieldLoaded").And.Contain("_state.UI.IsBusy"));
+        Assert.That(runner, Does.Contain("HandTestSetupRules.IsTheJobAsked(").And.Contain("setup.NeedsACopyFor"));
+        string Method(string name)
+        {
+            var body = runner[runner.IndexOf("private void " + name + "(", StringComparison.Ordinal)..];
+            return body[..body.IndexOf("\n    }", StringComparison.Ordinal)];
+        }
+        Assert.That(Method("Opened"), Does.Contain("Hold()"));
+        Assert.That(Method("PutBack"), Does.Contain("Hold()"));
+        // Put back by what was true when the test set the skip, not by the Fork Extra at the end.
+        Assert.That(Method("PutSkipBack"), Does.Contain("was.PerField").And.Contain("Hold()").And.Not.Contain("ForkExtras"));
+    }
+
     private static string Shared() => Path.GetDirectoryName(Path.GetDirectoryName(WwwRoot()))!;
 
     private static string WwwRoot()
