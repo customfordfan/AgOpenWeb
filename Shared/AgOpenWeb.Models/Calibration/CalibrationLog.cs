@@ -12,6 +12,9 @@ namespace AgOpenWeb.Models.Calibration;
 /// fork only): every step that measures adds what it measured here, and <c>CalibrationHistoryService</c> writes each
 /// one to that vehicle's history file as it comes (<see cref="Recorded"/>) and puts the vehicle's history back here when
 /// another vehicle profile is in use. A later feature reads the last one of a kind with <see cref="Latest"/>.
+/// <para>A record stays in <see cref="Unwritten"/> until the history service has it on the disk: one added while no
+/// service follows (after the backend's stop: the next start writes it, on Android and iOS where the process outlives
+/// the backend), or one the disk refused (written before the next one).</para>
 /// <para>Thread: the host loop's, where the steer wizard, the line tune and the AutoSteer page run; nothing here
 /// locks.</para>
 /// </summary>
@@ -21,6 +24,7 @@ public sealed class CalibrationLog
     public const int Kept = 500;
 
     private readonly List<CalibrationRecord> _records = new();
+    private readonly List<CalibrationRecord> _unwritten = new();
     private readonly Func<string> _vehicle;
 
     public CalibrationLog(Func<string> vehicle) => _vehicle = vehicle;
@@ -33,6 +37,10 @@ public sealed class CalibrationLog
 
     /// <summary>A record was added (not when the history is put back): it is written to the history file.</summary>
     public event Action<CalibrationRecord>? Recorded;
+
+    /// <summary>The records not on the disk yet, oldest first, whatever vehicle they were measured on (at most
+    /// <see cref="Kept"/>: the oldest is let go past that).</summary>
+    public IReadOnlyList<CalibrationRecord> Unwritten => _unwritten;
 
     /// <summary>Keep <paramref name="record"/>, stamped with the time and the vehicle profile in use when it has none
     /// (a run that names the vehicle it started on keeps that one).</summary>
@@ -47,16 +55,35 @@ public sealed class CalibrationLog
         // that vehicle's file only.
         if (record.Vehicle == current)
             Keep(record);
+        _unwritten.Add(record);
+        if (_unwritten.Count > Kept)
+            _unwritten.RemoveRange(0, _unwritten.Count - Kept);
         Recorded?.Invoke(record);
         return record;
     }
 
-    /// <summary>The history of another vehicle profile, read from its file: nothing is written.</summary>
+    /// <summary>The history service has <paramref name="record"/> on the disk.</summary>
+    public void Written(CalibrationRecord record) => _unwritten.Remove(record);
+
+    /// <summary>A vehicle profile renamed: the records of it not on the disk yet go to the new name's history.</summary>
+    public void Renamed(string oldName, string newName)
+    {
+        foreach (var r in _unwritten)
+            if (r.Vehicle == oldName)
+                r.Vehicle = newName;
+    }
+
+    /// <summary>The history of another vehicle profile, read from its file (oldest first), with that vehicle's records
+    /// not on the disk yet after it: nothing is written.</summary>
     public void Replace(IEnumerable<CalibrationRecord> records)
     {
         _records.Clear();
         foreach (var r in records)
             Keep(r);
+        string current = _vehicle() ?? "";
+        foreach (var r in _unwritten)
+            if (r.Vehicle == current && !_records.Contains(r))
+                Keep(r);
     }
 
     /// <summary>The newest record of <paramref name="kind"/>, or of that kind with that outcome; null when there is none.</summary>

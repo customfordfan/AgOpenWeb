@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -287,6 +288,10 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
     /// and re-run the ramp once. Restore the operator's original Kp on
     /// every exit path, and return to centre with AutoSteer off (#154).
     /// </summary>
+    /// <summary>The ramp's readings in the calibration history: the pass (1 after Invert Motor was flipped), the gain,
+    /// the wheels' move from where the pass started and the module's PWM.</summary>
+    private static readonly string[] RampColumns = { "pass", "kp", "movedDeg", "modulePwm" };
+
     internal async Task RunKpRampAsync()
     {
         Phase = CalibrationPhase.RampingPWM;
@@ -308,6 +313,9 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
         bool kept = false;
         double rampStart = double.NaN;
         bool flipped = false;
+        int? minPwmFound = null;
+        // Every reading of the ramp: the pass (1 after Invert Motor was flipped), the gain, the angle and the module's PWM.
+        var readings = new List<double[]>();
         // What the ramp read, in the vehicle's calibration history whatever it ended in (fork only).
         void Keep(string outcome, string summary, SteerModuleData? at = null)
         {
@@ -323,6 +331,10 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
                 .Value("invertMotorFlipped", flipped);
             if (at is { } m)
                 record.Value("angleDeg", m.ActualSteerAngle).Value("modulePwm", m.PwmDisplay);
+            if (minPwmFound is { } found)
+                record.Value("minPwmFound", found);
+            foreach (var row in readings)
+                record.Row("ramp", RampColumns, row);
             _configService.Store.Calibrations.Add(record);
         }
 
@@ -384,6 +396,7 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
                     var module = GetCurrentModuleData();
                     LiveSteerAngle = Math.Round(module.ActualSteerAngle, 1);
                     ReportedModulePwm = module.PwmDisplay;
+                    readings.Add(new double[] { invertTried ? 1 : 0, kp, module.ActualSteerAngle - startAngle, module.PwmDisplay });
 
                     double delta = module.ActualSteerAngle - startAngle;
 
@@ -428,6 +441,7 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
                     {
                         module = await AtRestAsync(module, token);
                         DetectedMinPwm = module.PwmDisplay;
+                        minPwmFound = DetectedMinPwm;
                         // Apply it now, as the CPD and Ackermann steps apply theirs, so Next
                         // keeps it. (The step once saved it only after a max angle part of
                         // its own, which the web wizard never ran; the max steer angle step

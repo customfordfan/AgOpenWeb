@@ -441,6 +441,64 @@ public class CircleTestFeedbackTests
     }
 
     [Test]
+    public void Cpd_circle_stopped_part_way_is_kept_as_stopped()
+    {
+        // Sourcery on fork #422: a circle stopped or left kept nothing of what it had driven.
+        var step = new CpdCircleTestStepViewModel(_configService, _autoSteer);
+        SetActive(step, true);
+        Publish(fixQuality: 4, speedMs: 1.5);
+
+        step.StartRecordingAt(100, 200);
+        DriveCircle(step.ProcessGpsUpdate, turns: 0.25);
+        step.StopRecordingCommand.Execute(null);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.CpdCircle)!;
+        Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+        Assert.That(r.Get("pathM"), Is.GreaterThan(10));
+        Assert.That(r.Get("meanAngleDeg"), Is.EqualTo(15));
+        Assert.That(r.Get("cpd"), Is.Null);
+        Assert.That(_store.AutoSteer.CountsPerDegree, Is.EqualTo(100));
+    }
+
+    [Test]
+    public void Ackermann_circle_left_part_way_is_kept_with_the_value_the_operator_had()
+    {
+        _store.AutoSteer.Ackermann = 80;
+        SetSensorAngle(-18.0);
+        var step = new AckermannTestStepViewModel(_configService, _autoSteer);
+        SetActive(step, true);
+        Publish(fixQuality: 4, speedMs: 1.5);
+
+        step.StartRecordingAt(100, 200, startAngle: -18.0);
+        DriveCircle(step.ProcessGpsUpdate, turns: 0.25);
+        SetActive(step, false);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.AckermannCircle)!;
+        Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+        Assert.That(r.Summary, Does.Contain("left before the circle was complete"));
+        Assert.That(r.Get("ackermannBefore"), Is.EqualTo(80));
+        Assert.That(r.Get("pathM"), Is.GreaterThan(10));
+        Assert.That(_store.AutoSteer.Ackermann, Is.EqualTo(80), "put back");
+    }
+
+    [Test]
+    public void A_circle_refused_is_written_with_a_point_whatever_the_language()
+    {
+        // The text goes to the calibration history on the disk (Sourcery on fork #422).
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("pt-PT");
+            Assert.That(CpdCircleTestStepViewModel.MeasurementError(20, 1.8, 0.3), Does.Contain("reads 0.3°"));
+            Assert.That(CpdCircleTestStepViewModel.MeasurementError(1.5, 1.8, 15), Does.Contain("(1.5 m)"));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Test]
     public void Ackermann_circle_is_kept_with_the_value_the_operator_had()
     {
         _store.AutoSteer.Ackermann = 80;

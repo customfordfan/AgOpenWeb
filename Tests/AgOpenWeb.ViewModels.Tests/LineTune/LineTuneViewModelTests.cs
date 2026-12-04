@@ -334,6 +334,23 @@ public class LineTuneViewModelTests
     }
 
     [Test]
+    public void A_run_keeps_the_look_ahead_settings_it_was_measured_with()
+    {
+        // Sourcery on fork #422: a run ended by another vehicle profile (its settings loaded one by one) read the new
+        // profile's look-ahead settings into the old one's history.
+        double mult = _store.Guidance.GoalPointLookAheadMult;
+        _vm.StartCommand.Execute(null);
+        Run(60);
+        Assume.That(_vm.Stage, Is.EqualTo(LineTuneStage.Measuring));
+
+        _store.Guidance.GoalPointLookAheadMult = mult + 0.5; // the next profile's, as it is loaded
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.LineTune)!;
+        Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+        Assert.That(r.Get("lookAheadMult"), Is.EqualTo(mult).Within(0.0001));
+    }
+
+    [Test]
     public void A_run_stopped_before_it_moved_the_line_keeps_nothing()
     {
         _vm.StartCommand.Execute(null);

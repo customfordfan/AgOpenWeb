@@ -695,7 +695,6 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
                 (notes.Count > 0 ? "\n" + string.Join("\n", notes) : "") +
                 "\nNot in use yet: press Use these values, or Keep the old values." +
                 MeasuredHeader + string.Join("\n", _measured);
-            record.Value("reactionS", _reactionMs.Count > 0 ? SteerTuneMath.Median(_reactionMs) / 1000 : double.NaN);
             foreach (var n in notes) record.Note(n);
             KeepRun(CalibrationOutcomes.Found, string.Create(Inv,
                 $"Found {MinText(min, extra)}, Max Limit {max} ({speed:F0}°/s), Proportional Gain {kp}{BalanceText(balance)}."));
@@ -742,6 +741,8 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         _record = null;
         record.Outcome = outcome;
         record.Summary = summary;
+        // How late the steering answered, from every first movement timed: a run stopped keeps it too.
+        record.Value("reactionS", _reactionMs.Count > 0 ? SteerTuneMath.Median(_reactionMs) / 1000 : double.NaN);
         foreach (var line in _measured)
             record.Note(line);
         ConfigService.Store.Calibrations.Add(record);

@@ -273,6 +273,12 @@ public sealed class LineTuneRun
     /// <summary>The operator's gains when the run started.</summary>
     public GuidanceGainsOverride Operator => _operator;
 
+    /// <summary>The look-ahead settings the run started with (the speed factor, the acquire factor and the minimum
+    /// look-ahead): what its values were measured with, whatever is loaded by the time it ends.</summary>
+    public double SpeedFactor => _mult;
+    public double AcquireFactor => _acquire;
+    public double MinLookAhead => _minLookAhead;
+
     /// <summary>How much longer every wait is than at <see cref="FullSpeedKmh"/>: 1 from there up.</summary>
     public double TimeFactor => Stretch(RunSpeedKmh > 0 ? RunSpeedKmh : _speedMean);
 

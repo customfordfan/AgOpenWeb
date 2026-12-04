@@ -89,6 +89,27 @@ public class AutoMotorCalKpRampTests
     }
 
     [Test]
+    public async Task MotorCal_EveryReadingOfTheRampIsKeptInTheCalibrationHistory()
+    {
+        // Sourcery on fork #422: only the gain reached and the last reading were kept.
+        var step = CreateStep(kp => kp < 40 ? ModuleAt(angleDeg: 0.0, pwm: (byte)(kp / 2)) : ModuleAt(angleDeg: 2.0, pwm: 25));
+
+        await step.RunKpRampAsync();
+
+        var r = _store.Calibrations.Latest(AgOpenWeb.Models.Calibration.CalibrationKinds.MotorTest)!;
+        var ramp = r.Tables["ramp"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Get("minPwmFound"), Is.EqualTo(25));
+            Assert.That(ramp.Columns, Is.EqualTo(new[] { "pass", "kp", "movedDeg", "modulePwm" }));
+            Assert.That(ramp.Rows, Has.Count.GreaterThan(1), "a reading at each gain");
+            Assert.That(ramp.Rows[^1][1], Is.EqualTo(40), "up to the gain the wheels moved at");
+            Assert.That(ramp.Rows[^1][2], Is.EqualTo(2.0));
+            Assert.That(ramp.Rows[0][3], Is.EqualTo((int)ramp.Rows[0][1] / 2), "the module's PWM at the first gain");
+        });
+    }
+
+    [Test]
     public async Task MotorCal_Result_GoesToTheLog()
     {
         // A bug report holds the log and no screenshot of the result: what the page says must be in it.
