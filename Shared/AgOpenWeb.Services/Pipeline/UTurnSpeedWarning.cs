@@ -47,6 +47,8 @@ public sealed class UTurnSpeedWarning
     private UTurnSpeed.Tractor _tractor;
     private double _room;
     private readonly Dictionary<int, UTurnSpeed.Drive> _drives = new();
+    // The drives' look-ahead, from the tractor's look-ahead settings the drives are kept by (one delegate).
+    private Func<double, double, double>? _lookAhead;
 
     // The pass end already told about, and the speed told: told again only at another pass, or the other end, or
     // for a turn planned again there that asks for a slower speed.
@@ -84,14 +86,24 @@ public sealed class UTurnSpeedWarning
         _drives.Clear();
     }
 
+    /// <summary>Forgets the turn and the pass end told about: the cycle that found the warning took AutoSteer off,
+    /// so nothing was said, and the end is told again if AutoSteer goes on before the turn.</summary>
+    public void Forget()
+    {
+        Reset();
+        _told = null;
+    }
+
     /// <summary>
     /// The cycle's look at the turn planned ahead, <paramref name="path"/>, on <paramref name="pass"/> of
     /// <paramref name="track"/> driven <paramref name="sameWay"/>: the tractor's pivot at (<paramref name="e"/>,
     /// <paramref name="n"/>) heading <paramref name="headingRad"/> at <paramref name="kmh"/>. Returns the warning to
-    /// give now, or null.
+    /// give now, or null. The drives are steered with the look-ahead worked out from <paramref name="tractor"/>'s
+    /// <see cref="UTurnSpeed.Tractor.LookAhead"/>, the settings they are kept by, so a drive kept is never one made
+    /// with other settings (Sourcery on fork #462).
     /// </summary>
     public Warning? Check(object track, int pass, bool sameWay, List<Vec3> path, double e, double n, double headingRad,
-        double kmh, UTurnSpeed.Tractor tractor, double uTurnDistanceFromBoundary, Func<double, double, double> lookAhead)
+        double kmh, UTurnSpeed.Tractor tractor, double uTurnDistanceFromBoundary)
     {
         if (path.Count < 3 || kmh < UTurnSpeed.LowestKmh || tractor.IsKTurn) return null;
         bool toldHere = _told is { } told && ReferenceEquals(told.Track, track) && told.Pass == pass && told.SameWay == sameWay;
@@ -113,23 +125,24 @@ public sealed class UTurnSpeedWarning
             _drives.Clear();
         }
 
-        var drive = DriveAt(kmh, lookAhead);
+        var drive = DriveAt(kmh);
         if (drive.Fine(room)) return null;
         // The fastest whole km/h at or below the speed (a whole km/h within the tolerance below it is fine too).
-        int safe = UTurnSpeed.SafeKmh(v => DriveAt(v, lookAhead).Fine(room), kmh);
+        int safe = UTurnSpeed.SafeKmh(v => DriveAt(v).Fine(room), kmh);
         if (safe > 0 && kmh <= safe + ToleranceKmh) return null;
         // Told at this end already (the turn planned again: a nudge, the skip, the arrow): again only for a slower speed.
         if (toldHere && safe >= _told!.Value.SafeKmh) return null;
         _told = (track, pass, sameWay, safe);
-        return new Warning(Math.Max(0, ahead), kmh, drive, room, safe, safe > 0 ? DriveAt(safe, lookAhead) : default,
+        return new Warning(Math.Max(0, ahead), kmh, drive, room, safe, safe > 0 ? DriveAt(safe) : default,
             tractor.WheelSpeed, tractor.WheelSpeedKnown);
     }
 
-    private UTurnSpeed.Drive DriveAt(double kmh, Func<double, double, double> lookAhead)
+    private UTurnSpeed.Drive DriveAt(double kmh)
     {
         int halves = (int)Math.Round(kmh * 2);
         if (_drives.TryGetValue(halves, out var d)) return d;
-        d = UTurnSpeed.Run(_path!, halves / 2.0, _tractor, lookAhead, _guidance, _scratch, _stations);
+        _lookAhead ??= (speedKmh, lastXte) => _tractor.LookAhead.At(speedKmh, lastXte);
+        d = UTurnSpeed.Run(_path!, halves / 2.0, _tractor, _lookAhead, _guidance, _scratch, _stations);
         _drives[halves] = d;
         DrivesRun++;
         return d;

@@ -119,8 +119,10 @@ internal sealed class GuidanceStep
     // The warnings to slow down before a Go around bend and before a U-turn, and what they said this cycle.
     private readonly GoAroundSpeedWarning _goAroundSpeed = new();
     private readonly UTurnSpeedWarning _uTurnSpeed = new();
-    private Func<double, double, double>? _uTurnLookAhead;
+    // The cycle's warnings to slow down (a bend, a U-turn) and their log lines, held to the cycle's end: told only
+    // when the cycle leaves AutoSteer on (TakeSlowDownNotice).
     private string? _slowDownNotice;
+    private readonly List<string> _slowDownLog = new(2);
     // The pivot's distance from the line last cycle: the line steered with AutoSteer on, else the line shown.
     private double _lastLineXte;
 
@@ -131,8 +133,35 @@ internal sealed class GuidanceStep
     /// <summary>The operator's note of a Go around obstacle with no room on this pass, once. Fork only.</summary>
     public string? TakeObstacleNotice() => Interlocked.Exchange(ref _obstacleNotice, null);
 
-    /// <summary>The warning to slow down before a Go around bend or a U-turn, once. Fork only.</summary>
-    public string? TakeSlowDownNotice() => Interlocked.Exchange(ref _slowDownNotice, null);
+    /// <summary>
+    /// The warning to slow down before a Go around bend or a U-turn found this cycle, once, with its sound and log
+    /// line. None when the cycle took AutoSteer off after finding it (the end of a curve, a pass that does not fit
+    /// ahead, a guard further on in the cycle): nothing is said or sounded, and both warnings forget what they told,
+    /// so the bend or the turn is told again if AutoSteer goes on before it (Sourcery on fork #462). Fork only.
+    /// </summary>
+    public string? TakeSlowDownNotice(bool autoSteerOn)
+    {
+        string? notice = Interlocked.Exchange(ref _slowDownNotice, null);
+        if (notice == null) return null;
+        if (!autoSteerOn)
+        {
+            _slowDownLog.Clear();
+            _goAroundSpeed.Reset();
+            _uTurnSpeed.Forget();
+            return null;
+        }
+        foreach (var line in _slowDownLog) _logger.LogInformation("{Line}", line);
+        _slowDownLog.Clear();
+        _audioService.Play(SoundEffect.GoAroundSlowDown);
+        return notice;
+    }
+
+    /// <summary>A warning to slow down found this cycle, told at its end (<see cref="TakeSlowDownNotice"/>).</summary>
+    internal void AddSlowDown(string notice, string logLine)
+    {
+        _slowDownNotice = JoinNotices(_slowDownNotice, notice);
+        _slowDownLog.Add(logLine);
+    }
 
     /// <summary>A slow-down notice added to one given earlier in the cycle (a bend and a U-turn both ahead): both told.</summary>
     internal static string JoinNotices(string? earlier, string notice) => earlier == null ? notice : earlier + ". " + notice;
@@ -1060,11 +1089,7 @@ internal sealed class GuidanceStep
                 LookAheadHold, config.Guidance.GoalPointLookAheadMult, config.Guidance.MinLookAheadDistance);
             if (_goAroundSpeed.Check(track, distAway, bend, currentTrack.Points, driftedEasting, driftedNorthing, headingRad,
                     speedKmh, follower, _goAround.SafetyMargin) is { } slow)
-            {
-                _slowDownNotice = JoinNotices(_slowDownNotice, slow.Notice);
-                _audioService.Play(SoundEffect.GoAroundSlowDown);
-                _logger.LogInformation("[Go around] {Line}", slow.LogLine);
-            }
+                AddSlowDown(slow.Notice, "[Go around] " + slow.LogLine);
         }
         else if (bent == null)
             _goAroundSpeed.Reset();
@@ -1518,14 +1543,9 @@ internal sealed class GuidanceStep
     {
         var c = _configStore;
         var tractor = UTurnSpeed.TractorOf(c);
-        _uTurnLookAhead ??= (speedKmh, lastXte) => GoalLookAheadDistance.For(_configStore, speedKmh, lastXte);
         if (_uTurnSpeed.Check(track, pass, _guidanceWorking.IsHeadingSameWay, path, e, n, headingRad, kmh, tractor,
-                c.Guidance.UTurnDistanceFromBoundary, _uTurnLookAhead) is { } slow)
-        {
-            _slowDownNotice = JoinNotices(_slowDownNotice, slow.Notice);
-            _audioService.Play(SoundEffect.GoAroundSlowDown);
-            _logger.LogInformation("[U-turn] {Line}", slow.LogLine);
-        }
+                c.Guidance.UTurnDistanceFromBoundary) is { } slow)
+            AddSlowDown(slow.Notice, "[U-turn] " + slow.LogLine);
     }
 
     private (double steerAngle, double xte, double goalE, double goalN, bool turnComplete,
