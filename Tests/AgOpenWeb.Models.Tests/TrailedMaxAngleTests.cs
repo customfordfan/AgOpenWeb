@@ -109,6 +109,60 @@ public class TrailedMaxAngleTests
     }
 
     [Test]
+    public void Under_its_largest_angle_the_U_turn_model_has_the_implement_where_it_has_it_with_none()
+    {
+        // Held only at the tyre: on the straight and in the turn until the free drill passes 75°, the same headings.
+        var path = FullLockCircle();
+        var free = ImplementSweptPath.Compute(path, Drill(0));
+        var held = ImplementSweptPath.Compute(path, Drill(75));
+        int passes = 0;
+        while (passes < path.Count - 1 && Off(free.ToolCenter[passes].Heading, path, passes) <= 75) passes++;
+        Assert.That(passes, Is.GreaterThan(45), "the free drill passes 75° in the turn, not on the straight");
+        for (int i = 0; i < passes; i++)
+            Assert.That(held.ToolCenter[i].Heading, Is.EqualTo(free.ToolCenter[i].Heading).Within(1e-12), $"step {i}");
+        Assert.That(Off(held.ToolCenter[10].Heading, path, 10), Is.LessThan(1e-9), "straight behind on the straight");
+    }
+
+    // The angle between the implement and the tractor at a point of the path, degrees (the tractor towards the next point).
+    private static double Off(double toolHeading, IReadOnlyList<Vec3> path, int i)
+    {
+        double h = Math.Atan2(path[i + 1].Easting - path[i].Easting, path[i + 1].Northing - path[i].Northing);
+        return Math.Abs(Math.IEEERemainder(toolHeading - h, 2 * Math.PI)) / Deg;
+    }
+
+    [Test]
+    public void The_angle_the_drill_settles_at_on_full_lock_is_the_one_the_model_reaches()
+    {
+        var path = FullLockCircle();
+        var swept = ImplementSweptPath.Compute(path, Drill(0));
+        double settled = Off(swept.ToolCenter[path.Count - 2].Heading, path, path.Count - 2);
+        double r = 2.7 / Math.Tan(35 * Deg);
+        Assert.That(TrailedOpenTurn.SteadyAngle(Drill(0), r) / Deg, Is.EqualTo(settled).Within(0.5));
+        Assert.That(settled, Is.EqualTo(104).Within(1));
+    }
+
+    [Test]
+    public void A_trailed_turn_opens_its_arc_where_the_drill_would_settle_past_its_largest_angle()
+    {
+        // A 4.3 m U-turn radius: the free drill's discs on it with the tractor on about 5.5 m, the drill at about 63°.
+        const double radius = 4.3;
+        double open = TrailedOpenTurn.OpenRadius(Drill(0), radius);
+        double settles = TrailedOpenTurn.SteadyAngle(Drill(0), open) / Deg;
+        double wider = TrailedOpenTurn.OpenRadius(Drill(settles - 5), radius);
+        Assert.Multiple(() =>
+        {
+            Assert.That(open, Is.EqualTo(5.5).Within(0.05));
+            Assert.That(settles, Is.EqualTo(63).Within(1));
+            Assert.That(TrailedOpenTurn.OpenRadius(Drill(settles + 1), radius), Is.EqualTo(open), "a limit it does not reach changes nothing");
+            Assert.That(wider, Is.GreaterThan(open + 0.25), "under it: a wider arc");
+            Assert.That(TrailedOpenTurn.SteadyAngle(Drill(settles - 5), wider) / Deg, Is.EqualTo(settles - 5).Within(0.01),
+                "the drill settles at its largest angle, the drawbar off the tyre");
+            Assert.That(TrailedOpenTurn.OpenRadius(Drill(10), radius), Is.EqualTo(radius * TrailedOpenTurn.MaxOpenShare),
+                "never wider than the most an arc is opened");
+        });
+    }
+
+    [Test]
     public void The_stamp_of_the_rig_holds_the_angle()
     {
         var v = new VehicleConfig(); var t = new ToolConfig { IsToolTrailing = true, IsToolRearFixed = false };

@@ -20,7 +20,8 @@ public readonly record struct RigState(double ToolE, double ToolN, double TankE,
 /// The tractor and its implement as a way through the headland is searched for (fork only): the
 /// tractor's track and wheelbase, the implement placed as <see cref="ImplementSweptPath"/> places it
 /// (the same hitch points; a trailed implement follows its tow point, Torriem's rule, so it is
-/// carried from one pose to the next in a <see cref="RigState"/>). Immutable.
+/// carried from one pose to the next in a <see cref="RigState"/>, and is held at its largest angle to the
+/// tractor, <see cref="ToolGeometry.MaxAngle"/>, as the map holds it: Sourcery on fork #439). Immutable.
 /// </summary>
 public sealed class RigFootprint
 {
@@ -60,13 +61,13 @@ public sealed class RigFootprint
         var hitch = Along(pose, Tool.AttachX);
         if (Tool.Mount == ToolMount.TBT)
         {
-            double tankHeading = DirectionFrom(s.TankE, s.TankN, hitch, pose.Heading);
+            double tankHeading = RigGeometry.HoldTrailedAngle(DirectionFrom(s.TankE, s.TankN, hitch, pose.Heading), pose.Heading, Tool.MaxAngle);
             var tank = Behind(hitch, tankHeading, Tool.TankTrailingHitchLength);
             double toolHeading = DirectionFrom(s.ToolE, s.ToolN, tank, tankHeading);
             var tool = Behind(tank, toolHeading, Tool.TrailingHitchLength);
             return new RigState(tool.Easting, tool.Northing, tank.Easting, tank.Northing);
         }
-        double heading = DirectionFrom(s.ToolE, s.ToolN, hitch, pose.Heading);
+        double heading = RigGeometry.HoldTrailedAngle(DirectionFrom(s.ToolE, s.ToolN, hitch, pose.Heading), pose.Heading, Tool.MaxAngle);
         var p = Behind(hitch, heading, Tool.TrailingHitchLength);
         return new RigState(p.Easting, p.Northing, 0, 0);
     }
@@ -85,8 +86,9 @@ public sealed class RigFootprint
         switch (Tool.Mount)
         {
             case ToolMount.Trailing:
-                toolHeading = DirectionFrom(s.ToolE, s.ToolN, hitch, heading);
-                attachment = new Vec3(s.ToolE, s.ToolN, toolHeading);
+                // Held as Advance holds it, and placed from the pin so the drawbar's length is kept when it is.
+                toolHeading = RigGeometry.HoldTrailedAngle(DirectionFrom(s.ToolE, s.ToolN, hitch, heading), heading, Tool.MaxAngle);
+                attachment = Behind(hitch, toolHeading, Tool.TrailingHitchLength);
                 center = Behind(attachment, toolHeading, Tool.TrailingToolToPivotLength);
                 break;
             case ToolMount.TBT:

@@ -1584,8 +1584,10 @@ and 0 in an AgOpenGPS profile read in; otherwise 10 to 100°; fork only): where 
 tool's position holds the implement's heading there (`RigGeometry.HoldTrailedAngle`, in `ToolPositionService` after
 AgOpenGPS's jackknife spring-back, which still acts on a jump of the heading; a TBT tool's tank against the tractor),
 as the tyre pushes the real one round with the tractor, and `ImplementSweptPath` holds it the same (`ToolGeometry.MaxAngle`), so the
-U-turn's checks and the paths drawn for the implement follow what the map shows; `RigGeometry.Stamp` and the scene's
-fingerprint hold it. On full lock the model went past it: with the tester's drill (pin 1.70 m behind the axle, wheels
+U-turn's checks and the paths drawn for the implement follow what the map shows, and so does the way through the
+headland (`RigFootprint`'s `Advance` and `ImplementPoints`); a trailed turn's open arc is widened where the implement
+would settle past it (`TrailedOpenTurn.OpenRadius`, `SteadyAngle`: the drawbar kept off the tyre, within the arc's most);
+`RigGeometry.Stamp` and the scene's fingerprint hold it (Sourcery on fork #439). On full lock the model went past it: with the tester's drill (pin 1.70 m behind the axle, wheels
 4.15 m behind the pin) on a 2.7 m wheelbase at 35° the angle settles near 104°, so the drill was drawn folded over the
 tractor (1 Dec 2026); in a U-turn at the turn radius it stays far under (about 57° at 6 m). Tests:
 `TrailedMaxAngleTests` (Models), `TrailedMaxAngleToolPositionTests`, `TrailedMaxAngleProfileTests`.

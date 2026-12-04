@@ -331,6 +331,48 @@ public class HeadlandWaySearchTests
             Assert.That(grid.FenceClear(c.Easting, c.Northing), Is.GreaterThan(0.4));
     }
 
+    [TestCase(ToolMount.Trailing, 60, 95)] // on full lock the drill settles near 104°, a TBT tank near 60°
+    [TestCase(ToolMount.TBT, 45, 55)]
+    public void The_way_s_rig_holds_a_trailed_implement_at_its_largest_angle_as_the_map_does(ToolMount mount, double limitDeg, double freeAbove)
+    {
+        // Sourcery on fork #439: the way's rig followed the implement past the angle where its drawbar touches the tyre.
+        double deg = Math.PI / 180, r = 2.7 / Math.Tan(35 * deg);
+        var path = new List<Vec3>();
+        for (int i = 0; i < 40; i++) path.Add(new Vec3(0, i * 0.2, 0));
+        for (int i = 1; i <= 400; i++) { double a = i * 0.2 / r; path.Add(new Vec3(r - r * Math.Cos(a), 7.8 + r * Math.Sin(a), a % (2 * Math.PI))); }
+        for (int i = 0; i < path.Count - 1; i++) // each pose heading to the next point, as the swept path reads it
+            path[i] = new Vec3(path[i].Easting, path[i].Northing, Norm(Math.Atan2(path[i + 1].Easting - path[i].Easting, path[i + 1].Northing - path[i].Northing)));
+        path[^1] = new Vec3(path[^1].Easting, path[^1].Northing, path[^2].Heading);
+
+        double worst = 0, worstFree = 0, apart = 0;
+        foreach (double maxDeg in new[] { 0.0, limitDeg })
+        {
+            var tool = new ToolGeometry(mount, 3.0, 0, -1.70, 4.15, -1.6, 2.5, 2.6, maxDeg * deg);
+            var rig = new RigFootprint(tool, 1.8, 2.7);
+            var swept = ImplementSweptPath.Compute(path, tool);
+            var s = rig.Seed(path[0]);
+            for (int i = 0; i < path.Count; i++)
+            {
+                if (i > 0) s = rig.Advance(in s, path[i]);
+                var front = new Vec2((swept.FrontLeft[i].Easting + swept.FrontRight[i].Easting) / 2, (swept.FrontLeft[i].Northing + swept.FrontRight[i].Northing) / 2);
+                apart = Math.Max(apart, Math.Abs(front.Easting - s.ToolE) + Math.Abs(front.Northing - s.ToolN));
+                // What pulls the held part: the pin, from the tractor; its angle to the tractor.
+                double pinE = path[i].Easting - Math.Sin(path[i].Heading) * 1.70, pinN = path[i].Northing - Math.Cos(path[i].Heading) * 1.70;
+                double partE = mount == ToolMount.TBT ? s.TankE : s.ToolE, partN = mount == ToolMount.TBT ? s.TankN : s.ToolN;
+                double off = Math.Abs(Math.IEEERemainder(Math.Atan2(pinE - partE, pinN - partN) - path[i].Heading, 2 * Math.PI)) / deg;
+                if (maxDeg > 0) worst = Math.Max(worst, off); else worstFree = Math.Max(worstFree, off);
+            }
+        }
+        Assert.Multiple(() =>
+        {
+            Assert.That(apart, Is.LessThan(1e-6), "the way's rig puts the implement where the U-turn model and the map do");
+            Assert.That(worstFree, Is.GreaterThan(freeAbove), "free, it swings past the limit on full lock");
+            Assert.That(worst, Is.EqualTo(limitDeg).Within(0.01), "held at it");
+        });
+    }
+
+    private static double Norm(double h) => h < 0 ? h + 2 * Math.PI : h;
+
     [Test]
     public void A_pass_with_no_room_for_the_rig_is_not_searched_for()
     {
