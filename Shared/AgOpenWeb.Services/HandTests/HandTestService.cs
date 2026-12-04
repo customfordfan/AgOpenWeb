@@ -332,6 +332,19 @@ public sealed class HandTestService
         Changed();
     }
 
+    /// <summary>
+    /// The setup loaded other profiles: the pair in use before, put back when the test ends. Kept with the run at once
+    /// (and on the disk), so a setup the operator takes over, or a test stopped while its field opens, still puts them
+    /// back (Sourcery on fork #406).
+    /// </summary>
+    public void SetupLoadedProfiles(string restoreVehicle, string restoreTool)
+    {
+        OwnerThread.Assert(_host, "Hand tests");
+        if (Running is not { Setup: HandTestSetupStage.Preparing } run) return;
+        Running = PutBackLater(run, restoreVehicle, restoreTool);
+        Changed();
+    }
+
     /// <summary>The setup stopped: why (the operator can put it right and Prepare again, or set the test up himself).
     /// Profiles it loaded before it stopped are still put back at the end.</summary>
     public void SetupFailed(string why, string restoreVehicle = "", string restoreTool = "")

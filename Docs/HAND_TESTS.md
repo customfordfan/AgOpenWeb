@@ -60,7 +60,8 @@ sets it up himself.
    that were in use are **put back when the test ends** (passed, failed or stopped), with a toast; not while
    AutoSteer is on, the app drives the steering or the real tractor moves, when the toast says to load them by hand.
    A load the picker refuses part way (the vehicle loaded, a tool that does not fit it) stops the setup, and the
-   profiles are put back too. The pair to put back is kept on the disk while the test runs (`putback.json`): if the
+   profiles are put back too, as they are when the operator takes the setup over or stops the test while the field
+   opens: the pair goes with the test as soon as it is loaded. It is kept on the disk while the test runs (`putback.json`): if the
    app stops during the test, the window says at the next start which profiles were in use before it and offers
    **Put Them Back** (on the same rule) or **Leave Them**; the next test that loads profiles puts those back when it
    ends instead of its own.

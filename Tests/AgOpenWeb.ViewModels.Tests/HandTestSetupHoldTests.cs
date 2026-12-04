@@ -95,6 +95,25 @@ public class HandTestSetupHoldTests
     }
 
     [Test]
+    public void Profiles_loaded_before_the_operator_takes_the_setup_over_are_still_put_back()
+    {
+        // Sourcery on fork #406: the pair was kept by the runner until the setup was done, so "I'll Set It Up" (or Stop
+        // Test) while the field opened lost it.
+        var (tests, runner) = New();
+        Assert.That(tests.Load(Pack.Replace("\"vehicle\": \"Puma\"", "\"vehicle\": \"Puma\", \"field\": \"Farm\"")), Is.Null);
+        Assert.That(tests.Begin(9), Is.Null);
+        runner.Prepare();
+        Assume.That(tests.Running!.Setup, Is.EqualTo(HandTestSetupStage.Preparing), "waiting for the field to open");
+        _config.Received(1).LoadProfiles("Puma", "Drill");
+
+        runner.Cancel();          // "I'll Set It Up", as the web command does
+        tests.SetupByHand();
+        Assert.That((tests.Running!.RestoreVehicle, tests.Running.RestoreTool), Is.EqualTo(("Maxxum", "Drill")));
+        tests.Stop();
+        _config.Received(1).LoadProfiles("Maxxum", "Drill");
+    }
+
+    [Test]
     public void With_AutoSteer_on_the_setup_changes_nothing()
     {
         _vm.IsAutoSteerEngaged = true;

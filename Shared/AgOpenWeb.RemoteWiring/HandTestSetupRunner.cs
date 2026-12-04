@@ -136,7 +136,11 @@ internal sealed class HandTestSetupRunner
             // the profiles all the same, and they are put back when the test ends (PutBack does nothing where they are).
             _restoreVehicle = _store.ActiveVehicleProfileName;
             _restoreTool = _store.ActiveToolProfileName;
-            if (AgOpenWeb.Services.Profile.ProfilePicker.Apply(_store, _config, "profile.load", vehicle + "\t" + tool) is { } why)
+            var why = AgOpenWeb.Services.Profile.ProfilePicker.Apply(_store, _config, "profile.load", vehicle + "\t" + tool);
+            // With the run at once: the operator may take the setup over, or stop the test, while the field opens.
+            if (_store.ActiveVehicleProfileName != _restoreVehicle || _store.ActiveToolProfileName != _restoreTool)
+                _tests.SetupLoadedProfiles(_restoreVehicle, _restoreTool);
+            if (why is not null)
             {
                 Fail(why);
                 return;
