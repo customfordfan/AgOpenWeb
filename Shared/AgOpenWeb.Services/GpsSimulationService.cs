@@ -160,6 +160,9 @@ namespace AgOpenWeb.Services
 
             // Smooth the steer angle (original algorithm from CSim.DoSimTick)
             SmoothSteerAngle();
+            // The smoothed angle too: with the lock set lower under a turn it came down 6 degrees a step, and the
+            // simulator turned past the new lock for those steps (Sourcery on fork #434).
+            if (_config != null) _steerAngleAverage = LimitSteerAngle(_steerAngleAverage, _config.Vehicle.MaxSteerAngle);
 
             double scale = dtSeconds / StepSeconds;
             double effectiveStep = _stepDistance * scale;

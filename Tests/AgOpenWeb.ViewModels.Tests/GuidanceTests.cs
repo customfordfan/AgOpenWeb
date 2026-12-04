@@ -83,6 +83,27 @@ public class GuidanceTests
     }
 
     [Test]
+    public void SimulatorSteerAngle_SetLowerByTheLock_StaysThereWhenTheLockGoesBackUp()
+    {
+        var config = AgOpenWeb.Models.Configuration.ConfigurationStore.Instance;
+        double before = config.Vehicle.MaxSteerAngle;
+        try
+        {
+            config.Vehicle.MaxSteerAngle = 40;
+            var vm = new MainViewModelBuilder().Build();
+            vm.SimulatorSteerAngle = -35; // the sim bar's slider
+
+            config.Vehicle.MaxSteerAngle = 20; // the setting lowered, another profile loaded
+            Assert.That(vm.SimulatorSteerAngle, Is.EqualTo(-20));
+            Assert.That(vm.State.Simulator.SteerAngle, Is.EqualTo(-20), "the angle the sim bar shows");
+
+            config.Vehicle.MaxSteerAngle = 40; // raised again: the wheels do not swing back to -35 by themselves
+            Assert.That(vm.SimulatorSteerAngle, Is.EqualTo(-20));
+        }
+        finally { config.Vehicle.MaxSteerAngle = before; }
+    }
+
+    [Test]
     public void SimulatorSteerAngle_SetWhenAutoSteerEngaged()
     {
         var builder = new MainViewModelBuilder();
