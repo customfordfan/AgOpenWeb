@@ -9,6 +9,7 @@ using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services.AutoSteer;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Track;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace AgOpenWeb.Services.Tests;
@@ -112,6 +113,104 @@ public class SteerRunawayDetectorTests
         for (int i = 0; i <= 1000; i++) hit |= d.Add(i * 0.01, 5 + (rnd.NextDouble() - 0.5) * 0.6, 0);
         Assert.That(hit, Is.False);
     }
+
+    /// <summary>The wheels following the set point at 20 Hz from <paramref name="t0"/> for
+    /// <paramref name="seconds"/>; returns the time after.</summary>
+    private static double SteerWell(SteerRunawayDetector d, double t0, double seconds)
+    {
+        int n = (int)Math.Round(seconds / 0.05);
+        for (int i = 0; i < n; i++)
+        {
+            double t = t0 + i * 0.05, sp = 3 * Math.Sin(t / 2);
+            Assert.That(d.Add(t, sp + 0.4 * Math.Sin(t * 5), sp, 40), Is.False);
+        }
+        return t0 + n * 0.05;
+    }
+
+    /// <summary>A runaway from the set point at 20 Hz from <paramref name="t0"/>, the wheels
+    /// leaving it at 24°/s; true when it is found within 1 s.</summary>
+    private static bool RunAway(SteerRunawayDetector d, double t0)
+    {
+        for (int i = 0; i <= 20; i++)
+            if (d.Add(t0 + i * 0.05, -1.2 * i, 0, 60)) return true;
+        return false;
+    }
+
+    [Test]
+    public void ARunawayAfterTheWheelsFollowedTheSetPoint_IsToldAsPushed()
+    {
+        // The tractor in the olive grove (2026-12-04): an hour of good steering, then the wheels
+        // moved away from the set point as it tipped 9° beside a tree.
+        var d = new SteerRunawayDetector();
+        double t = SteerWell(d, 0, SteerRunawayDetector.SteeredWellS + 1);
+        Assert.That(d.HasSteeredWell, Is.True);
+
+        Assert.That(RunAway(d, t), Is.True, "still taken off: the detector is as strict as before");
+        Assert.That(d.HadSteeredWell, Is.True);
+    }
+
+    [Test]
+    public void ARunawayBeforeTheWheelsFollowedTheSetPointForLong_IsNotToldAsPushed()
+    {
+        var d = new SteerRunawayDetector();
+        double t = SteerWell(d, 0, SteerRunawayDetector.SteeredWellS - 1);
+        Assert.That(RunAway(d, t), Is.True);
+        Assert.That(d.HadSteeredWell, Is.False);
+    }
+
+    [Test]
+    public void AMotorTheWrongWayRound_NeverAddsUpToSteeringWell()
+    {
+        // Engaged again and again: each time a moment near the set point, then the runaway.
+        var d = new SteerRunawayDetector();
+        double t = 0;
+        for (int engage = 0; engage < 100; engage++)
+        {
+            t = SteerWell(d, t, 0.3);
+            Assert.That(RunAway(d, t), Is.True);
+            Assert.That(d.HadSteeredWell, Is.False, $"engage {engage + 1}");
+            d.Reset();
+            t += 3;
+        }
+    }
+
+    [Test]
+    public void InvertMotorOrWasChanged_ForgetsTheSteering()
+    {
+        var d = new SteerRunawayDetector();
+        double t = SteerWell(d, 0, SteerRunawayDetector.SteeredWellS + 1);
+        d.ForgetSteering();
+        Assert.That(RunAway(d, t), Is.True);
+        Assert.That(d.HadSteeredWell, Is.False);
+    }
+
+    [Test]
+    public void AutoSteerOffAndOn_KeepsTheSteering_ButNotTheTimeBetween()
+    {
+        var d = new SteerRunawayDetector();
+        double t = SteerWell(d, 0, 6);
+        d.Reset();                                   // AutoSteer off for a minute
+        t = SteerWell(d, t + 60, 5);
+        Assert.That(d.HasSteeredWell, Is.True, "6 s and 5 s steered: 11 s");
+
+        var sparse = new SteerRunawayDetector();     // readings 1 s apart: not counted
+        for (int i = 0; i < 60; i++) sparse.Add(i, 0.1, 0);
+        Assert.That(sparse.HasSteeredWell, Is.False);
+    }
+
+    [Test]
+    public void TheTrace_HasTheReadingsOfTheLastLookBack_OldestFirst()
+    {
+        var d = new SteerRunawayDetector();
+        double t = SteerWell(d, 0, 2);
+        Assert.That(RunAway(d, t), Is.True);
+
+        var parts = d.LastTrace.Split(", ");
+        Assert.That(parts[^1], Does.StartWith("0.00 s ").And.EndWith(" PWM 60"), d.LastTrace);
+        Assert.That(parts[0], Does.StartWith("-0.60 s ").Or.StartWith("-0.55 s "), d.LastTrace);
+        Assert.That(parts, Has.Length.InRange(12, 13), d.LastTrace);
+        Assert.That(d.LastTrace, Does.Contain("/0.0 PWM 60"));
+    }
 }
 
 /// <summary>The detector inside the service: PGN 253 with AutoSteer engaged.</summary>
@@ -192,5 +291,88 @@ public class SteerRunawayKickoutTests
     {
         foreach (double a in new[] { 0.5, 2.0, 3.5, 5.0, 6.5, 8.0, 9.5 }) SteerData(a, 200);
         Assert.That(_kickouts, Is.Empty);
+    }
+
+    /// <summary>The service on a clock the test moves: 20 Hz from 0.</summary>
+    private (AutoSteerService Svc, List<string> Kickouts, ListLogger Log) ClockedService()
+    {
+        var log = new ListLogger();
+        var svc = new AutoSteerService(new TrackGuidanceService(), _udp, _gps, _config, log);
+        svc.RunawayClockS = () => _now;
+        var kickouts = new List<string>();
+        svc.SensorKickout += (_, reason) => kickouts.Add(reason);
+        _svc.Stop();
+        _svc = svc;
+        _svc.Start();
+        return (svc, kickouts, log);
+    }
+
+    private double _now;
+
+    private void SteerDataAt(double t, double angleDeg, byte pwm) { _now = t; SteerData(angleDeg, pwm); }
+
+    private void SteerWellFor(double seconds)
+    {
+        double end = _now + seconds;
+        for (double t = _now; t < end; t += 0.05) SteerDataAt(t, 0.3, 40);
+    }
+
+    private void RunAwayNow()
+    {
+        double t0 = _now + 0.05;
+        for (int i = 0; i <= 10; i++) SteerDataAt(t0 + i * 0.05, -1.5 * i, 99);
+    }
+
+    [Test]
+    public void ARunawayAfterGoodSteering_SaysToLeaveInvertMotorAlone_AndLogsTheTrace()
+    {
+        // The olive grove, 2026-12-04: "steering runaway ... Check the motor direction and the
+        // WAS direction" after an hour of good steering, beside a tree the tractor tipped 9° at.
+        var (svc, kickouts, log) = ClockedService();
+        svc.Engage();
+        SteerWellFor(12);
+        RunAwayNow();
+
+        Assert.That(svc.IsEngaged, Is.False, "still taken off");
+        Assert.That(kickouts, Has.Count.EqualTo(1));
+        Assert.That(kickouts[0], Does.StartWith("steering runaway"));
+        Assert.That(kickouts[0], Does.Contain("leave Invert Motor and Invert WAS as they are"));
+        Assert.That(kickouts[0], Does.Contain("a bump, a hand on the wheel or a loose wheel angle sensor"));
+        Assert.That(log.Lines, Has.Some.StartWith("[AutoSteer] Runaway: the last 0.6 s").And.Contains("PWM 99"));
+    }
+
+    [Test]
+    public void ARunawayAtTheStart_StillPointsToTheMotorAndWasDirection()
+    {
+        var (svc, kickouts, log) = ClockedService();
+        svc.Engage();
+        SteerWellFor(2);
+        RunAwayNow();
+
+        Assert.That(kickouts, Has.Count.EqualTo(1));
+        Assert.That(kickouts[0], Does.Contain("Check the motor direction and the WAS direction"));
+        Assert.That(log.Lines, Has.Some.StartWith("[AutoSteer] Runaway:"));
+    }
+
+    [Test]
+    public void InvertMotorChangedAfterGoodSteering_PointsToTheMotorAndWasDirectionAgain()
+    {
+        var (svc, kickouts, _) = ClockedService();
+        svc.Engage();
+        SteerWellFor(12);
+        _config.AutoSteer.InvertMotor = !_config.AutoSteer.InvertMotor;
+        RunAwayNow();
+
+        Assert.That(kickouts, Has.Count.EqualTo(1));
+        Assert.That(kickouts[0], Does.Contain("Check the motor direction and the WAS direction"));
+    }
+
+    private sealed class ListLogger : ILogger<AutoSteerService>
+    {
+        public List<string> Lines { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Add(formatter(state, exception));
     }
 }
