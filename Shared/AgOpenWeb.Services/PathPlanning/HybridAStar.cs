@@ -131,6 +131,37 @@ public sealed class RigFootprint
     /// <summary>The most points <see cref="ImplementPoints"/> writes.</summary>
     public int MaxImplementPoints => 3 * (Math.Max(1, (int)Math.Ceiling(Tool.Width / 1.0)) + 1);
 
+    /// <summary>The tractor's four wheels for the pivot at <paramref name="pose"/>: the rear ones half the
+    /// track either side of the pivot, the front ones a wheelbase ahead of them.</summary>
+    public (Vec2 RearRight, Vec2 RearLeft, Vec2 FrontRight, Vec2 FrontLeft) Wheels(Vec3 pose)
+    {
+        double sh = Math.Sin(pose.Heading), ch = Math.Cos(pose.Heading);
+        double ae = ch * HalfTrack, an = -sh * HalfTrack; // half the track to the right
+        double fe = pose.Easting + sh * Wheelbase, fn = pose.Northing + ch * Wheelbase;
+        return (new Vec2(pose.Easting + ae, pose.Northing + an), new Vec2(pose.Easting - ae, pose.Northing - an),
+            new Vec2(fe + ae, fn + an), new Vec2(fe - ae, fn - an));
+    }
+
+    /// <summary>
+    /// True when (e, n) is where the front wheels come onto the pass a way's goal at <paramref name="goal"/>
+    /// leads onto, and may be on its crop (fork only): within a wheelbase of the goal's pose along its heading
+    /// (and <paramref name="slack"/> more ahead), and within half the implement (half the track at least) and
+    /// <paramref name="slack"/> of its line. The front wheels come onto that pass a wheelbase before the pivot
+    /// does, still turning onto its line; anywhere else, and further along that pass, they keep off the crop
+    /// still to do, as the rear ones (Sourcery on fork #461).
+    /// </summary>
+    public bool OnPassOf(Vec3 goal, double e, double n, double slack)
+    {
+        double sh = Math.Sin(goal.Heading), ch = Math.Cos(goal.Heading);
+        double de = e - goal.Easting, dn = n - goal.Northing;
+        double along = de * sh + dn * ch, across = de * ch - dn * sh;
+        return along >= -Wheelbase && along <= Wheelbase + slack
+            && Math.Abs(across) <= Math.Max(Math.Max(0.0, Tool.Width) / 2, HalfTrack) + slack;
+    }
+
+    /// <summary>How far off the goal's line the front wheels may still be, coming onto its pass (m): see <see cref="OnPassOf"/>.</summary>
+    public const double GoalPassSlack = 1.0;
+
     private static Vec3 Along(Vec3 pose, double x) =>
         new(pose.Easting + Math.Sin(pose.Heading) * x, pose.Northing + Math.Cos(pose.Heading) * x, pose.Heading);
 
@@ -155,7 +186,8 @@ public sealed class RigFootprint
 /// search goes round what is in the way and never into a pocket with no way out. From poses near a
 /// goal, every Dubins path to it is tried; the first that fits ends the search. Every pose is tested
 /// for the whole rig (<see cref="RigFootprint"/>, <see cref="FreeSpaceGrid"/>): the pivot on free
-/// ground, the tractor's wheels inside the fence and its rear ones off the crop still to do, the implement its
+/// ground, the tractor's wheels inside the fence and off the crop still to do (the front ones may go onto
+/// the pass a Dubins path to a goal leads onto, <see cref="RigFootprint.OnPassOf"/>), the implement its
 /// distance off the fence and the hard obstacles and off the crop still to do. Ground of the crop
 /// already worked (phase 2) is free, each metre over it costing <see cref="WorkedFactor"/>: the
 /// headland first, passes already worked where it does not fit or is much longer. Several goals at
@@ -264,16 +296,17 @@ public static class HybridAStar
         }
 
         // The rig at a pose: the wheels inside the fence, the implement its distance off the fence and
-        // the hard obstacles, and it and the rear wheels off the crop still to do (sections in Auto would
-        // work it at an angle, the wheels would run it down) except on the goal's tail, which is the pass.
-        bool RigFits(Vec3 pose, in RigState s, bool onPass = false)
+        // the hard obstacles, and it and the wheels off the crop still to do (sections in Auto would
+        // work it at an angle, the wheels would run it down) except on the goal's tail, which is the pass,
+        // and the front wheels on the pass the path leads onto (toward: a Dubins path to that goal).
+        bool RigFits(Vec3 pose, in RigState s, bool onPass = false, Goal? toward = null)
         {
             if (grid.FenceClear(pose.Easting, pose.Northing) < q.TractorFenceClear) return false;
             double sh = Math.Sin(pose.Heading), ch = Math.Cos(pose.Heading);
             double fe = pose.Easting + sh * rig.Wheelbase;
             double fn = pose.Northing + ch * rig.Wheelbase;
             if (grid.FenceClear(fe, fn) < q.TractorFenceClear) return false;
-            if (!onPass && q.ImplementOffCrop && WheelOnCrop(pose.Easting, pose.Northing, sh, ch) != null) return false;
+            if (!onPass && q.ImplementOffCrop && WheelOnCrop(pose, toward) != null) return false;
             int k = rig.ImplementPoints(in s, pose, pts);
             for (int i = 0; i < k; i++)
             {
@@ -286,17 +319,24 @@ public static class HybridAStar
             }
             return true;
         }
-        bool Fits(Vec3 pose, in RigState s) => grid.PivotFree(pose.Easting, pose.Northing) && RigFits(pose, in s);
+        bool Fits(Vec3 pose, in RigState s, Goal? toward = null) =>
+            grid.PivotFree(pose.Easting, pose.Northing) && RigFits(pose, in s, toward: toward);
 
-        // Which rear wheel (half the track out from the pivot) is on the crop still to do, or null. The
-        // pivot keeps its room from it on the grid; the wheels are further out. Not the front ones: they
-        // lead the tractor onto the pass it goes to, a wheelbase before the pivot is on it, and at the
-        // goal they are on that pass already (the implement keeps off the crop as before).
-        string? WheelOnCrop(double re, double rn, double sh, double ch)
+        // Which wheel is on the crop still to do, or null. The pivot keeps its room from it on the grid; the
+        // wheels are further out, and the front ones a wheelbase ahead swing out further still in a turn (1.5 m
+        // outside the pivot's track at a 5.4 m radius and a 2.7 m wheelbase), so where a way weaves between
+        // passes still to do over those already worked, or turns towards the crop, they could run it down while
+        // the pivot and the rear wheels kept off (Sourcery on fork #461). The front ones may be on the pass a
+        // Dubins path to a goal leads onto (toward): they come onto it a wheelbase before the pivot does.
+        string? WheelOnCrop(Vec3 pose, Goal? toward = null)
         {
-            double ae = ch * rig.HalfTrack, an = -sh * rig.HalfTrack; // half the track to the right
-            return grid.NearCrop(re + ae, rn + an) || grid.NearCrop(re - ae, rn - an) ? "a rear wheel" : null;
+            var (rr, rl, fr, fl) = rig.Wheels(pose);
+            if (grid.NearCrop(rr.Easting, rr.Northing) || grid.NearCrop(rl.Easting, rl.Northing)) return "a rear wheel";
+            return FrontOnCrop(fr, toward) || FrontOnCrop(fl, toward) ? "a front wheel" : null;
         }
+        bool FrontOnCrop(Vec2 w, Goal? toward) =>
+            grid.NearCrop(w.Easting, w.Northing)
+            && !(toward != null && rig.OnPassOf(toward.Pose, w.Easting, w.Northing, RigFootprint.GoalPassSlack));
 
         // What stops the rig a step straight on from where the search starts, for the log: a way that
         // cannot leave its start said only "no way through (1 poses)".
@@ -328,7 +368,7 @@ public static class HybridAStar
             double fn = pose.Northing + Math.Cos(pose.Heading) * rig.Wheelbase;
             double fc0 = grid.FenceClear(fe, fn);
             if (fc0 < q.TractorFenceClear) return FormattableString.Invariant($"the front wheels {fc0:0.0} m from the fence ({q.TractorFenceClear:0.0} m kept)");
-            if (q.ImplementOffCrop && WheelOnCrop(pose.Easting, pose.Northing, Math.Sin(pose.Heading), Math.Cos(pose.Heading)) is { } wheel)
+            if (q.ImplementOffCrop && WheelOnCrop(pose) is { } wheel)
                 return wheel + " on the crop still to do";
             int k = rig.ImplementPoints(in s, pose, pts);
             for (int i = 0; i < k; i++)
@@ -502,7 +542,7 @@ public static class HybridAStar
                 }
                 prev = at;
                 s = rig.Advance(in s, pose);
-                if (!Fits(pose, in s)) return double.PositiveInfinity;
+                if (!Fits(pose, in s, goal)) return double.PositiveInfinity;
             }
             foreach (var t in goal.Tail)
             {

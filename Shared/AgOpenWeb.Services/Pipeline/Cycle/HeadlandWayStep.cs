@@ -82,13 +82,16 @@ internal sealed class HeadlandWayStep
     /// field's list; null is none). Compared one by one: another set is another search.</param>
     /// <param name="IsPointCovered">The coverage map, read on the cycle's thread: a way found over the
     /// crop is checked on it again (phase 2). Null: the way keeps to the headland.</param>
+    /// <param name="WorkedGeneration">The coverage map's <c>WorkedGeneration</c>: another one is a worked
+    /// area cleared or replaced (a new job, another one loaded), and what was judged by the old one is
+    /// judged again (Sourcery on fork #461).</param>
     internal readonly record struct View(
         DeadEndWayMode Mode, bool Wanted, bool Inline,
         Models.Track.Track? Track, int Pass, double Nudge, bool SameWay,
         Vec3 Pivot, double Speed,
         List<Vec3>? HeadlandLine, Boundary? Boundary, int SettingsStamp,
         List<Vec3>? WayDriven, bool NoTurnHere = false, IReadOnlyList<int>? Blocked = null,
-        Func<double, double, bool>? IsPointCovered = null);
+        Func<double, double, bool>? IsPointCovered = null, int WorkedGeneration = 0);
 
     /// <summary>What the cycle does with the way this time.</summary>
     internal enum Action
@@ -118,8 +121,12 @@ internal sealed class HeadlandWayStep
 
     // Everything the search is made for. The track's points by their list: an edit of a track gives it
     // a new list (the GPS cycle may be reading the old one), as the cycle's other caches of a pass read it.
+    // The worked area's generation: the passes still to do, the ground the way may cross and the map the
+    // search reads are the job's worked area, so a worked area cleared or replaced drops a search being made
+    // (its bits may have been cleared under it) or a way offered, and an end with no way is searched again
+    // (Sourcery on fork #461). Painting does not change it.
     private readonly record struct Key(Models.Track.Track Track, List<Vec3> TrackPoints, int Pass, bool SameWay,
-        double Nudge, long FieldStamp, int Settings, DeadEndWayMode Mode, ObstacleSet Blocked);
+        double Nudge, long FieldStamp, int Settings, DeadEndWayMode Mode, ObstacleSet Blocked, int Worked);
 
     /// <summary>Obstacles by their places in the field's list, compared one by one: a number made of
     /// them can be the same for two sets ([0, 31] and [1, 0] gave one, Sourcery on fork #456).</summary>
@@ -152,6 +159,8 @@ internal sealed class HeadlandWayStep
     private string? _notice;
 
     private HeadlandWayFound? _driven;     // the way being driven: the pipeline's line-entry path
+    private HeadlandWayFound? _drivenWhole; // the same as it was when it started, before it was cut behind the tractor
+    private int _drivenWorked;             // the worked area's generation it was checked on
     private bool _switched;                // it has left the tractor's own pass
     private int _progress;                 // after that, the point of its path the tractor is at
     private long _drivenObstacles;         // the obstacles it was checked against
@@ -222,6 +231,26 @@ internal sealed class HeadlandWayStep
                 Reset();
                 return new Outcome(Action.Stop, Reason: FieldChangedReason);
             }
+            // The job's worked area cleared or replaced under it (a new job, the worked area deleted, another
+            // job loaded): the way was judged on the ground worked then, the crop it crosses and that under the
+            // implement and the wheels. Checked again on the map as it is now, and stopped as for the fence
+            // when it no longer keeps to the headland and the ground worked (Sourcery on fork #461).
+            if (v.WorkedGeneration != _drivenWorked)
+            {
+                _drivenWorked = v.WorkedGeneration;
+                string unfit = "no field";
+                if (v.HeadlandLine == null || v.Boundary == null
+                    || !_youTurn.HeadlandWayFits(_drivenWhole!, v.HeadlandLine, v.Boundary, out unfit, v.IsPointCovered))
+                {
+                    _logger.LogInformation("[HeadlandWay] The job's worked area changed under the way to pass {Pass} and the way no longer fits: {Why}; AutoSteer off",
+                        GuidanceStep.PassName(driven.Pass), unfit);
+                    _driven = null;
+                    Reset();
+                    return new Outcome(Action.Stop, Reason: WorkedChangedReason);
+                }
+                _logger.LogInformation("[HeadlandWay] The job's worked area changed under the way to pass {Pass}: checked again, it still fits",
+                    GuidanceStep.PassName(driven.Pass));
+            }
             if (!_switched && Along(v.Pivot, driven.Path[driven.PrefixCount]) >= 0)
             {
                 _switched = true;
@@ -239,7 +268,8 @@ internal sealed class HeadlandWayStep
         if (!SameObstacles(blocked, _blocked.Places))
             _blocked = new ObstacleSet(blocked.ToArray()); // only when they change: nothing allocated per fix
         Key? key = v.Wanted && v.Track != null && v.Boundary != null && v.HeadlandLine != null
-            ? new Key(v.Track, v.Track.Points, v.Pass, v.SameWay, v.Nudge, FieldStamp(v.Boundary, v.HeadlandLine), v.SettingsStamp, v.Mode, _blocked)
+            ? new Key(v.Track, v.Track.Points, v.Pass, v.SameWay, v.Nudge, FieldStamp(v.Boundary, v.HeadlandLine), v.SettingsStamp, v.Mode, _blocked,
+                v.WorkedGeneration)
             : null;
         if (key != _key)
         {
@@ -250,11 +280,12 @@ internal sealed class HeadlandWayStep
                 if (_failedKey is { } f && !SameEnd(f, k)) _failedKey = null;
                 if (_timedOutKey is { } t && !SameEnd(t, k)) { _timedOutKey = null; _timedOutAt = null; }
             }
-            if (_phase is Phase.Searching or Phase.Found && _key != null)
+            if (_phase is Phase.Searching or Phase.Found && _key is { } was)
                 _logger.LogInformation("[HeadlandWay] The way {What} is dropped: {Why}",
                     _phase == Phase.Found ? "found" : "being looked for",
-                    key != null ? "the pass, the field, the obstacles with no room round them or a setting changed"
-                        : "a U-turn, another way onto a line, or AutoSteer off");
+                    key is not { } now ? "a U-turn, another way onto a line, or AutoSteer off"
+                        : now with { Worked = was.Worked } == was ? "the job's worked area was cleared or replaced"
+                        : "the pass, the field, the obstacles with no room round them or a setting changed");
             Reset();
             _key = key;
         }
@@ -402,6 +433,8 @@ internal sealed class HeadlandWayStep
         if (from > 0)
             way = way with { Path = way.Path.GetRange(from, way.Path.Count - from), PrefixCount = way.PrefixCount - from };
         _driven = way;
+        _drivenWhole = way;
+        _drivenWorked = v.WorkedGeneration;
         _switched = false;
         _drivenObstacles = YouTurnCreationService.ObstacleStamp(v.Boundary!);
         _drivenField = FieldStamp(v.Boundary!, v.HeadlandLine!);
@@ -526,4 +559,8 @@ internal sealed class HeadlandWayStep
     /// <summary>AutoSteer goes off with this when the fence, the headland line or the settings the way was
     /// found for change while it is driven.</summary>
     public const string FieldChangedReason = "AutoSteer off: the boundary, the headland or the settings changed under the way through the headland. Steer by hand.";
+
+    /// <summary>AutoSteer goes off with this when the job's worked area is cleared or replaced while the way is
+    /// driven and the way no longer keeps to the headland and the ground worked.</summary>
+    public const string WorkedChangedReason = "AutoSteer off: the job's worked area changed under the way through the headland. Steer by hand.";
 }

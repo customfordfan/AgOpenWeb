@@ -2161,7 +2161,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         var pivot = new Vec3(e, n, headingRad);
         var view = new HeadlandWayStep.View(mode, wanted, HeadlandWayInline, track, passNumber, nudgeOffset, sameWay,
             pivot, speed, headlandLine, boundary, settings, _lineEntryPath,
-            _youTurnStateMachine.NoTurnAtThisEnd, _goAround.CurrentBlocked, _isPointCovered);
+            _youTurnStateMachine.NoTurnAtThisEnd, _goAround.CurrentBlocked, _isPointCovered, _coverageMapService.WorkedGeneration);
 
         // What the search's input is made from, if one starts (PrepareHeadlandWay): kept in a field and read
         // by a delegate made once, so the cycle allocates no closure (Sourcery on fork #412).

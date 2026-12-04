@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Coverage;
@@ -1175,6 +1176,14 @@ public class CoverageMapService : ICoverageMapService
     /// wholesale, also on a grid of the same size: a snapshot walk across one starts again.</summary>
     private int _coverageGeneration;
 
+    /// <summary>Bumped whenever the worked area is cleared or replaced wholesale (fork only,
+    /// <see cref="WorkedGeneration"/>): not by painting, by a grid grown with its worked area copied
+    /// in, nor by the display's resolution.</summary>
+    private int _workedGeneration;
+
+    /// <inheritdoc/>
+    public int WorkedGeneration => Volatile.Read(ref _workedGeneration);
+
     /// <summary>The detection grid as read together under the lock.</summary>
     private readonly record struct DetectionView(byte[]? Bits, int OriginE, int OriginN, int Width, int Height);
 
@@ -1285,6 +1294,7 @@ public class CoverageMapService : ICoverageMapService
         lock (_coverageLock) // the cycle thread paints concurrently
         {
             _coverageGeneration++;
+            Interlocked.Increment(ref _workedGeneration);
             RequireFullSave(detection: true, display: true);
             // Clear display pixel buffer and detection bits in lockstep
             if (_displayPixels != null)
@@ -1404,6 +1414,7 @@ public class CoverageMapService : ICoverageMapService
         }
 
         _coverageGeneration++;
+        if (!_inExpansion) Interlocked.Increment(ref _workedGeneration); // a new grid; a grown one keeps its worked area
         _fieldMinE = minE;
         _fieldMaxE = maxE;
         _fieldMinN = minN;
@@ -1821,6 +1832,7 @@ public class CoverageMapService : ICoverageMapService
     private void ClearFieldBoundsCore()
     {
         _coverageGeneration++;
+        Interlocked.Increment(ref _workedGeneration);
         _fieldBoundsSet = false;
         RequireFullSave(detection: true, display: true);
         _savedDirectory = null;
@@ -2152,6 +2164,7 @@ public class CoverageMapService : ICoverageMapService
             // Every load path ends here: a snapshot walk that overlapped the reload (the
             // pre-tile and Sections.txt imports write without the lock) starts again.
             _coverageGeneration++;
+            Interlocked.Increment(ref _workedGeneration);
             // Without display tiles (lost, or never written) draw the worked area from detection.
             if (hasDetectionBits && !hasSectionDisplay)
             {
@@ -2245,6 +2258,7 @@ public class CoverageMapService : ICoverageMapService
             if (!_fieldBoundsSet || _detectionBits == null || _displayPixels == null)
                 return (false, false);
             _coverageGeneration++;   // under the lock, in the block that replaces the coverage
+            Interlocked.Increment(ref _workedGeneration);
             Array.Clear(_detectionBits);
             Array.Clear(_displayPixels);
 

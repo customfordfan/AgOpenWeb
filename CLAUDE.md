@@ -2102,13 +2102,20 @@ the map's own array, which it only sets bits in and replaces when it grows or a 
 thread pool, so the way is checked again on the cycle's thread), in `HeadlandWayInput.Worked`. A cell of the grid's crop
 with 15 of its 25 points painted (`WorkedGround.OnTheGrid`) is worked: free for the pivot and the implement
 (`FreeSpaceGrid.OnWorked`, `WorkedCells`); the rest is still to do (`InCrop`, the pivot keeping `CropRoom` from it), and a
-strip 0.2 m wide painted (a pass's overlap) is never a pass worked. The tractor's rear wheels (half the track either side
-of the pivot) keep off the crop still to do too; the front wheels are let onto the goal's pass. A metre over worked crop
+strip 0.2 m wide painted (a pass's overlap) is never a pass worked. The tractor's four wheels (half the track either side
+of the pivot and of the front axle) keep off the crop still to do too, but the front ones may be on the pass the way leads
+onto (`RigFootprint.OnPassOf`: from a wheelbase before its goal pose to a wheelbase past it, half the implement or the
+track across, 1 m more): in a turn the front wheels run about 1.5 m outside the pivot's track, and only the rear ones were
+looked at (Sourcery on fork #461). A metre over worked crop
 costs twice (`HybridAStar.WorkedFactor`: the wheel marks on the crop done, so the headland is taken while it is not twice
 as long there), the holonomic estimate counts a cell all worked the same, and the 600 m are the way's own length. The
 check again on the cycle's thread (`HeadlandWayFits`, `isPointCovered`: the live map) wants 10 of 25 points painted within
 0.5 m of each point of the way inside the headland line (`WorkedGround.UnderThePivot`: a strip left between two passes is
-still a pass worked), else "it crosses crop still to do at E,N" (a new job meanwhile). The offer says it
+still a pass worked), else "it crosses crop still to do at E,N" (a new job meanwhile). The map's `WorkedGeneration` changes
+when the worked area is cleared or replaced (a new job, its tiles loaded, the field closed; not painting, nor a grid grown
+with its worked area): an end with no way is searched again, a way offered is dropped and searched again, and a way being
+driven is checked again on the live map and taken off with the alarm when it no longer fits
+(`HeadlandWayStep.WorkedChangedReason`; Sourcery on fork #461). The offer says it
 (`deadend|<pass>|worked`, `GpsPipelineService.DeadEndOverWorked`: "No U-turn here. Drive through the headland and over
 passes already worked to pass N?"), as do the toast and the log (`... 158 m over passes already worked (grid 204x412,
 0.44 ha of the crop worked, in 38 ms)`). Without a job's map it is the headland only, as before. Speed: a Dubins shot to
