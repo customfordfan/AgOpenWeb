@@ -40,8 +40,23 @@ const BAR_NAMES = { bottom: tr('Bottom bar'), right: tr('Right bar'), left: tr('
 const BarButtons = (() => {
   const list = document.getElementById('bb-list');
   let lastHidden = -1, lastOn = null;
+  // The rows tapped that no Config frame has shown yet: key -> { hide, at }. A Config frame the host sent before it took
+  // the tap draws the row as the tap left it, not back as it was, so the next tap still sends the other way (Sourcery
+  // on fork #429). The host's choice is drawn again once a frame says the same, or after PENDING_MS (a tap it did not take).
+  const pending = new Map();
+  const PENDING_MS = 3000;
 
   const hiddenNow = () => (config && config.barButtonsHidden) >>> 0;
+
+  function wait(key, hide) {
+    const p = { hide, at: performance.now() };
+    pending.set(key, p);
+    setTimeout(() => {
+      if (pending.get(key) !== p) return;
+      pending.delete(key);
+      if (document.getElementById('barbuttons').classList.contains('open')) render();
+    }, PENDING_MS + 100);
+  }
 
   // The button's own picture on the page (an icon, or its words for a text button), as it looks on the bar now; a
   // button whose bar has not been drawn yet (no field open) has its row's icon.
@@ -68,18 +83,24 @@ const BarButtons = (() => {
       const head = document.createElement('div'); head.className = 'cfg-label bb-bar'; head.textContent = BAR_NAMES[bar];
       list.appendChild(head);
       for (const b of BAR_BUTTONS.filter(x => x.bar === bar)) {
-        let hide = !!(hidden & b.bit);
+        const p = pending.get(b.key);
+        let hide = p ? p.hide : !!(hidden & b.bit);
         const row = document.createElement('div'); row.className = 'bb-row';
         const name = document.createElement('span'); name.className = 'bb-name'; name.textContent = b.name;
         const btn = document.createElement('button'); btn.className = 'rc-tgl bb-tgl';
         const show = () => { btn.textContent = hide ? tr('Hidden') : tr('Shown'); btn.classList.toggle('on', !hide); };
         show();
         // Each tap flips the row at once and sends what it shows now: a second tap before the host's Config frame
-        // comes back sends the other way, not the same command again. The next Config frame draws the host's choice.
+        // comes back sends the other way, not the same command again. A tap the host cannot take leaves the row as it
+        // was (Sourcery on fork #429): with the link down nothing is sent, and another screen's control drops it (the
+        // page says "View only", alerts.js).
         btn.addEventListener('pointerdown', e => {
           e.stopPropagation();
-          hide = !hide; show();
-          transport.send('buttons.hide|' + b.key + '|' + (hide ? '1' : '0'));
+          if (connState !== 'connected') return;
+          const next = !hide;
+          transport.send('buttons.hide|' + b.key + '|' + (next ? '1' : '0'));
+          if (!iHoldControl) return;
+          hide = next; show(); wait(b.key, hide);
         });
         row.append(picture(b), name, btn);
         list.appendChild(row);
@@ -90,6 +111,11 @@ const BarButtons = (() => {
   // Every Config frame: the buttons hidden put in force when the choice or the extra changed.
   function onConfig(c) {
     const hidden = (c && c.barButtonsHidden) >>> 0, on = extraOn(FX.BAR_BUTTONS);
+    const now = performance.now();
+    for (const [key, p] of pending) {
+      const b = BAR_BUTTONS.find(x => x.key === key);
+      if (!b || !!(hidden & b.bit) === p.hide || now - p.at > PENDING_MS) pending.delete(key);
+    }
     if (hidden !== lastHidden || on !== lastOn) {
       lastHidden = hidden; lastOn = on;
       for (const b of BAR_BUTTONS)
@@ -107,7 +133,11 @@ const BarButtons = (() => {
   });
   document.getElementById('bb-showall').addEventListener('pointerdown', e => {
     e.stopPropagation();
+    if (connState !== 'connected') return;
     transport.send('buttons.hide|all|0');
+    if (!iHoldControl) return;
+    for (const b of BAR_BUTTONS) wait(b.key, false);
+    render();
   });
 
   return { onConfig, render };
