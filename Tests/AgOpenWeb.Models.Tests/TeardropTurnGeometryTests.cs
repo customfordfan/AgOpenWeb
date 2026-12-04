@@ -178,14 +178,30 @@ public class TeardropTurnGeometryTests
         Assert.That(TeardropTurnGeometry.Shapes(5.0, 10.0), Is.Empty, "none onto a pass twice the radius away");
 
         // The refining has shapes to try beside one of them, each one setting a step away, and all can be made.
-        var neighbours = TeardropTurnGeometry.Neighbours(r, d, shapes[3], 1);
-        Assert.That(neighbours, Is.Not.Empty, "the refining has shapes beside it to try");
-        foreach (var n in neighbours)
+        // Each moves one setting by its own step (10° of veer, half a radius of run, 12° of angle back), times the
+        // round's scale: a step of the wrong size was let through when only the settings moved were counted
+        // (Sourcery on fork #459).
+        var s3 = shapes[3];
+        Assert.That(s3.Veer, Is.GreaterThan(GeometryMath.ToRadians(10)), "a veer a whole step can take off");
+        foreach (double scale in new[] { 1.0, 0.5 })
         {
-            Assert.That(TeardropTurnGeometry.IsValid(r, d, n), Is.True);
-            Assert.That(n, Is.Not.EqualTo(shapes[3]), "each one a step away from the shape");
-            int moved = (n.Veer != shapes[3].Veer ? 1 : 0) + (n.Run != shapes[3].Run ? 1 : 0) + (n.Angle != shapes[3].Angle ? 1 : 0);
-            Assert.That(moved, Is.EqualTo(1), "one setting moved");
+            var neighbours = TeardropTurnGeometry.Neighbours(r, d, s3, scale);
+            Assert.That(neighbours, Is.Not.Empty, "the refining has shapes beside it to try");
+            foreach (var n in neighbours)
+            {
+                Assert.That(TeardropTurnGeometry.IsValid(r, d, n), Is.True);
+                Assert.That(n, Is.Not.EqualTo(s3), "each one a step away from the shape");
+                var steps = new[]
+                {
+                    (Moved: n.Veer - s3.Veer, Step: GeometryMath.ToRadians(10) * scale, Name: "veer"),
+                    (Moved: n.Run - s3.Run, Step: 0.5 * r * scale, Name: "run"),
+                    (Moved: n.Angle - s3.Angle, Step: GeometryMath.ToRadians(12) * scale, Name: "angle back"),
+                };
+                var moved = steps.Where(x => Math.Abs(x.Moved) > 1e-9).ToList();
+                Assert.That(moved, Has.Count.EqualTo(1), "one setting moved");
+                Assert.That(Math.Abs(moved[0].Moved), Is.EqualTo(moved[0].Step).Within(1e-9),
+                    $"the {moved[0].Name} moved by its step at scale {scale}");
+            }
         }
         Assert.That(TeardropTurnGeometry.IsValid(r, d, new TeardropTurnGeometry.Shape(1.0, -1, 2.0)), Is.False, "no run back");
         Assert.That(TeardropTurnGeometry.IsValid(r, d, new TeardropTurnGeometry.Shape(1.0, 3, 3.1)), Is.False, "no straight back");
