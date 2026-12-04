@@ -16,6 +16,14 @@ wireTabStrip(tcPanel, 'tc-mac');
 tcHitchSel.addEventListener('change', () => cfgSend('tool.hitchType', tcHitchSel.value));
 // The picture list is rebuilt for the tool type unless it has the focus (open): give it back once picked.
 document.getElementById('tc-picsel').addEventListener('change', e => e.target.blur());
+// The picture list is not made again while it has the focus (it may be open). A Config frame that changed what it is
+// made for meanwhile (the tool or vehicle type, or the picture chosen, from another screen or a profile loaded) has it
+// made again on the next frame once the focus goes, so it never keeps offering the pictures of the type before; the
+// next frame, so a choice made in it is sent first (Sourcery on fork #332).
+document.getElementById('tc-picsel').addEventListener('blur', e => {
+  if (config && config.tool && e.target.dataset.madeFor !== tcPicListKey(config.tool)) configDirty = true;
+});
+function tcPicListKey(t) { return (t.type | 0) + ':' + (cfgGet('vehicle.type') | 0) + ':' + (t.picture | 0); }
 // The implement's colour on the map (tool.pictureColor, 0xRRGGBB hex; red by default; fork only): a few plain colours by
 // name (no maker's name), or any colour from the picker beside the list.
 const IMPLEMENT_COLOURS = [
@@ -92,6 +100,7 @@ function populateToolCfg(force) {
       const o = document.createElement('option'); o.value = q.id; o.textContent = q.name(); return o;
     }));
     picSel.value = String(picNow);
+    picSel.dataset.madeFor = tcPicListKey(t);
     document.getElementById('tc-pichint').textContent = cur && !fits(cur)
       ? tr('The picture chosen is for another tool or vehicle type: the map shows the section bars.')
       : !pics.some(fits) ? tr('No picture for this tool and vehicle type yet: the map shows the section bars.')
