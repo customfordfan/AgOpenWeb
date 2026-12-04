@@ -48,8 +48,9 @@ public static partial class RemoteServerWiring
     // config.set as the web client sends it, with the Vehicle & Tool values no machine has
     // refused (VehicleToolLimits: a negative wheelbase steers away from the line, an overlap as
     // wide as the implement puts every pass on one line). Returns why a value was refused, or
-    // what the app changed on its own, for the operator; null when it was simply applied.
-    private static string? ApplyCheckedConfigSet(AgOpenWeb.Models.Configuration.ConfigurationStore store,
+    // what the app changed on its own, for the operator; null when it was simply applied. Public for its tests
+    // (TyreSizeConfigSetTests: a value refused leaves the setting as it was).
+    public static string? ApplyCheckedConfigSet(AgOpenWeb.Models.Configuration.ConfigurationStore store,
         AgOpenWeb.Services.Interfaces.IConfigurationService cfg, string key, string val)
     {
         if (AgOpenWeb.Models.Configuration.VehicleToolLimits.Check(key, val, store) is { } refused)
