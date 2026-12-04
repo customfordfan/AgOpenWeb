@@ -2362,6 +2362,24 @@ has its result; `CalibrationLog.Latest(kind)` is how a later feature reads one. 
 `SteerWizardTuneTests`, `LineTuneViewModelTests`, `AutoMotorCalKpRampTests`, `WasCalibrationStepViewModelTests`,
 `RollCalibrationStepViewModelTests`).
 
+**Nothing measured is lost on the way to the disk** (Sourcery on fork #422, 4 Dec 2026). A record waits in
+`CalibrationLog.Unwritten` until the service has it on the disk (`Written`): one the disk refused is written before the
+next record and at the next start (`Flush`, the warning says how many wait), and a record kept after `Stop` (a run that
+ends as the backend stops) stays there for the next backend's start: the store outlives the backend on Android and iOS.
+A vehicle's file name is its name with `%XX` for each character a file name cannot hold or a leading or trailing space
+or dot, `%` itself too (`SafeName`, `NameOf`; "" is `%`), so two names never share a file (`A:B` and `A_B` did). A
+rename moves the history through `<new>.jsonl.moving` (the old file and any move half done merged in, then onto the new
+name), so a rename by letter case alone keeps it on a disk that ignores case; a history already under the new name is
+merged in time order (`Merge`, by `When`, the same line once); a move the disk refuses is read from both files and tried
+again with the next record (`_moves`), and a `.moving` file left by a stop is finished at the next start
+(`FinishMoves`). A record not written yet goes with the rename (`CalibrationLog.Renamed`). Only the newest 500 records
+of a file are read (`ReadNewest`), and `calibrations.txt` counts every line of it. A run stopped part way keeps what it
+had: the circles ("Stopped before the circle was complete", or the step left), Maximum Steering Angle (the push made,
+or a push the wrong way as not set), Tune the Wheel Response's `reactionS` whatever its outcome. The motor test's ramp
+keeps a row per gain tried (`ramp`: pass, kp, movedDeg, modulePwm) and `minPwmFound`; Tune on Line keeps the look-ahead
+settings it ran with (`LineTuneRun.SpeedFactor`, `AcquireFactor`, `MinLookAhead`), not those of a profile loaded while
+it ran. A circle's refusal is written with a point in any language (`CircleRun`, `MeasurementError`).
+
 ## Guided hand tests
 App menu › Simulator › *Hand Tests* (fork only; `Docs/HAND_TESTS.md`): the tester's list of tests still to do by hand,
 loaded as a pack file (`HandTestPack`, `Models/HandTests`: JSON, `format` `agopenweb-hand-tests`, version 1 words

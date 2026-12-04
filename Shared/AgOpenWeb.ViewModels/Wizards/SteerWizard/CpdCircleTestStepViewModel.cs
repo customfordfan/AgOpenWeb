@@ -245,8 +245,17 @@ public class CpdCircleTestStepViewModel : WizardStepViewModel
     /// </summary>
     private void StopRecording()
     {
+        KeepStopped("Stopped before the circle was complete.");
         IsRecording = false;
         TestResult = "Recording stopped — CPD not changed.";
+    }
+
+    /// <summary>A circle stopped or left before its end: what it had driven and held by then, in the history (fork
+    /// only). Nothing when no reading was taken.</summary>
+    private void KeepStopped(string why)
+    {
+        if (IsRecording && _run.PathM > 0)
+            Keep(CalibrationOutcomes.Stopped, why, null, null);
     }
 
     /// <summary>
@@ -362,10 +371,13 @@ public class CpdCircleTestStepViewModel : WizardStepViewModel
     /// </summary>
     public static string? MeasurementError(double diameter, double trackWidth, double sensorAngle)
     {
+        // Invariant: the text is kept in the calibration history on the disk too.
         if (diameter <= trackWidth * 0.5 + 1.0)
-            return $"Couldn't calculate: the measured circle ({diameter:F1} m) is too small — drive a full, steady circle.";
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Couldn't calculate: the measured circle ({diameter:F1} m) is too small — drive a full, steady circle.");
         if (sensorAngle < 2.0)
-            return $"Couldn't calculate: the steer angle sensor reads {sensorAngle:F1}°. Hold the wheel at about 20° while circling, and check the WAS.";
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Couldn't calculate: the steer angle sensor reads {sensorAngle:F1}°. Hold the wheel at about 20° while circling, and check the WAS.");
         return null;
     }
 
@@ -409,6 +421,7 @@ public class CpdCircleTestStepViewModel : WizardStepViewModel
         // Stop recording if still in progress
         if (IsRecording)
         {
+            KeepStopped("The step was left before the circle was complete.");
             IsRecording = false;
         }
 

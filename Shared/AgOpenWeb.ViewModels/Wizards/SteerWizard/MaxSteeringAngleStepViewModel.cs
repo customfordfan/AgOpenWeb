@@ -270,6 +270,9 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
         Progress = 0;
         PhaseResult = "";
         bool wrongWay = false;
+        // The pushes read so far, kept in the history however the run ends (fork only).
+        Push? rightRead = null, leftRead = null;
+        bool kept = false;
 
         try
         {
@@ -289,8 +292,11 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
                 Phase = MaxSteeringAnglePhase.WaitingToStart;
                 Progress = 0;
                 PhaseResult = WrongWayText;
+                kept = true;
+                Keep(CalibrationOutcomes.NotSet, "The wheels turned the wrong way on the push to the right.", startAngle, null, null, null);
                 return;
             }
+            rightRead = rightPush;
             Progress = 0.5;
 
             // Return through center with a short settle so the next
@@ -305,8 +311,11 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
                 Phase = MaxSteeringAnglePhase.WaitingToStart;
                 Progress = 0;
                 PhaseResult = WrongWayText;
+                kept = true;
+                Keep(CalibrationOutcomes.NotSet, "The wheels turned the wrong way on the push to the left.", startAngle, rightPush, null, null);
                 return;
             }
+            leftRead = leftPush;
             Progress = 1.0;
 
             await EndFreeDriveAsync();
@@ -326,6 +335,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
                 Phase = MaxSteeringAnglePhase.WaitingToStart;
                 Progress = 0;
                 PhaseResult = WarningMark + error + cutOff + " Max steer angle not changed." + (opposite ? "" : WhatToCheckHeader + WeakSteeringChecks);
+                kept = true;
                 Keep(CalibrationOutcomes.NotSet, error + cutOff, startAngle, rightPush, leftPush, null);
                 return;
             }
@@ -347,6 +357,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
                           "Max steer angle not changed.\n" +
                           "If yours really stops there, type it in AutoSteer, Steering Sensor, Max Steer Angle.") +
                     WhatToCheckHeader + WeakSteeringChecks;
+                kept = true;
                 Keep(CalibrationOutcomes.NotSet, cutOff.Length > 0
                         ? "The wheels did not reach the lock in the test's time." + cutOff
                         : "The wheels stopped short of the lock (under 20° one way).",
@@ -368,13 +379,17 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
                 $"Right max: {DetectedMaxAngleRight:F1}\n" +
                 $"Left max: {DetectedMaxAngleLeft:F1}\n" +
                 $"Max steer angle (raw WAS): {MaxSteerAngle}";
+            kept = true;
             Keep(CalibrationOutcomes.Set, string.Create(CultureInfo.InvariantCulture,
                     $"Right lock {DetectedMaxAngleRight:F1}°, left lock {DetectedMaxAngleLeft:F1}°: Max Steer Angle {MaxSteerAngle} (90 % of the smaller) when the step is left."),
                 startAngle, rightPush, leftPush, MaxSteerAngle);
         }
         catch (OperationCanceledException)
         {
-            // finally restores free-drive state.
+            // finally restores free-drive state. What the pushes read before the stop is kept (fork only).
+            if (!kept && rightRead is { } right)
+                Keep(CalibrationOutcomes.Stopped, leftRead is null ? "Stopped after the push to the right." : "Stopped after both pushes.",
+                    startAngle, right, leftRead, null);
         }
         finally
         {
@@ -385,17 +400,17 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
     /// <summary>
     /// What the test measured, in the vehicle's calibration history whatever became of it: both locks as read (only 90 %
     /// of the smaller one becomes the setting), where the wheels started, and whether a push ran out of time still
-    /// turning (fork only).
+    /// turning (fork only). A push not made (the run stopped, the wheels went the wrong way) has no values.
     /// </summary>
-    private void Keep(string outcome, string summary, double start, Push right, Push left, int? maxSteerAngle)
+    private void Keep(string outcome, string summary, double start, Push? right, Push? left, int? maxSteerAngle)
     {
         var record = new CalibrationRecord(CalibrationKinds.MaxSteeringAngle, outcome, summary)
             .Value("startDeg", start)
-            .Value("rightDeg", right.Angle)
-            .Value("leftDeg", left.Angle)
-            .Value("rightStillTurning", right.StillTurning)
-            .Value("leftStillTurning", left.StillTurning)
             .Value("maxSteerAngleBefore", ConfigService.Store.Vehicle.MaxSteerAngle);
+        if (right is { } r)
+            record.Value("rightDeg", r.Angle).Value("rightStillTurning", r.StillTurning);
+        if (left is { } l)
+            record.Value("leftDeg", l.Angle).Value("leftStillTurning", l.StillTurning);
         if (maxSteerAngle is { } set)
             record.Value("maxSteerAngle", set);
         ConfigService.Store.Calibrations.Add(record);

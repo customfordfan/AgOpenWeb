@@ -439,6 +439,29 @@ public class MaxSteeringAngleStepTests
     }
 
     [Test]
+    public async Task A_run_stopped_after_the_right_push_keeps_that_lock()
+    {
+        // Sourcery on fork #422: a run cancelled after a push kept nothing of what it had read.
+        var step = StepWithLocks(right: 36, left: 34);
+        step.DelayFunc = (ms, _) =>
+        {
+            if (ms == 800) // the return to the centre after the right push
+                step.StopFreeDriveTest();
+            return Task.CompletedTask;
+        };
+        SetActive(step, true);
+        await step.RunMaxAngleMeasurementAsync();
+        SetActive(step, false);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.MaxSteeringAngle)!;
+        Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+        Assert.That(r.Summary, Is.EqualTo("Stopped after the push to the right."));
+        Assert.That(r.Get("rightDeg"), Is.EqualTo(36));
+        Assert.That(r.Get("leftDeg"), Is.Null, "the left push was not made");
+        Assert.That(_store.Calibrations.Records, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public async Task Locks_short_of_a_lock_are_kept_though_the_setting_is_not_changed()
     {
         _store.Vehicle.MaxSteerAngle = 33;

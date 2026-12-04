@@ -169,13 +169,13 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
             LineTuneStage.Failed => CalibrationOutcomes.NotSet,
             _ => CalibrationOutcomes.Stopped,
         };
-        var g = Guidance;
+        // The settings the run started with: a run ends as another vehicle profile is loaded, part way through it.
         var record = Gains(new CalibrationRecord(CalibrationKinds.LineTune, outcome, FirstSentence(run.ResultText)), run)
             .Value("speedKmh", run.RunSpeedKmh)
             .Value("stepM", LineTuneRun.StepM)
-            .Value("lookAheadMult", g.GoalPointLookAheadMult)
-            .Value("acquireFactor", g.GoalPointAcquireFactor)
-            .Value("minLookAheadM", g.MinLookAheadDistance);
+            .Value("lookAheadMult", run.SpeedFactor)
+            .Value("acquireFactor", run.AcquireFactor)
+            .Value("minLookAheadM", run.MinLookAhead);
         record.Vehicle = vehicle;
         foreach (var (l, finished) in levels)
         {

@@ -257,9 +257,18 @@ public class AckermannTestStepViewModel : WizardStepViewModel
     /// </summary>
     private void StopRecording()
     {
+        KeepStopped("Stopped before the circle was complete.");
         IsRecording = false;
         RestoreAckermann();
         TestResult = "Recording stopped — Ackermann not changed.";
+    }
+
+    /// <summary>A circle stopped or left before its end: what it had driven and held by then, in the history (fork
+    /// only), before the old Ackermann is put back. Nothing when no reading was taken.</summary>
+    private void KeepStopped(string why)
+    {
+        if (IsRecording && _run.PathM > 0)
+            Keep(CalibrationOutcomes.Stopped, why, null, null);
     }
 
     /// <summary>Nothing was measured: put back the value Record replaced with 100.</summary>
@@ -412,6 +421,7 @@ public class AckermannTestStepViewModel : WizardStepViewModel
         // Stop recording if still in progress
         if (IsRecording)
         {
+            KeepStopped("The step was left before the circle was complete.");
             IsRecording = false;
             RestoreAckermann();
         }
