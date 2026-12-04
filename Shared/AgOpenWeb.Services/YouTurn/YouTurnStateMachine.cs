@@ -2792,11 +2792,13 @@ public sealed class YouTurnStateMachine
             // as normal turns do (#523) and AgOpenGPS's alternating isTurnLeft carries on. Left
             // to the pass number's sign it went back over worked passes (turn intervention T4).
             bool? keepPositive = _lastStep != 0 && _lastStepTrack == track.Name ? _lastStep > 0 : null;
+            // Before the first turn, a tie goes to the side still to do on the job's map (fork only).
+            bool? tieBreak = keepPositive ?? UnworkedSideForFirstTurn(in ctx, track, abHeading, guidance, turn, baseWidth - 1);
             var (_, positive) = _pathing.WouldNextLineBeInsideBoundary(
-                track, abHeading, guidance, ctx.Boundary, ctx.HeadlandLine, baseWidth - 1, keepPositive, ctx.CurrentPosition, turn.DistanceToHeadland);
+                track, abHeading, guidance, ctx.Boundary, ctx.HeadlandLine, baseWidth - 1, tieBreak, ctx.CurrentPosition, turn.DistanceToHeadland);
             // The first turn on the track: the way the work is (J11: the pattern started at the
             // edge pass, all of it in the 42 m headland band, inside the turn line).
-            if (keepPositive is null && WorkSideForFirstTurn(in ctx, track, abHeading, guidance, baseWidth - 1) is { } workSide)
+            if (keepPositive is null && WorkSideForFirstTurn(in ctx, track, abHeading, guidance, baseWidth - 1, tieBreak) is { } workSide)
                 positive = workSide;
             turn.AltSign = positive ? 1 : -1;
             turn.AltBaseWidth = turn.AltWidth = baseWidth;
@@ -2847,7 +2849,7 @@ public sealed class YouTurnStateMachine
     /// end of the field would be said with the whole field undone.
     /// </summary>
     private bool? WorkSideForFirstTurn(in TickContext ctx, Models.Track.Track track, double abHeading,
-        GuidanceWorkingState guidance, int skipRows)
+        GuidanceWorkingState guidance, int skipRows, bool? tieBreak = null)
     {
         if (ctx.WorkHeadlandLine is not { Count: >= 3 } work)
         {
@@ -2855,11 +2857,55 @@ public sealed class YouTurnStateMachine
             return null;
         }
         var (workInside, workPositive) = _pathing.WouldNextLineBeInsideBoundary(
-            track, abHeading, guidance, ctx.Boundary, work, skipRows, null,
+            track, abHeading, guidance, ctx.Boundary, work, skipRows, tieBreak,
             minInside: YouTurnPathingService.MinLandingLength);
         _logger.LogDebug("[YouTurn] First turn: the work area's side {Side} (a pass of {Min:F0} m or more there: {Inside})",
             workPositive ? "+" : "-", YouTurnPathingService.MinLandingLength, workInside);
         return workInside ? workPositive : null;
+    }
+
+    /// <summary>
+    /// Before the first automatic turn on a track, with passes worth turning onto on both sides,
+    /// the side whose next pass (<paramref name="skipRows"/> over) is still to do at the end ahead
+    /// on the job's map, when only one of the two is (<see cref="ToDoAtThisEnd"/>); null with no
+    /// map, or with both the same. Before the first turn nothing says which way the work goes, and
+    /// the tie went away from the reference line whatever was painted: on a tester's olive grove
+    /// (Olival, 4 Dec 2026, an 8 m front boom) the turns had been made by hand with automatic
+    /// U-turns off, and switched on with the tractor on pass 1 the first turn went onto pass 2,
+    /// sprayed, with pass 0 still to do, at 16:18 and again at 16:35. Fork only.
+    /// </summary>
+    private bool? UnworkedSideForFirstTurn(in TickContext ctx, Models.Track.Track track, double abHeading,
+        GuidanceWorkingState guidance, YouTurnWorkingState turn, int skipRows)
+    {
+        if (ctx.IsPointCovered == null || track.Points.Count < 2) return null;
+        int step = skipRows + 1, current = guidance.HowManyPathsAway;
+        bool positive = ToDoAtThisEnd(in ctx, track, abHeading, guidance, turn, current + step);
+        bool negative = ToDoAtThisEnd(in ctx, track, abHeading, guidance, turn, current - step);
+        if (positive == negative) return null;
+        _logger.LogDebug("[YouTurn] First turn: pass {Pass} is still to do at this end and pass {Other} is not - "
+            + "that side if both have room", positive ? current + step : current - step, positive ? current - step : current + step);
+        return positive;
+    }
+
+    /// <summary>
+    /// Is pass <paramref name="pass"/> still to do at the end ahead, on the job's map: worked on the
+    /// whole and left at this end (<see cref="YouTurnPathingService.IsPassOpenAtThisEnd"/>), or
+    /// with crop still to do and its piece on this side of a bay not done
+    /// (<see cref="YouTurnPathingService.IsPieceDoneAtThisEnd"/>), the snake's tests
+    /// (<see cref="WorkedPasses"/>) without its caches: asked once per end, before the first turn.
+    /// </summary>
+    private bool ToDoAtThisEnd(in TickContext ctx, Models.Track.Track track, double abHeading,
+        GuidanceWorkingState guidance, YouTurnWorkingState turn, int pass)
+    {
+        var covered = ctx.IsPointCovered!;
+        double nudge = guidance.NudgeOffset;
+        var area = SnakeArea(in ctx);
+        if (_pathing.IsPassWorked(track, pass, nudge, ctx.Boundary, area, covered))
+            return _pathing.IsPassOpenAtThisEnd(track, abHeading, pass, nudge, ctx.Boundary, ctx.WorkEndLine,
+                ctx.CurrentPosition, guidance.IsHeadingSameWay, turn.DistanceToHeadland, covered);
+        return _pathing.HasCropLeft(track, pass, nudge, ctx.Boundary, area, covered)
+            && !_pathing.IsPieceDoneAtThisEnd(track, abHeading, pass, nudge, ctx.Boundary, ctx.WorkEndLine,
+                ctx.CurrentPosition, guidance.IsHeadingSameWay, turn.DistanceToHeadland, covered);
     }
 
     // After an alternative-skip turn: flip side and alternate the width, except every
@@ -2888,11 +2934,14 @@ public sealed class YouTurnStateMachine
         YouTurnEffects effects)
     {
         bool? keepPositive = _lastStep != 0 && _lastStepTrack == track.Name ? _lastStep > 0 : null;
+        // Before the first turn on this track, a tie goes to the side still to do on the job's map
+        // (fork only); after it, the way the last turn stepped.
+        bool? tieBreak = keepPositive ?? UnworkedSideForFirstTurn(in ctx, track, abHeading, guidance, turn, ctx.UTurnSkipRows);
         var (nextLineInside, positiveDirection) = _pathing.WouldNextLineBeInsideBoundary(
-            track, abHeading, guidance, ctx.Boundary, ctx.HeadlandLine, ctx.UTurnSkipRows, keepPositive, currentPosition, turn.DistanceToHeadland);
+            track, abHeading, guidance, ctx.Boundary, ctx.HeadlandLine, ctx.UTurnSkipRows, tieBreak, currentPosition, turn.DistanceToHeadland);
         // The first turn on a track goes the way the work is (WorkSideForFirstTurn); with no pass
         // in the work area on either side (a boundary curve's outer passes), the turn line decides.
-        if (keepPositive is null && WorkSideForFirstTurn(in ctx, track, abHeading, guidance, ctx.UTurnSkipRows) is { } workSide)
+        if (keepPositive is null && WorkSideForFirstTurn(in ctx, track, abHeading, guidance, ctx.UTurnSkipRows, tieBreak) is { } workSide)
             (nextLineInside, positiveDirection) = (true, workSide);
 
         _logger.LogDebug("[YouTurn] Creating turn? nextLineInside={Inside} positiveDir={Dir}", nextLineInside, positiveDirection);

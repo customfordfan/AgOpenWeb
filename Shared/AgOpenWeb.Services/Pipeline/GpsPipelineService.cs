@@ -1309,7 +1309,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             _autoSteerService.SetSteerPaused(false);
             if (_uTurnStep.HasTurn)
             {
-                _uTurnStep.Clear();
+                _uTurnStep.ClearAsAutoSteerGoesOff(_guidance.Working);
                 isYouTurnTriggered = false;
                 isInYouTurn = false;
                 youTurnPath = null;
@@ -1685,7 +1685,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         if (!autoSteerEngaged
             && _uTurnStep.HasTurn)
         {
-            _uTurnStep.Clear();
+            _uTurnStep.ClearAsAutoSteerGoesOff(_guidance.Working);
             isYouTurnTriggered = false;
             isInYouTurn = false;
             youTurnPath = null;
