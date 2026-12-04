@@ -651,11 +651,16 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
             {
                 // Capped at AutoSteerConfig.SideLimit, the balance can leave the faster side faster
                 // still (Sourcery on fork #407): then the note says so, not that the sides answer alike.
-                double still = SteerTuneMath.FasterAfterBalance(ratio, balance);
+                // How much faster is read at the Max Limit from the speeds measured, each side at the
+                // PWM the module drives it at there (Sourcery on fork #464): the ratio is per PWM above
+                // each side's own first movement, out when the two start at different PWMs.
+                double still = SteerTuneMath.FasterAtPwm(_maxSides, right, left, max, min, balance, extra);
+                if (!(still > 0)) still = SteerTuneMath.FasterAfterBalance(ratio, balance);
+                bool capped = Math.Abs(balance) >= AutoSteerConfig.SideLimit;
                 notes.Add(string.Create(Inv,
-                    $"The {(balance > 0 ? "right" : "left")} side turns {(balance > 0 ? ratio : 1 / ratio):F2} times as fast as the other for the same PWM: it is driven at {100 - Math.Abs(balance)} % above its Minimum To Move") +
+                    $"The {(balance > 0 ? "right" : "left")} side turns {(balance > 0 ? ratio : 1 / ratio):F2} times as fast as the other for each PWM above where it starts to move: it is driven at {100 - Math.Abs(balance)} % above its Minimum To Move") +
                     (still > 1 + BalanceThreshold
-                        ? string.Create(Inv, $", the most the module takes, and still turns about {still:F2} times as fast as the other.")
+                        ? string.Create(Inv, $"{(capped ? ", the most the module takes," : "")} and at PWM {max} still turns about {still:F2} times as fast as the other.")
                         : ", so both sides answer alike."));
             }
 
@@ -1292,8 +1297,10 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
         if (balance == 0)
             return await SideMinTakenAsync(min, extra, token);
 
+        // The balance alone: with the side's Minimum To Move on too, a module that takes that and
+        // not the balance could show the change the balance should make (Sourcery on fork #464).
         int kp = Math.Clamp((int)Math.Ceiling((max - 1) / SaturationDeg), 1, 200);
-        await ApplyAsync(kp, max, min, token, balance, extra);
+        await ApplyAsync(kp, max, min, token, balance, 0);
         int first = CurrentWasAngle > _anchor ? -1 : +1;
         if (Math.Abs(CurrentWasAngle - _anchor) < DriveShortStartDeg)
         {

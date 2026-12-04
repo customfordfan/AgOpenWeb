@@ -255,12 +255,21 @@ public class ConfigurationService(
     /// the store's ActiveVehicleProfileName/Path and AppSettings.LastUsedVehicleProfile
     /// follow the rename so the active pointer survives. Returns false on
     /// collision / missing source. Throws on I/O failure.
+    /// Fork: a name that is not a file in the profiles folder (a folder separator in it) is
+    /// refused, and a rename whose AutoSteer file can't follow it is put back (Sourcery on fork
+    /// #464): renamed without it, the profile loaded the defaults.
     /// </summary>
     public bool RenameVehicleProfile(string oldName, string newName)
     {
+        if (!InProfilesFolder(oldName) || !InProfilesFolder(newName))
+            return false;
         if (!profileService.Rename(oldName, newName))
             return false;
-        MoveAutoSteerConfig(oldName, newName);
+        if (!MoveAutoSteerConfig(oldName, newName))
+        {
+            profileService.Rename(newName, oldName);
+            return false;
+        }
 
         if (string.Equals(Store.ActiveVehicleProfileName, oldName, StringComparison.OrdinalIgnoreCase))
         {
@@ -700,21 +709,53 @@ public class ConfigurationService(
     /// The renamed vehicle's AutoSteer file goes with it (fork; Sourcery on fork #407): left under the
     /// old name, the renamed profile loaded with no AutoSteer file, the defaults (gains, Minimum To
     /// Move, the WAS zero and counts, the left / right values), at the next start or whenever it was
-    /// loaded again. A file under the new name is an older profile's that was deleted: the renamed
-    /// profile's own takes its place.
+    /// loaded again. A file under the new name is an older profile's that was deleted (a profile's
+    /// delete leaves its AutoSteer file, and the rename has made sure no profile has that name): the
+    /// renamed profile's own takes its place, and with none of its own the old file is deleted, or
+    /// the renamed profile would load that deleted profile's settings (Sourcery on fork #464). Not
+    /// for a rename by letter case alone: on a disk that tells case apart the file under the new
+    /// name is another one, and on one that does not it is the profile's own. False when the disk
+    /// refused: the caller puts the rename back.
     /// </summary>
-    private void MoveAutoSteerConfig(string oldName, string newName)
+    private bool MoveAutoSteerConfig(string oldName, string newName)
     {
         try
         {
             var from = GetAutoSteerConfigPath(oldName);
             var to = GetAutoSteerConfigPath(newName);
-            if (File.Exists(from) && !string.Equals(from, to, StringComparison.Ordinal))
+            if (string.Equals(from, to, StringComparison.Ordinal))
+                return true;
+            if (File.Exists(from))
                 File.Move(from, to, overwrite: true);
+            else if (File.Exists(to) && !string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+                File.Delete(to);
+            return true;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Failed to move AutoSteer config: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Is <paramref name="name"/> a profile in the profiles folder, not a path out of it (fork;
+    /// Sourcery on fork #464)? The screens refuse such a name (<see cref="ProfileNames.WhyNot"/>);
+    /// the service does not take one either, as a rename moves and overwrites files by it.
+    /// </summary>
+    private bool InProfilesFolder(string name)
+    {
+        if (string.IsNullOrEmpty(name))
+            return false;
+        try
+        {
+            var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ProfilesDirectory));
+            return string.Equals(Path.GetDirectoryName(Path.GetFullPath(GetAutoSteerConfigPath(name))), folder,
+                StringComparison.Ordinal);
+        }
+        catch (Exception)
+        {
+            return false; // not a path at all
         }
     }
 

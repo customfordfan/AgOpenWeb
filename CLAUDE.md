@@ -2223,16 +2223,19 @@ unread. The step finds both (`SteerTuneMath.Balance`: the median over the Max Li
 each PWM above that side's first movement, a balance only past 10 %; `SideExtraFor`: the difference of the two first
 movements, from 3 PWM and 5 % of the lower), judges the Max Limit by the slower side, and before using them checks the
 module takes each of them (`CheckSidesAsync`: a drive each way with the balance, the speeds' ratio must move half the
-way expected; and a hold 0.5° to the side with the extra, with no balance, its PWM must show it). One not taken: both
+way expected, with no extra; and a hold 0.5° to the side with the extra, with no balance, its PWM must show it). One not taken: both
 stay 0, the result says to update the module's firmware (`OldFirmwareText`), and the gain search runs as before; a
 balance not taken also has the Max Limit judged again by the mean of the two sides, as with no balance
 (`MaxLimitWithoutBalance`, the levels measured and the run's rules, `MaxLimitFrom`): judged by the slower side, the module
 drove the faster one half as fast again as wanted (Sourcery on fork #407). A balance held to 50 says how much faster
-the faster side still turns (`SteerTuneMath.FasterAfterBalance`), not that both answer alike. The gain search runs with
+the faster side still turns at the Max Limit (`SteerTuneMath.FasterAtPwm`: each side at the PWM the module drives it at
+there, its speed read from the levels; Sourcery on fork #464), not that both answer alike. The gain search runs with
 them (`SideGain`, `SideMin`, `ModulePwm`). Leaving the step puts the operator's five values back at once
 (`PutOperatorValuesBack`): Cancel or a lost screen saves the profile before the run's own clean-up runs. A vehicle
 profile renamed takes its AutoSteer file with it (`ConfigurationService.MoveAutoSteerConfig`: left under the old name,
-the renamed profile loaded the defaults; the official app the same). Tests:
+the renamed profile loaded the defaults; the official app the same), deletes a deleted profile's left under the new name
+when it has none of its own, is put back when the file can't follow, and refuses a name that is not a file in the folder
+(Sourcery on fork #464). Tests:
 `SteerWizardTuneTests` (`A_single_rod_cylinder...`, `A_side_that_starts_later...`, `An_older_firmware...`,
 `A_balance_the_module_does_not_take...`, `A_module_that_takes_the_balance_and_not...`,
 `Leaving_the_step_puts_the_operators_values_back_at_once`), `SteerSideBalanceTests` (Models),

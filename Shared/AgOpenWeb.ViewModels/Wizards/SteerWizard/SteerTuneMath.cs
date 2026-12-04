@@ -109,6 +109,32 @@ internal static class SteerTuneMath
         return faster * (100 - Math.Abs(balance)) / 100.0;
     }
 
+    /// <summary>
+    /// How many times as fast as the other the faster side still turns at the Max Limit
+    /// <paramref name="pwm"/> with the left / right values set (Sourcery on fork #464): each side's
+    /// PWM there as the module drives it (its own Minimum To Move, its share of the drive above it),
+    /// and each side's speed at that PWM read from the levels measured with neither value
+    /// (<paramref name="rightMoves"/> and <paramref name="leftMoves"/> the PWM that starts each side).
+    /// <see cref="Balance"/>'s ratio is a speed for each PWM above each side's own first movement,
+    /// so scaled by the balance (<see cref="FasterAfterBalance"/>) it is out when the sides start
+    /// moving at different PWMs. 0 when a side's speed can't be read there.
+    /// </summary>
+    internal static double FasterAtPwm(IReadOnlyList<(int Pwm, double Right, double Left)> levels,
+        int rightMoves, int leftMoves, int pwm, int min, int balance, int extra)
+    {
+        double SpeedOf(bool toRight)
+        {
+            int sideMin = SideMin(min, extra, toRight);
+            int pct = SidePct(balance, toRight);
+            int drive = pct < 100 && pwm > sideMin ? sideMin + (int)Math.Round((pwm - sideMin) * pct / 100.0) : pwm;
+            var side = levels.Select(l => (l.Pwm, toRight ? l.Right : l.Left)).ToList();
+            return SpeedAtPwm(side, drive, toRight ? rightMoves : leftMoves);
+        }
+        double right = SpeedOf(true), left = SpeedOf(false);
+        if (right < 0.5 || left < 0.5) return 0;
+        return Math.Max(right / left, left / right);
+    }
+
     /// <summary>A left / right value as the page and the log say it: "right 12", "left 8" or "0".</summary>
     internal static string Side(int value) =>
         value > 0 ? "right " + value.ToString(System.Globalization.CultureInfo.InvariantCulture)
