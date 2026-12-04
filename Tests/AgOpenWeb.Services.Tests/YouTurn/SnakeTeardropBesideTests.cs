@@ -145,6 +145,26 @@ public class SnakeTeardropBesideTests
     }
 
     [Test]
+    public void With_the_setting_off_and_the_order_s_turn_seated_back_for_an_obstacle_a_nearer_pass()
+    {
+        // The teardrop off, and the turn onto the order's pass -3 seated back past a small U-turn
+        // obstacle on it: a pass still to do nearer than the order's is built too (an omega or a
+        // sagitta turn, no teardrop) and taken, as it leaves less of the two passes to do. On a tester's
+        // field (Casa, the farm job harness, 3 Dec 2026) the turn onto the order's pass was seated back
+        // 41 m for an obstacle, 117 m of the pass left to do, with a pass between whose turn needed no
+        // setback (fork #472 had made that seated-back turn possible).
+        ConfigurationStore.Instance.Guidance.UTurnTeardrop = false;
+        _boundary.InnerBoundaries.Add(Obstacle((-19, 0), (-11, 8)));
+        var (said, turn) = Tick();
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-1).Or.EqualTo(-2), "a pass nearer than the order's");
+        Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake: turning onto pass") && l.Contains("rather than pass -3")
+            && !l.Contains("teardrop")), Is.True, "taken for leaving less to do, and no teardrop");
+    }
+
+    [Test]
     public void With_no_turn_onto_the_order_s_pass_the_pass_beside_is_looked_at_with_the_nearest_one()
     {
         // A long U-turn obstacle along pass -3: no turn onto it at this end. The nearest pass still to

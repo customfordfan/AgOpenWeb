@@ -331,7 +331,8 @@ public class TeardropTurnPlanTests
         Assert.That(ConfigurationStore.Instance.Guidance.UTurnTeardrop, Is.True, "the operator's setting is kept");
         Assert.That(YouTurnCreationService.TeardropReach(ConfigurationStore.Instance), Is.EqualTo(0), "no pass is a teardrop's");
         Assert.That(off.Teardrop, Is.False);
-        Assert.That(off.UnworkedAtEnds, Is.NaN, "nothing measured for it");
+        // What the turn leaves to do is measured whatever the setting: the snake weighs a turn seated
+        // back for an obstacle against one onto a nearer pass (fork only); the turn is the usual one.
         Assert.That(off.Path, Has.Count.EqualTo(usual.Path!.Count));
         for (int i = 0; i < usual.Path.Count; i++)
             Assert.That(GeometryMath.Distance(off.Path![i], usual.Path[i]), Is.LessThan(1e-9), $"point {i}");

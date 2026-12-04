@@ -134,7 +134,7 @@ public partial class YouTurnCreationService
         public bool Teardrop { get; init; }
 
         /// <summary>
-        /// With the teardrop setting on and a <see cref="Path"/>: how much of the two passes the turn
+        /// With a <see cref="Path"/>: how much of the two passes the turn
         /// leaves to do at this end, m: of this pass from where the work leaves it, and of the next
         /// pass from where the work joins it, each to where the pass leaves the turn area (the turn
         /// lines where they are), each looked at up to <see cref="TeardropUnworkedReach"/>. How the
@@ -1000,9 +1000,9 @@ public partial class YouTurnCreationService
                     AtObstacle = atObstacle, AtObstacleIndex = atObstacle ? obstacle!.InnerIndex : -1,
                     ObstacleSetback = obstacleSetback ? extraSetback : 0, SetbackObstacleIndex = obstacleSetback ? setbackObstacle : -1,
                     Teardrop = teardrop,
-                    UnworkedAtEnds = TeardropOn(config)
-                        ? UnworkedAtEnds(workPath, toolLeavesPass ?? leavesPass, input.GuidancePoints, _bentDestination, turnAreaAsItIs)
-                        : double.NaN,
+                    // Whatever the teardrop setting: the snake weighs a turn seated back for an obstacle
+                    // against one onto a pass nearer than the order's (YouTurnStateMachine.PassBesideInstead).
+                    UnworkedAtEnds = UnworkedAtEnds(workPath, toolLeavesPass ?? leavesPass, input.GuidancePoints, _bentDestination, turnAreaAsItIs),
                 };
                 yield break;
             }
