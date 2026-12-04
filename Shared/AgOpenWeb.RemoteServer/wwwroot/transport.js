@@ -334,6 +334,9 @@ window.RemoteTransport = {
               // the board's WORK input (0 not known, 1 open, 2 closed) and its use (0 off, 1 Tool's work switch off,
               // 2 in work, 3 not in work, 4 not in work: not known)
               workInput: u8(), workUse: u8(),
+              // the tractor's line moved for the implement's slip: the option, the shift now and what it would be
+              // (metres, + right of the way driven), and whether the slip is being measured on this pass
+              steerOn: !!u8(), lineShift: f32(), lineWould: f32(), lineMeasuring: !!u8(),
             };
           }
           handlers.onStatusBar && handlers.onStatusBar({

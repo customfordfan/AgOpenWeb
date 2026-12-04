@@ -364,8 +364,8 @@ point, placed by the tractor's GPS), after the antenna's height through the roll
 taken out (*Antenna height*, *Antenna right of centre*, *Invert roll*, *Zero roll*); its working centre is the model's
 distance behind the pin (`RigGeometry.ToolBehindPivot`) along that heading, and the result is that centre against the
 model's: across (+ right), along, heading difference. A trailing tool only (not TBT, not fixed): otherwise the fixes are
-heard and written with no pose. **It steers nothing and changes nothing the model does**: sections, coverage and turns
-still use the model. It is drawn beside the model (the Tick ends with `ImplementPose`, relative to the model's implement
+heard and written with no pose. **It changes nothing the model does**: sections, coverage and turns still use the
+model; it steers only by moving the line, with its own option (*The line moved so the implement stays on it*, below). It is drawn beside the model (the Tick ends with `ImplementPose`, relative to the model's implement
 so it moves with it: `implementGpsSk` in `js/map-layers.js`, a dashed magenta line where it really works, its centre
 line to the pin and the antenna; paler when not paired, gone when 2 s old), shown in Network IO (the Status frame ends
 with `ImplementGps`, after `DataQuality`; `renderImplementGps` in `js/network.js`) and written, one row per fix, to
@@ -427,6 +427,33 @@ four lines: the plane pushed, each cycle's tractor fix forwarded (`_implementGps
 work switch's level asked in `UpdateModuleSwitches`, and the service's `FailureReported` shown as a toast. A new part of
 this feature goes in the service, not in the view model. Tests: `ImplementGpsServiceTests` (the timer, the setting, the
 stop, the plane, the thread check), `BackendStartStopTests` (its place in the order).
+
+**The line moved so the implement stays on it** (4 Dec 2026, phase 3 of the drill GPS; Network IO › Implement GPS ›
+*Move the line so the implement stays on it*, `Connections.ImplementGpsSteer`, `conn.implementGpsSteer`, in AppSettings,
+**off by default**; fork only). On a slope the drill slides downhill of the model, and the tractor's line is moved the
+other way by the slip measured, so the real drill works on the pass (`ImplementLineShift`, Models/GPS, pure: the slip
+averaged over the last 10 m driven, by distance; the line moved at most 20 cm either way and by at most 2 cm a metre
+driven, so nothing moves while the tractor stands; with no measure for 10 m it eases back to 0; a new pass, the same
+pass the other way, a U-turn, a way onto the line, contour, reverse or a jump over 5 m between fixes starts it again
+from 0, as a slope's slip is on the other side driven back). **It cannot swing**: the slip is the real drill against the
+model's, and when the line moves both move with the tractor, so the shift does not feed back into what it is made from
+(steering the drill's own distance from the pass would: the trailer's lag in that loop). A slip is taken only from a
+fix the service trusts (`ImplementGpsService.SlipTrusted`: a pose, the two fixes of the same instant, both RTK fixed,
+the tractor over 2 km/h, the drill within 5° of the model's heading, the board's WORK input in work as Tool › Switches ›
+Work switch reads it: a drill with no sensor on its WORK input is never corrected). The service steps it once per tractor
+fix in `OnCycle` (host loop), raises `LineShiftChanged` when the shift changes, and `WebBackend.WireCrossServices` joins
+that to `IGpsPipelineService.SetImplementLineShift` (a volatile double the cycle's thread reads, held to ±20 cm). The
+cycle's `GuidanceStep.CalculateTrackGuidance` gives the guidance a tractor moved by minus the shift across its heading
+(a trailing tool only, never in reverse): the pass, its Go around bends, the guards, the U-turn and the map are as
+before, nothing allocated per fix. The shift is also worked out with the option off (`WouldM`): the Status frame's
+`ImplementGps` ends with `SteerOn`, `LineShiftM`, `LineWouldM`, `LineMeasuring` (`implGpsShiftLine` in `js/network.js`
+says it), and the day's file ends with `line_would_cm` and `line_shift_cm`, so a day with the option off shows what it
+would have done. The option can be switched with AutoSteer on: the line eases across at the same rate. Coverage and the
+sections still follow the model (phase 2). Measured on a tester's Eucaliptal sowing (3 Dec 2026, 72 minutes of straight
+passes, both receivers RTK fixed): the drill 5.1 cm left of the model on average, more than 10 cm off 15.5 % of the time;
+replayed with this shift, 0.8 cm and 3.9 %. Tests: `ImplementLineShiftTests` (Models), `ImplementLinePassTests`,
+`ImplementLineShiftGuidanceTests` (Services: the line steered, a fixed tool not moved), `ImplementGpsServiceTests`
+(ViewModels: the drill heard on a pass, the option off, a drill lifted).
 
 ### The ground left to paint and the time left
 The status bar's Stats page ("Done ... Left ...%") and the field data card's Remaining and Time left come from the

@@ -18,7 +18,7 @@ The app listens on three UDP ports:
 | 9999 | The module port: everything an AiO board sends, and a receiver with its own network port |
 | 2211 | GPS1 (Ace's convention), for a bridge that keeps two receivers apart |
 | 2222 | GPS2 |
-| 9990 | Fork only, when switched on: a GPS on a trailed implement ([below](#a-gps-on-a-trailed-implement-fork-only)); never used to steer |
+| 9990 | Fork only, when switched on: a GPS on a trailed implement ([below](#a-gps-on-a-trailed-implement-fork-only)); steers only by moving the line a little, when that option is on |
 
 The System Data card (Network IO → GPS → More) names the source as `address · port`.
 
@@ -116,8 +116,9 @@ trailed drill slides downhill, and the model cannot know. A second GPS on the im
 
 **What it does, and does not.** With Network IO › *Implement GPS* on, the app listens on **UDP 9990**, draws the real
 implement beside the model's (a dashed magenta line where it works, its centre line to the pin, a dot for the antenna)
-and writes every fix to a file. It **steers nothing** and changes nothing else: sections, coverage and turns still use
-the model. One thing more only when asked: the board's WORK input as the work switch (below).
+and writes every fix to a file. It changes nothing else: sections, coverage and turns still use the model. Two things
+more only when asked: the board's WORK input as the work switch, and the tractor's line moved so the implement works
+on the pass (both below).
 
 **The sender.** An AiO board on the implement, on the tractor's network cable, set to *Settings › Module role ›
 Implement* (renatorgr/Boards, firmware README "Implement mode"): one `$PANDA` (F9P / X20P) or `$PAOGI` (UM982, dual F9P)
@@ -182,6 +183,23 @@ again, or by hand. The implement's receiver losing its position is not the board
 and the sections stay with the input (they are placed by the tractor's GPS, not the implement's). Like the tractor
 module's switch, it is taken from the network as it comes: with the option on, whatever sends its sentences to UDP
 9990 first can switch the sections.
+
+**The line moved so the implement stays on it.** *Move the line so the implement stays on it* (Network IO › Implement
+GPS, off by default) moves the tractor's line the other way to the implement's slip, so a drill that slides downhill
+works on the pass. The slip is the real implement against the model's (`across_cm`), averaged over the last 10 m
+driven; the line moves at most 20 cm either way and at most 2 cm for each metre driven, so it never jerks the wheels and
+nothing moves while the tractor stands. It is measured only when it can be trusted: both receivers RTK fixed, their two
+fixes of the same instant, the tractor faster than 2 km/h, the implement nearly behind the tractor, and the implement
+**in work by its board's WORK input** (as *Tool › Switches › Work switch* reads it, whether the input is the work switch
+or not): without a sensor on the WORK input nothing is corrected. Each pass starts again from 0 (driven back, the slip is
+on the other side), so its first metres are not corrected; in a U-turn and on a way onto the line the line goes back to
+its pass. With no measure for 10 m (RTK lost on one receiver, the implement lifted) the line goes back to its pass at the
+same rate. The pass, the map and the U-turns are not moved: only the line steered. The option can be switched with
+AutoSteer on: the line eases across. Network IO says how far the line is moved now, and the file has two more columns,
+`line_would_cm` (how far it would be moved, with the option off too, so a day's work shows what it would have done) and
+`line_shift_cm` (how far it was moved). The coverage still follows the model. Before using it, check the measures:
+with the implement on flat ground and driven straight both ways, Network IO should read about 0 across; a constant
+reading there is a measure to put right (*Antenna right of centre*, *Zero roll*, Tool › Offset), not a slope.
 
 A day's file begun by a build with other columns is left as it is: the rows go to `ImplementGps_yyyy-MM-dd_2.csv`.
 

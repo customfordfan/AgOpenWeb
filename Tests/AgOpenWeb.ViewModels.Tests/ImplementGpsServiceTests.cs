@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using AgOpenWeb.Models;
+using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.State;
@@ -254,7 +255,8 @@ public class ImplementGpsServiceTests
             Assert.That(lines[0], Is.EqualTo(ImplementGpsLog.Header), "the file's own columns");
             Assert.That(lines, Has.Length.EqualTo(4), "a row for each fix of the board");
             Assert.That(lines[1].Split(',').Length, Is.EqualTo(ImplementGpsLog.Header.Split(',').Length));
-            Assert.That(lines[3], Does.EndWith(",1"), "the WORK input with it");
+            int work = Array.IndexOf(ImplementGpsLog.Header.Split(','), "impl_work_input");
+            Assert.That(lines[3].Split(',')[work], Is.EqualTo("1"), "the WORK input with it");
         });
 
         _config.Connections.ImplementGpsEnabled = false;
@@ -302,6 +304,144 @@ public class ImplementGpsServiceTests
         Assert.That(onLine[pass], Is.EqualTo("3R"));
         Assert.That(offLine[xte], Is.Empty);
         Assert.That(offLine[pass], Is.Empty);
+    }
+
+    // ---- The line moved so the implement works on the pass (ImplementLineShift) ----
+
+    private static readonly Models.Track.Track NorthLine = new()
+    {
+        Name = "AB", Type = Models.Track.TrackType.ABLine,
+        Points = [new Vec3(0, -500, 0), new Vec3(0, 500, 0)],
+    };
+
+    private List<double> _pushed = null!;
+
+    // A trailed drill heard on its own GPS, the tractor on pass 0 of a north line, the work switch closed to ground.
+    private void ADrillOnAPass(bool steer)
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        _config.Tool.TrailingHitchLength = 3;   // the model's working centre 3 m behind the pin
+        _config.Tool.TrailingToolToPivotLength = 0;
+        _config.Tool.IsWorkSwitchActiveLow = true;   // the board's W1, closed to ground, is in work
+        _config.Connections.ImplementGpsAntennaHeight = 0;   // no roll term: the antenna is where the implement is
+        _config.Connections.ImplementGpsSteer = steer;
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _pushed = new List<double>();
+        _service.LineShiftChanged += _pushed.Add;
+    }
+
+    private readonly long _arrivedBase = Environment.TickCount64 - 10_000_000;
+
+    // One tenth of a second at 7.2 km/h north on x = 0: the tractor's fix, then the board's of the same instant with its
+    // antenna on the implement's working centre, slipM right of the model's (+ east), and both put beside each other.
+    private void Drive(LocalPlane plane, int tenths, double slipM, Func<GpsCycleResult, GpsCycleResult>? cycle = null,
+        string work = "W1")
+    {
+        double n = tenths * 0.2;   // the pivot
+        var fix = new GpsCycleResult
+        {
+            GpsValid = true, IsToolPositionReady = true, FixTimeCentiseconds = (10 * 3600 + 15 * 60) * 100 + tenths * 10,
+            Easting = 0, Northing = n, Heading = 0, Speed = 2, FixQuality = 4,
+            HitchEasting = 0, HitchNorthing = n - 2, ToolEasting = 0, ToolNorthing = n - 5, ToolHeadingRadians = 0,
+            Guidance = new GuidanceSnapshot { HasGuidance = true, ActiveTrack = NorthLine, HowManyPathsAway = 0, IsHeadingSameWay = true },
+        };
+        _service.OnCycle(cycle == null ? fix : cycle(fix));
+
+        var at = plane.ConvertGeoCoordToWgs84(new GeoCoord(n - 5, slipM));
+        double secs = 15 * 60 + tenths / 10.0;
+        int min = (int)(secs / 60);
+        double sec = secs - min * 60, lat = at.Latitude, lon = -at.Longitude;
+        string body = string.Create(CultureInfo.InvariantCulture,
+            $"PAOGI,10{min:00}{sec:00.00},{(int)lat:00}{(lat - (int)lat) * 60:00.0000000},N,{(int)lon:000}{(lon - (int)lon) * 60:00.0000000},W,4,30,0.5,85.1,0.8,7.2,0.0,0.0,0.0,0,{work}");
+        byte sum = 0;
+        foreach (char ch in body) sum ^= (byte)ch;
+        _service.Hear(Encoding.ASCII.GetBytes("$" + body + "*" + sum.ToString("X2", CultureInfo.InvariantCulture) + "\r\n"),
+            _arrivedBase + tenths * 100L);   // 10 a second, as a board sends them (more than 50 are refused)
+        _service.StatusTick();
+    }
+
+    [Test]
+    public void A_drill_sliding_left_moves_the_tractors_line_right_with_the_option_on()
+    {
+        ADrillOnAPass(steer: true);
+        var plane = PlaneAtTheAntenna();
+        _service.SetLocalPlane(plane);
+
+        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);   // 40 m
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_service.View.SteerOn, Is.True);
+            Assert.That(_service.View.LineMeasuring, Is.True);
+            Assert.That(_service.View.LineWouldM, Is.EqualTo(0.08).Within(0.005));
+            Assert.That(_service.View.LineShiftM, Is.EqualTo(0.08).Within(0.005));
+            Assert.That(_pushed[^1], Is.EqualTo(0.08).Within(0.005), "the pipeline is told");
+            Assert.That(_pushed.Zip(_pushed.Skip(1), (a, b) => Math.Abs(b - a)).Max(), Is.LessThanOrEqualTo(0.02 * 0.2 + 1e-9),
+                "never faster than 2 cm a metre");
+        });
+
+        // the U-turn: the slip is on the other side once driven back, so the line goes back to its pass
+        for (int t = 200; t < 205; t++)
+            Drive(plane, t, slipM: -0.08, cycle: f => f with { YouTurn = new YouTurnSnapshot { IsExecuting = true } });
+        Assert.That(_pushed[^1], Is.EqualTo(0.06).Within(0.005), "eased back 2 cm in the first metre of the turn");
+        Assert.That(_service.View.LineMeasuring, Is.False);
+
+        // the implement's GPS switched off: the line back on its pass at once
+        _config.Connections.ImplementGpsEnabled = false;
+        _service.StatusTick();
+        Assert.That(_pushed[^1], Is.EqualTo(0));
+    }
+
+    [Test]
+    public void With_the_option_off_the_line_is_not_moved_and_the_file_says_what_it_would_have_done()
+    {
+        ADrillOnAPass(steer: false);
+        var plane = PlaneAtTheAntenna();
+        _service.SetLocalPlane(plane);
+
+        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
+        _service.Stop();   // the file flushed and closed
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_pushed, Is.Empty, "the pipeline is never told to move the line");
+            Assert.That(_service.View.LineShiftM, Is.EqualTo(0));
+        });
+        string file = Directory.GetFiles(_dataRoot, "ImplementGps_*.csv", SearchOption.AllDirectories).Single();
+        string[] lines = File.ReadAllLines(file);
+        string[] header = lines[0].Split(',');
+        int would = Array.IndexOf(header, "line_would_cm"), shift = Array.IndexOf(header, "line_shift_cm"),
+            across = Array.IndexOf(header, "across_cm");
+        string[] last = lines[^1].Split(',');
+        Assert.Multiple(() =>
+        {
+            Assert.That(double.Parse(last[across], CultureInfo.InvariantCulture), Is.EqualTo(-8).Within(0.5), "the drill measured 8 cm left");
+            Assert.That(double.Parse(last[would], CultureInfo.InvariantCulture), Is.EqualTo(8).Within(0.5), "the line would go 8 cm right");
+            Assert.That(last[shift], Is.EqualTo("0.0"), "and is not moved");
+        });
+    }
+
+    [Test]
+    public void A_drill_lifted_by_its_WORK_input_measures_nothing()
+    {
+        ADrillOnAPass(steer: true);
+        var plane = PlaneAtTheAntenna();
+        _service.SetLocalPlane(plane);
+
+        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08, work: "W0");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_service.View.HasPose, Is.True, _service.View.Why);
+            Assert.That(_service.View.LineMeasuring, Is.False);
+            Assert.That(_service.View.LineWouldM, Is.EqualTo(0));
+            Assert.That(_pushed, Is.Empty);
+        });
     }
 
 #if DEBUG

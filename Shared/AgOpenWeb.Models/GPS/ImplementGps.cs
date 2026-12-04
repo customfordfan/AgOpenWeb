@@ -10,7 +10,8 @@ namespace AgOpenWeb.Models.GPS;
 // A GPS on a trailed implement (fork only): a second AiO board on the implement, set to its "Implement" role, sends its
 // positions to UDP 9990 and nothing to the program's 9999 (renatorgr/Boards, Firmware/v4.5_AiO_WEB README "Implement
 // mode"). The app draws where the implement really is beside the model it steers by, and writes both to a file, so the
-// model can be checked against the ground: it steers nothing.
+// model can be checked against the ground. It steers only by moving the tractor's line a little, with its own option
+// (ImplementLineShift).
 
 /// <summary>The implement board's WORK input (AmpSeal pin 9), sent with each sentence by a board whose firmware knows it
 /// (also with no position in the sentence): a sensor on the implement closes it to ground, for example with a drill's

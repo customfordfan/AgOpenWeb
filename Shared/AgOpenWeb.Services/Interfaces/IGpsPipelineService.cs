@@ -139,6 +139,11 @@ public interface IGpsPipelineService
     /// the Stanley gains), from the next cycle; <c>null</c> steers by the settings again.</summary>
     void SetGuidanceGainsOverride(Models.Pipeline.GuidanceGainsOverride? gains);
 
+    /// <summary>The line steered on a pass moved this far right of the way driven (metres; 0 none), so a trailed
+    /// implement that slides on a slope works on the pass (<c>ImplementGpsService</c>, from the implement's own GPS;
+    /// <c>Models.GPS.ImplementLineShift</c>). From the next cycle; not in a U-turn or backing. Fork only.</summary>
+    void SetImplementLineShift(double metresRight);
+
     // ── Read-back state the ViewModel needs for commands ─────────────────
 
     /// <summary>Whether autosteer is currently engaged.</summary>

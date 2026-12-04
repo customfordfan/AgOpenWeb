@@ -1310,7 +1310,8 @@ public static partial class RemoteServerWiring
                             v.Why ?? "", v.Refused, v.LogName ?? "", v.LogRows,
                             v.AntennaHeight, v.AntennaRight, v.RollInvert, v.RollZero, v.BehindPin, v.Trailed,
                             v.Lost, v.Repeated, v.OtherSender ?? "", v.FromOthers,
-                            (int)v.WorkInput, (int)v.WorkUse);
+                            (int)v.WorkInput, (int)v.WorkUse,
+                            v.SteerOn, v.LineShiftM, v.LineWouldM, v.LineMeasuring);
                     };
                     server.ImplementPoseProvider = () =>
                     {

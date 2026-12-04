@@ -145,6 +145,23 @@ internal sealed class GuidanceStep
     /// <summary>A line tuning run's gains in place of the settings' (null: the settings'), set by the host loop.</summary>
     public void SetGainsOverride(Models.Pipeline.GuidanceGainsOverride? gains) => _gainsOverride = gains;
 
+    // ── A trailed implement's slip (fork only) ──────────────────────────
+    // How far right of the way driven the tractor steers off its pass so a trailed implement that slides on a slope
+    // works on it (Models.GPS.ImplementLineShift, worked out by ImplementGpsService on the host loop from the
+    // implement's own GPS, slowly and within its limits). One double, written by the host loop, read once per cycle.
+    private double _implementLineShift;
+
+    /// <summary>The line steered on a pass moved this far right of the way driven (metres, + right; 0 none), for a
+    /// trailed implement's slip. Set by the host loop (<c>ImplementGpsService.LineShiftChanged</c>); held to
+    /// <see cref="Models.GPS.ImplementLineShift.MaxShiftM"/> here too. Fork only.</summary>
+    public void SetImplementLineShift(double metresRight) =>
+        Volatile.Write(ref _implementLineShift, double.IsFinite(metresRight)
+            ? Math.Clamp(metresRight, -Models.GPS.ImplementLineShift.MaxShiftM, Models.GPS.ImplementLineShift.MaxShiftM)
+            : 0);
+
+    /// <summary>The shift the line steered on a pass has now (metres right of the way driven). Fork only.</summary>
+    public double ImplementLineShift => Volatile.Read(ref _implementLineShift);
+
     // Read by the line's guidance only. A turn, the way onto a pass and contour steer with the
     // operator's own values: the run ends when one starts, but it hears of it a cycle later.
     private double LookAheadHold => _gainsOverride?.LookAheadHold ?? _configStore.Guidance.GoalPointLookAheadHold;
@@ -966,12 +983,21 @@ internal sealed class GuidanceStep
         }
 
 
+        // A trailed implement that slides on a slope (fork only): the tractor steers its line moved by the slip its own
+        // GPS measured, the other way (ImplementLineShift), so the implement works on the pass. Done by steering a
+        // tractor put that far the other side: the pass, its bends, the guards and the U-turn are left as they are,
+        // and the light bar reads the tractor against the line it steers. Not backing up, and for a trailing tool only
+        // (the host sends none for another; checked here too).
+        double lineShift = isReverse || Models.Tool.RigGeometry.Mount(config.Tool) != Models.Tool.ToolMount.Trailing
+            ? 0 : Volatile.Read(ref _implementLineShift);
+        double shiftE = -lineShift * Math.Cos(headingRad), shiftN = lineShift * Math.Sin(headingRad);
+
         // Build guidance input
         var input = new Models.Track.TrackGuidanceInput
         {
             Track = currentTrack,
-            PivotPosition = new Vec3(driftedEasting, driftedNorthing, headingRad),
-            SteerPosition = new Vec3(steerE, steerN, headingRad),
+            PivotPosition = new Vec3(driftedEasting + shiftE, driftedNorthing + shiftN, headingRad),
+            SteerPosition = new Vec3(steerE + shiftE, steerN + shiftN, headingRad),
             UseStanley = config.Guidance.IsStanley,
             StanleyHeadingErrorGain = StanleyHeadingGain,
             StanleyDistanceErrorGain = StanleyDistanceGain,

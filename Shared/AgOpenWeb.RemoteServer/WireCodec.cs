@@ -1062,6 +1062,11 @@ public static class WireCodec
             // the board's WORK input and what it does for the sections (ImplementWorkInput, ImplementWorkUse)
             w.Write((byte)ig.WorkInput);
             w.Write((byte)ig.WorkUse);
+            // the line moved for the implement's slip (ImplementLineShift)
+            w.Write((byte)(ig.SteerOn ? 1 : 0));
+            w.Write((float)ig.LineShiftM);
+            w.Write((float)ig.LineWouldM);
+            w.Write((byte)(ig.LineMeasuring ? 1 : 0));
         }
         return ms.ToArray();
     }
