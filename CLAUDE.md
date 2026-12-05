@@ -497,8 +497,11 @@ time left is that ground at the job's pace (`JobPace`): the ground painted for e
 tractor moving faster than 1 km/h within 30 m of the field, turns included, stops and trips off the field not;
 kept in `job.json` (`workSeconds`, `workPaintedSqM`), so a job opened again goes on at its own pace. Its first 2
 minutes the speed times the implement stands in, as AgOpenGPS. The instant speed times the width swung by 13 minutes
-at 8 km/h ± 1 with 10 ha to do; the job's pace by seconds (`JobPaceTests`). Tests: `CoverageAreaCountTests`,
-`JobPaceTests`, `FieldProgressTests`.
+at 8 km/h ± 1 with 10 ha to do; the job's pace by seconds (`JobPaceTests`). A step of more than 5 s between two
+samples is a gap (the host held up, a tablet asleep), in real seconds: in the simulator's time-lapse a sample a second
+is ten seconds of work (`JobPace.Sample`'s `timeScale`, the motion clock's rate, the faster of now and the last tick's
+so the tick a change falls in counts). Held to 5 s on the motion clock, a job driven at 10x never got its pace (5 Dec
+2026). Tests: `CoverageAreaCountTests`, `JobPaceTests`, `FieldProgressTests`.
 
 **Unpainted in an area** (the field card's button; fork only): the operator taps the corners of an area on the map
 (`startAreaDraw` in `js/overlays.js`, as an obstacle drawn on the map: a double tap or Finish closes it), and from
