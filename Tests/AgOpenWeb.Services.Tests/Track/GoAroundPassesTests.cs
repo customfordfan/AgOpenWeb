@@ -188,6 +188,32 @@ public class GoAroundPassesTests
             "the bend steered on pass 13 is the one the turn onto it was planned with");
     }
 
+    // Another pass made again with the same number of points and the same ends but another shape is
+    // looked at afresh, not given the pins kept for its first shape (Sourcery on fork #533).
+    [Test]
+    public void Another_pass_made_again_with_another_shape_and_the_same_ends_takes_the_pins_afresh()
+    {
+        var (passes, field, track) = Setup();
+        var (d12, p12) = PassOf(track, 12);
+        var (d13, p13) = PassOf(track, 13);
+        var b12 = passes.For(track, d12, p12, field.Boundary)!;
+        passes.LetGo(track, d12, EastingAt(b12.Points, 74.5), 74.5, travelHeading: 0);
+        passes.Steered(track, d12, b12, EastingAt(b12.Points, 74.5), 74.5, travelHeading: 0);
+        int pinned = passes.PinnedSide(Tree18);
+        Assert.That(pinned, Is.Not.EqualTo(0));
+
+        // Three points, straight, 3.6 m east of the tree's centre: not held to the tractor's side.
+        var straight = new List<Vec3> { p13[0], new(81, 74.5, 0), p13[^1] };
+        var first = passes.For(track, d13, straight, field.Boundary)!;
+        Assert.That(first.Rounds.Single(r => r.InnerIndex == Tree18).Side, Is.Not.EqualTo(pinned));
+
+        // The same three points' ends, its middle 0.2 m east of the centre: on the tractor's side for a pin.
+        var bent = new List<Vec3> { p13[0], new(77.6, 74.5, 0), p13[^1] };
+        var second = passes.For(track, d13, bent, field.Boundary)!;
+        Assert.That(second.Rounds.Single(r => r.InnerIndex == Tree18).Side, Is.EqualTo(pinned),
+            "the pass's new shape runs by the tree on the tractor's side, and is bent there");
+    }
+
     [Test]
     public void A_pin_holds_while_the_tractor_is_beside_the_tree_on_its_side()
     {
