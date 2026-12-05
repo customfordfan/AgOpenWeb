@@ -378,6 +378,77 @@ public class NearCropTurnPlanTests
     }
 
     [Test]
+    public void Too_near_the_turn_to_plan_it_again_the_turn_as_planned_takes_its_place()
+    {
+        // Sourcery on fork #514: a turn moved near the crop is dropped when the tractor goes faster than it was
+        // driven at, to be planned again; within the last 10 m of the pass no turn is planned, and dropped there
+        // it was missed. Too near the turn to plan it again, the turn as planned at the turn line takes its place.
+        double asPlannedTop = Top(Turn(NewCreation(nearCrop: false), Field(), Crop(), speedKmh: 8).Path!);
+        var creation = NewCreation(nearCrop: true);
+        var sm = new YouTurnStateMachine(creation,
+            new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, ConfigurationStore.Instance),
+            NullLogger<YouTurnStateMachine>.Instance, ConfigurationStore.Instance);
+        var field = Field();
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+        YouTurnStateMachine.TickContext At(double northing, double kmh) => new(
+            new Position { Easting = PassX, Northing = northing, Heading = 0, Speed = kmh / 3.6 },
+            Line, field, TurnLine(), UTurnSkipRows: 1, IsSkipWorkedMode: false,
+            HeadlandCalculatedWidth: Headland, HeadlandDistance: Headland, WorkHeadlandLine: Crop());
+
+        sm.Tick(At(0.5, 8), guidance, turn);
+        var moved = turn.TurnPath;
+        Assert.That(moved, Is.Not.Null, "the scenario: a turn planned at 8 km/h");
+        Assert.That(Top(moved!), Is.LessThan(asPlannedTop - 1), "and moved towards the crop");
+        double start = moved![0].Northing;
+        TestContext.Out.WriteLine($"moved: starts at {start:F1}, top {Top(moved):F2}; as planned: top {asPlannedTop:F2}");
+
+        sm.Tick(At(start - 10, 8), guidance, turn);
+        Assert.That(turn.TurnPath, Is.SameAs(moved), "10 m before it at the speed it was measured at: kept");
+        sm.Tick(At(start - 9.5, 14), guidance, turn);
+        Assert.That(turn.TurnPath, Is.Not.Null, "faster there: a turn, not none");
+        Assert.That(turn.TurnPath, Is.Not.SameAs(moved));
+        Assert.That(Top(turn.TurnPath!), Is.EqualTo(asPlannedTop).Within(0.05), "the turn as planned, at the turn line");
+        Assert.That(turn.IsExecuting, Is.False);
+    }
+
+    [Test]
+    public void A_turn_built_over_cycles_while_the_tractor_speeds_up_near_it_is_taken_as_planned()
+    {
+        // Sourcery on fork #514: a build that goes over GPS cycles is made from where the tractor was when it
+        // started, and its turn moved near the crop was driven in the model at the speed then. Taken as built,
+        // it could be started in the same cycle, before the next one planned it again for the speed now. Too
+        // near the turn for that, the turn as planned at the turn line is taken.
+        double asPlannedTop = Top(Turn(NewCreation(nearCrop: false), Field(), Crop(), speedKmh: 8).Path!);
+        double movedStart = Turn(NewCreation(nearCrop: true), Field(), Crop(), speedKmh: 8).Path![0].Northing;
+        var creation = NewCreation(nearCrop: true);
+        var sm = new YouTurnStateMachine(creation,
+            new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, ConfigurationStore.Instance),
+            NullLogger<YouTurnStateMachine>.Instance, ConfigurationStore.Instance);
+        var field = Field();
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+        double northing = movedStart - 18;
+        YouTurnStateMachine.TickContext At(double kmh) => new(
+            new Position { Easting = PassX, Northing = northing += 0.2, Heading = 0, Speed = kmh / 3.6 },
+            Line, field, TurnLine(), UTurnSkipRows: 1, IsSkipWorkedMode: false,
+            HeadlandCalculatedWidth: Headland, HeadlandDistance: Headland, WorkHeadlandLine: Crop(),
+            PlanningBudget: TimeSpan.Zero);
+
+        sm.Tick(At(8), guidance, turn);
+        Assert.That(turn.TurnPath, Is.Null, "the scenario: the build goes on in the next cycles");
+        int cycles = 1;
+        while (turn.TurnPath == null && cycles < 60)
+        {
+            sm.Tick(At(14), guidance, turn);
+            cycles++;
+        }
+        TestContext.Out.WriteLine($"built over {cycles} cycles, the tractor at {northing:F1}; the moved turn would start at {movedStart:F1}");
+        Assert.That(turn.TurnPath, Is.Not.Null, "a turn");
+        Assert.That(Top(turn.TurnPath!), Is.EqualTo(asPlannedTop).Within(0.05), "the turn as planned, at the turn line");
+    }
+
+    [Test]
     public void Built_a_try_at_a_time_it_is_the_same_turn()
     {
         var field = Field();

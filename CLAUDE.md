@@ -1595,8 +1595,15 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   leaves its pass 2.8 m past the crop where it left it 10.1 m past, and 8R onto 6R, in the north-west arm where the passes
   meet the fence at a slant, 60 m past where it was 103 m; 13R onto 15R (a fence's bump beside 15R) and 6R onto 4R (an S)
   stay as they were. As driven the boom starts to turn a metre or two before the plan: on 10R its end was 0.8 m over the
-  crop's slanted edge for half a second, turned 1°. Tests: `NearCropTurnPlanTests`, `CropEdgeRoomTests` (Models),
-  `YouTurnTrackSwitchTests` (`TurnsNearTheCrop_...`), `ToolProfileUTurnTramTests`.
+  crop's slanted edge for half a second, turned 1°. After Sourcery's review of fork #514 (5 Dec 2026): between two
+  points of the path the implement is turned about the one centre that takes it from one to the next, 2° at a time
+  (`CropEdgeRoom.SweepBetween`, `MaxSweepTurn`): its ends draw arcs, and an end 10 m from the centre, turned 45° between
+  two points, was 0.76 m outside the straight line looked at; the turn as planned at the turn line is kept with the turn
+  moved (`TurnPathResult.NearCropAsPlanned`), and when the tractor goes faster than the turn was measured at less than
+  20 m before the turn starts or 30 m before the end of the pass (`NearCropReplanRoom`), it takes the moved turn's place
+  instead of being planned again (dropped within the last 10 m, no turn was planned again and it was missed), as it does
+  for a turn built over GPS cycles that the tractor sped up during (`BuildTurnPath`). Tests: `NearCropTurnPlanTests`,
+  `CropEdgeRoomTests` (Models), `YouTurnTrackSwitchTests` (`TurnsNearTheCrop_...`), `ToolProfileUTurnTramTests`.
 
 Key parameters:
 - `UTurnDistanceFromBoundary` - the turn line's distance in from the fence: the turn keeps the tractor inside it (not the implement, as AgOpenGPS). Never negative (the setter makes it 0: a negative one put the turn line outside the field), and a value that is no number is the default, 2 m

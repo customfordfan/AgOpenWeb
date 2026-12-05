@@ -232,7 +232,7 @@ public partial class YouTurnCreationService
         }
         _logger.LogInformation("[YouTurn] Near the crop: the turn leaves the pass {G:F1} m earlier, the implement {R:F1} m off the crop to spare ({Ms:F0} ms)",
             gain, bestSpare + NearCropMargin, BuildMsSince(started));
-        yield return best.Value with { NearCropGain = gain, NearCropKmh = kmh };
+        yield return best.Value with { NearCropGain = gain, NearCropKmh = kmh, NearCropAsPlanned = new TurnAsPlanned(made) };
     }
 
     /// <summary>The rooms measured, for the log: in the turn and on the next pass, as planned and as steered.</summary>
