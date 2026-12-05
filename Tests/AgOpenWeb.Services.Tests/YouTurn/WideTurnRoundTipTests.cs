@@ -215,6 +215,40 @@ public class WideTurnRoundTipTests
         });
     }
 
+    /// <summary>
+    /// A shared field's outline may be any finite coordinates, so a turn line can have a stretch
+    /// kilometres long. Laid a point every metre or less all along, one of 10,000 km asked for 16
+    /// million points before the bend was measured (Sourcery on fork #507). A long straight gets them
+    /// at its two ends only, where the bends are, and reads the same bend as one of 200 m.
+    /// </summary>
+    [Test]
+    public void A_stretch_thousands_of_kilometres_long_is_measured_without_millions_of_points()
+    {
+        static List<Vec3> Corner(double straight)
+        {
+            const double r = 5.0, step = 0.54;
+            var line = new List<Vec3> { new(0, -straight, 0), new(0, 0, 0) };
+            for (double a = step / r; a < Math.PI / 2; a += step / r) line.Add(new Vec3(r - r * Math.Cos(a), r * Math.Sin(a), a));
+            line.Add(new Vec3(r, r, Math.PI / 2));
+            line.Add(new Vec3(r + straight, r, Math.PI / 2));
+            return line;
+        }
+
+        var near = Corner(200);
+        double short200 = YouTurnCreationService.TightestBendOnceSmoothed(near, 0, near.Count);
+        var far = Corner(1e7);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        double long1e7 = YouTurnCreationService.TightestBendOnceSmoothed(far, 0, far.Count);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        TestContext.Out.WriteLine($"200 m straights {short200:F3} m, 10,000 km straights {long1e7:F3} m, {allocated / 1024} KiB");
+        Assert.Multiple(() =>
+        {
+            Assert.That(short200, Is.LessThan(5.0).And.GreaterThan(4.0), "the corner's bend is measured");
+            Assert.That(long1e7, Is.EqualTo(short200).Within(1e-6), "the same bend however long the straights");
+            Assert.That(allocated, Is.LessThan(1 << 20), "bytes allocated");
+        });
+    }
+
     // A tip of 90°: the end of the field rises at 35° to the passes' square from the west, and falls at
     // 55° to the east fence. With the U-turn radius 5.4 m the rounded turn line keeps 2.2 m clear of
     // the turn line's corner; the first arc out of pass x = -30, seated against the turn line as it is,
@@ -296,8 +330,9 @@ public class WideTurnRoundTipTests
     /// An obstacle's turn line is walked as it is. A square obstacle turned on its corner, its lower
     /// corner between the two passes, has the wide turn's arcs seated against its two lower sides and
     /// the walk round that corner, 7 points: the joins were measured only on the outer turn line, and
-    /// the turn driven bent at 2.4 m with a 5.4 m radius (Sourcery on fork #455). Such a turn is not
-    /// made; the omega is, and lands on the next pass.
+    /// the turn driven bent at 2.4 m with a 5.4 m radius (Sourcery on fork #455), and the walk itself
+    /// was not measured on an obstacle's line (Sourcery on fork #507). Such a turn is not made; the
+    /// omega is, and lands on the next pass.
     /// </summary>
     [TestCase(40.0, TestName = "A wide turn walked round an obstacle's corner bends no tighter than the U-turn radius")]
     [TestCase(44.0, TestName = "A wide turn walked round an obstacle's corner off the middle bends no tighter than the U-turn radius")]
@@ -335,7 +370,9 @@ public class WideTurnRoundTipTests
         TestContext.Out.WriteLine($"{path.Count} points, tightest bend {tightest:F2} m, lands ({path[^1].Easting:F1},{path[^1].Northing:F1})");
         Assert.Multiple(() =>
         {
-            Assert.That(log.Lines.Any(l => l.Contains("joins the arcs bending")), Is.True,
+            // The walk round the corner is measured itself now, smoothed (Sourcery on fork #507), and
+            // refuses the turn before its joins are measured.
+            Assert.That(log.Lines.Any(l => l.Contains("the walk along the turn line from the arcs bends")), Is.True,
                 "the scenario: the wide turn walked round the obstacle's corner, and was refused");
             Assert.That(path[^1].Easting, Is.EqualTo(70).Within(0.5), "onto the pass three over");
             Assert.That(Math.Abs(Math.IEEERemainder(path[^1].Heading - Math.PI, 2 * Math.PI)), Is.LessThan(0.2), "it ends heading south, along the next pass");

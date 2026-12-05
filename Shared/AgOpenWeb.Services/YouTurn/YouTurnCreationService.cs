@@ -973,11 +973,16 @@ namespace AgOpenWeb.Services.YouTurn
                         // WideTurnRoundTipTests the walk read 0.97 of the radius as built and 0.92 once
                         // smoothed), so a walk let through just above the limit was driven under it
                         // (Sourcery on fork #450).
-                        if (startClosestTurnPt.TurnLineNum == 0)
+                        // An obstacle's turn line is walked as it is, not rounded, and as built its corners
+                        // read tighter than they are driven (0.84 to 0.9 of the radius in the tests, 1.3 and
+                        // more once smoothed): it is held to the walk as it will be driven only (Sourcery on
+                        // fork #507: an obstacle's walk was not measured at all, only its joins).
                         {
                             int from = Math.Max(0, cnt1 - 2), to = Math.Min(ytList.Count, walkedTo + 2);
-                            double bend = Math.Min(FrontToolLine.TightestBend(ytList.GetRange(from, to - from)),
-                                TightestBendOnceSmoothed(ytList, from, to));
+                            double smoothed = TightestBendOnceSmoothed(ytList, from, to);
+                            double bend = startClosestTurnPt.TurnLineNum == 0
+                                ? Math.Min(FrontToolLine.TightestBend(ytList.GetRange(from, to - from)), smoothed)
+                                : smoothed;
                             if (bend < FrontToolLine.TightestBendShare * input.TurnRadius)
                             {
                                 FailCreate(acrossANeck
@@ -1024,6 +1029,22 @@ namespace AgOpenWeb.Services.YouTurn
                                 ? "wide turn: the walk along the turn line is too short to measure where it joins the arcs"
                                 : $"wide turn: the walk along the turn line joins the arcs bending at {atJoins:F1} m, tighter than the radius");
                             return false;
+                        }
+
+                        // And as they will be driven: smoothed, a join that reads over JoinBendShare as built
+                        // can be driven tighter (Sourcery on fork #507: two arcs that meet with no walk had
+                        // only the raw check). Over the arcs a few metres either side, so the 2 m chords reach
+                        // across it. Held to the same share, not 0.9: the arcs themselves read 0.85 to 0.88 of
+                        // the radius smoothed, and 0.9 refused every wide turn whose arcs meet.
+                        foreach (int join in joinTo - joinFrom <= 1 ? new[] { joinFrom } : new[] { joinFrom, joinTo })
+                        {
+                            var (aroundFrom, aroundTo) = AroundJoin(ytList, join + shift - 1, JoinSmoothedReach);
+                            double smoothedJoin = TightestBendOnceSmoothed(ytList, aroundFrom, aroundTo);
+                            if (smoothedJoin < JoinBendShare * input.TurnRadius)
+                            {
+                                FailCreate($"wide turn: the walk along the turn line joins the arcs bending at {smoothedJoin:F1} m once smoothed, tighter than the radius");
+                                return false;
+                            }
                         }
                     }
 
@@ -1501,14 +1522,20 @@ namespace AgOpenWeb.Services.YouTurn
                 dense.Add(path[i]);
                 if (i + 1 == path.Count) break;
                 double length = Distance(path[i], path[i + 1]);
+                if (length > DenseUpTo)
+                {
+                    // A long straight: a point every metre over its first and last DenseEnds only. Its
+                    // middle is a line, which the smoothing leaves a line (a moving average of points in
+                    // order along a line stays in order on it), so nothing is measured there; points all
+                    // along it made a field with a long edge (a shared field's outline is any finite
+                    // coordinates) ask for millions of them (Sourcery on fork #507).
+                    for (int k = 1; k <= DenseEnds; k++) dense.Add(Along(path[i], path[i + 1], k / length));
+                    for (int k = DenseEnds; k >= 1; k--) dense.Add(Along(path[i], path[i + 1], 1 - k / length));
+                    continue;
+                }
                 int parts = 1;
                 while (length / parts > 1) parts *= 2;
-                for (int k = 1; k < parts; k++)
-                {
-                    double t = (double)k / parts;
-                    dense.Add(new Vec3(path[i].Easting + (path[i + 1].Easting - path[i].Easting) * t,
-                        path[i].Northing + (path[i + 1].Northing - path[i].Northing) * t, path[i].Heading));
-                }
+                for (int k = 1; k < parts; k++) dense.Add(Along(path[i], path[i + 1], (double)k / parts));
             }
             if (denseTo < 0) denseTo = dense.Count;
             int count = dense.Count;
@@ -1517,6 +1544,29 @@ namespace AgOpenWeb.Services.YouTurn
             int a = Math.Max(0, denseFrom - 1), b = Math.Min(dense.Count, denseTo - 1);
             return b - a < 3 ? double.PositiveInfinity : FrontToolLine.TightestBend(dense.GetRange(a, b - a));
         }
+
+        /// <summary>The longest stretch <see cref="TightestBendOnceSmoothed"/> lays a point every metre or
+        /// less all along, m; a longer one gets them over its first and last <see cref="DenseEnds"/> m only.</summary>
+        internal const double DenseUpTo = 64;
+
+        /// <summary>How far along the arcs either side of a join of two arcs is measured, m: the 2 m chords
+        /// of <see cref="FrontToolLine.TightestBend"/> and the smoothing's few points reach across it.</summary>
+        private const double JoinSmoothedReach = 4.0;
+
+        /// <summary>The points of <paramref name="path"/> from <paramref name="metres"/> before its point
+        /// <paramref name="join"/> to <paramref name="metres"/> after it (the end not included).</summary>
+        private static (int From, int To) AroundJoin(List<Vec3> path, int join, double metres)
+        {
+            int from = join, to = join;
+            for (double d = 0; from > 0 && d < metres; from--) d += Distance(path[from - 1], path[from]);
+            for (double d = 0; to < path.Count - 1 && d < metres; to++) d += Distance(path[to], path[to + 1]);
+            return (from, to + 1);
+        }
+
+        private const int DenseEnds = 8;
+
+        private static Vec3 Along(Vec3 a, Vec3 b, double t) =>
+            new(a.Easting + (b.Easting - a.Easting) * t, a.Northing + (b.Northing - a.Northing) * t, a.Heading);
 
         /// <summary>
         /// <paramref name="path"/> with a point <paramref name="metres"/> on straight past each end, the
