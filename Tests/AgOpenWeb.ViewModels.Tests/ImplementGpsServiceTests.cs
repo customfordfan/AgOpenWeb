@@ -264,6 +264,34 @@ public class ImplementGpsServiceTests
         Assert.That(_service.RecentCsv(), Is.EqualTo(csv), "switched off just before the report: what was heard is still in it");
     }
 
+    // A report made between two looks of the host loop: the fixes heard since the last one are taken first, as a look
+    // takes them, so the report ends with the newest fix (Sourcery on fork #521: it ended with the last look's).
+    [Test]
+    public void A_bug_report_ends_with_the_fixes_heard_since_the_last_look()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+        for (int t = 0; t < 2; t++)
+        {
+            _service.OnCycle(TractorFix(t));
+            BoardFix(t);
+            _service.StatusTick();
+        }
+        _service.OnCycle(TractorFix(2));
+        BoardFix(2);   // heard, its tractor fix there, no look since
+
+        var lines = _service.RecentCsv()!.TrimEnd('\n').Split('\n');
+        int implementTime = Array.IndexOf(ImplementGpsLog.Header.Split(','), "implement_time");
+        Assert.That(lines.Skip(1).Select(l => l.Split(',')[implementTime]),
+            Is.EqualTo(new[] { "10:15:00.00", "10:15:00.10", "10:15:00.20" }), "a row for each fix, the newest last");
+    }
+
     [Test]
     public void The_days_file_has_the_cross_track_and_the_pass_of_the_cycles_guidance()
     {
