@@ -271,6 +271,86 @@ public class SteerRunawayDetectorTests
     }
 
     [Test]
+    public void ASteeringSetUpAnew_ForgetsTheReadingsKeptForTheJudging()
+    {
+        // Sourcery on fork #526: another vehicle profile reads the wheel angle with its own sensor
+        // zero and counts, so the reading jumps with the wheels still. Judged against the readings
+        // from before the change, the jump was the wheels moving away: a runaway that never was.
+        var d = new SteerRunawayDetector();
+        Assert.That(d.Add(0, 2, 1, 40), Is.False);
+        Assert.That(d.Add(0.05, 2, 1, 40), Is.False);
+        d.ForgetSteering();
+        Assert.That(d.Add(0.1, 8, 1, 40), Is.False, "the jump of the reading across the change");
+        Assert.That(d.Add(0.15, 8, 1, 40), Is.False);
+
+        Assert.That(RunAway(d, 1), Is.True, "a real runaway after it is still found");
+    }
+
+    [Test]
+    public void AGapLeftOpenWhenTheSteeringStops_IsNotClosedByWhatMovesTheWheelsThen()
+    {
+        // Sourcery on fork #526: AutoSteer off (or paused) with a gap open, the wheels brought to
+        // the set point by hand, AutoSteer on again: the first reading near the set point counted
+        // the gap as closed by the steering.
+        var d = new SteerRunawayDetector();
+        d.Add(0, 0, 3.5, 40);
+        d.NotSteering();                 // AutoSteer off; the operator turns the wheels
+        d.Add(0.5, 3.2, 3.5, 40);        // on again, the wheels already there
+        Assert.That(d.GapsClosed, Is.Zero);
+
+        var steered = new SteerRunawayDetector();   // the same readings, the steering on all the while
+        steered.Add(0, 0, 3.5, 40);
+        steered.Add(0.5, 3.2, 3.5, 40);
+        Assert.That(steered.GapsClosed, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AGapClosedAsTheMotorComesToRest_Counts_Once()
+    {
+        // Sourcery on fork #526: the wheels reach the set point and the module reports PWM 0
+        // there. Left for the next reading with the motor driving, the gap was lost when that
+        // reading came more than CloseWithinS later.
+        var d = new SteerRunawayDetector();
+        d.Add(0, 0, 3.5, 40);
+        d.Add(0.05, 1.2, 3.5, 40);
+        d.AddAtRest(0.1, 3.4, 3.5);      // there, the motor at rest
+        Assert.That(d.GapsClosed, Is.EqualTo(1));
+        for (int i = 1; i <= 80; i++) d.AddAtRest(0.1 + i * 0.05, 3.4, 3.5);   // 4 s at rest
+        d.Add(4.2, 3.3, 3.5, 20);
+        Assert.That(d.GapsClosed, Is.EqualTo(1), "counted once");
+    }
+
+    [Test]
+    public void TheMotorAtRestAwayFromTheSetPoint_ForgetsTheGap_AndStillWheelsCloseNone()
+    {
+        var notSteering = new SteerRunawayDetector();   // the module's switch off: PWM 0, the gap open
+        notSteering.Add(0, 0, 3.5, 40);
+        notSteering.AddAtRest(0.05, 0.2, 3.5);
+        notSteering.Add(0.5, 3.2, 3.5, 40);            // brought there by hand meanwhile
+        Assert.That(notSteering.GapsClosed, Is.Zero);
+
+        var back = new SteerRunawayDetector();          // the set point comes back to wheels at rest
+        back.Add(0, 0, 3.5, 40);
+        back.AddAtRest(0.05, 0, 0.5);
+        Assert.That(back.GapsClosed, Is.Zero, "the wheels never moved");
+    }
+
+    [Test]
+    public void TheMotorAtRest_IsNotJudged_AndCountsNoTimeNearTheSetPoint()
+    {
+        var d = new SteerRunawayDetector();
+        for (int i = 0; i < 400; i++) d.AddAtRest(i * 0.05, 0.3, 0);
+        d.Add(20, 0.3, 0, 40);
+        d.AddAtRest(20.05, 0.3, 0);
+        d.Add(20.1, 0.3, 0, 40);
+        Assert.That(d.SteeredWellSeconds, Is.Zero, "nor the time across a reading at rest");
+
+        d.Add(30, 4.5, 0, 40);
+        d.AddAtRest(30.05, 5.5, 0);
+        Assert.That(d.Add(30.1, 6.5, 0, 40), Is.False, "the readings before the rest are not judged with those after");
+    }
+
+    [Test]
     public void TheTrace_HasTheReadingsOfTheLastLookBack_OldestFirst()
     {
         var d = new SteerRunawayDetector();
@@ -463,6 +543,97 @@ public class SteerRunawayKickoutTests
 
         Assert.That(kickouts, Has.Count.EqualTo(1));
         Assert.That(kickouts[0], Does.Contain("Check the motor direction and the WAS direction"));
+    }
+
+    [Test]
+    public void AGapLeftOpenAsAutoSteerGoesOff_IsNotCountedWhenItComesBackOn()
+    {
+        // Sourcery on fork #526: with AutoSteer off the operator's hands close the gap, not the
+        // steering.
+        var (svc, _, log) = ClockedService();
+        svc.Engage();
+        SteerDataAt(0, 3.5, 40);          // a gap opens
+        svc.Disengage();
+        SteerDataAt(0.05, 0.3, 40);       // the wheels brought to the set point by hand
+        svc.Engage();
+        SteerDataAt(0.1, 0.3, 40);
+        _now = 0.15;
+        SteerWellFor(12);
+        RunAwayNow();
+
+        Assert.That(log.Lines, Has.Some.StartWith("[AutoSteer] Runaway:").And.Contains("closed 4 gaps to it"),
+            "the four the steering closed, not the one closed by hand");
+    }
+
+    [Test]
+    public void AGapClosedAsTheMotorComesToRest_IsCounted()
+    {
+        // Sourcery on fork #526: the wheels reach the set point on a reading with PWM 0 and the
+        // motor stays at rest for longer than a gap may wait to be closed.
+        var (svc, _, log) = ClockedService();
+        svc.Engage();
+        SteerDataAt(0, 3.5, 40);
+        SteerDataAt(0.05, 2.5, 40);
+        for (int i = 0; i < 60; i++) SteerDataAt(0.1 + i * 0.05, 0.1, 0);   // there, at rest for 3 s
+        _now = 3.1;
+        SteerWellFor(12);
+        RunAwayNow();
+
+        Assert.That(log.Lines, Has.Some.StartWith("[AutoSteer] Runaway:").And.Contains("closed 5 gaps to it"));
+    }
+
+    [Test]
+    public void AReadingThatJumpsWithAnotherVehicleProfile_IsNoRunaway()
+    {
+        // Sourcery on fork #526: the new profile's sensor zero moves the angle read, the wheels
+        // still. Across the change that was a movement away from the set point.
+        var (svc, kickouts, _) = ClockedService();
+        svc.Engage();
+        SteerDataAt(0, 1.0, 40);
+        SteerDataAt(0.05, 1.0, 40);
+        _config.ActiveVehicleProfileName = "Another tractor";
+        SteerDataAt(0.1, 7.0, 40);
+        SteerDataAt(0.15, 7.0, 40);
+
+        Assert.That(svc.IsEngaged, Is.True);
+        Assert.That(kickouts, Is.Empty);
+    }
+
+    [Test]
+    public void ARunawayHeardOnTwoReceiveThreads_IsOneKickout()
+    {
+        // Sourcery on fork #526: a runaway found takes AutoSteer off under the detector's lock,
+        // so the other thread's next reading finds it off: one runaway, told once.
+        EventHandler<UdpDataReceivedEventArgs>? handler = null;
+        _udp.When(u => u.DataReceived += Arg.Any<EventHandler<UdpDataReceivedEventArgs>>())
+            .Do(c => handler = c.Arg<EventHandler<UdpDataReceivedEventArgs>>());
+        var log = new ListLogger();
+        var svc = new AutoSteerService(new TrackGuidanceService(), _udp, _gps, _config, log);
+        long ticks = 0;
+        svc.RunawayClockS = () => Interlocked.Increment(ref ticks) * 0.05;
+        int told = 0;
+        svc.SensorKickout += (_, _) => Interlocked.Increment(ref told);
+        _svc.Stop();
+        _svc = svc;
+        _svc.Start();
+        Assert.That(handler, Is.Not.Null);
+
+        const int rounds = 20;
+        for (int round = 0; round < rounds; round++)
+        {
+            Interlocked.Add(ref ticks, 100);     // 5 s on: the last round's readings are out of the look-back
+            svc.Engage();
+            var threads = Enumerable.Range(0, 2).Select(_ => new Thread(() =>
+            {
+                for (int i = 0; i <= 40; i++) handler!(_udp, SteerPacket(-1.5 * i, 99));
+            })).ToArray();
+            foreach (var t in threads) t.Start();
+            foreach (var t in threads) t.Join();
+            Assert.That(svc.IsEngaged, Is.False, $"round {round}");
+        }
+
+        Assert.That(Volatile.Read(ref told), Is.EqualTo(rounds), "one kickout a runaway");
+        Assert.That(log.Lines.Count(l => l.StartsWith("[AutoSteer] Runaway:", StringComparison.Ordinal)), Is.EqualTo(rounds));
     }
 
     [Test]

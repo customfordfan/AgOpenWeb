@@ -1331,7 +1331,13 @@ and `untrack`). The map's area is set by `setMapArea(l, r)`; what that means for
    (`GapsClosedNeeded`: near a set point that never moves they show nothing of the direction, and a set point coming
    back to still wheels closes nothing); another vehicle profile loaded forgets it too, the time across the change
    with it; the PGN 253 receive threads (a listener each) take turns at the detector (`_runawayLock`, the kickout
-   outside it); the log line also says the time near the set point and the gaps closed. Tests: `SteerRunawayTests`.
+   outside it); the log line also says the time near the set point and the gaps closed. After Sourcery's review of fork #526
+   (5 Dec 2026): a steering set up anew also forgets the readings kept for the judging (another profile's sensor
+   zero moved the angle read with the wheels still, and the jump was judged as a runaway); a runaway found takes
+   AutoSteer off there, under the detector's lock, so one runaway is one kickout; a gap left open as AutoSteer goes
+   off or is paused is forgotten (`NotSteering`: a hand closes it then, not the steering); with AutoSteer on and the
+   module's PWM 0 a reading near the set point closes the gap (`AddAtRest`: the motor comes to rest as the wheels
+   get there), and one away from it forgets the gap (a module that is not steering). Tests: `SteerRunawayTests`.
    Fork only
 
 ## Code Style
