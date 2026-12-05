@@ -1156,6 +1156,18 @@ function vehicleBodySk(canvas, p, veh, type) {
     const duals = vehDualWheels(veh) > 0;
     artHalfSk(canvas, rearImg, 0, -wb / 2, tw, 0.65 * wb, steer / 2, duals, roll, 'articulatedRear', 'ar');
     artHalfSk(canvas, frontImg, 0, wb / 2, tw, 0.65 * wb, -steer / 2, duals, roll, 'articulatedFront', 'af');
+    // The antennas ride the half they are on (ahead of the hinge the front one, behind it the rear), turned with it about
+    // its middle as artHalfSk turns it: drawn in the frame that is not turned, they stayed put while the cab under them
+    // articulated (Sourcery on fork #539).
+    const ahead = (Number(veh.antennaPivot) || 0) >= 0, cy = ahead ? wb / 2 : -wb / 2;
+    canvas.save();
+    canvas.translate(0, cy);
+    canvas.rotate(ahead ? -steer / 2 : steer / 2, 0, 0);
+    canvas.translate(0, -cy);
+    gpsAntennasSk(canvas, veh);
+    canvas.restore();
+    canvas.restore();
+    return true;
   }
   gpsAntennasSk(canvas, veh);
   canvas.restore();
@@ -1166,8 +1178,10 @@ function vehicleBodySk(canvas, p, veh, type) {
 // antenna's place is taken out of each fix, AntennaToPivotTransform) and *Offset* right of the centre line. With Dual GPS
 // on, the second antenna is drawn as far left as the first is right: side by side, the usual mount and the tester's
 // (0.75 m each side); the app has no setting for where the second one is, so with the first on the centre line only it
-// is drawn. The look is the seed drill's (DrillBody.png): a black antenna on a grey 15 cm plate. The height is not drawn:
-// the map is the ground seen from above. Over everything of the vehicle, so a roof picture never hides it.
+// is drawn. Less than `dualMin` (5 cm) off it counts as on it: that is a pair fore and aft on the centre line (the other
+// usual mount), and mirrored it would be two plates on top of each other where the second antenna is not (Sourcery on
+// fork #539). The look is the seed drill's (DrillBody.png): a black antenna on a grey 15 cm plate. The height is not
+// drawn: the map is the ground seen from above. Over everything of the vehicle, so a roof picture never hides it.
 const GPS_ANTENNA = { plate: 0.15, plateR: 0.012, w: 0.06, l: 0.082, r: 0.016, dualMin: 0.05 };
 function gpsAntennaPlaces(veh, gps) {
   if (!veh || !extraOn(FX.MAP_DRAWINGS)) return [];
@@ -1177,12 +1191,14 @@ function gpsAntennaPlaces(veh, gps) {
 function gpsAntennasSk(canvas, veh) {
   const at = gpsAntennaPlaces(veh, config && config.gps);
   if (!at.length) return;
+  // The paints are made first and kept together once all are made: one kept while a later one failed would never be
+  // made (Sourcery on fork #539). Each its own key in SKP, so Screen & Alerts › Smoothing reaches it (applyLineSmoothing).
   if (!SKP.gpsPlate) {
     const fill = (rgb, a) => { const q = new CK.Paint(); q.setAntiAlias(true); q.setColor(ckColor(rgb)); if (a < 1) q.setAlphaf(a); return q; };
     const edge = (rgb, w) => { const q = fill(rgb, 1); q.setStyle(CK.PaintStyle.Stroke); q.setStrokeWidth(w); return q; };
-    SKP.gpsPlate = fill('#b4bac0', 1); SKP.gpsPlateEdge = edge('#4d5258', 0.008);
-    SKP.gpsAntenna = fill('#17181a', 1); SKP.gpsAntennaEdge = edge('#000000', 0.005);
-    SKP.gpsShine = fill('#5a5f66', 0.8);
+    const made = { gpsPlate: fill('#b4bac0', 1), gpsPlateEdge: edge('#4d5258', 0.008), gpsAntenna: fill('#17181a', 1),
+      gpsAntennaEdge: edge('#000000', 0.005), gpsShine: fill('#5a5f66', 0.8) };
+    Object.assign(SKP, made);
   }
   const A = GPS_ANTENNA, rr = (l, b, r, t, k) => CK.RRectXY(CK.LTRBRect(l, b, r, t), k, k);
   for (const [x, y] of at) {
