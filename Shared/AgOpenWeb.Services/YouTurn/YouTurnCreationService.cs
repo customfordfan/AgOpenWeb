@@ -1819,7 +1819,7 @@ namespace AgOpenWeb.Services.YouTurn
             if (offStraight <= BendOffPass && !BendJustPast(path, line, bent)) return false;
             // The exit leg walks the bent pass: its end is on it, at an angle to the straight pass that
             // the turn's shape is judged against.
-            if (landing is { } at && LandsBeforeBend(path, bent, at, turnRadius)
+            if (landing is { } at && LandsBeforeBend(path, line, bent, at, turnRadius)
                 && DistanceToLine(bent, end, out double bentHeading) <= LandingOffLine)
             {
                 endDeviation = DeviationFromStraight(line, end, bentHeading);
@@ -1870,8 +1870,9 @@ namespace AgOpenWeb.Services.YouTurn
 
         /// <summary>
         /// Whether the arc lands on the next pass where its Go around bend has not yet taken it off the
-        /// straight pass (within <see cref="LandingOffBend"/> of the bent pass at <paramref name="at"/>,
-        /// on the straight pass where the arc lands), and the path, smoothed, joins the bent pass there
+        /// straight pass (within <see cref="LandingOffBend"/> of both the bent pass and the straight one
+        /// at <paramref name="at"/>: landed on the bend's slope, already off the straight pass, it is a
+        /// turn onto the bend, Sourcery on fork #472), and the path, smoothed, joins the bent pass there
         /// no tighter than the wide turn's joins (<see cref="JoinBendShare"/> of the turn radius, over
         /// <see cref="LandingBendReach"/> either side of the landing): the arc lands square to the
         /// straight pass, and the bend leaving it there turns the exit leg a little at once. On the
@@ -1881,9 +1882,9 @@ namespace AgOpenWeb.Services.YouTurn
         /// though the turn landed where the bend round the tree only starts (a tester's field,
         /// Eucaliptal, 3 Dec 2026: a 3 m trailed drill, four rows skipped). Fork only.
         /// </summary>
-        private static bool LandsBeforeBend(IReadOnlyList<Vec3> path, List<Vec3> bent, Vec3 at, double turnRadius)
+        private static bool LandsBeforeBend(IReadOnlyList<Vec3> path, List<Vec3> line, List<Vec3> bent, Vec3 at, double turnRadius)
         {
-            if (DistanceToLine(bent, at, out _) > LandingOffBend) return false;
+            if (DistanceToLine(bent, at, out _) > LandingOffBend || DistanceToLine(line, at, out _) > LandingOffBend) return false;
             int k = PassEnds.NearestIndex(path, at.Easting, at.Northing);
             int from = k, to = k;
             for (double back = 0; from > 0 && back < LandingBendReach; from--) back += Distance(path[from - 1], path[from]);

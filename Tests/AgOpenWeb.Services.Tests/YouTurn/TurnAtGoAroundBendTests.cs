@@ -113,6 +113,18 @@ public class TurnAtGoAroundBendTests
         return (b.Easting - nextX, Math.IEEERemainder(heading - Math.PI, 2 * Math.PI) * 180 / Math.PI);
     }
 
+    private static int NearestIndex(IReadOnlyList<Vec3> path, Vec3 at)
+    {
+        int k = 0;
+        double best = double.MaxValue;
+        for (int i = 0; i < path.Count; i++)
+        {
+            double d = GeometryMath.Distance(path[i], at);
+            if (d < best) { best = d; k = i; }
+        }
+        return k;
+    }
+
     private static double DistanceToLine(IReadOnlyList<Vec3> line, Vec3 p)
     {
         double best = double.MaxValue;
@@ -191,7 +203,6 @@ public class TurnAtGoAroundBendTests
     // 9.5 % sprayed). Up to 60 m back the turn is made before the tree, and the operator is told how
     // much of the pass is left to do at that end. Fork only.
     [TestCase(24.0)]
-    [TestCase(28.0)]
     public void A_tree_near_the_end_of_the_next_pass_seats_the_turn_before_it(double gap)
     {
         double treeN = 98 - gap;
@@ -214,7 +225,11 @@ public class TurnAtGoAroundBendTests
     // round the tree, as it is steered after the turn. It is made at the fence. Judged by where its
     // exit leg ended, on the bend or just before it (the exit past the end looked at straight on, into
     // the tree), it was seated back 8 to 37 m, and that much of the pass was left to do (a tester's
-    // field, Eucaliptal, 3 Dec 2026: TurnLandsBeforeGoAroundBendTests). Fork only.
+    // field, Eucaliptal, 3 Dec 2026: TurnLandsBeforeGoAroundBendTests). 28 m too since Sourcery's
+    // review of fork #472: the exit looked at past the end of the bent pass was its last point over and
+    // over, so the implement's sweep there pointed north, into the fence, and the turn was seated back
+    // 32 m. Fork only.
+    [TestCase(28.0)]
     [TestCase(32.0)]
     [TestCase(36.0)]
     [TestCase(44.0)]
@@ -236,9 +251,19 @@ public class TurnAtGoAroundBendTests
         // in a turn; after it, the bend's (half the implement and the margin, less how far the path may
         // be off the bend).
         double room = creation.GoAroundRoom(ConfigurationStore.Instance);
-        int top = Enumerable.Range(0, path.Count).MaxBy(i => path[i].Northing);
-        int landing = Enumerable.Range(top, path.Count - top).First(i => Math.Abs(path[i].Easting + 4) < 0.3);
+        // Split where the planner says the arc lands (Sourcery on fork #472: inferred from where the path
+        // first comes near the next pass, an arc coming in nearly along it was counted as exit too).
+        Assert.That(r.ExitOnBendFrom, Is.Not.Null, "the turn's exit leg is the bent pass");
+        int landing = NearestIndex(path, r.ExitOnBendFrom!.Value);
+        Assert.That(Math.Abs(path[landing].Easting + 4), Is.LessThan(0.3), "the arc lands on the straight next pass");
         int arc = path.Count - FromArc(r).Count;
+        Assert.That(landing, Is.GreaterThan(arc));
+        // The whole exit leg along the bent pass from the landing, not a path cut short there.
+        double exitLeg = 0;
+        for (int i = landing + 1; i < path.Count; i++) exitLeg += GeometryMath.Distance(path[i - 1], path[i]);
+        TestContext.Out.WriteLine($"exit leg {exitLeg:F1} m");
+        Assert.That(exitLeg, Is.GreaterThan(15.0), "the exit leg follows the bent pass (the 20 m extension, less the smoothing)");
+        Assert.That(path.Skip(landing).All(p => DistanceToLine(next, p) < 0.3), "the exit leg runs along the bent pass");
         var turnPart = path.Skip(arc).Take(landing - arc + 1).ToList();
         Assert.That(NearestToTree(turnPart, 1.5, treeN), Is.GreaterThan(1.6 + room - OutlineSlack), "the turn runs into the tree's room");
         Assert.That(NearestToTree(path.Skip(landing), 1.5, treeN), Is.GreaterThan(1.6 + 4.0 + 1.0 - 0.3 - OutlineSlack),

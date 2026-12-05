@@ -389,22 +389,71 @@ public partial class YouTurnCreationService
     }
 
     /// <summary>
-    /// A point every half metre along <paramref name="line"/> from the point of it nearest
-    /// <paramref name="from"/>, the way (<paramref name="ue"/>, <paramref name="un"/>) points, for
-    /// <paramref name="reach"/>: the exit of a turn whose path ends on a Go around bend of the next pass
-    /// goes on along the bend, as the line is steered (<see cref="LandsOnBend"/>), not straight on.
-    /// Held at the line's end. Fork only.
+    /// A point every half metre along <paramref name="line"/>, the way (<paramref name="ue"/>,
+    /// <paramref name="un"/>) points, for <paramref name="reach"/> from where <paramref name="from"/>
+    /// lies on it: the exit of a turn whose path ends on a Go around bend of the next pass goes on along
+    /// the bend, as the line is steered (<see cref="LandsOnBend"/>), not straight on. Measured from
+    /// <paramref name="from"/> taken onto the line's nearest stretch, not from its nearest point (a
+    /// stretch's length off), and past the line's end straight on along its last stretch, not held at
+    /// the end (the obstacles there were not looked at, and points on top of each other turned the
+    /// implement's sweep to north: Sourcery on fork #472). Fork only.
     /// </summary>
     private static IEnumerable<Vec3> OnAlong(List<Vec3> line, Vec3 from, double ue, double un, double reach)
     {
-        int k = NearestIndex(line, from);
-        int step = 1;
-        int j = Math.Min(line.Count - 1, k + 1), i = Math.Max(0, j - 1);
-        if ((line[j].Easting - line[i].Easting) * ue + (line[j].Northing - line[i].Northing) * un < 0) step = -1;
+        // The stretch of the line nearest `from`, and where `from` lies along it.
+        int seg = 0;
+        double bestT = 0, best = double.MaxValue;
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            double se = line[i + 1].Easting - line[i].Easting, sn = line[i + 1].Northing - line[i].Northing;
+            double len2 = se * se + sn * sn;
+            double t = len2 < 1e-12 ? 0 : Math.Clamp(((from.Easting - line[i].Easting) * se + (from.Northing - line[i].Northing) * sn) / len2, 0, 1);
+            double pe = line[i].Easting + se * t - from.Easting, pn = line[i].Northing + sn * t - from.Northing;
+            double d2 = pe * pe + pn * pn;
+            if (d2 < best) { best = d2; seg = i; bestT = t; }
+        }
+        // The walk: that point, then the line's points the way the exit goes.
+        bool forward = (line[seg + 1].Easting - line[seg].Easting) * ue + (line[seg + 1].Northing - line[seg].Northing) * un >= 0;
+        var walk = new List<Vec2>
+        {
+            new(line[seg].Easting + (line[seg + 1].Easting - line[seg].Easting) * bestT,
+                line[seg].Northing + (line[seg + 1].Northing - line[seg].Northing) * bestT),
+        };
+        if (forward) for (int i = seg + 1; i < line.Count; i++) walk.Add(new Vec2(line[i].Easting, line[i].Northing));
+        else for (int i = seg; i >= 0; i--) walk.Add(new Vec2(line[i].Easting, line[i].Northing));
+        // Past the walk's end: straight on along its last stretch that has a length, else the way given.
+        double te = ue, tn = un;
+        for (int i = walk.Count - 1; i > 0; i--)
+        {
+            double de = walk[i].Easting - walk[i - 1].Easting, dn = walk[i].Northing - walk[i - 1].Northing, len = Math.Sqrt(de * de + dn * dn);
+            if (len < 1e-6) continue;
+            te = de / len;
+            tn = dn / len;
+            break;
+        }
+        int k = 0;
+        double walked = 0;   // the walk's length up to walk[k]
+        Vec2 At(double d)
+        {
+            while (k + 1 < walk.Count)
+            {
+                double len = Math.Sqrt(GeometryMath.DistanceSquared(walk[k], walk[k + 1]));
+                if (walked + len >= d)
+                {
+                    double f = len < 1e-9 ? 0 : (d - walked) / len;
+                    return new Vec2(walk[k].Easting + (walk[k + 1].Easting - walk[k].Easting) * f,
+                        walk[k].Northing + (walk[k + 1].Northing - walk[k].Northing) * f);
+                }
+                walked += len;
+                k++;
+            }
+            double past = d - walked;
+            return new Vec2(walk[k].Easting + te * past, walk[k].Northing + tn * past);
+        }
         for (double d = 0.5; d <= reach; d += 0.5)
         {
-            var p = PointAlong(line, k, step, d);
-            var q = PointAlong(line, k, step, d + 0.5);
+            var p = At(d);
+            var q = At(d + 0.5);
             double h = Math.Atan2(q.Easting - p.Easting, q.Northing - p.Northing);
             yield return new Vec3(p.Easting, p.Northing, h < 0 ? h + TWO_PI : h);
         }

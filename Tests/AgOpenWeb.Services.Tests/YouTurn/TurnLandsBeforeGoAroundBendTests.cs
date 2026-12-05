@@ -126,6 +126,17 @@ public class TurnLandsBeforeGoAroundBendTests
         return best;
     }
 
+    // The exit leg's length at least: the UTurnExtension (20 m) less what the smoothing and the arc's
+    // seat take off it.
+    private const double ExitLegAtLeast = 15.0;
+
+    private static double Length(IReadOnlyList<Vec3> path, int from)
+    {
+        double len = 0;
+        for (int i = from + 1; i < path.Count; i++) len += GeometryMath.Distance(path[i - 1], path[i]);
+        return len;
+    }
+
     private static int NearestIndex(IReadOnlyList<Vec3> path, Vec3 at)
     {
         int k = 0;
@@ -167,9 +178,19 @@ public class TurnLandsBeforeGoAroundBendTests
         // margin and the U-turn distance) up to the landing; the exit leg after it keeps what the
         // bend keeps (half the implement and the margin), less how far the path may be off the bend.
         double room = creation.GoAroundRoom(ConfigurationStore.Instance);
-        // The arc lands square to the next pass at its far side from the pass the tractor was on.
+        // Split where the planner says the arc lands, not where the path first comes near the next pass:
+        // an arc coming in nearly along that pass is near it before it ends (Sourcery on fork #472).
+        Assert.That(r.ExitOnBendFrom, Is.Not.Null, "the turn's exit leg is the bent pass");
         int arc = NearestIndex(path, r.ArcStart!.Value);
-        int landing = Enumerable.Range(arc, path.Count - arc).First(i => path[i].Easting < NextX + 0.3);
+        int landing = NearestIndex(path, r.ExitOnBendFrom!.Value);
+        Assert.That(landing, Is.GreaterThan(arc));
+        Assert.That(Math.Abs(path[landing].Easting - NextX), Is.LessThan(0.3), "the arc lands on the straight next pass");
+        // The whole exit leg, along the bent pass from the landing: not a path cut short at the landing
+        // or just past it (Sourcery on fork #472).
+        double exitLeg = Length(path, landing);
+        TestContext.Out.WriteLine($"exit leg {exitLeg:F1} m");
+        Assert.That(exitLeg, Is.GreaterThan(ExitLegAtLeast), "the exit leg follows the bent pass");
+        Assert.That(path.Skip(landing).All(p => DistanceToLine(next!, p) < 0.3), "the exit leg runs along the bent pass");
         for (int i = arc; i < path.Count; i++)
         {
             double d = DistanceToTree(path[i], field);
