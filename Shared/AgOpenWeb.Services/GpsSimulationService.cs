@@ -63,9 +63,24 @@ namespace AgOpenWeb.Services
         public const double CsimWheelbase = 2.0;
 
         /// <summary>The wheelbase the simulated tractor turns on: Vehicle &gt; Wheelbase, or CSim's 2 m when it is
-        /// no length.</summary>
+        /// no length. Held to the setting's own range (0.5 to 20 m): the turn of a step is the step over the
+        /// wheelbase, and a profile file with a wheelbase of next to nothing turned the tractor thousands of
+        /// times round in one step (Sourcery on fork #573).</summary>
         public static double Wheelbase(double wheelbase) =>
-            double.IsFinite(wheelbase) && wheelbase > 0 ? wheelbase : CsimWheelbase;
+            double.IsFinite(wheelbase) && wheelbase > 0
+                ? VehicleToolLimits.Hold("vehicle.wheelbase", wheelbase, CsimWheelbase)
+                : CsimWheelbase;
+
+        /// <summary>A heading in [0, 2π), by the remainder: taking 2π off in a loop never ended for a heading far
+        /// out of range (one step on a wheelbase of next to nothing; an infinite one). A heading that is no
+        /// number is north.</summary>
+        public static double NormalizeHeading(double radians)
+        {
+            if (!double.IsFinite(radians)) return 0;
+            double heading = radians % TwoPI;
+            if (heading < 0) heading += TwoPI;
+            return heading < TwoPI ? heading : 0; // a hair under 0 plus 2π rounds to 2π itself
+        }
 
         /// <summary>How fast the simulated wheels turn (degrees a second): AutoSteer &gt; wheel speed as Tune steering
         /// measured it, else the speed the U-turn warning assumes for a steering not measured.</summary>
@@ -193,6 +208,11 @@ namespace AgOpenWeb.Services
         /// <summary>Advance the simulation by <paramref name="dtSeconds"/> at the reported speed.</summary>
         public void Tick(double steerAngleDegrees, double dtSeconds)
         {
+            // A time that is no number, or runs backwards, is no time passed: the tractor stands, and its fix is
+            // still sent. As it was, the wheels took it for no time and the tractor's place for all of it: one
+            // such step left a position that is no number, and every fix after it (Sourcery on fork #573).
+            if (!double.IsFinite(dtSeconds) || dtSeconds < 0) dtSeconds = 0;
+
             // The wheels stop at the tractor's lock, whoever asks (the sim bar, a key, guidance, a harness).
             _steerAngle = _config == null
                 ? steerAngleDegrees
@@ -206,7 +226,7 @@ namespace AgOpenWeb.Services
             else
             {
                 // The wheels turn towards the angle asked no faster than the tractor's own (fork only).
-                TurnWheelsTowards(_steerAngle, WheelSpeed(_config.AutoSteer.WheelSpeedDegS) * Math.Max(0, dtSeconds));
+                TurnWheelsTowards(_steerAngle, WheelSpeed(_config.AutoSteer.WheelSpeedDegS) * dtSeconds);
                 // The wheels too: with the lock set lower under a turn they came down step by step, and the
                 // simulator turned past the new lock for those steps (Sourcery on fork #434).
                 _steerAngleAverage = LimitSteerAngle(_steerAngleAverage, _config.Vehicle.MaxSteerAngle);
@@ -214,19 +234,16 @@ namespace AgOpenWeb.Services
 
             double scale = dtSeconds / StepSeconds;
             double effectiveStep = _stepDistance * scale;
+            if (!double.IsFinite(effectiveStep)) effectiveStep = 0; // a speed that is no number moves nothing
 
             // Heading change of a bicycle model: step * tan(wheel angle) / wheelbase. CSim's: a 2 m wheelbase and its
             // own degree (DegreesToRadians); with a configuration the tractor's wheelbase and the true degree.
             double headingChange = _config == null
                 ? effectiveStep * Math.Tan(_steerAngleAverage * DegreesToRadians) / CsimWheelbase
                 : effectiveStep * Math.Tan(_steerAngleAverage * Math.PI / 180.0) / Wheelbase(_config.Vehicle.Wheelbase);
-            _headingRadians += headingChange;
-
-            // Normalize heading to [0, 2π)
-            while (_headingRadians >= TwoPI)
-                _headingRadians -= TwoPI;
-            while (_headingRadians < 0)
-                _headingRadians += TwoPI;
+            // A turn that is no number (CSim's wheels asked an angle that is none) is no turn.
+            if (double.IsFinite(headingChange))
+                _headingRadians = NormalizeHeading(_headingRadians + headingChange);
 
             // Calculate speed (km/h) from step distance (the speed SETTING, not the
             // time-scaled step — reported speed stays steady for the dead-reckoner).
@@ -282,13 +299,9 @@ namespace AgOpenWeb.Services
 
         public void SetHeading(double headingRadians)
         {
-            _headingRadians = headingRadians;
-
-            // Normalize heading to [0, 2π)
-            while (_headingRadians >= TwoPI)
-                _headingRadians -= TwoPI;
-            while (_headingRadians < 0)
-                _headingRadians += TwoPI;
+            // A heading that is no number is not taken: the tractor keeps facing the way it does.
+            if (double.IsFinite(headingRadians))
+                _headingRadians = NormalizeHeading(headingRadians);
         }
 
         /// <summary>The wheels moved towards <paramref name="target"/> by at most <paramref name="maxDegrees"/>.</summary>
