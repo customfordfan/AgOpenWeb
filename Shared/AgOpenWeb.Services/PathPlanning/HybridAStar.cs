@@ -36,7 +36,20 @@ public sealed class RigFootprint
         Tool = tool;
         HalfTrack = Math.Max(0.0, trackWidth) / 2;
         Wheelbase = Math.Max(0.0, wheelbase);
+
+        // The implement's reach from the pivot driven straight north: along is northing, across easting.
+        var at = new Vec3(0, 0, 0);
+        var pts = new Vec2[MaxImplementPoints];
+        int k = ImplementPoints(Seed(at), at, pts);
+        for (int i = 0; i < k; i++)
+        {
+            _reachBehind = Math.Max(_reachBehind, -pts[i].Northing);
+            _reachAhead = Math.Max(_reachAhead, pts[i].Northing);
+            _reachSide = Math.Max(_reachSide, Math.Abs(pts[i].Easting));
+        }
     }
+
+    private readonly double _reachBehind, _reachAhead, _reachSide;
 
     private bool Trailed => Tool.Mount is ToolMount.Trailing or ToolMount.TBT;
 
@@ -162,6 +175,24 @@ public sealed class RigFootprint
     /// <summary>How far off the goal's line the front wheels may still be, coming onto its pass (m): see <see cref="OnPassOf"/>.</summary>
     public const double GoalPassSlack = 1.0;
 
+    /// <summary>
+    /// True when (e, n) is on the ground the implement covers on the pass a way's goal at <paramref name="goal"/>
+    /// leads onto (fork only): from as far as it reaches behind the pivot a wheelbase before the goal's pose (the rig
+    /// coming onto the pass, as <see cref="OnPassOf"/>) to as far as it reaches ahead of it at
+    /// <paramref name="tailAlong"/> on along the pass (the end of the goal's run into the crop), and as far to either
+    /// side as it or the tractor's wheels reach, each <paramref name="slack"/> more. A pass done driven back along
+    /// keeps the clearance its implement has there from a hard fence, and only there: the rest of the way onto it
+    /// keeps the U-turn distance (Sourcery on fork #511).
+    /// </summary>
+    public bool InPassBand(Vec3 goal, double tailAlong, double e, double n, double slack)
+    {
+        double sh = Math.Sin(goal.Heading), ch = Math.Cos(goal.Heading);
+        double de = e - goal.Easting, dn = n - goal.Northing;
+        double along = de * sh + dn * ch, across = de * ch - dn * sh;
+        return along >= -(_reachBehind + Wheelbase + slack) && along <= Math.Max(0.0, tailAlong) + _reachAhead + slack
+            && Math.Abs(across) <= Math.Max(_reachSide, HalfTrack) + slack;
+    }
+
     private static Vec3 Along(Vec3 pose, double x) =>
         new(pose.Easting + Math.Sin(pose.Heading) * x, pose.Northing + Math.Cos(pose.Heading) * x, pose.Heading);
 
@@ -214,8 +245,11 @@ public static class HybridAStar
     public const double WorkedFactor = 2.0;
 
     /// <summary>A pose to reach: its <see cref="Pose"/>, a cost added to ways that end there (m), and the
-    /// poses after it (straight on into the crop) that the rig must also fit, the pivot anywhere.</summary>
-    public sealed record Goal(Vec3 Pose, double Bias, IReadOnlyList<Vec3> Tail);
+    /// poses after it (straight on into the crop) that the rig must also fit, the pivot anywhere.
+    /// <see cref="NearFenceMargin"/>: on the ground its pass covers (<see cref="RigFootprint.InPassBand"/>), the
+    /// implement keeps this from a hard fence in place of <see cref="Request.FenceMargin"/>; null, the request's
+    /// everywhere (a pass done driven back along, nearer the fence than that: fork only).</summary>
+    public sealed record Goal(Vec3 Pose, double Bias, IReadOnlyList<Vec3> Tail, double? NearFenceMargin = null);
 
     /// <summary>A search that ran out of its time says this first: it did not show there is no way.</summary>
     public const string OutOfTime = "out of time";
@@ -269,13 +303,26 @@ public static class HybridAStar
         // ends: a pass whose implement is never its distance off a hard fence there (a pass along it)
         // can be reached by no way, and the search looked for one until its time ran out (3 s a try,
         // the farm job harness at a dead end on Tapada da Casa, 1 Dec 2026).
+        // A goal's pass may keep less from a hard fence than the request asks (a pass done driven back along,
+        // nearer the fence than that): on the ground its implement covers there and nowhere else, so the rest of
+        // the way keeps the request's (Sourcery on fork #511).
         var goals = new List<Goal>();
+        var nearFence = new List<(Vec3 Pose, double TailAlong, double Margin)>();
         int goalsWithNoRoom = 0;
         foreach (var g in q.Goals)
         {
             if (!grid.PivotFree(g.Pose.Easting, g.Pose.Northing)) continue;
             var end = g.Tail.Count > 0 ? g.Tail[^1] : g.Pose;
-            if (!RigFits(end, rig.Seed(end), onPass: true)) { goalsWithNoRoom++; continue; }
+            int mark = nearFence.Count;
+            if (q.FenceIsHard && g.NearFenceMargin is { } m && m < q.FenceMargin)
+                nearFence.Add((g.Pose, (end.Easting - g.Pose.Easting) * Math.Sin(g.Pose.Heading)
+                    + (end.Northing - g.Pose.Northing) * Math.Cos(g.Pose.Heading), m));
+            if (!RigFits(end, rig.Seed(end), onPass: true))
+            {
+                goalsWithNoRoom++;
+                if (nearFence.Count > mark) nearFence.RemoveAt(mark);
+                continue;
+            }
             goals.Add(g);
         }
         if (goals.Count == 0)
@@ -313,11 +360,20 @@ public static class HybridAStar
                 var p = pts[i];
                 // Inside the fence always; a hard fence also its distance off.
                 double fc = grid.FenceClear(p.Easting, p.Northing);
-                if (fc <= 0 || (q.FenceIsHard && fc < q.FenceMargin)) return false;
+                if (fc <= 0 || (q.FenceIsHard && fc < q.FenceMargin && !OnPassNearFence(p, fc))) return false;
                 if (grid.HardClear(p.Easting, p.Northing) < q.HardMargin) return false;
                 if (!onPass && q.ImplementOffCrop && grid.NearCrop(p.Easting, p.Northing)) return false;
             }
             return true;
+        }
+        // An implement point fc from a hard fence, nearer than the request keeps, on the ground of a goal's pass
+        // that keeps no more than fc.
+        bool OnPassNearFence(Vec2 p, double fc)
+        {
+            foreach (var (pose, tailAlong, margin) in nearFence)
+                if (fc >= margin && rig.InPassBand(pose, tailAlong, p.Easting, p.Northing, RigFootprint.GoalPassSlack))
+                    return true;
+            return false;
         }
         bool Fits(Vec3 pose, in RigState s, Goal? toward = null) =>
             grid.PivotFree(pose.Easting, pose.Northing) && RigFits(pose, in s, toward: toward);
@@ -376,7 +432,8 @@ public static class HybridAStar
                 var p = pts[i];
                 double fc = grid.FenceClear(p.Easting, p.Northing);
                 if (fc <= 0) return "the implement outside the fence";
-                if (q.FenceIsHard && fc < q.FenceMargin) return FormattableString.Invariant($"the implement {fc:0.0} m from the hard fence ({q.FenceMargin:0.0} m kept)");
+                if (q.FenceIsHard && fc < q.FenceMargin && !OnPassNearFence(p, fc))
+                    return FormattableString.Invariant($"the implement {fc:0.0} m from the hard fence ({q.FenceMargin:0.0} m kept)");
                 double hc = grid.HardClear(p.Easting, p.Northing);
                 if (hc < q.HardMargin) return FormattableString.Invariant($"the implement {hc:0.0} m from a hard obstacle ({q.HardMargin:0.0} m kept)");
                 if (q.ImplementOffCrop && grid.NearCrop(p.Easting, p.Northing)) return "the implement over the crop still to do";

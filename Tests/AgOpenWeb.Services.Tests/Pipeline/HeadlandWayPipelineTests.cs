@@ -702,7 +702,11 @@ public class HeadlandWayPipelineTests
             $"on pass 1L in the crop at the end, not at {last.Pose.Easting:F1},{last.Pose.Northing:F1} " +
             $"(pass {last.Result.Guidance?.HowManyPathsAway}, AutoSteer {last.Result.IsAutoSteerEngaged}: {last.Result.DisengageReason})");
         Assert.That(_log, Has.Some.Contains("[YouTurn] Driving back along pass 0, already worked"));
+        // On the pass the implement keeps what it has there (1 m, its end at E 66) less the slack the check again
+        // allows for the search's grid (0.35 m) and the steering's (0.1 m), not just inside the fence (Sourcery on
+        // fork #511).
         var implement = new ToolPositionService(_config);
+        double nearest = double.PositiveInfinity;
         foreach (var (p, _) in run)
         {
             implement.Update(p, p.Heading);
@@ -711,10 +715,14 @@ public class HeadlandWayPipelineTests
             {
                 double e = tool.Easting + Math.Cos(tool.Heading) * x, n = tool.Northing - Math.Sin(tool.Heading) * x;
                 if (n > 25 && n < 188)
-                    Assert.That(e, Is.LessThan(67.0 - 0.1),
-                        $"the implement inside the fence, its end at {e:F2},{n:F2} with the tractor at {p.Easting:F1},{p.Northing:F1}");
+                {
+                    nearest = Math.Min(nearest, 67.0 - e);
+                    Assert.That(67.0 - e, Is.GreaterThanOrEqualTo(1.0 - 0.35 - 0.1),
+                        $"the implement its clearance on the pass, its end at {e:F2},{n:F2} with the tractor at {p.Easting:F1},{p.Northing:F1}");
+                }
             }
         }
+        TestContext.Out.WriteLine($"the implement nearest the fence beside the pass: {nearest:F2} m");
     }
 
     /// <summary>The pass done is driven back along only when it is worked nearly all the way (Sourcery on
@@ -749,6 +757,85 @@ public class HeadlandWayPipelineTests
         }, done: (p, r) => p.Northing < 20);
 
         Assert.That(paintedThen, Is.True, "the way back along was taken");
-        Assert.That(_log, Has.Some.Contains("[YouTurn] Pass -1 is no longer to do at the far end of pass 0, driven back along"));
+        int told = _log.FindIndex(l => l.Contains("[YouTurn] Pass -1 is no longer to do at the far end of pass 0, driven back along"));
+        Assert.That(told, Is.GreaterThanOrEqualTo(0), "the pass is asked again before the turn is built");
+        // No turn onto it (Sourcery on fork #511): the skip mode's turn is looked for at that end instead (the normal
+        // mode's, onto 1R's other side, has no room by the fence), and with none the way through the headland, which
+        // leaves 1L out as worked; the tractor is never on 1L.
+        Assert.That(_log.Skip(told + 1), Has.Some.StartsWith("[HeadlandWay] No U-turn at the end of pass 1R: looking for a way through the headland to 2L"),
+            "the skip mode's turn looked for and none made, then the way through the headland, to passes still to do");
+        Assert.That(run.Any(x => x.Result.Guidance?.HowManyPathsAway == -1), Is.False, "never on pass 1L");
+        Assert.That(_log, Has.None.Contains("Onto the planned path -1"));
+    }
+
+    /// <summary>A way back along pass 0 done by hand for the check again (<see cref="YouTurnCreationService.HeadlandWayFits"/>):
+    /// from pass 1L's line, north into the bay, east to <paramref name="apexE"/> beside its east fence (E 100) and back
+    /// west, then south onto pass 0 and down it. The pass done runs 0.8 m from the fence beside it (E 66.8): on it the
+    /// way keeps that, less the grid's slack. The tree strip is left out.</summary>
+    private (HeadlandWayFound Way, Boundary Field) WayBackAlongByHand(double apexE)
+    {
+        OpenFieldBackAlongThePassDone(DeadEndWayMode.Drive, fenceBesidePass: 66.8);
+        var path = new List<Vec3>();
+        void Leg(double e1, double n1)
+        {
+            var from = path.Count > 0 ? path[^1] : new Vec3(e1, n1, 0);
+            double de = e1 - from.Easting, dn = n1 - from.Northing;
+            double h = Math.Atan2(de, dn);
+            if (h < 0) h += 2 * Math.PI;
+            int k = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(de * de + dn * dn) / 0.25));
+            for (int i = path.Count > 0 ? 1 : 0; i <= k; i++)
+                path.Add(new Vec3(from.Easting + de * i / k, from.Northing + dn * i / k, h));
+        }
+        path.Add(new Vec3(61.5, 180, 0));
+        Leg(61.5, 192);
+        int prefix = path.Count;
+        Leg(61.5, 200);
+        Leg(apexE, 212);
+        Leg(64.5, 224);
+        Leg(64.5, 194);
+        int onPass = path.Count - 1;
+        Leg(64.5, 170);
+        var backLine = new List<Vec2>();
+        for (double n = CropEnd; n >= 30; n -= 1) backLine.Add(new Vec2(64.5, n));
+        var way = new HeadlandWayFound(path, prefix, onPass, Pass: 0, SameWay: false, Length: 120, ExitToStart: 0, Why: "by hand",
+            Milliseconds: 0, Then: -1, BackLine: backLine);
+        return (way, new Boundary { OuterBoundary = _boundary.OuterBoundary });
+    }
+
+    private static readonly List<Vec3> _headland = new() { new(10, 30, 0), new(66, 30, 0), new(66, CropEnd, 0), new(10, CropEnd, 0) };
+
+    private YouTurnCreationService Creation() =>
+        new(NullLogger<YouTurnCreationService>.Instance, new Geometry.PolygonOffsetService(), _config);
+
+    /// <summary>The pass done keeps its own clearance from the fence beside it (0.8 m, the U-turn distance 1 m) and
+    /// only on it (Sourcery on fork #511): the rest of the way keeps the U-turn distance, as any way. Held to the
+    /// pass's clearance all along, the implement's corner 0.6 m from the bay's east fence was taken.</summary>
+    [Test]
+    public void The_check_again_holds_the_way_off_the_pass_done_to_the_U_turn_distance()
+    {
+        var (near, field) = WayBackAlongByHand(apexE: 97.0);
+        bool fits = Creation().HeadlandWayFits(near, _headland, field, out string why, _coverage.IsPointCovered);
+        TestContext.Out.WriteLine(why);
+        Assert.That(fits, Is.False, "the implement's corner within 1 m of the bay's east fence");
+        Assert.That(why, Does.StartWith("the implement comes "));
+
+        var (clear, _) = WayBackAlongByHand(apexE: 95.5);
+        Assert.That(Creation().HeadlandWayFits(clear, _headland, field, out string whyClear, _coverage.IsPointCovered), Is.True,
+            "1 m and more off the bay's fences, and on the pass 0.8 m from the fence beside it: " + whyClear);
+    }
+
+    /// <summary>The pass to drive back along is asked of the job's map again when the way is checked (Sourcery on
+    /// fork #511): a job begun or replaced since the search has it to do, and with no job's map nothing says it
+    /// is worked.</summary>
+    [Test]
+    public void The_check_again_refuses_a_way_back_along_a_pass_no_longer_worked()
+    {
+        var (way, field) = WayBackAlongByHand(apexE: 95.5);
+        var creation = Creation();
+        Assert.That(creation.HeadlandWayFits(way, _headland, field, out string why, (_, _) => false), Is.False);
+        Assert.That(why, Is.EqualTo("the pass to drive back along is no longer worked end to end"));
+        Assert.That(creation.HeadlandWayFits(way, _headland, field, out why), Is.False);
+        Assert.That(why, Is.EqualTo("no job's map to show the pass to drive back along is worked"));
+        Assert.That(creation.HeadlandWayFits(way, _headland, field, out why, _coverage.IsPointCovered), Is.True, why);
     }
 }
