@@ -849,8 +849,9 @@ an older profile and a new one have none. Drawing only. Tests: `TyreSizeTests` (
 profile, the Config frame's three f64 after the tyres; 0 by default; fork only): the picture's roof is 72 % of the track
 wide and a fifth of the picture long whatever the tractor, 1.31 m wide on a tester's 1.81 m track, and his GPS antennas,
 on the edges of a wider roof, were drawn beside it (5 Dec 2026). With a width and a length (`cabRoof` in `js/map-draw.js`)
-the picture is drawn without its roof (`VEH_ROOF`, clipped out) and its roof again over it at that size, centred, its back
-edge that far ahead of the rear axle; width or length 0 is the picture's own. A tractor only; AgOpenGPS, an older profile
+the picture is drawn without its roof (`VEH_ROOF`, clipped out, its place dark grey: the housing, not the ground, where
+the roof at its size does not reach) and its roof again over it at that size, centred, its back edge that far ahead of
+the rear axle; width or length 0 is the picture's own. A tractor only; AgOpenGPS, an older profile
 and a new one have none. Drawing only. Tests: `VehicleWheelsProfileTests`.
 
 **Rolling wheels on the map** (Screen & Alerts › *Rolling Wheels*, `DisplayConfig.RollingWheels`, `display.rollingWheels`,

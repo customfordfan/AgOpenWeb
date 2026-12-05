@@ -715,9 +715,9 @@ const VEH_LINKS = { tractor: [98, 206, 158, 239] };
 // A tractor's cab roof at its size (Vehicle › Cab roof: vehicle.cabWidth, cabLength, cabBack, metres; fork only). The
 // picture's roof (VEH_ROOF, in its 256 px, the outline with it) is 72 % of the track wide and a fifth of the picture long
 // whatever the tractor: 1.31 m wide on a tester's 1.81 m track, where his GPS antennas sit on the edges of a roof that is
-// wider, so they were drawn beside it (5 Dec 2026). With a width and a length the picture is drawn without its roof and
-// the roof again over it at that size, its back edge cabBack ahead of the rear axle (+ ahead), centred. Width or length
-// 0 (the default): the picture's own.
+// wider, so they were drawn beside it (5 Dec 2026). With a width and a length the picture is drawn without its roof, the
+// place it had dark (the housing under it), and the roof again over it at that size, its back edge cabBack ahead of the
+// rear axle (+ ahead), centred. Width or length 0 (the default): the picture's own.
 const VEH_ROOF = [82, 119, 173, 199];
 function cabRoof(veh) {
   if (!veh || !extraOn(FX.MAP_DRAWINGS)) return null; // Fork Extras › Map drawings off: the picture as it is
@@ -1192,11 +1192,14 @@ function vehicleSk(canvas, p) {
       if (roof) {
         // Flipped, the picture's column c is at x = -half + c * bW / 256 and its row r at y = -top + r * bH / 256.
         const R = VEH_ROOF, kx = body.width() / 256, ky = body.height() / 256;
+        const old = CK.LTRBRect(-half + R[0] * bW / 256, -top + R[1] * bH / 256, -half + R[2] * bW / 256, -top + R[3] * bH / 256);
         canvas.save();
-        canvas.clipRect(CK.LTRBRect(-half + R[0] * bW / 256, -top + R[1] * bH / 256, -half + R[2] * bW / 256,
-          -top + R[3] * bH / 256), CK.ClipOp.Difference, false);
+        canvas.clipRect(old, CK.ClipOp.Difference, false);
         canvas.drawImageRectOptions(body, whole, place, CK.FilterMode.Linear, CK.MipmapMode.None, null);
         canvas.restore();
+        // Where the picture's roof was and the roof at its size is not, the tractor's dark housing, not the ground.
+        if (!SKP.cabUnder) { SKP.cabUnder = new CK.Paint(); SKP.cabUnder.setColor(CK.Color(38, 38, 38, 1)); }
+        canvas.drawRect(old, SKP.cabUnder);
         canvas.drawImageRectOptions(body, CK.LTRBRect(R[0] * kx, R[1] * ky, R[2] * kx, R[3] * ky),
           CK.LTRBRect(-roof.w / 2, -(roof.back + roof.l), roof.w / 2, -roof.back), CK.FilterMode.Linear, CK.MipmapMode.None, null);
       } else canvas.drawImageRectOptions(body, whole, place, CK.FilterMode.Linear, CK.MipmapMode.None, null);
