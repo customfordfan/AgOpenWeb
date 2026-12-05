@@ -718,7 +718,30 @@ const VEH_LINKS = { tractor: [98, 206, 158, 239] };
 // wider, so they were drawn beside it (5 Dec 2026). With a width and a length the picture is drawn without its roof, the
 // place it had filled with the picture's own rows just behind and just ahead of it, and the roof again over it at that
 // size, its back edge cabBack ahead of the rear axle (+ ahead), centred. Width or length 0 (the default): the picture's own.
-const VEH_ROOF = [82, 119, 173, 199];
+const VEH_ROOF = [82, 119, 173, 199], VEH_ROOF_CORNER = 12; // its corners' radius, in the picture's px
+// Under the roof at its size, the cab's base: where it sits on the mudguards it is a little wider than the roof and goes
+// a little further back (the tester, 5 Dec 2026), its front the roof's. CAB_BASE_MARGIN at the sides and back, guessed
+// until his measure. Across the roof's old place, before what is carried into it, the rear axle's housings from the
+// differential to the wheels (REAR_AXLE_HALF each side of the axle's line), seen where those rows are open, between
+// the mudguards and the housing: there the ground showed through and "the rear axle is missing" (the tester).
+const CAB_BASE_MARGIN = 0.05, REAR_AXLE_HALF = 0.15;
+function rearAxleSk(canvas, old) {
+  if (!SKP.rearAxle) SKP.rearAxle = [30, 50, 72].map(g => { const q = new CK.Paint(); q.setAntiAlias(true); q.setColor(CK.Color(g, g, g, 1)); return q; });
+  // A cylinder seen from above: darker towards its front and back, lighter along its top.
+  [1, 0.6, 0.25].forEach((k, i) => {
+    const t = Math.max(-REAR_AXLE_HALF * k, old[1]), b = Math.min(REAR_AXLE_HALF * k, old[3]);
+    if (b > t) canvas.drawRect(CK.LTRBRect(old[0], t, old[2], b), SKP.rearAxle[i]);
+  });
+}
+// The roof at its size with its corners round (`m` 0), or the base round it (`m` CAB_BASE_MARGIN, its front the roof's).
+function cabOutline(roof, m) {
+  const R = VEH_ROOF, rx = VEH_ROOF_CORNER / (R[2] - R[0]) * roof.w + m, ry = VEH_ROOF_CORNER / (R[3] - R[1]) * roof.l + m;
+  return CK.RRectXY(CK.LTRBRect(-roof.w / 2 - m, -(roof.back + roof.l), roof.w / 2 + m, -roof.back + m), rx, ry);
+}
+function cabBaseSk(canvas, roof) {
+  if (!SKP.cabBase) { SKP.cabBase = new CK.Paint(); SKP.cabBase.setAntiAlias(true); SKP.cabBase.setColor(CK.Color(34, 34, 34, 1)); }
+  canvas.drawRRect(cabOutline(roof, CAB_BASE_MARGIN), SKP.cabBase);
+}
 function cabRoof(veh) {
   if (!veh || !extraOn(FX.MAP_DRAWINGS)) return null; // Fork Extras › Map drawings off: the picture as it is
   const w = Number(veh.cabWidth) || 0, l = Number(veh.cabLength) || 0;
@@ -1231,6 +1254,7 @@ function vehicleSk(canvas, p) {
         canvas.clipRect(old, CK.ClipOp.Difference, false);
         canvas.drawImageRectOptions(body, whole, place, CK.FilterMode.Linear, CK.MipmapMode.None, null);
         canvas.restore();
+        rearAxleSk(canvas, old);
         // Where the picture's roof was and the roof at its size is not, the picture as it is just behind its roof (the
         // mudguards' inner edges, the housing between them) carried forward to the roof, and ahead of the roof's middle
         // the picture just ahead of it carried back: a flat fill there cut across the mudguards (the tester, 5 Dec 2026).
@@ -1239,8 +1263,13 @@ function vehicleSk(canvas, p) {
           CK.LTRBRect(old[0], mid, old[2], old[3]), CK.FilterMode.Linear, CK.MipmapMode.None, null);
         canvas.drawImageRectOptions(body, CK.LTRBRect((R[0] - 1) * kx, (R[1] - 3) * ky, (R[2] + 1) * kx, (R[1] - 1) * ky),
           CK.LTRBRect(old[0], old[1], old[2], mid), CK.FilterMode.Linear, CK.MipmapMode.None, null);
+        cabBaseSk(canvas, roof);
+        // Cut to its round corners: the picture's mudguards fill the corners of its box behind, red over the base.
+        canvas.save();
+        canvas.clipRRect(cabOutline(roof, 0), CK.ClipOp.Intersect, true);
         canvas.drawImageRectOptions(body, CK.LTRBRect(R[0] * kx, R[1] * ky, R[2] * kx, R[3] * ky),
           CK.LTRBRect(-roof.w / 2, -(roof.back + roof.l), roof.w / 2, -roof.back), CK.FilterMode.Linear, CK.MipmapMode.None, null);
+        canvas.restore();
       } else canvas.drawImageRectOptions(body, whole, place, CK.FilterMode.Linear, CK.MipmapMode.None, null);
       canvas.restore();
       if (body !== skTractor) tailLightsSk(canvas, half, top, bH, brakeLightsLit()); // taken out of the picture
