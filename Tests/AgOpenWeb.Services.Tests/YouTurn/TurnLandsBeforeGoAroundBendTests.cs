@@ -191,6 +191,9 @@ public class TurnLandsBeforeGoAroundBendTests
         TestContext.Out.WriteLine($"exit leg {exitLeg:F1} m");
         Assert.That(exitLeg, Is.GreaterThan(ExitLegAtLeast), "the exit leg follows the bent pass");
         Assert.That(path.Skip(landing).All(p => DistanceToLine(next!, p) < 0.3), "the exit leg runs along the bent pass");
+        // And heads along it, round the tree, the exit looked at past the path's end too (Sourcery on fork
+        // #518: the checks above are of places only).
+        ExitLegHeadings.AssertFollow(path, landing, next!);
         for (int i = arc; i < path.Count; i++)
         {
             double d = DistanceToTree(path[i], field);
