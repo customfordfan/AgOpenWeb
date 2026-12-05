@@ -2660,7 +2660,19 @@ the wrong way with the reading that stopped it, `rightWrongWay`), Tune the Wheel
 outcome. The motor test's ramp keeps a row per gain tried (`ramp`: pass, kp, movedDeg, modulePwm) and `minPwmFound`;
 Tune on Line keeps the look-ahead settings it ran with (`LineTuneRun.SpeedFactor`, `AcquireFactor`, `MinLookAhead`),
 not those of a profile loaded while it ran. A circle's refusal is written with a point in any language (`CircleRun`,
-`MeasurementError`).
+`MeasurementError`). After Sourcery's review of fork #530 (5 Dec 2026): a line repeated in one file is as many records
+(two readings can be the same to the last digit), and across the files read, or merged, a line is one file's record again
+only as often as that file has it (`ReadNewest`, `Merge`: a count per line, not a set), wherever in the file it is, so
+the report's total is right with files longer than the newest 500. A record handed on after the next service's start is
+written at once (`Following`, the service on each folder, `TakeLate` posted to its host loop): it waited for that
+service's next record. A rename is kept in `renames-not-made.json` from before its history is moved until it is
+(`OnVehicleRenamed`), and the old name's history still under the first build's name goes with it (`MoveHistory`, read
+from there meanwhile). The renames file not as `_moves` says (its write or its delete refused) is tried again with
+every flush and at the stop (`_renamesNotKept`): a rename made whose entry stayed on the disk was made again at the
+next start, taking the history a new profile of the old name had by then. The file is written aside (`.new`) and put in
+its place whole: one written aside and whole that a stop kept from its place is read at the next start in the file's
+stead (the newer), and both go once every rename is made. Tests: `CalibrationHistoryServiceTests` (the eight under
+*Sourcery on fork #530*).
 
 ## Guided hand tests
 App menu › Simulator › *Hand Tests* (fork only; `Docs/HAND_TESTS.md`): the tester's list of tests still to do by hand,
