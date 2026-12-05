@@ -1020,12 +1020,13 @@ public sealed class YouTurnStateMachine
     {
         // The pass the way chose may have been worked since it was found (by hand, from another screen): it is
         // asked again of the job's map before each turn is built onto it, as the snake asks of a pass
-        // (Sourcery on fork #463). A build that goes on from the last cycle was asked when it started.
-        bool goesOn = _searchStopped is { } stopped && stopped.Tick == _ticks - 1;
-        if (!goesOn && ctx.IsPointCovered != null && !ToDoAtThisEnd(in ctx, track, abHeading, guidance, turn, back.Then))
+        // (Sourcery on fork #463), and in every cycle a build goes on in, so a turn is taken only in a cycle
+        // that found the pass still to do (Sourcery on fork #511: a build stopped by the cycle's time was taken
+        // in a later cycle with no look). With no job's map nothing says it is still to do.
+        if (ctx.IsPointCovered == null || !ToDoAtThisEnd(in ctx, track, abHeading, guidance, turn, back.Then))
         {
-            _logger.LogInformation("[YouTurn] Pass {Then} is no longer to do at the far end of pass {Pass}, driven back along: the skip mode's turn is looked for",
-                back.Then, back.Pass);
+            _logger.LogInformation("[YouTurn] Pass {Then} is {Why} at the far end of pass {Pass}, driven back along: the skip mode's turn is looked for",
+                back.Then, ctx.IsPointCovered == null ? "not known to be to do (no job's map)" : "no longer to do", back.Pass);
             _backAlong = back with { Failed = true };
             return;
         }

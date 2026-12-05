@@ -444,6 +444,81 @@ public class HeadlandWaySearchTests
         Assert.That(clock.ElapsedMilliseconds, Is.LessThan(500));
     }
 
+    /// <summary>Two rooms joined by a neck <paramref name="neck"/> m wide, N 90 to 100, and no crop: the tractor in the
+    /// north room (E 20-60, N 100-130) on the neck's line going south, the goal a pass along the south room's west fence (E 2
+    /// going south: the 3 m implement 0.5 m from the fence, where the way keeps 1 m).</summary>
+    private static FreeSpaceGrid NeckField(double neck)
+    {
+        var fence = new List<Vec2>
+        {
+            P(0, 0), P(60, 0), P(60, 90), P(30 + neck, 90), P(30 + neck, 100), P(60, 100), P(60, 130), P(20, 130),
+            P(20, 100), P(30, 100), P(30, 90), P(0, 90),
+        };
+        return FreeSpaceGrid.Build(-2, -2, 62, 132, 0.25, fence, null, Array.Empty<GridObstacle>(), 0);
+    }
+
+    /// <summary>The clearance a goal's pass keeps from a hard fence (a pass done driven back along, nearer the fence
+    /// than the way keeps) holds on that pass alone (Sourcery on fork #511): through a neck elsewhere that leaves the
+    /// implement 0.7 m each side the way keeps the request's 1 m, so there is none; given to the whole request, as the
+    /// search did, the way went through it.</summary>
+    [Test]
+    public void A_goal_s_own_fence_clearance_holds_on_its_pass_and_not_in_a_neck_elsewhere()
+    {
+        var grid = NeckField(4.4);
+        var start = new Vec3(32.2, 115, Math.PI);
+        var goal = GoalInto(2, 50, Math.PI) with { NearFenceMargin = 0.3 };
+
+        var result = HybridAStar.Search(Request(start, new[] { goal }, grid, RearDrill), CancellationToken.None, out string why);
+        TestContext.Out.WriteLine(why);
+        Assert.That(result, Is.Null, "no way through the neck at 1 m");
+        Assert.That(HeadlandWaySearch.TimedOut(why), Is.False, "none at all, not out of time: " + why);
+
+        var wholeWay = HybridAStar.Search(Request(start, new[] { goal }, grid, RearDrill, fenceMargin: 0.3),
+            CancellationToken.None, out string whyWhole);
+        Assert.That(wholeWay, Is.Not.Null, "with 0.3 m kept all along the way goes through the neck: " + whyWhole);
+    }
+
+    /// <summary>With room in the neck the way leads onto the pass along the fence, and keeps 1 m from the fence
+    /// everywhere but on that pass; without the pass's own clearance no way could end on it.</summary>
+    [Test]
+    public void A_goal_s_own_fence_clearance_lets_the_way_onto_its_pass()
+    {
+        var grid = NeckField(6.0);
+        var start = new Vec3(33, 115, Math.PI);
+        var plain = GoalInto(2, 50, Math.PI);
+
+        Assert.That(HybridAStar.Search(Request(start, new[] { plain }, grid, RearDrill), CancellationToken.None, out string whyPlain),
+            Is.Null);
+        Assert.That(whyPlain, Is.EqualTo("no room for the rig on any pass still to do near"));
+
+        var goal = plain with { NearFenceMargin = 0.3 };
+        var result = HybridAStar.Search(Request(start, new[] { goal }, grid, RearDrill), CancellationToken.None, out string why);
+        Assert.That(result, Is.Not.Null, why);
+        AssertDrivable(result!, grid, 6);
+        var rig = new RigFootprint(RearDrill, 2.0, 2.6);
+        var pts = new Vec2[rig.MaxImplementPoints];
+        var state = rig.Seed(result!.Path[0]);
+        double tailAlong = goal.Pose.Northing - goal.Tail[^1].Northing; // going south
+        double nearestOff = double.PositiveInfinity, nearestOn = double.PositiveInfinity;
+        for (int i = 0; i < result.Path.Count; i++)
+        {
+            if (i > 0) state = rig.Advance(in state, result.Path[i]);
+            int k = rig.ImplementPoints(in state, result.Path[i], pts);
+            for (int j = 0; j < k; j++)
+            {
+                double fc = grid.FenceClear(pts[j].Easting, pts[j].Northing);
+                if (rig.InPassBand(goal.Pose, tailAlong, pts[j].Easting, pts[j].Northing, RigFootprint.GoalPassSlack))
+                    nearestOn = Math.Min(nearestOn, fc);
+                else
+                    nearestOff = Math.Min(nearestOff, fc);
+            }
+        }
+        TestContext.Out.WriteLine($"{why}: {result.Length:F0} m, nearest the fence {nearestOff:F2} m off the pass, {nearestOn:F2} m on it");
+        // The search looks at its poses every 0.5 m and gives the path every 0.25 m: a point between can be a little nearer.
+        Assert.That(nearestOff, Is.GreaterThanOrEqualTo(1.0 - 0.05), "the request's clearance off the pass");
+        Assert.That(nearestOn, Is.LessThan(1.0).And.GreaterThanOrEqualTo(0.3), "the pass's own on it");
+    }
+
     [Test]
     public void A_way_that_cannot_leave_its_start_says_what_stops_it()
     {

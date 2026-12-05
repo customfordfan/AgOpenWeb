@@ -2284,6 +2284,7 @@ uturn.distanceFromBoundary
   app      YouTurnCreationService.ImplementClearsHardBoundary
   app      YouTurnCreationService.ManualArcPathFor
   app      YouTurnCreationService.ManualTurnClearsHardBoundary
+  app      YouTurnCreationService.OffThePassDoneKeepsFence
   app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnCreationService.TurnObstacleAhead
@@ -2655,6 +2656,7 @@ vehicle.trackWidth
   app      VehicleDimensionsStepViewModel.ReloadFromStore
   app      YouTurnCreationService.EntryLegRunsInto
   app      YouTurnCreationService.GoAroundRoom
+  app      YouTurnCreationService.OffThePassDoneKeepsFence
   app      YouTurnCreationService.OnPassFenceClear
   app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.RigOverCrop
@@ -2725,6 +2727,7 @@ vehicle.wheelbase
   app      UTurnSpeed.TractorOf
   app      VehicleDimensionsStepViewModel.OnEntering
   app      VehicleDimensionsStepViewModel.ReloadFromStore
+  app      YouTurnCreationService.OffThePassDoneKeepsFence
   app      YouTurnCreationService.OnPassFenceClear
   app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.RigOverCrop

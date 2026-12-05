@@ -2218,6 +2218,16 @@ goes onto is asked again of the job's map before each turn is built onto it (`To
 skip mode's turn is looked for. Tests: `HeadlandWayPipelineTests` (the bay: driven with the implement's ends off the crop
 and inside the fence, asked, nothing painted no way, a pass done only at this end no way, a pass along the fence, the
 pass to turn onto worked meanwhile), `HeadlandWayStepTests` (`The_search_once_more_also_looks_back_along_...`).
+**After Sourcery's review of fork #511** (5 Dec 2026): the lower clearance of a pass done along the fence holds only on the
+ground its implement covers on that pass (`HybridAStar.Goal.NearFenceMargin`, `RigFootprint.InPassBand`: from a wheelbase
+before where the way joins it to the pass's far end, the rig's reach across), and the rest of the way keeps the request's
+(the U-turn distance): with one clearance for the whole search the way could squeeze through a neck elsewhere. The check
+again holds it the same (`OffThePassDoneKeepsFence`: off the pass, each corner the U-turn distance, or no further across
+than at the start). The pass driven back along is asked again of the live map in that check (`HeadlandWayFound.BackLine`,
+`WorkedAlong`: no longer worked end to end, or no job's map, and the way is not taken or is stopped), and the pass at its
+far end in every cycle a turn onto it is built (`TurnAtEndOfBackAlong`: with no job's map it is not turned onto). Tests:
+`HeadlandWaySearchTests` (`A_goal_s_own_fence_clearance_...`), `HeadlandWayPipelineTests` (`The_check_again_...`,
+`The_pass_to_turn_onto_worked_meanwhile_...`).
 
 ## Passes outside a hard fence
 A pass lying wholly outside a hard outer boundary is never worked, so it is never shown or moved onto
