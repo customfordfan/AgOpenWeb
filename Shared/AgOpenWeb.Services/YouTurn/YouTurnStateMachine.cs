@@ -2182,13 +2182,16 @@ public sealed class YouTurnStateMachine
     private readonly Dictionary<int, (YouTurnCreationService.TurnPathResult Result, string? Message)> _searchTurnsMade = new();
 
     /// <summary>
-    /// The pass beside, with the teardrop U-turn (<see cref="GuidanceConfig.UTurnTeardrop"/>; fork
-    /// only). <paramref name="first"/> is the turn onto <paramref name="pass"/>, the order's next pass or
-    /// the nearest still to do on this side (its path null when none was built; with
+    /// The pass beside (fork only). <paramref name="first"/> is the turn onto <paramref name="pass"/>, the
+    /// order's next pass or the nearest still to do on this side (its path null when none was built; with
     /// <paramref name="firstLabel"/> the map's name for it). Where an obstacle stops the pass the tractor
     /// is on (the turn made before it) or seated that turn back, the nearest pass still to do on this
-    /// side with room at this end, nearer than <paramref name="pass"/> and within the teardrop's reach, is built too: with no
-    /// turn onto <paramref name="pass"/> it is the turn, and with one it is taken when it leaves less of
+    /// side with room at this end, nearer than <paramref name="pass"/>, is built too: with the teardrop
+    /// U-turn on (<see cref="GuidanceConfig.UTurnTeardrop"/>) one within the teardrop's reach
+    /// (<see cref="YouTurnCreationService.TeardropReach"/>); with it off, only when that turn was seated
+    /// back for an obstacle (<see cref="YouTurnCreationService.TurnPathResult.ObstacleSetback"/>), and then
+    /// any pass nearer than <paramref name="pass"/>, whatever its distance (a usual turn onto it may need no
+    /// setback). With no turn onto <paramref name="pass"/> it is the turn, and with one it is taken when it leaves less of
     /// the two passes to do (<see cref="YouTurnCreationService.TurnPathResult.UnworkedAtEnds"/>, by
     /// <see cref="YouTurnCreationService.TeardropMinGain"/>), else the turn onto <paramref name="pass"/>
     /// is taken again (no build). On a tester's field (Couto da Ribeira, 27 Nov 2026, skip worked passes

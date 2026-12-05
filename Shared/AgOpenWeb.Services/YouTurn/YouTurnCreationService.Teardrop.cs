@@ -325,6 +325,19 @@ public partial class YouTurnCreationService
         return thisPass + nextPassLeft;
     }
 
+    /// <summary>
+    /// Where <paramref name="path"/> leaves <paramref name="pass"/>: its last point, from its first on, still
+    /// on the pass (within the join tolerance). Null when it does not start on the pass, or never leaves it.
+    /// For a turn whose generator does not say where its arc starts (the simple fallback).
+    /// </summary>
+    internal static Vec3? LeavesPassAt(IReadOnlyList<Vec3> path, IReadOnlyList<Vec3>? pass)
+    {
+        if (pass == null || pass.Count < 2 || path.Count < 2 || DistanceToLine(path[0], pass) > JoinTolerance) return null;
+        int i = 0;
+        while (i + 1 < path.Count && DistanceToLine(path[i + 1], pass) <= JoinTolerance) i++;
+        return i + 1 < path.Count ? path[i] : null;
+    }
+
     // The heading of the path from point `from` to the next point `step` away that is not on it.
     private static double? StretchHeading(IReadOnlyList<Vec3> path, int from, int step)
     {
