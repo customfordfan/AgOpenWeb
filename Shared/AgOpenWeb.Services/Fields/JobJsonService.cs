@@ -189,7 +189,11 @@ public static class JobJsonService
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Other { get; set; }
 
-        public static JobDto FromJob(Job j) => new()
+        public static JobDto FromJob(Job j) => FromJob(j, j.Work);
+
+        /// <summary><paramref name="work"/> is the job's totals taken once: this runs on the coverage autosave's
+        /// worker while the host loop samples the job's pace, and the three numbers written are one sample's.</summary>
+        private static JobDto FromJob(Job j, JobWorkTotals work) => new()
         {
             SchemaVersion = CurrentSchemaVersion,
             Id = j.Id,
@@ -204,9 +208,9 @@ public static class JobJsonService
             DistanceTraveledMeters = j.DistanceTraveledMeters,
             AreaWorkedHectares = j.AreaWorkedHectares,
             UTurnCount = j.UTurnCount,
-            WorkSeconds = j.WorkSeconds,
-            WorkPaintedSqM = j.WorkPaintedSqM,
-            SectionsOnSeconds = j.SectionsOnSeconds,
+            WorkSeconds = work.WorkSeconds,
+            WorkPaintedSqM = work.WorkPaintedSqM,
+            SectionsOnSeconds = work.SectionsOnSeconds,
             Rig = j.Rig,
             Other = j.UnknownProperties?.ToDictionary(p => p.Key, p => p.Value),
         };
@@ -225,9 +229,7 @@ public static class JobJsonService
             DistanceTraveledMeters = DistanceTraveledMeters,
             AreaWorkedHectares = AreaWorkedHectares,
             UTurnCount = UTurnCount,
-            WorkSeconds = WorkSeconds,
-            WorkPaintedSqM = WorkPaintedSqM,
-            SectionsOnSeconds = SectionsOnSeconds,
+            Work = new JobWorkTotals(WorkSeconds, WorkPaintedSqM, SectionsOnSeconds),
             Rig = Rig,
             UnknownProperties = Other,
         };

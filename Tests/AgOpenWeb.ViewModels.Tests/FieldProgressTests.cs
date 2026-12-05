@@ -154,6 +154,127 @@ public class FieldProgressTests
     }
 
     [Test]
+    public void Another_job_in_use_starts_from_its_own_numbers_and_gets_none_of_the_first_jobs()
+    {
+        // The pace is one job's. No path changes the job under an open field today (a job goes with its field), but
+        // the service kept one pace for whatever job was in use: another job got the first one's work, and what it
+        // had kept was written over (Sourcery on fork #568).
+        _b.SectionControlService.IsAnySectionOn.Returns(true);
+        _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+        _vm.State.Vehicle.Speed = 8 / 3.6;
+        _p.Open();
+        _p.SampleJobPace(0);
+        for (int s = 1; s <= 60; s++) { _painted += 20; _p.SampleJobPace(s); }
+
+        var other = new Job { TaskName = "Sow", WorkSeconds = 900, WorkPaintedSqM = 30000, SectionsOnSeconds = 700 };
+        _b.JobService.ActiveJob.Returns(other);
+        _p.SampleJobPace(61); // the other job's first sample: nothing counted
+        Assert.Multiple(() =>
+        {
+            Assert.That(other.WorkSeconds, Is.EqualTo(900), "what it kept, not the first job's minute");
+            Assert.That(other.WorkPaintedSqM, Is.EqualTo(30000));
+            Assert.That(other.SectionsOnSeconds, Is.EqualTo(700));
+            Assert.That(_p.JobWorkSeconds, Is.EqualTo(900), "the card shows the job in use");
+        });
+
+        for (int s = 62; s <= 71; s++) { _painted += 20; _p.SampleJobPace(s); }
+        Assert.Multiple(() =>
+        {
+            Assert.That(other.WorkSeconds, Is.EqualTo(910).Within(1e-9), "and goes on from there");
+            Assert.That(other.WorkPaintedSqM, Is.EqualTo(30200).Within(1e-9));
+            Assert.That(other.SectionsOnSeconds, Is.EqualTo(710).Within(1e-9));
+            Assert.That(_job.WorkSeconds, Is.EqualTo(60).Within(1e-9), "the first job keeps its own");
+            Assert.That(_job.WorkPaintedSqM, Is.EqualTo(1200).Within(1e-9));
+            Assert.That(_job.SectionsOnSeconds, Is.EqualTo(60).Within(1e-9));
+        });
+    }
+
+    [Test]
+    public void With_no_job_the_work_since_the_field_opened_is_kept_nowhere_and_a_job_then_in_use_starts_its_own()
+    {
+        _b.JobService.ActiveJob.Returns((Job?)null);
+        _b.SectionControlService.IsAnySectionOn.Returns(true);
+        _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+        _vm.State.Vehicle.Speed = 8 / 3.6;
+        _p.Open(); // a field opened without a job
+        _p.SampleJobPace(0);
+        for (int s = 1; s <= 30; s++) _p.SampleJobPace(s);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_p.JobWorkSeconds, Is.EqualTo(30).Within(1e-9), "the pace and the time left need it with no job too");
+            Assert.That(_job.WorkSeconds, Is.Zero, "no job is in use: none is written");
+        });
+
+        _b.JobService.ActiveJob.Returns(_job);
+        _p.SampleJobPace(31);
+        _p.SampleJobPace(32);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_job.WorkSeconds, Is.EqualTo(1).Within(1e-9), "its own second, not the 30 before it was in use");
+            Assert.That(_p.JobWorkSeconds, Is.EqualTo(1).Within(1e-9));
+        });
+
+        _b.JobService.ActiveJob.Returns((Job?)null);
+        _p.SampleJobPace(33);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_p.JobWorkSeconds, Is.Zero, "the job gone: from nothing again");
+            Assert.That(_job.WorkSeconds, Is.EqualTo(1).Within(1e-9), "and it keeps what it had");
+        });
+    }
+
+    [Test]
+    public void The_applied_area_deleted_starts_the_jobs_times_again_also_with_nothing_painted_yet()
+    {
+        // Driven with a section on over ground already painted elsewhere, or before the implement reached ground to
+        // paint: the map's area never fell, so nothing told the pace, and the time with a section on stayed on the
+        // card and in job.json after Delete Applied Area (Sourcery on fork #568).
+        _b.SectionControlService.IsAnySectionOn.Returns(true);
+        _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+        _vm.State.Vehicle.Speed = 8 / 3.6;
+        _p.Open();
+        _p.SampleJobPace(0);
+        for (int s = 1; s <= 45; s++) _p.SampleJobPace(s); // nothing painted
+        Assert.That(_job.SectionsOnSeconds, Is.EqualTo(45).Within(1e-9));
+
+        _p.AppliedAreaDeleted();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_p.JobWorkSeconds, Is.Zero, "on the card at once");
+            Assert.That(_p.JobSectionsOnSeconds, Is.Zero);
+            Assert.That(_job.WorkSeconds, Is.Zero, "and in the job, for its next save");
+            Assert.That(_job.WorkPaintedSqM, Is.Zero);
+            Assert.That(_job.SectionsOnSeconds, Is.Zero);
+        });
+
+        _p.SampleJobPace(46); // the first sample after it
+        _p.SampleJobPace(47);
+        Assert.That(_job.SectionsOnSeconds, Is.EqualTo(1).Within(1e-9), "counted again from there");
+    }
+
+    [Test]
+    public void The_applied_area_deleted_with_no_field_open_changes_no_job()
+    {
+        _job.WorkSeconds = 600;
+        _job.SectionsOnSeconds = 480;
+
+        _p.AppliedAreaDeleted(); // never opened
+
+        _p.Open();
+        _p.Close();
+        _p.AppliedAreaDeleted(); // closed
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_job.WorkSeconds, Is.EqualTo(600));
+            Assert.That(_job.SectionsOnSeconds, Is.EqualTo(480));
+            Assert.That(_p.JobWorkSeconds, Is.NaN);
+        });
+    }
+
+    [Test]
     public void An_area_selected_is_counted_kept_to_the_field_with_its_time_left()
     {
         // The selection: its own ring, the field's rings as the clip.

@@ -179,6 +179,41 @@ public class JobPaceTests
     }
 
     [Test]
+    public void What_the_job_keeps_is_one_object_put_in_its_place_whole()
+    {
+        // The coverage autosave writes job.json from a worker thread while the host loop samples the pace: as three
+        // properties written one by one, a save could keep the work time of one sample beside the painted ground
+        // of the next (Sourcery on fork #568).
+        var job = new Job();
+        var pace = new JobPace();
+        pace.Start(job);
+        pace.Sample(0, 0, true, sectionsOn: true);
+        pace.Sample(1, 20, true, sectionsOn: true);
+        pace.CopyTo(job);
+        var first = job.Work;
+        pace.Sample(2, 40, true, sectionsOn: true);
+        pace.CopyTo(job);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first, Is.EqualTo(new JobWorkTotals(1, 20, 1)), "what a save took before the next sample is that sample's");
+            Assert.That(job.Work, Is.EqualTo(new JobWorkTotals(2, 40, 2)));
+            Assert.That(job.Work, Is.Not.SameAs(first), "replaced, not changed");
+            Assert.That((job.WorkSeconds, job.WorkPaintedSqM, job.SectionsOnSeconds), Is.EqualTo((2.0, 40.0, 2.0)),
+                "the three properties read it");
+        });
+    }
+
+    [Test]
+    public void A_jobs_numbers_set_one_by_one_are_all_kept()
+    {
+        var job = new Job { WorkSeconds = 3600, WorkPaintedSqM = 20000, SectionsOnSeconds = 3000 };
+        job.WorkSeconds = 3700;
+
+        Assert.That(job.Work, Is.EqualTo(new JobWorkTotals(3700, 20000, 3000)));
+    }
+
+    [Test]
     public void Coverage_loading_between_two_samples_is_not_ground_painted()
     {
         var pace = new JobPace();

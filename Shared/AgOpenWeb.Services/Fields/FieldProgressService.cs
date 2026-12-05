@@ -36,7 +36,10 @@ namespace AgOpenWeb.Services.Fields;
 /// <item>The field card's Work time and Sections on are the job's own too: the pace's seconds of work, and the
 /// seconds with at least one section on (<see cref="ISectionControlService.IsAnySectionOn"/> at each sample), both
 /// kept in the job (<see cref="Models.Job.Job.SectionsOnSeconds"/>). A tester asked for the time spent working
-/// (5 Dec 2026).</item>
+/// (5 Dec 2026). The pace is one job's: each sample looks at the job in use, and another one (or none) starts the
+/// pace again from what that job has kept, so no job is given another's work (<see cref="_paceJob"/>). With no job
+/// (a field opened without one) the pace and the two times are the work since the field opened, kept nowhere.
+/// Deleting the applied area starts them again (<see cref="AppliedAreaDeleted"/>).</item>
 /// </list>
 ///
 /// <para>A service of its own (it was the view model's part <c>MainViewModel.FieldProgress.cs</c> until the rules of
@@ -49,7 +52,7 @@ namespace AgOpenWeb.Services.Fields;
 /// for <c>area.select</c> / <c>area.clear</c>; <c>WebBackend.StopServices</c> calls <see cref="Stop"/>.</para>
 ///
 /// <para><b>Thread.</b> The host loop owns its state: <see cref="Open"/>, <see cref="Close"/>,
-/// <see cref="SetAreaSelection"/>, its timer (<see cref="Tick"/>) and the two test hooks
+/// <see cref="SetAreaSelection"/>, <see cref="AppliedAreaDeleted"/>, its timer (<see cref="Tick"/>) and the two test hooks
 /// (<see cref="SampleJobPace"/>, <see cref="CountNow"/>) run there, and debug and test builds fail a call from another
 /// thread (<see cref="OwnerThread"/>). Everything it reads of the application's state (the tractor's speed and place,
 /// the boundary, the implement's width) is read there too. The count itself runs on a worker task, one at a time, on
@@ -57,7 +60,9 @@ namespace AgOpenWeb.Services.Fields;
 /// selection) under one lock, so a count that ends as the field closes never shows as the next field's. The numbers
 /// (<see cref="FieldInsideSqM"/> and the rest) are read by the web server's threads for the Status frame: each is one
 /// double, read whole, the job's pace, its two times and the speed times the width too (the host loop writes them after each sample;
-/// <see cref="JobPace"/> itself is the host loop's alone). <see cref="Stop"/> may come from any thread: it waits for a
+/// <see cref="JobPace"/> itself is the host loop's alone). What a sample leaves in the job is one object put in its
+/// place in one write (<see cref="Models.Job.Job.Work"/>): the coverage autosave writes job.json from a worker
+/// thread and takes that object once. <see cref="Stop"/> may come from any thread: it waits for a
 /// tick already at work, and after it nothing is sampled, counted or started again by this backend.</para>
 /// </summary>
 public sealed class FieldProgressService
@@ -91,6 +96,9 @@ public sealed class FieldProgressService
     private const double MaxSamplesPerSecond = 20;
 
     private readonly JobPace _jobPace = new();
+    // The job the pace is of (none: a field opened without a job). The host loop's: looked at at each sample, so
+    // another job in use never gets this one's work, nor has what it kept written over by it.
+    private Models.Job.Job? _paceJob;
     // A tick's work against Stop: Stop waits for a tick already at work, and no tick works after it.
     private readonly object _tickGate = new();
     // A count's result against what puts it out of date (another field, another selection, the backend stopped):
@@ -191,7 +199,8 @@ public sealed class FieldProgressService
     public void Open()
     {
         OwnerThread.Assert(_dispatcher, "Field progress");
-        _jobPace.Start(_jobs.ActiveJob);
+        _paceJob = _jobs.ActiveJob;
+        _jobPace.Start(_paceJob);
         PublishPace();
         _lastCountAt = double.NaN;
         Forget();
@@ -223,6 +232,7 @@ public sealed class FieldProgressService
             _timer?.Stop(); // kept for the next field
         }
         Forget();
+        _paceJob = null;
         _jobPace.Start(0, 0);
         Volatile.Write(ref _paceSqMPerSecond, double.NaN);
         Volatile.Write(ref _workSeconds, double.NaN);
@@ -344,9 +354,37 @@ public sealed class FieldProgressService
     {
         OwnerThread.Assert(_dispatcher, "Field progress");
         if (_stopped) return;
+        var job = _jobs.ActiveJob;
+        if (!ReferenceEquals(job, _paceJob))
+        {
+            // Another job in use, or none (no path does it under an open field today: a job goes with its field).
+            // The pace starts again from what that job has kept, and this sample is its first: the work so far
+            // was the other job's, which has it, and is not written over the new one's.
+            _paceJob = job;
+            _jobPace.Start(job);
+        }
         _jobPace.Sample(seconds, _coverage.ActualAreaCovered, IsWorking(), realSeconds, _sections.IsAnySectionOn);
         PublishPace();
-        if (_jobs.ActiveJob is { } job) _jobPace.CopyTo(job);
+        if (job != null) _jobPace.CopyTo(job);
+    }
+
+    /// <summary>The applied area was deleted (the left bar's Delete Applied Area; <c>RemoteServerWiring</c> says so
+    /// right after the map is emptied): the job starts again, its work time, its ground painted and its time with a
+    /// section on from nothing, on the card at once and in the job. <see cref="JobPace"/> also sees the painted area
+    /// fall to nothing between two samples, but a job with nothing painted yet (driven with the sections off, or a
+    /// section on with the implement not yet over ground to paint) shows no fall, and its time with a section on
+    /// stayed and was saved again (Sourcery on fork #568). Nothing with no field open.</summary>
+    public void AppliedAreaDeleted()
+    {
+        OwnerThread.Assert(_dispatcher, "Field progress");
+        lock (_tickGate)
+        {
+            if (!_open || _stopped) return;
+            _paceJob = _jobs.ActiveJob;
+            _jobPace.Start(0, 0);
+            PublishPace();
+            if (_paceJob != null) _jobPace.CopyTo(_paceJob);
+        }
     }
 
     /// <summary>Moving, and on the field or near it (anywhere, with no boundary).</summary>

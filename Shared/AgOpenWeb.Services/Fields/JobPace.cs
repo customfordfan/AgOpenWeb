@@ -60,16 +60,19 @@ public sealed class JobPace
         _lastPainted = double.NaN;
     }
 
-    /// <summary>Start on <paramref name="job"/> with what it has kept (none: from nothing).</summary>
-    public void Start(Job? job) => Start(job?.WorkSeconds ?? 0, job?.WorkPaintedSqM ?? 0, job?.SectionsOnSeconds ?? 0);
-
-    /// <summary>What the job has done so far, into <paramref name="job"/> (saved with it).</summary>
-    public void CopyTo(Job job)
+    /// <summary>Start on <paramref name="job"/> with what it has kept (none: from nothing). Its three numbers are
+    /// taken as one (<see cref="Job.Work"/>).</summary>
+    public void Start(Job? job)
     {
-        job.WorkSeconds = WorkSeconds;
-        job.WorkPaintedSqM = PaintedSqM;
-        job.SectionsOnSeconds = SectionsOnSeconds;
+        var kept = job?.Work ?? JobWorkTotals.None;
+        Start(kept.WorkSeconds, kept.WorkPaintedSqM, kept.SectionsOnSeconds);
     }
+
+    /// <summary>What the job has done so far, into <paramref name="job"/> (saved with it): one object put in its
+    /// place in one write, so the coverage autosave, which writes job.json from a worker thread, never saves the
+    /// work time of one sample beside the painted ground or the section time of another (Sourcery on fork
+    /// #568).</summary>
+    public void CopyTo(Job job) => job.Work = new JobWorkTotals(WorkSeconds, PaintedSqM, SectionsOnSeconds);
 
     private static double PositiveOrZero(double v) => double.IsFinite(v) && v > 0 ? v : 0;
 
@@ -93,7 +96,9 @@ public sealed class JobPace
         if (first) return;
         if (paintedSqM <= 0 && dA < 0)
         {
-            // The applied area was deleted: the job starts again.
+            // The applied area was deleted: the job starts again. Whoever deletes it also says so
+            // (FieldProgressService.AppliedAreaDeleted: a job with nothing painted yet shows no fall here); this
+            // is for a map emptied any other way.
             WorkSeconds = 0;
             PaintedSqM = 0;
             SectionsOnSeconds = 0;
