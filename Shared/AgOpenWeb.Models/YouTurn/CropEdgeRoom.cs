@@ -134,12 +134,13 @@ namespace AgOpenWeb.Models.YouTurn
             // straight on the next pass.
             var edges = EdgesNear(crop, swept, firstOff - 1, settled);
             double turnRoom = double.PositiveInfinity;
+            var quad = new Vec3[4];   // the four ends of two widths in a row, filled by SweepRoom
             for (int i = firstOff - 1; i < settled; i++)
             {
                 if (i >= firstOff)
                     turnRoom = Math.Min(turnRoom, WidthRoom(swept.LeftEdge[i], swept.RightEdge[i], edges, crop, ue, un));
                 turnRoom = Math.Min(turnRoom, SweepRoom(swept.LeftEdge[i], swept.RightEdge[i],
-                    swept.LeftEdge[i + 1], swept.RightEdge[i + 1], edges, ue, un));
+                    swept.LeftEdge[i + 1], swept.RightEdge[i + 1], edges, ue, un, quad));
             }
             double enterRoom = WidthRoom(swept.LeftEdge[settled], swept.RightEdge[settled], edges, crop, ue, un) - straight;
             return new Result(Math.Min(turnRoom, Reach), Math.Min(enterRoom, Reach), true);
@@ -229,37 +230,22 @@ namespace AgOpenWeb.Models.YouTurn
         /// those two lines forward along the pass (the widths themselves: <see cref="WidthRoom"/>).
         /// </summary>
         private static double SweepRoom(Vec3 l0, Vec3 r0, Vec3 l1, Vec3 r1, List<(Vec2 A, Vec2 B)> edges,
-            double ue, double un)
+            double ue, double un, Vec3[] quad)
         {
             double room = double.PositiveInfinity;
+            quad[0] = l0; quad[1] = r0; quad[2] = r1; quad[3] = l1;
             double le = l1.Easting - l0.Easting, ln = l1.Northing - l0.Northing;
             double se = r1.Easting - r0.Easting, sn = r1.Northing - r0.Northing;
             foreach (var (a, b) in edges)
             {
                 if (Crosses(l0, l1, a, b) || Crosses(r0, r1, a, b)
-                    || InQuad(a, l0, r0, r1, l1) || InQuad(b, l0, r0, r1, l1))
+                    || GeometryMath.IsPointInPolygon(quad, a.Easting, a.Northing)
+                    || GeometryMath.IsPointInPolygon(quad, b.Easting, b.Northing))
                     return -WidthStep; // over the crop between the two positions
                 room = Math.Min(room, Math.Min(ToWidth(a, ue, un, l0, le, ln), ToWidth(a, ue, un, r0, se, sn)));
                 room = Math.Min(room, Math.Min(ToWidth(b, ue, un, l0, le, ln), ToWidth(b, ue, un, r0, se, sn)));
             }
             return room;
-        }
-
-        /// <summary>Is <paramref name="c"/> inside the four-sided figure <paramref name="p0"/> to <paramref name="p3"/>
-        /// (by crossings: a figure folded over itself, a width that turned round between two positions, counts by
-        /// its crossings too)?</summary>
-        private static bool InQuad(Vec2 c, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3)
-        {
-            bool inside = false;
-            Span<double> e = stackalloc double[] { p0.Easting, p1.Easting, p2.Easting, p3.Easting };
-            Span<double> n = stackalloc double[] { p0.Northing, p1.Northing, p2.Northing, p3.Northing };
-            for (int i = 0, j = 3; i < 4; j = i++)
-            {
-                if ((n[i] > c.Northing) != (n[j] > c.Northing)
-                    && c.Easting < (e[j] - e[i]) * (c.Northing - n[i]) / (n[j] - n[i]) + e[i])
-                    inside = !inside;
-            }
-            return inside;
         }
 
         /// <summary>How far from the crop's corner <paramref name="c"/> forward along the pass (<paramref name="ue"/>,
