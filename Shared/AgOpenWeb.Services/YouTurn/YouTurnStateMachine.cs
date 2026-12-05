@@ -745,7 +745,11 @@ public sealed class YouTurnStateMachine
             // (commit 61674b59) still catches the corner case if this
             // check misses.
             const double EarlyCompletionLookahead = 4.0;
-            double remainingArc = ComputeRemainingArcLength(turn.TurnPath, currentPosition);
+            // Going forward, the path's point the tractor is at is one it drives the way the tractor
+            // faces: a turn onto the pass beside can come back across its own entry leg, and the
+            // nearest point there was the exit's last metres (fork only, below).
+            double? facing = guidance.IsReverse ? null : currentPosition.Heading * Math.PI / 180.0;
+            double remainingArc = ComputeRemainingArcLength(turn.TurnPath, currentPosition, facing);
             double totalArc = ComputeTotalArcLength(turn.TurnPath);
             double traveledArc = totalArc - remainingArc;
 
@@ -806,21 +810,22 @@ public sealed class YouTurnStateMachine
     /// (handles omega U-turns where the path's start and end are
     /// physically close but separated by the full loop's arc).
     /// </summary>
-    private static double ComputeRemainingArcLength(
-        IReadOnlyList<Vec3> path, Position pivot)
+    internal static double ComputeRemainingArcLength(
+        IReadOnlyList<Vec3> path, Position pivot, double? facingRadians = null)
     {
         if (path.Count < 2) return 0;
 
-        // Closest path index.
-        int closestIdx = 0;
-        double minDistSq = double.MaxValue;
-        for (int i = 0; i < path.Count; i++)
-        {
-            double dx = path[i].Easting - pivot.Easting;
-            double dy = path[i].Northing - pivot.Northing;
-            double d2 = dx * dx + dy * dy;
-            if (d2 < minDistSq) { minDistSq = d2; closestIdx = i; }
-        }
+        // Closest path index. With the way the tractor faces (going forward), only a point whose
+        // stretch of the path runs that way (within 90°) counts, and the whole path when none does.
+        // A turn onto the pass beside, seated back for an obstacle, came back across its own entry
+        // leg (its end 0.2 m from it): the nearest point to the tractor, a few metres into the
+        // turn, was the exit's last one, and the turn was taken as done with the loop still to drive.
+        // The tractor was put on the pass beside facing the way it came, 30 m from its end, where
+        // no turn fitted (a tester's field, Eucaliptal, the farm job harness, 4 Dec 2026: a 3 m
+        // drill's job ended at 34.5 % sown). The turn's own guidance picks its point by the
+        // heading the same way (YouTurnGuidanceService, the omega fold). Fork only.
+        int closestIdx = NearestPointFacing(path, pivot, facingRadians);
+        if (closestIdx < 0) closestIdx = NearestPointFacing(path, pivot, null);
 
         // Sum segment lengths from closestIdx to end.
         double remaining = 0;
@@ -831,6 +836,30 @@ public sealed class YouTurnStateMachine
             remaining += Math.Sqrt(dx * dx + dy * dy);
         }
         return remaining;
+    }
+
+    // The path's point nearest the pivot; with a heading, only among the points whose stretch of the
+    // path (to the next point, the last one from the one before) runs within 90° of it (-1: none).
+    private static int NearestPointFacing(IReadOnlyList<Vec3> path, Position pivot, double? facingRadians)
+    {
+        double fe = 0, fn = 0;
+        if (facingRadians is { } h) { fe = Math.Sin(h); fn = Math.Cos(h); }
+        int best = -1;
+        double bestSq = double.MaxValue;
+        for (int i = 0; i < path.Count; i++)
+        {
+            if (facingRadians.HasValue)
+            {
+                int a = i + 1 < path.Count ? i : i - 1;
+                double te = path[a + 1].Easting - path[a].Easting, tn = path[a + 1].Northing - path[a].Northing;
+                if (te * fe + tn * fn <= 0) continue;
+            }
+            double dx = path[i].Easting - pivot.Easting;
+            double dy = path[i].Northing - pivot.Northing;
+            double d2 = dx * dx + dy * dy;
+            if (d2 < bestSq) { bestSq = d2; best = i; }
+        }
+        return best;
     }
 
     /// <summary>
