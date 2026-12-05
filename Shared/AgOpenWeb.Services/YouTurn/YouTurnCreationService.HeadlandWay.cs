@@ -261,8 +261,21 @@ public static class HeadlandWaySearch
         // The ground the implement sweeps, looked at closely: the search and the cycle's check look at its points
         // a metre apart across it, and a narrow piece of crop between two of them was crossed (Sourcery on fork
         // #486). Here, on the search's thread, as the cycle's check would hold it up.
-        if (ImplementOverCrop(path, prefixCount, prefixCount + result.OnGoalAt, rig, input.Crop,
-                input.Worked is { } covered ? covered.IsCovered : null) is { } over)
+        // To the goal's pose and with it: the search holds the rig off the crop there too, and only the run into the
+        // crop after it is on the pass (Sourcery on fork #525: the pose itself was left out). Stopped when the search
+        // is cancelled: nobody waits for its way then.
+        string? over;
+        try
+        {
+            over = WayOverCrop(path, prefixCount, result.OnGoalAt, rig, input.Crop,
+                input.Worked is { } covered ? covered.IsCovered : null, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            why = "cancelled";
+            return null;
+        }
+        if (over != null)
         {
             why = $"{over} ({gridSaid})";
             return null;
@@ -270,6 +283,15 @@ public static class HeadlandWaySearch
         return new HeadlandWayFound(path, prefixCount, prefixCount + result.OnGoalAt, goal.Pass, goal.SameWay,
             result.Length, input.ExitToStart + walkedM, why, clock.ElapsedMilliseconds, result.Worked, goal.Then, goal.BackLine);
     }
+
+    /// <summary>
+    /// <see cref="ImplementOverCrop"/> for a way found: from where the way leaves the tractor's pass
+    /// (<paramref name="prefixCount"/>) to the goal's pose, <paramref name="onGoalAt"/> points on, and that pose with
+    /// it. The run into the crop after it is the pass the way leads onto, and is not looked at.
+    /// </summary>
+    internal static string? WayOverCrop(IReadOnlyList<Vec3> path, int prefixCount, int onGoalAt, RigFootprint rig,
+        IReadOnlyList<Vec2> crop, Func<double, double, bool>? covered, System.Threading.CancellationToken ct = default) =>
+        ImplementOverCrop(path, prefixCount, prefixCount + onGoalAt + 1, rig, crop, covered, ct);
 
     /// <summary>How far apart the implement's ground is looked at by <see cref="ImplementOverCrop"/> (m), across it
     /// and along the track of each of its points.</summary>
@@ -284,22 +306,38 @@ public static class HeadlandWaySearch
     /// (fork only): its edges (<see cref="RigFootprint.ImplementPoints"/>, a point a metre) filled in every
     /// <see cref="SweptStep"/> across, and each of those points followed from one pose of the path to the next every
     /// <see cref="SweptStep"/>, so no piece of crop wider than about half a metre lies between two points looked at.
+    /// An implement with a body (a length from its front edge to its rear one) has its two sides followed the same
+    /// way, and the ground under it looked at every <see cref="SweptStep"/> where the way starts: a piece of crop
+    /// between the front and the rear edge, under the body at the start or come over from the side as the implement
+    /// swings, lay between the edges' tracks (Sourcery on fork #525). A body comes over new ground only with its
+    /// edges and sides, so the ground under it is looked at once, not at every pose.
     /// A point of crop worked (<paramref name="covered"/>, as the cycle's check judges it) or within
     /// <see cref="SweptSlack"/> of the crop's edge does not count. Null when the implement keeps off, else where it
-    /// does not. Pure: the search's thread.
+    /// does not. Pure: the search's thread; <paramref name="ct"/> is looked at at every pose
+    /// (<see cref="OperationCanceledException"/>).
     /// </summary>
     internal static string? ImplementOverCrop(IReadOnlyList<Vec3> path, int from, int to, RigFootprint rig,
-        IReadOnlyList<Vec2> crop, Func<double, double, bool>? covered)
+        IReadOnlyList<Vec2> crop, Func<double, double, bool>? covered, System.Threading.CancellationToken ct = default)
     {
         to = Math.Min(to, path.Count);
         if (to <= from || from < 0 || crop.Count < 3 || PolygonSlabIndex.Build(crop) is not { } index) return null;
         int max = rig.MaxImplementPoints, perEdge = Math.Max(1, max / 3);
+        // How many pieces between two points an edge has across, and between the front edge and the rear one:
+        // from the implement's own measures, so every pose has the same points and each is followed from its own
+        // place at the pose before.
+        double width = Math.Max(0.0, rig.Tool.Width);
+        int acrossParts = Parts(width / Math.Max(1, perEdge - 1));
+        bool body = rig.HasBody;
+        int bodyParts = body ? Parts(Math.Abs(rig.Tool.Length)) : 1;
         var pts = new Vec2[max];
         var now = new List<Vec2>(max * 5);
         var before = new List<Vec2>(max * 5);
+        var front = new List<Vec2>(perEdge * 5);
+        var rear = new List<Vec2>(perEdge * 5);
         var state = rig.Seed(path[from]);
         for (int i = from; i < to; i++)
         {
+            ct.ThrowIfCancellationRequested();
             var pose = path[i];
             if (i > from) state = rig.Advance(in state, pose);
             int k = rig.ImplementPoints(in state, pose, pts);
@@ -308,7 +346,15 @@ public static class HeadlandWaySearch
             {
                 now.Add(pts[j]);
                 if ((j + 1) % perEdge == 0 || j + 1 >= k) continue; // the last point of its edge
-                Between(pts[j], pts[j + 1], now);
+                Between(pts[j], pts[j + 1], acrossParts, now);
+            }
+            bool hasRear = body && k >= 2 * perEdge; // the rear edge is the second one written
+            if (hasRear)
+            {
+                // the body's two sides, from the front edge's ends to the rear edge's: followed from pose to pose as
+                // the edges are, they are what comes over the ground beside the implement as it swings
+                Between(pts[0], pts[perEdge], bodyParts, now);
+                Between(pts[perEdge - 1], pts[2 * perEdge - 1], bodyParts, now);
             }
             bool track = before.Count == now.Count;
             for (int j = 0; j < now.Count; j++)
@@ -323,6 +369,31 @@ public static class HeadlandWaySearch
                     double f = (double)t / n;
                     if (Over(new Vec2(a.Easting + (b.Easting - a.Easting) * f, a.Northing + (b.Northing - a.Northing) * f)) is { } on)
                         return on;
+                }
+            }
+            if (hasRear && bodyParts > 1 && !track)
+            {
+                // the ground under the body where the way starts (and at a pose whose points could not be followed
+                // from the pose before): from each point of the front edge to its own on the rear one. After that
+                // the body comes over new ground only with its edges and sides, which are followed.
+                front.Clear();
+                rear.Clear();
+                for (int j = 0; j < perEdge; j++)
+                {
+                    front.Add(pts[j]);
+                    rear.Add(pts[perEdge + j]);
+                    if (j + 1 >= perEdge) continue;
+                    Between(pts[j], pts[j + 1], acrossParts, front);
+                    Between(pts[perEdge + j], pts[perEdge + j + 1], acrossParts, rear);
+                }
+                for (int j = 0; j < front.Count; j++)
+                for (int t = 1; t < bodyParts; t++)
+                {
+                    double f = (double)t / bodyParts;
+                    var a = front[j];
+                    var b = rear[j];
+                    if (Over(new Vec2(a.Easting + (b.Easting - a.Easting) * f, a.Northing + (b.Northing - a.Northing) * f)) is { } under)
+                        return under;
                 }
             }
             (before, now) = (now, before);
@@ -342,9 +413,11 @@ public static class HeadlandWaySearch
                 : FormattableString.Invariant($"the implement over the crop{(covered != null ? " still to do" : "")} at {p.Easting:F1},{p.Northing:F1}, between the points the search looked at");
         }
 
-        static void Between(Vec2 a, Vec2 b, List<Vec2> into)
+        // The pieces of SweptStep at most a length is cut in (a hair under a whole number of steps is that number).
+        static int Parts(double length) => Math.Max(1, (int)Math.Ceiling(length / SweptStep - 1e-6));
+
+        static void Between(Vec2 a, Vec2 b, int n, List<Vec2> into)
         {
-            int n = (int)Math.Ceiling(Math.Sqrt(Sq(b.Easting - a.Easting) + Sq(b.Northing - a.Northing)) / SweptStep);
             for (int t = 1; t < n; t++)
             {
                 double f = (double)t / n;
