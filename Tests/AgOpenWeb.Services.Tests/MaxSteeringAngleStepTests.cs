@@ -461,6 +461,63 @@ public class MaxSteeringAngleStepTests
         Assert.That(_store.Calibrations.Records, Has.Count.EqualTo(1));
     }
 
+    [TestCase(MaxSteeringAnglePhase.MeasuringRight, 2, null, "Stopped during the push to the right.")]
+    [TestCase(MaxSteeringAnglePhase.MeasuringLeft, 36, 30, "Stopped during the push to the left.")]
+    public async Task A_run_stopped_part_way_through_a_push_keeps_where_the_wheels_had_got_to(
+        MaxSteeringAnglePhase stopIn, double right, double? left, string summary)
+    {
+        // Sourcery on fork #492: a push stopped part way lost its readings. Two degrees a reading: the right push is
+        // stopped in its second wait, its last reading 2°; the left one in its third, from the right lock (34° as it
+        // starts, then 32°, 30°). The stop cancels the wait, as the real one does.
+        var step = StepWithLocks(right: 36, left: 34);
+        int polls = 0;
+        step.DelayFunc = (ms, _) =>
+        {
+            if (step.Phase == stopIn && ms == 100 && ++polls == (stopIn == MaxSteeringAnglePhase.MeasuringRight ? 2 : 3))
+            {
+                step.StopFreeDriveTest();
+                throw new OperationCanceledException();
+            }
+            return Task.CompletedTask;
+        };
+        SetActive(step, true);
+        await step.RunMaxAngleMeasurementAsync();
+        SetActive(step, false);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.MaxSteeringAngle)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+            Assert.That(r.Summary, Is.EqualTo(summary));
+            Assert.That(r.Get("rightDeg"), Is.EqualTo(right));
+            Assert.That(r.Get("rightPartWay"), Is.EqualTo(left is null ? 1 : null));
+            Assert.That(r.Get("leftDeg"), Is.EqualTo(left));
+            Assert.That(r.Get("leftPartWay"), Is.EqualTo(left is null ? null : 1));
+            Assert.That(_store.Calibrations.Records, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task A_push_the_wrong_way_keeps_the_reading_that_stopped_it()
+    {
+        // Sourcery on fork #492: the push that turned the wheels the wrong way had no values. Steered right, the wheels
+        // go left two degrees a reading: the test stops at -4° (more than 3° the wrong way).
+        var step = StepWithLocks(right: -30, left: -30);
+        SetActive(step, true);
+        await step.RunMaxAngleMeasurementAsync();
+        SetActive(step, false);
+
+        var r = _store.Calibrations.Latest(CalibrationKinds.MaxSteeringAngle)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.NotSet));
+            Assert.That(r.Summary, Does.Contain("wrong way on the push to the right"));
+            Assert.That(r.Get("rightDeg"), Is.EqualTo(-4));
+            Assert.That(r.Get("rightWrongWay"), Is.EqualTo(1));
+            Assert.That(r.Get("leftDeg"), Is.Null, "the left push was not made");
+        });
+    }
+
     [Test]
     public async Task Locks_short_of_a_lock_are_kept_though_the_setting_is_not_changed()
     {

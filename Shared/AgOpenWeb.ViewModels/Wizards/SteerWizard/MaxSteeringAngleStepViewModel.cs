@@ -88,8 +88,12 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
     /// </summary>
     internal const double StillTurningDeg = 1.0;
 
-    /// <summary>Where a push ended, and whether its time ran out with the wheels still turning.</summary>
-    private readonly record struct Push(double Angle, bool StillTurning);
+    /// <summary>Where a push ended, and whether its time ran out with the wheels still turning, it turned the wheels the
+    /// wrong way (the reading that stopped it), or the run was stopped part way through it (its last reading).</summary>
+    private readonly record struct Push(double Angle, bool StillTurning, bool WrongWay = false, bool PartWay = false);
+
+    // The push being made: its last reading, so a run stopped part way keeps where the wheels had got to (fork only).
+    private Push? _pushNow;
 
     /// <summary>The line that starts the result's "what to check" part; the page folds it away.</summary>
     internal const string WhatToCheckHeader = "\nWhat to check:\n";
@@ -273,6 +277,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
         // The pushes read so far, kept in the history however the run ends (fork only).
         Push? rightRead = null, leftRead = null;
         bool kept = false;
+        _pushNow = null;
 
         try
         {
@@ -286,14 +291,16 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
             }
 
             Phase = MaxSteeringAnglePhase.MeasuringRight;
-            if (await DriveToPlateauAsync(+CommandedFullLockDeg, token) is not { } rightPush)
+            var rightPush = await DriveToPlateauAsync(+CommandedFullLockDeg, token);
+            _pushNow = null;
+            if (rightPush.WrongWay)
             {
                 wrongWay = true;
                 Phase = MaxSteeringAnglePhase.WaitingToStart;
                 Progress = 0;
                 PhaseResult = WrongWayText;
                 kept = true;
-                Keep(CalibrationOutcomes.NotSet, "The wheels turned the wrong way on the push to the right.", startAngle, null, null, null);
+                Keep(CalibrationOutcomes.NotSet, "The wheels turned the wrong way on the push to the right.", startAngle, rightPush, null, null);
                 return;
             }
             rightRead = rightPush;
@@ -305,14 +312,16 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
             await DelayFunc(CenterReturnSettleMs, token);
 
             Phase = MaxSteeringAnglePhase.MeasuringLeft;
-            if (await DriveToPlateauAsync(-CommandedFullLockDeg, token) is not { } leftPush)
+            var leftPush = await DriveToPlateauAsync(-CommandedFullLockDeg, token);
+            _pushNow = null;
+            if (leftPush.WrongWay)
             {
                 wrongWay = true;
                 Phase = MaxSteeringAnglePhase.WaitingToStart;
                 Progress = 0;
                 PhaseResult = WrongWayText;
                 kept = true;
-                Keep(CalibrationOutcomes.NotSet, "The wheels turned the wrong way on the push to the left.", startAngle, rightPush, null, null);
+                Keep(CalibrationOutcomes.NotSet, "The wheels turned the wrong way on the push to the left.", startAngle, rightPush, leftPush, null);
                 return;
             }
             leftRead = leftPush;
@@ -386,10 +395,20 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
         }
         catch (OperationCanceledException)
         {
-            // finally restores free-drive state. What the pushes read before the stop is kept (fork only).
-            if (!kept && rightRead is { } right)
-                Keep(CalibrationOutcomes.Stopped, leftRead is null ? "Stopped after the push to the right." : "Stopped after both pushes.",
-                    startAngle, right, leftRead, null);
+            // finally restores free-drive state. What the pushes read before the stop is kept, a push stopped part
+            // way with where the wheels had got to (fork only).
+            if (!kept)
+            {
+                Push? right = rightRead ?? _pushNow;
+                Push? left = rightRead is null ? null : leftRead ?? _pushNow;
+                string summary = rightRead is null ? "Stopped during the push to the right."
+                    : leftRead is not null ? "Stopped after both pushes."
+                    : _pushNow is not null ? "Stopped during the push to the left."
+                    : "Stopped after the push to the right.";
+                if (right is not null)
+                    Keep(CalibrationOutcomes.Stopped, summary, startAngle, right, left, null);
+            }
+            _pushNow = null;
         }
         finally
         {
@@ -400,7 +419,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
     /// <summary>
     /// What the test measured, in the vehicle's calibration history whatever became of it: both locks as read (only 90 %
     /// of the smaller one becomes the setting), where the wheels started, and whether a push ran out of time still
-    /// turning (fork only). A push not made (the run stopped, the wheels went the wrong way) has no values.
+    /// turning, went the wrong way or was stopped part way (fork only). A push not made has no values.
     /// </summary>
     private void Keep(string outcome, string summary, double start, Push? right, Push? left, int? maxSteerAngle)
     {
@@ -408,12 +427,21 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
             .Value("startDeg", start)
             .Value("maxSteerAngleBefore", ConfigService.Store.Vehicle.MaxSteerAngle);
         if (right is { } r)
-            record.Value("rightDeg", r.Angle).Value("rightStillTurning", r.StillTurning);
+            Side(record, "right", r);
         if (left is { } l)
-            record.Value("leftDeg", l.Angle).Value("leftStillTurning", l.StillTurning);
+            Side(record, "left", l);
         if (maxSteerAngle is { } set)
             record.Value("maxSteerAngle", set);
         ConfigService.Store.Calibrations.Add(record);
+
+        static void Side(CalibrationRecord record, string side, Push push)
+        {
+            record.Value(side + "Deg", push.Angle).Value(side + "StillTurning", push.StillTurning);
+            if (push.WrongWay)
+                record.Value(side + "WrongWay", true);
+            if (push.PartWay)
+                record.Value(side + "PartWay", true);
+        }
     }
 
     /// <summary>
@@ -424,9 +452,10 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
     /// no plateau materialises within <see cref="PlateauTimeoutMs"/>
     /// the last sample is returned, marked as still turning when the wheels were still moving
     /// at it and moved on <see cref="StillTurningDeg"/> or more in the last second. Returns
-    /// null, at once, when the wheels move <see cref="WrongWayLimitDeg"/> the other way.
+    /// at once, marked <see cref="Push.WrongWay"/> with the reading, when the wheels move
+    /// <see cref="WrongWayLimitDeg"/> the other way. Each reading is kept in <see cref="_pushNow"/> meanwhile.
     /// </summary>
-    private async Task<Push?> DriveToPlateauAsync(double commandedAngleDeg, CancellationToken token)
+    private async Task<Push> DriveToPlateauAsync(double commandedAngleDeg, CancellationToken token)
     {
         double start = CurrentWasAngle;
         AutoSteerService?.SetFreeDriveAngle(commandedAngleDeg);
@@ -444,9 +473,10 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
 
             double sample = CurrentWasAngle;
             LiveSteerAngle = Math.Round(sample, 1);
+            _pushNow = new Push(sample, StillTurning: false, PartWay: true);
 
             if (Math.Sign(commandedAngleDeg) * (sample - start) < -WrongWayLimitDeg)
-                return null;
+                return new Push(sample, StillTurning: false, WrongWay: true);
 
             if (Math.Abs(sample - previous) < PlateauThresholdDeg)
             {

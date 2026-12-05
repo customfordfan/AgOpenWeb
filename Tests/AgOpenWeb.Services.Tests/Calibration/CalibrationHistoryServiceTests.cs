@@ -239,7 +239,7 @@ public class CalibrationHistoryServiceTests
         var lines = File.ReadAllLines(blocker);
         Assert.That(lines.Select(l => CalibrationHistoryService.FromLine(l)!.Get("rightDeg")), Is.EqualTo(new double?[] { 36, 40 }));
         Assert.That(_service.LastWriteError, Is.Null);
-        Assert.That(_store.Calibrations.Unwritten, Is.Empty);
+        Assert.That(_service.Unwritten, Is.Empty);
     }
 
     [Test]
@@ -298,5 +298,177 @@ public class CalibrationHistoryServiceTests
 
         Assert.That(File.ReadAllLines(Path.Combine(_dir, "Puma.jsonl")), Has.Length.EqualTo(1));
         Assert.That(_store.Calibrations.Records, Has.Count.EqualTo(1), "read once, not twice");
+    }
+
+    // ── Sourcery on fork #492 ──
+
+    [Test]
+    public void A_record_cut_short_on_the_disk_is_left_as_a_line_of_its_own()
+    {
+        // A write that failed part way left the start of a record with no line's end; the record written again after
+        // it made one line of the two, which reads as nothing.
+        Directory.CreateDirectory(_dir);
+        string file = Path.Combine(_dir, "Puma.jsonl");
+        string whole = CalibrationHistoryService.ToLine(Locks(30, -30));
+        File.WriteAllText(file, whole + "\n" + whole[..20]);
+
+        _store.Calibrations.Add(Locks(36, -34));
+
+        var lines = File.ReadAllLines(file);
+        Assert.That(lines, Has.Length.EqualTo(3));
+        Assert.That(lines[1], Is.EqualTo(whole[..20]), "the part, left alone");
+        Assert.That(_service.Read("Puma").Select(r => r.Get("rightDeg")), Is.EqualTo(new double?[] { 30, 36 }));
+    }
+
+    [Test]
+    public void A_rename_the_disk_refused_is_made_after_a_restart()
+    {
+        // The rename was kept in memory only: a restart before it was made left the renamed profile with no history.
+        _store.Calibrations.Add(Locks(36, -34));
+        string blocker = Path.Combine(_dir, "Puma 2.jsonl.moving");
+        Directory.CreateDirectory(blocker);
+        _store.ActiveVehicleProfileName = "Puma 2";
+        _config.VehicleProfileRenamed += Raise.Event<EventHandler<VehicleProfileRename>>(_config, new VehicleProfileRename("Puma", "Puma 2"));
+        Assert.That(File.Exists(Path.Combine(_dir, CalibrationHistoryService.RenamesFileName)), Is.True);
+        _service.Stop();
+
+        // The next start, the disk still refusing: read from the old name's file.
+        var (store, service) = Restart("Puma 2");
+        Assert.That(store.Calibrations.Records.Single().Get("rightDeg"), Is.EqualTo(36));
+        service.Stop();
+
+        // And once it takes it, the history is moved.
+        Directory.Delete(blocker);
+        (store, service) = Restart("Puma 2");
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.Calibrations.Records.Single().Get("rightDeg"), Is.EqualTo(36));
+            Assert.That(File.Exists(Path.Combine(_dir, "Puma.jsonl")), Is.False);
+            Assert.That(File.ReadAllLines(Path.Combine(_dir, "Puma 2.jsonl")), Has.Length.EqualTo(1));
+            Assert.That(File.Exists(Path.Combine(_dir, CalibrationHistoryService.RenamesFileName)), Is.False);
+        });
+        service.Stop();
+    }
+
+    [Test]
+    public void What_a_backend_could_not_write_is_written_by_the_next_backends_service()
+    {
+        // On Android and iOS the process outlives the backend, and each backend has a store of its own: a record the
+        // disk refused, or one added after the stop, was lost with the first store.
+        string blocker = Path.Combine(_dir, "Puma.jsonl");
+        Directory.CreateDirectory(blocker);
+        _store.Calibrations.Add(Locks(36, -34));
+        _service.Stop();
+        _store.Calibrations.Add(Locks(38, -36)); // a run that ended as the backend stopped
+        Directory.Delete(blocker);
+
+        var (store, service) = Restart("Puma");
+
+        Assert.That(File.ReadAllLines(blocker).Select(l => CalibrationHistoryService.FromLine(l)!.Get("rightDeg")),
+            Is.EqualTo(new double?[] { 36, 38 }));
+        Assert.That(store.Calibrations.Records.Select(r => r.Get("rightDeg")), Is.EqualTo(new double?[] { 36, 38 }));
+        Assert.That(service.Unwritten, Is.Empty);
+        service.Stop();
+    }
+
+    [Test]
+    public void Every_record_the_disk_refused_is_kept_until_it_is_written()
+    {
+        // At most 500 were kept, the oldest let go.
+        string blocker = Path.Combine(_dir, "Puma.jsonl");
+        Directory.CreateDirectory(blocker);
+        for (int i = 0; i < CalibrationLog.Kept + 10; i++)
+            _store.Calibrations.Add(Locks(i, -i));
+        Assert.That(_service.Unwritten, Has.Count.EqualTo(CalibrationLog.Kept + 10));
+
+        Directory.Delete(blocker);
+        _store.Calibrations.Add(Locks(36, -34));
+
+        var lines = File.ReadAllLines(blocker);
+        Assert.That(lines, Has.Length.EqualTo(CalibrationLog.Kept + 11));
+        Assert.That(CalibrationHistoryService.FromLine(lines[0])!.Get("rightDeg"), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void A_rename_takes_the_records_not_written_yet_with_it()
+    {
+        string blocker = Path.Combine(_dir, "Puma.jsonl");
+        Directory.CreateDirectory(blocker);
+        _store.Calibrations.Add(Locks(36, -34));
+
+        _store.ActiveVehicleProfileName = "Puma 2";
+        _config.VehicleProfileRenamed += Raise.Event<EventHandler<VehicleProfileRename>>(_config, new VehicleProfileRename("Puma", "Puma 2"));
+        _store.Calibrations.Add(Locks(40, -38));
+
+        var lines = File.ReadAllLines(Path.Combine(_dir, "Puma 2.jsonl"));
+        Assert.That(lines.Select(l => CalibrationHistoryService.FromLine(l)!.Get("rightDeg")), Is.EqualTo(new double?[] { 36, 40 }));
+    }
+
+    [Test]
+    public void A_record_in_two_files_is_read_once()
+    {
+        // A merge put the old name's records under the new name and could not delete the old file: both were read.
+        _service.Stop();
+        Directory.CreateDirectory(_dir);
+        var older = Locks(30, -30);
+        older.When = new DateTimeOffset(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
+        var newer = Locks(36, -34);
+        newer.When = new DateTimeOffset(2026, 12, 1, 10, 30, 0, TimeSpan.Zero);
+        File.WriteAllText(Path.Combine(_dir, "Puma 2.jsonl"),
+            CalibrationHistoryService.ToLine(older) + "\n" + CalibrationHistoryService.ToLine(newer) + "\n");
+        File.WriteAllText(Path.Combine(_dir, "Puma.jsonl"), CalibrationHistoryService.ToLine(older) + "\n");
+        File.WriteAllText(Path.Combine(_dir, CalibrationHistoryService.RenamesFileName), "[{\"old\":\"Puma\",\"new\":\"Puma 2\"}]");
+        Directory.CreateDirectory(Path.Combine(_dir, "Puma 2.jsonl.moving")); // the move still refused
+
+        var (store, service) = Restart("Puma 2");
+
+        Assert.That(store.Calibrations.Records.Select(r => r.Get("rightDeg")), Is.EqualTo(new double?[] { 30, 36 }));
+        Assert.That(service.Report(), Does.StartWith("Calibrations measured on the vehicle profile \"Puma 2\": 2 "));
+        service.Stop();
+    }
+
+    [Test]
+    public void A_history_kept_under_the_first_builds_name_is_read_and_moved_where_it_is_certainly_this_vehicles()
+    {
+        // The first build (1 Dec 2026) named the file by the profile's name with what a file name can't hold as "_";
+        // since 4 Dec a "%" is written %25, so "50%"'s history was no longer found.
+        _service.Stop();
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "50%.jsonl"), CalibrationHistoryService.ToLine(Locks(36, -34)) + "\n");
+        File.WriteAllText(Path.Combine(_dir, "A%3AB.jsonl"), CalibrationHistoryService.ToLine(Locks(40, -38)) + "\n");
+
+        var (store, service) = Restart("50%");
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.Calibrations.Records.Single().Get("rightDeg"), Is.EqualTo(36));
+            Assert.That(File.Exists(Path.Combine(_dir, "50%25.jsonl")), Is.True);
+            Assert.That(File.Exists(Path.Combine(_dir, "50%.jsonl")), Is.False);
+        });
+
+        // "A%3AB" kept its own name then, and A%3AB.jsonl is "A:B"'s now: whose it is can't be told, it is left alone.
+        store.ActiveVehicleProfileName = "A%3AB";
+        Assert.That(store.Calibrations.Records, Is.Empty);
+        store.ActiveVehicleProfileName = "A:B";
+        Assert.That(store.Calibrations.Records.Single().Get("rightDeg"), Is.EqualTo(40));
+        service.Stop();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(CalibrationHistoryService.FirstNameFile(_dir, "Puma 180"), Is.Null, "the same name then and now");
+            Assert.That(CalibrationHistoryService.FirstNameFile(_dir, "Puma:7"), Is.Null, "the first build made it Puma_7, maybe another's");
+            Assert.That(CalibrationHistoryService.FirstNameFile(_dir, " Puma"), Is.Null, "trimmed then: Puma's");
+            Assert.That(CalibrationHistoryService.FirstNameFile(_dir, "Puma."), Is.EqualTo(Path.Combine(_dir, "Puma..jsonl")));
+        });
+    }
+
+    private (ConfigurationStore Store, CalibrationHistoryService Service) Restart(string vehicle)
+    {
+        var store = new ConfigurationStore { ActiveVehicleProfileName = vehicle };
+        store.Calibrations.Clock = _store.Calibrations.Clock;
+        var config = Substitute.For<IConfigurationService>();
+        config.Store.Returns(store);
+        var service = new CalibrationHistoryService(store, new InlineUiDispatcher(), config, folder: _dir);
+        service.Start();
+        return (store, service);
     }
 }

@@ -1477,7 +1477,10 @@ public class SteerWizardTuneTests
     [Test]
     public async Task A_run_stopped_after_its_drives_keeps_how_late_the_steering_answered()
     {
-        // Sourcery on fork #422: reactionS was written only on the path that found the values.
+        // Sourcery on fork #422: reactionS was written only on the path that found the values. Sourcery on fork #492:
+        // and it must be the steering's own: the wheels start 0.3 s after each drive here (its dead time), and move
+        // the 0.3° that counts as moving a few hundredths of a second later.
+        _fake.DeadTimeMs = 300;
         bool pressed = false;
         int loops = 0;
         var step = await RunWithAsync((f, s) =>
@@ -1490,6 +1493,6 @@ public class SteerWizardTuneTests
 
         var r = _store.Calibrations.Latest(CalibrationKinds.TuneSteering)!;
         Assert.That(r.Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
-        Assert.That(r.Get("reactionS"), Is.Not.Null.And.GreaterThan(0), "the Max Limit drives timed the steering before the stop");
+        Assert.That(r.Get("reactionS"), Is.Not.Null.And.InRange(0.30, 0.40), "the Max Limit drives timed the steering before the stop");
     }
 }
