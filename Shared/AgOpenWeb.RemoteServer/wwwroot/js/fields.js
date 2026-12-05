@@ -85,7 +85,8 @@ function renderFieldsAndJobs() {
     for (const j of fjJobsArr()) {
       const row = document.createElement('div');
       row.className = 'fj-jrow' + (j.taskName === fjSelJob ? ' sel' : '');
-      row.innerHTML = '<div class="fj-jtop"><span class="fj-jname"></span><span class="fj-jwt"></span><span class="fj-jst"></span></div><div class="fj-jsub"></div>';
+      // the job's name and work type are the operator's words: never translated (translate="no", i18n.js)
+      row.innerHTML = '<div class="fj-jtop"><span class="fj-jname" translate="no"></span><span class="fj-jwt" translate="no"></span><span class="fj-jst"></span></div><div class="fj-jsub"></div>';
       row.querySelector('.fj-jname').textContent = j.taskName;
       row.querySelector('.fj-jwt').textContent = j.workType;
       row.querySelector('.fj-jst').textContent = JOB_STATUS[j.status] || '';
@@ -223,13 +224,16 @@ function renderResumeJob() {
   for (const j of jobs) {
     const row = document.createElement('div');
     row.className = 'fj-jrow';
-    row.innerHTML = '<div class="fj-jtop"><span class="fj-jname"></span><span class="fj-jwt"></span><span class="fj-jst"></span></div>'
+    // the job's name, its field and its work type are the operator's words: never translated (translate="no",
+    // i18n.js); only "No work type" is the app's (Sourcery on fork #469)
+    row.innerHTML = '<div class="fj-jtop"><span class="fj-jname" translate="no"></span><span class="fj-jwt" translate="no"></span><span class="fj-jst"></span></div>'
       + '<div class="fj-jbot"><span class="fj-jsub"></span><span class="fj-jwork"></span></div>';
     row.querySelector('.fj-jname').textContent = j.taskName;
     row.querySelector('.fj-jwt').textContent = j.fieldName;
     row.querySelector('.fj-jst').textContent = JOB_STATUS[j.status] || '';
     row.querySelector('.fj-jsub').textContent = tr('Last opened: {date}', { date: j.lastOpened });
     const work = (j.workType || '').trim(), wk = row.querySelector('.fj-jwork');
+    if (work) wk.setAttribute('translate', 'no');
     wk.textContent = work || tr('No work type');
     wk.classList.toggle('none', !work);
     row.addEventListener('pointerdown', ev => { ev.stopPropagation(); transport.send('field.resumeJob|' + j.fieldName + '\t' + j.taskName); lnCloseAll(); });
