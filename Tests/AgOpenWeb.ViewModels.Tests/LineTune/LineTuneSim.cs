@@ -57,6 +57,9 @@ internal sealed class LineTuneSim : ILineTuneActions
     private readonly TrackGuidanceService _svc = new();
     private TrackGuidanceState? _state;
     private double _lastXte;
+    private bool _lastStanley;
+    /// <summary>The way the last cycle steered the line.</summary>
+    public bool SteeredStanley;
     private readonly Random _rng = new(7);
 
     public int NudgeCalls;
@@ -89,6 +92,12 @@ internal sealed class LineTuneSim : ILineTuneActions
         double hold = Override?.LookAheadHold ?? Hold;
         double sd = Override?.StanleyDistanceGain ?? StanleyDist;
         double sh = Override?.StanleyHeadingGain ?? StanleyHead;
+        // The way the line is steered: an override's own (a run trying the other way), else the operator's.
+        // The integral starts again from 0 when it changes, as in GuidanceStep.
+        bool stanley = Override?.Stanley ?? Stanley;
+        if (stanley != _lastStanley && _state != null) _state.Integral = 0;
+        _lastStanley = stanley;
+        SteeredStanley = stanley;
 
         // GpsPipelineService.GoalLookAheadFor
         double x = Math.Abs(_lastXte);
@@ -107,7 +116,7 @@ internal sealed class LineTuneSim : ILineTuneActions
             Track = line,
             PivotPosition = new Vec3(E, N, Heading),
             SteerPosition = new Vec3(E + Math.Sin(Heading) * Wheelbase, N + Math.Cos(Heading) * Wheelbase, Heading),
-            UseStanley = Stanley,
+            UseStanley = stanley,
             StanleyHeadingErrorGain = sh,
             StanleyDistanceErrorGain = sd,
             IsHeadingSameWay = HeadingSameWay,

@@ -227,6 +227,59 @@ public class LineEntryPipelineTests
     }
 
     [Test]
+    public void A_tuning_run_trying_the_other_way_of_steering_does_not_steer_the_way_onto_the_pass([Values] bool stanley)
+    {
+        // Tune on the line comparing Pure Pursuit and Stanley (fork only, 5 Dec 2026) tries the way the operator does
+        // not use through the override too: the way onto a pass is still steered his way, with his values.
+        _config.Guidance.IsPurePursuit = !stanley;
+        OpenField(LineEntryMode.PassStart);
+        double ownSteer = Cycle(0, 0, Math.PI / 2).Guidance!.SteerAngle;
+
+        TearDown();
+        SetUp();
+        _config.Guidance.IsPurePursuit = !stanley;
+        OpenField(LineEntryMode.PassStart);
+        var g = _config.Guidance;
+        _pipeline.SetGuidanceGainsOverride(new AgOpenWeb.Models.Pipeline.GuidanceGainsOverride(
+            g.GoalPointLookAheadHold, g.StanleyDistanceErrorGain, g.StanleyHeadingErrorGain, Stanley: !stanley));
+        var tried = Cycle(0, 0, Math.PI / 2);
+        Assert.That(tried.LineEntryPath, Is.Not.Null, "the scenario: the way is driven");
+        Assert.That(tried.Guidance!.SteerAngle, Is.EqualTo(ownSteer).Within(1e-9));
+    }
+
+    /// <summary>The steer angle on the line, 0.4 m right of the pass in the crop heading north, steered by
+    /// <paramref name="settingStanley"/> with the override <paramref name="overrideStanley"/> (none when null).</summary>
+    private double SteerOnTheLine(bool settingStanley, bool? overrideStanley)
+    {
+        TearDown();
+        SetUp();
+        _config.Guidance.IsPurePursuit = !settingStanley;
+        _config.Guidance.GoalPointLookAheadHold = 3.0;
+        _config.Guidance.StanleyDistanceErrorGain = 1.2;
+        _config.Guidance.StanleyHeadingErrorGain = 1.0;
+        OpenField(LineEntryMode.Nearest);
+        if (overrideStanley != null)
+            _pipeline.SetGuidanceGainsOverride(new AgOpenWeb.Models.Pipeline.GuidanceGainsOverride(3.0, 1.2, 1.0, overrideStanley));
+        GpsCycleResult r = null!;
+        for (int i = 0; i < 3; i++)
+            r = Cycle(_passLineE + 0.4, 100 + i * 0.2, 0.05);
+        Assert.That(r.LineEntryPath, Is.Null, "the scenario: on the line, no way onto it");
+        return r.Guidance!.SteerAngle;
+    }
+
+    [Test]
+    public void A_tuning_runs_way_of_steering_steers_the_line([Values] bool operatorStanley)
+    {
+        // The other way's values tried steer the line by that way, whatever the operator's setting says.
+        double asOther = SteerOnTheLine(!operatorStanley, null);
+        double own = SteerOnTheLine(operatorStanley, null);
+        double tried = SteerOnTheLine(operatorStanley, !operatorStanley);
+        Assert.That(Math.Abs(asOther - own), Is.GreaterThan(0.5), "the scenario: the two ways steer differently here");
+        Assert.That(tried, Is.EqualTo(asOther).Within(1e-9), "steered as the other way");
+        Assert.That(SteerOnTheLine(operatorStanley, operatorStanley), Is.EqualTo(own).Within(1e-9), "its own way, as before");
+    }
+
+    [Test]
     public void Nearest_point_joins_the_line_as_before()
     {
         OpenField(LineEntryMode.Nearest);

@@ -2440,6 +2440,26 @@ Rules from the first runs on tractors (17 and 18 Nov 2026, 3.3 to 6 km/h; keep t
 - `LineTuneSim` with the steering a Steer Wizard measured (24 deg/s, 0.19 s late) matches a tractor at 3 to 4 km/h
   and is far too pessimistic at 6: do not read field advice from it.
 
+**Both ways compared** (the panel's *Try both modes* tick, `linetune.start|both`, `LineTuneViewModel.StartBothCommand`;
+a tester asked "can it test Pure Pursuit and Stanley and suggest the better?", 5 Dec 2026). `LineTuneBothModes` runs the
+operator's own way first, as a run of its own (`LineTuneRun.OwnMode`), then the other way from his values for it, at the
+speed the first measured at (`LineTuneRun.MeasureAtKmh`), on the same line or the next pass; it starts the second only
+once the first's last move back shows on the line (`ExpectedNudge`, `MoveBackDueS`: taken for a hand, it stopped the
+second run). Every value tried carries its way in the override (`GuidanceGainsOverride.Stanley`), and the cycle steers
+the line by it (`GuidanceStep.LineStanley`: the line guidance, the front implement's follower and the Go around speed
+check; a U-turn, the way onto a pass, contour and a recorded path keep the operator's way); the integral is one number in
+each way's own units, so it starts from 0 when the way changes. The other way's first value goes in only once the
+operator's own way holds the line (the join wait), so the way changes with the tractor on it, and its hold is not
+counted as that value's. The choice (`LineTuneBothModes.Choose`): a value good on both moves beats one that only came
+back, which beats none; between two good ones the clearly quicker (the share and slack a run chooses values with), then
+the one less past the line by more than 2 cm, then fewer swings; between two that only came back, less past the line
+first; otherwise the operator's way stays (`Tie`). Stopped while the other way is measured, the first way's value is
+offered, said as its only. *Use these values* sets the way too (`GuidanceConfig.IsPurePursuit`) with its values; the
+other way's settings are left as they were. Each way's run keeps its record, and the comparison one more (the best of
+each way, `bestOfEachMode`, and why). The Status frame's way byte: bit 0 Stanley, bit 1 both ways. Tests:
+`LineTuneBothModesTests`, `LineTuneViewModelTests` (`Both_modes_...`), `LineEntryPipelineTests`
+(`A_tuning_runs_way_of_steering_steers_the_line`, `..._does_not_steer_the_way_onto_the_pass`).
+
 ## Every value a calibration measures is kept
 Renato's rule (30 Nov 2026; fork only): a calibration keeps every value it measures, with the date, on the vehicle
 profile, even one nothing reads yet, whether the setting was changed from it or not. A value thrown away has to be

@@ -219,6 +219,12 @@ internal sealed class GuidanceStep
     private double LookAheadHold => _gainsOverride?.LookAheadHold ?? _configStore.Guidance.GoalPointLookAheadHold;
     private double StanleyDistanceGain => _gainsOverride?.StanleyDistanceGain ?? _configStore.Guidance.StanleyDistanceErrorGain;
     private double StanleyHeadingGain => _gainsOverride?.StanleyHeadingGain ?? _configStore.Guidance.StanleyHeadingErrorGain;
+    /// <summary>The line is steered by Stanley (else Pure Pursuit): a tuning run's way while it tries the other
+    /// one, else the operator's (fork only).</summary>
+    private bool LineStanley => _gainsOverride?.Stanley ?? _configStore.Guidance.IsStanley;
+    // The way the line was steered last cycle: the integral is one number for both, in each one's own units,
+    // so it starts again from 0 when the way changes (a tuning run trying the other one, the setting changed).
+    private bool _lastLineStanley;
 
     /// <summary>The working state, handed to the U-turn's state machine (declared above) and read by tests.</summary>
     public GuidanceWorkingState Working => _guidanceWorking;
@@ -689,7 +695,7 @@ internal sealed class GuidanceStep
             else
                 _uTurnSpeed.Reset();
             // Stanley has no look-ahead target, so no goal marker (#99).
-            hasGoal = hasGuidance && !_configStore.Guidance.IsStanley;
+            hasGoal = hasGuidance && !LineStanley;
         }
         if (!contourOn && !autoSteerEngaged && hasTrack && !noPassOffset)
         {
@@ -1044,13 +1050,19 @@ internal sealed class GuidanceStep
             ? 0 : Volatile.Read(ref _implementLineShift);
         double shiftE = -lineShift * Math.Cos(headingRad), shiftN = lineShift * Math.Sin(headingRad);
 
+        // The way the line is steered this cycle, read once (a tuning run may swap it between two reads).
+        bool lineStanley = LineStanley;
+        if (lineStanley != _lastLineStanley && _trackGuidanceState != null)
+            _trackGuidanceState.Integral = 0;
+        _lastLineStanley = lineStanley;
+
         // Build guidance input
         var input = new Models.Track.TrackGuidanceInput
         {
             Track = currentTrack,
             PivotPosition = new Vec3(driftedEasting + shiftE, driftedNorthing + shiftN, headingRad),
             SteerPosition = new Vec3(steerE + shiftE, steerN + shiftN, headingRad),
-            UseStanley = config.Guidance.IsStanley,
+            UseStanley = lineStanley,
             StanleyHeadingErrorGain = StanleyHeadingGain,
             StanleyDistanceErrorGain = StanleyDistanceGain,
             StanleyIntegralGain = config.Guidance.StanleyIntegralGainAB,
@@ -1083,7 +1095,7 @@ internal sealed class GuidanceStep
         // is swung out by the implement's reach: the wheels follow the line's own bend there instead
         // (FrontToolFollower), blended in from Pure Pursuit as the tractor comes onto the line. Not
         // with Stanley, reversing or in a U-turn. Fork only.
-        if (frontMoved && FrontToolFollowerEnabled && !config.Guidance.IsStanley && !isReverse && !isYouTurnTriggered
+        if (frontMoved && FrontToolFollowerEnabled && !lineStanley && !isReverse && !isYouTurnTriggered
             && output.State != null
             && Track.FrontToolFollower.Steer(currentTrack.Points, currentTrack.IsClosed, output.CurrentLocationIndex,
                 output.State.IsHeadingSameWay, driftedEasting, driftedNorthing, headingRad,
@@ -1105,7 +1117,7 @@ internal sealed class GuidanceStep
         // A bend round a Go around obstacle a few seconds ahead and the tractor too fast for it: the
         // speed to slow down to, with a sound (only a warning: nothing steers or slows). Pure Pursuit
         // only: the cut is worked out with its look-ahead. Fork only; switched off on the Fork Extras page, as official.
-        if (bent != null && bend != null && !isReverse && !config.Guidance.IsStanley
+        if (bent != null && bend != null && !isReverse && !lineStanley
             && config.ForkExtras.IsOn(Models.ForkExtra.GoAroundSlowDownWarning))
         {
             var follower = new Track.GoAroundSpeed.Follower(config.Vehicle.Wheelbase, config.Vehicle.MaxSteerAngle,
