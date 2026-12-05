@@ -35,16 +35,19 @@ namespace AgOpenWeb.Services.Calibration;
 /// backend stops), is handed on to the next backend's service on the same folder: on Android and iOS the process
 /// outlives the backend, and each backend has a store of its own (<c>BackendStateLease</c>). A record cut short on
 /// the disk (a write that failed part way) is left as a line of its own, and the record is written whole after it. A
-/// rename the disk refused is kept in <see cref="RenamesFileName"/>, tried again at the next record, the next profile
-/// change and the next start, and until then the renamed profile's history is read from both files. A history kept
-/// under the name the first build gave its file (<see cref="FirstSafeName"/>) is read and moved to the name's file
-/// now. Only the newest <see cref="CalibrationLog.Kept"/> records are read, a record in two files once; the report
-/// counts every line.</para>
+/// rename is kept in <see cref="RenamesFileName"/> from before its history is moved until it is: one the disk refused
+/// is tried again at the next record, the next profile change and the next start, and until then the renamed
+/// profile's history is read from both files. A history kept under the name the first build gave its file
+/// (<see cref="FirstSafeName"/>) is read and moved to the name's file now, and goes with a rename. Only the newest
+/// <see cref="CalibrationLog.Kept"/> records are read, a record in two files once (a line repeated in one file is as
+/// many records); the report counts every record.</para>
 ///
 /// <para><b>Thread.</b> The host loop owns the history: the steps add records there (the steer wizard, the line tune and
 /// the AutoSteer page run there), the vehicle profile changes there (the picker's commands), and the bug report is read
 /// there; each record is written there, one small append. <see cref="Start"/> and <see cref="Stop"/> run there, called
-/// by the backend (<c>WebBackend</c>); debug and test builds fail a write from another thread.</para>
+/// by the backend (<c>WebBackend</c>); debug and test builds fail a write from another thread. A record a stopped
+/// service hands on crosses to the service following the folder as a post to that one's host loop
+/// (<c>TakeLate</c>); the two static lists both go by (what is handed on, who follows a folder) share one lock.</para>
 /// </summary>
 public sealed class CalibrationHistoryService
 {
@@ -57,6 +60,9 @@ public sealed class CalibrationHistoryService
     /// <summary>The renames whose history could not be moved yet, kept in the folder so a restart still makes them
     /// (one JSON array of old and new names; gone when there is none). Never a history file's name.</summary>
     public const string RenamesFileName = "renames-not-made.json";
+
+    /// <summary>The renames file as it is written, before it takes the file's place whole.</summary>
+    internal const string RenamesAsideExtension = ".new";
 
     /// <summary>The records the bug report lists in full (the newest); the file keeps every one.</summary>
     public const int ReportedInFull = 100;
@@ -91,9 +97,21 @@ public sealed class CalibrationHistoryService
     // What the stop left to the next service on the folder: a record added to this store after it.
     private Action<CalibrationRecord>? _afterStop;
 
+    // The renames file on the disk is not what _moves says (the disk refused its write or its delete): tried again
+    // with every flush and at the stop, also with no rename left to make. Left as it was, an entry of a rename
+    // already made was tried again at the next start, and by then the old name can be another vehicle's.
+    private bool _renamesNotKept;
+
+    /// <summary>Deletes the renames file (a test's disk refuses it).</summary>
+    internal Action<string> DeleteRenamesFile { get; set; } = File.Delete;
+
     // Records a stopped service could not write, for the next one started on the same folder, by the folder's full path.
     // Each backend's host loop reads it (a backend's stop and the next one's start can be on two threads): locked.
     private static readonly Dictionary<string, List<CalibrationRecord>> HandedOn = new(StringComparer.Ordinal);
+
+    // The service following each folder now, by the folder's full path (under HandedOn's lock): a record handed on
+    // after its start is written at once, not with its next record, which may never come.
+    private static readonly Dictionary<string, CalibrationHistoryService> Following = new(StringComparer.Ordinal);
 
     public CalibrationHistoryService(ConfigurationStore store, IUiDispatcher host,
         IConfigurationService? configService = null, ILoggerFactory? logs = null, string? folder = null)
@@ -132,6 +150,8 @@ public sealed class CalibrationHistoryService
         _store.PropertyChanged += OnStoreChanged;
         if (_configService != null)
             _configService.VehicleProfileRenamed += OnVehicleRenamed;
+        lock (HandedOn)
+            Following[HandOnKey] = this;
         ReadRenames();
         FinishMoves();
         Flush(); // what a stopped service handed on, and the renames not made
@@ -139,7 +159,8 @@ public sealed class CalibrationHistoryService
     }
 
     /// <summary>Stop following (the backend's stop). What is not on the disk yet, and a record added to this store
-    /// after it, is handed on to the next service started on the same folder, which writes it.</summary>
+    /// after it, is handed on to the next service on the same folder, which writes it: as it starts, or at once when
+    /// it is already following the folder.</summary>
     public void Stop()
     {
         if (!_started)
@@ -149,8 +170,16 @@ public sealed class CalibrationHistoryService
         _store.PropertyChanged -= OnStoreChanged;
         if (_configService != null)
             _configService.VehicleProfileRenamed -= OnVehicleRenamed;
+        if (_renamesNotKept)
+            WriteRenames();
         string key = HandOnKey;
-        HandOn(key, _unwritten);
+        lock (HandedOn)
+        {
+            if (Following.TryGetValue(key, out var following) && ReferenceEquals(following, this))
+                Following.Remove(key);
+        }
+        if (_unwritten.Count > 0)
+            HandOn(key, _unwritten.ToList());
         _unwritten.Clear();
         _afterStop = record => HandOn(key, new[] { record });
         _store.Calibrations.Recorded += _afterStop;
@@ -158,14 +187,28 @@ public sealed class CalibrationHistoryService
 
     private string HandOnKey => Path.GetFullPath(Folder);
 
-    private static void HandOn(string key, IEnumerable<CalibrationRecord> records)
+    private static void HandOn(string key, IReadOnlyCollection<CalibrationRecord> records)
     {
+        CalibrationHistoryService? following;
         lock (HandedOn)
         {
             if (!HandedOn.TryGetValue(key, out var list))
                 HandedOn[key] = list = new List<CalibrationRecord>();
             list.AddRange(records);
+            Following.TryGetValue(key, out following);
         }
+        // The next service is already following the folder (its start's flush is over): it writes them now, on its
+        // own host loop. With none yet, the next one's start takes them.
+        following?._host.Post(following.TakeLate);
+    }
+
+    // What a stopped service handed on after this one's start: written now, and shown with the vehicle in use's.
+    private void TakeLate()
+    {
+        if (!_started)
+            return;
+        Flush();
+        ReadVehicle(tryMovesAgain: false);
     }
 
     // What a stopped service on this folder handed on, put among the records not written yet in time order.
@@ -296,14 +339,16 @@ public sealed class CalibrationHistoryService
         string file = FileFor(Folder, vehicle);
         var paths = new List<string> { file, file + MovingExtension };
         foreach (var (old, renamed) in _moves)
-            if (renamed == vehicle)
-                paths.Add(FileFor(Folder, old));
+        {
+            if (renamed != vehicle)
+                continue;
+            paths.Add(FileFor(Folder, old));
+            if (FirstNameFile(Folder, old) is { } oldFirstName)
+                paths.Add(oldFirstName); // the old name's own move from the first build's name was refused too
+        }
         if (FirstNameFile(Folder, vehicle) is { } firstName)
             paths.Add(firstName);
-        var newest = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
         var read = new List<string>();
-        lines = 0;
         foreach (var path in paths)
         {
             if (!File.Exists(path))
@@ -312,9 +357,15 @@ public sealed class CalibrationHistoryService
             if (read.Any(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase)
                     && !(ThereByExactName(p) && ThereByExactName(path))))
                 continue;
-            lines += ReadNewest(path, newest, seen, out int doubled) - doubled;
             read.Add(path);
         }
+        var newest = new List<string>();
+        // One file is read as it is, a line as often as it is there. With several, a line is a record of another
+        // file already read only as often as that file has it.
+        var seen = read.Count > 1 ? new Dictionary<string, int>(StringComparer.Ordinal) : null;
+        lines = 0;
+        foreach (var path in read)
+            lines += ReadNewest(path, newest, seen);
         var list = new List<CalibrationRecord>(newest.Count);
         foreach (var line in newest)
             if (FromLine(line) is { } r)
@@ -342,14 +393,16 @@ public sealed class CalibrationHistoryService
     }
 
     // The newest record lines of one file added to newest (the newest Kept of them), without holding the rest: a history
-    // of years is read in the time a few hundred records take to parse. A line already read from another file
-    // (seen) is not added again and counted in doubled. Returns every record line in it (one cut short by a power
-    // cut is not one).
-    private int ReadNewest(string path, List<string> newest, HashSet<string> seen, out int doubled)
+    // of years is read in the time a few hundred records take to parse. Returns every record line in it (one cut
+    // short by a power cut is not one). With several files to read (seen: each line and how often the files read so
+    // far have it at most), a line this file has no more often than one of those is that file's record again (a merge
+    // whose source could not be deleted): not added and not counted, wherever in the file it is. A line repeated in
+    // one file is as many records: two readings can be the same to the last digit.
+    private int ReadNewest(string path, List<string> newest, Dictionary<string, int>? seen)
     {
         int lines = 0;
-        doubled = 0;
         var mine = new Queue<string>();
+        var here = seen == null ? null : new Dictionary<string, int>(StringComparer.Ordinal);
         try
         {
             if (!File.Exists(path))
@@ -358,6 +411,12 @@ public sealed class CalibrationHistoryService
             {
                 if (!line.TrimEnd().EndsWith('}'))
                     continue;
+                if (here != null)
+                {
+                    int times = here[line] = here.GetValueOrDefault(line) + 1;
+                    if (times <= seen!.GetValueOrDefault(line))
+                        continue;
+                }
                 lines++;
                 mine.Enqueue(line);
                 if (mine.Count > CalibrationLog.Kept)
@@ -368,13 +427,11 @@ public sealed class CalibrationHistoryService
         {
             _log?.LogWarning("[Calibration] {Path} could not be read: {Error}", path, ex.Message);
         }
-        foreach (var line in mine)
-        {
-            if (seen.Add(line))
-                newest.Add(line);
-            else
-                doubled++;
-        }
+        if (here != null)
+            foreach (var (line, times) in here)
+                if (times > seen!.GetValueOrDefault(line))
+                    seen[line] = times;
+        newest.AddRange(mine);
         return lines;
     }
 
@@ -467,16 +524,23 @@ public sealed class CalibrationHistoryService
         for (int i = 0; i < _moves.Count; i++)
             if (_moves[i].New == e.OldName)
                 _moves[i] = (_moves[i].Old, e.NewName); // a move into the old name not made yet goes on to the new one
-        if (!MoveHistory(e.OldName, e.NewName) && !_moves.Contains((e.OldName, e.NewName)))
+        // Kept on the disk before the move is tried: a stop in the middle of it (the disk slow to refuse, the power
+        // cut) finds it at the next start. Tried again there with the move already made, it finds nothing to move.
+        if (!_moves.Contains((e.OldName, e.NewName)))
             _moves.Add((e.OldName, e.NewName));
         WriteRenames();
+        if (MoveHistory(e.OldName, e.NewName))
+        {
+            _moves.Remove((e.OldName, e.NewName));
+            WriteRenames();
+        }
         if (string.Equals(_store.ActiveVehicleProfileName, e.NewName, StringComparison.Ordinal))
             ReadVehicle(tryMovesAgain: false);
     }
 
     private void TryMovesAgain()
     {
-        if (_moves.Count == 0)
+        if (_moves.Count == 0 && !_renamesNotKept)
             return;
         foreach (var move in _moves.ToList())
             if (MoveHistory(move.Old, move.New))
@@ -486,46 +550,70 @@ public sealed class CalibrationHistoryService
 
     private sealed record RenameNotMade(string Old, string New);
 
-    // The renames not made yet, kept for the next start; the file gone when there is none. A disk that refuses this
-    // too keeps them in memory, tried again with the next record.
+    // The renames not made yet, kept for the next start: written aside (RenamesAsideExtension) and put in the file's
+    // place whole; both gone when there is none. A disk that refuses this too keeps them in memory, and the file is
+    // tried again with every flush until it is what _moves says (_renamesNotKept).
     private void WriteRenames()
     {
-        string path = Path.Combine(Folder, RenamesFileName);
+        string path = Path.Combine(Folder, RenamesFileName), aside = path + RenamesAsideExtension;
         try
         {
             if (_moves.Count == 0)
             {
+                if (File.Exists(aside))
+                    DeleteRenamesFile(aside);
                 if (File.Exists(path))
-                    File.Delete(path);
+                    DeleteRenamesFile(path);
+                _renamesNotKept = false;
                 return;
             }
             Directory.CreateDirectory(Folder);
-            string aside = path + ".new";
             File.WriteAllText(aside, JsonSerializer.Serialize(_moves.Select(m => new RenameNotMade(m.Old, m.New)), Json), Utf8);
             File.Move(aside, path, overwrite: true);
+            _renamesNotKept = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _renamesNotKept = true;
             _log?.LogWarning("[Calibration] The renames not made yet could not be kept on the disk: {Error}", ex.Message);
         }
     }
 
-    // The renames a session before could not make (its stop, a restart), tried again by the flush at the start.
+    // The renames a session before could not make (its stop, a restart), tried again by the flush at the start. A
+    // file written aside and whole (it reads) that a stop kept from its place is the newer one: read instead of the
+    // file. One cut short does not read, and the file is read.
     private void ReadRenames()
     {
         string path = Path.Combine(Folder, RenamesFileName);
+        var kept = ReadRenamesFrom(path + RenamesAsideExtension, out bool asideCutShort) ?? ReadRenamesFrom(path, out _);
+        foreach (var m in kept ?? new List<RenameNotMade>())
+            if (m is { Old: not null, New: not null } && !_moves.Contains((m.Old, m.New)))
+                _moves.Add((m.Old, m.New));
+        // The start's flush puts the disk right: the renames still to make in the file's place, or the file and the
+        // one written aside gone with every rename made.
+        _renamesNotKept = kept != null || asideCutShort;
+    }
+
+    // The renames one file holds; null when it is not there or does not read (cutShort: there, and not whole).
+    private List<RenameNotMade>? ReadRenamesFrom(string path, out bool cutShort)
+    {
+        cutShort = false;
         try
         {
-            if (!File.Exists(path))
-                return;
-            var kept = JsonSerializer.Deserialize<List<RenameNotMade>>(File.ReadAllText(path, Encoding.UTF8), Json);
-            foreach (var m in kept ?? new List<RenameNotMade>())
-                if (m is { Old: not null, New: not null } && !_moves.Contains((m.Old, m.New)))
-                    _moves.Add((m.Old, m.New));
+            return File.Exists(path)
+                ? JsonSerializer.Deserialize<List<RenameNotMade>>(File.ReadAllText(path, Encoding.UTF8), Json)
+                : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException ex)
         {
-            _log?.LogWarning("[Calibration] The renames not made yet could not be read: {Error}", ex.Message);
+            cutShort = true;
+            _log?.LogWarning("[Calibration] The renames not made yet do not read from {Path}: {Error}", path, ex.Message);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log?.LogWarning("[Calibration] The renames not made yet could not be read from {Path}: {Error}", path, ex.Message);
+            return null;
         }
     }
 
@@ -537,7 +625,14 @@ public sealed class CalibrationHistoryService
     /// True when it is all under the new name; false when the disk refused a step: the move is tried again from where
     /// it stopped, and a <see cref="MovingExtension"/> file left by a stop is finished at the next start.
     /// </summary>
-    private bool MoveHistory(string oldName, string newName) => MoveHistory(FileFor(Folder, oldName), newName, oldName);
+    private bool MoveHistory(string oldName, string newName)
+    {
+        // A history still under the first build's name of the old one (its move to the old name's file refused so
+        // far) is the old name's too: it goes with it, and a refusal keeps the rename to be made.
+        bool firstMoved = FirstNameFile(Folder, oldName) is not { } first || !File.Exists(first)
+            || MoveHistory(first, newName, oldName);
+        return MoveHistory(FileFor(Folder, oldName), newName, oldName) && firstMoved;
+    }
 
     // The same, from the history file at from (another vehicle's, or the first build's name of this one).
     private bool MoveHistory(string from, string newName, string oldName)
@@ -585,15 +680,27 @@ public sealed class CalibrationHistoryService
     }
 
     /// <summary><paramref name="from"/>'s records added to <paramref name="into"/>'s in time order (a line in both is
-    /// kept once), written aside and put in its place whole, then <paramref name="from"/> deleted.</summary>
+    /// kept once: as often as the file that has it most, as two readings in one file can be the same to the last
+    /// digit), written aside and put in its place whole, then <paramref name="from"/> deleted.</summary>
     private static void Merge(string from, string into)
     {
         var lines = new List<(string Line, DateTimeOffset When)>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var path in new[] { into, from })
+        {
+            var here = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var line in File.ReadLines(path, Encoding.UTF8))
-                if (FromLine(line) is { } r && seen.Add(line))
+            {
+                if (FromLine(line) is not { } r)
+                    continue;
+                int times = here[line] = here.GetValueOrDefault(line) + 1;
+                if (times > seen.GetValueOrDefault(line))
                     lines.Add((line, r.When));
+            }
+            foreach (var (line, times) in here)
+                if (times > seen.GetValueOrDefault(line))
+                    seen[line] = times;
+        }
         string aside = into + ".merging";
         File.WriteAllText(aside, string.Concat(lines.OrderBy(l => l.When).Select(l => l.Line + "\n")), Utf8);
         File.Move(aside, into, overwrite: true);
