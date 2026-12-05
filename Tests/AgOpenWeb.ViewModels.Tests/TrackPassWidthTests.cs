@@ -47,9 +47,9 @@ public class TrackPassWidthTests
         config.Tool.Overlap = 0;
     }
 
-    private static Track AB(double nudgeDistance = 0, double passWidth = 0) => new()
+    private static Track AB(double nudgeDistance = 0, double passWidth = 0, string name = "A+ 15:45") => new()
     {
-        Name = "A+ 15:45",
+        Name = name,
         Points = new List<Vec3> { new(0, 0, 0), new(0, 100, 0) },
         NudgeDistance = nudgeDistance,
         PassWidth = passWidth,
@@ -121,5 +121,93 @@ public class TrackPassWidthTests
         var (pass, nudge) = TrackPassPosition.Read(other, 8);
         Assert.That(pass, Is.EqualTo(-4));
         Assert.That(nudge, Is.EqualTo(-0.5).Within(1e-9));
+    }
+
+    // A line chosen anew goes to the pipeline with its own pass and nudge, and keeps them until a cycle has taken it:
+    // State.Guidance is the cycle's and holds the last line's until then. The cycle button pushed the line a second time
+    // with the last line's pass and nudge: a tester's A+300 opened with the Boundary Curve's -0.656 m, and A+351 after it
+    // (Couto da Ribeira, 5 Dec 2026).
+
+    /// <summary>The last track, pass and nudge the view model gave the pipeline.</summary>
+    private static (object? Track, int Pass, double Nudge) LastPush(MainViewModelBuilder builder)
+    {
+        var args = builder.GpsPipelineService.ReceivedCalls()
+            .Last(c => c.GetMethodInfo().Name == "SetActiveTrack").GetArguments();
+        return (args[0], (int)args[1]!, (double)args[2]!);
+    }
+
+    /// <summary>The Boundary Curve driven on pass 10, 0.6 m left, and a line left on pass 12, 0.4 m right, in 3 m passes.</summary>
+    private static (MainViewModel Vm, Track Curve, Track Next) DrivingTheCurve(MainViewModelBuilder builder)
+    {
+        UseImplement(3);
+        var vm = builder.Build();
+        var curve = AB(nudgeDistance: 10 * 3 - 0.6, passWidth: 3, name: "Boundary Curve");
+        var next = AB(nudgeDistance: 12 * 3 + 0.4, passWidth: 3, name: "A+300");
+        vm.SavedTracks.Add(curve);
+        vm.SavedTracks.Add(next);
+        vm.SelectedTrack = curve;
+        vm.State.Guidance.ActiveTrack = curve;   // the cycle has run on the curve
+        vm.State.Guidance.HowManyPathsAway = 10;
+        vm.State.Guidance.NudgeOffset = -0.6;
+        builder.GpsPipelineService.ClearReceivedCalls();
+        return (vm, curve, next);
+    }
+
+    [Test]
+    public void The_cycle_button_gives_the_next_line_its_own_pass_and_nudge_not_the_last_lines()
+    {
+        var builder = new MainViewModelBuilder();
+        var (vm, _, next) = DrivingTheCurve(builder);
+
+        vm.CycleABLinesCommand!.Execute(null);
+
+        Assert.That(vm.SelectedTrack, Is.SameAs(next));
+        var (track, pass, nudge) = LastPush(builder);
+        Assert.That(track, Is.SameAs(next));
+        Assert.That(pass, Is.EqualTo(12));
+        Assert.That(nudge, Is.EqualTo(0.4).Within(1e-9));
+        builder.GpsPipelineService.DidNotReceive().SetActiveTrack(next, 10, Arg.Any<double>());
+    }
+
+    [Test]
+    public void A_push_before_the_cycle_has_run_keeps_the_chosen_lines_own_pass_and_nudge_and_after_it_the_cycles()
+    {
+        var builder = new MainViewModelBuilder();
+        var (vm, _, next) = DrivingTheCurve(builder);
+
+        vm.SelectedTrack = next;                    // chosen from the list
+        vm.OffsetFixZeroCommand!.Execute(null);    // the guidance pushed again before any cycle has run
+
+        var (track, pass, nudge) = LastPush(builder);
+        Assert.That(track, Is.SameAs(next));
+        Assert.That(pass, Is.EqualTo(12));
+        Assert.That(nudge, Is.EqualTo(0.4).Within(1e-9));
+
+        // the cycle has run on it, and a lateral move took it to pass 13: that is what is pushed again
+        vm.State.Guidance.ActiveTrack = next;
+        vm.State.Guidance.HowManyPathsAway = 13;
+        vm.State.Guidance.NudgeOffset = 0.4;
+        vm.OffsetFixZeroCommand!.Execute(null);
+
+        (track, pass, nudge) = LastPush(builder);
+        Assert.That(track, Is.SameAs(next));
+        Assert.That(pass, Is.EqualTo(13));
+        Assert.That(nudge, Is.EqualTo(0.4).Within(1e-9));
+    }
+
+    [Test]
+    public void Swap_AB_of_a_line_just_chosen_mirrors_its_own_pass_not_the_last_lines()
+    {
+        var builder = new MainViewModelBuilder();
+        var (vm, _, next) = DrivingTheCurve(builder);
+        vm.SelectedTrack = next;
+
+        vm.SwapTrackABAt(1);   // before any cycle has run on it
+
+        // pass 12 right of A->B, 0.4 m nudged, is pass -13 left of B->A with -0.4
+        var (track, pass, nudge) = LastPush(builder);
+        Assert.That(track, Is.SameAs(next));
+        Assert.That(pass, Is.EqualTo(-13));
+        Assert.That(nudge, Is.EqualTo(-0.4).Within(1e-9));
     }
 }

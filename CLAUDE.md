@@ -751,7 +751,11 @@ the pair in that width (`TrackPassPosition.Read`, the `SelectedTrack` setter): w
 what it was and the pass is the one of the new width nearest where the old one ran; a track with no width kept (older
 files, imports) is read in the width in use, as before (and as official). Read in the new width, a track left on pass -16
 with an 8 m boom (-128 m) opened with a 3 m drill as pass -43 and a nudge of +1 m nobody made: the pass label read
-"100 cm>" and every pass of a day's sowing ran 1 m right of where the line puts it (a tester's field, 3 Dec 2026). Tests: `TrackPassPositionTests`
+"100 cm>" and every pass of a day's sowing ran 1 m right of where the line puts it (a tester's field, 3 Dec 2026).
+Until a cycle has taken a track chosen anew, `State.Guidance` (the cycle's mirror) still holds the last track's pass and
+nudge, so a push before then (`SyncGuidanceStateToPipeline`, with `State.Guidance.ActiveTrack` not the track) reads the
+track's own pair again, not the mirror's, and Swap A/B mirrors that pair: the line cycle button pushed twice and gave the
+next line the last one's pass and nudge (a tester's line opened 66 cm off, Couto da Ribeira, 5 Dec 2026). Tests: `TrackPassPositionTests`
 (Models), `TrackPassWidthTests`, `GeoJsonFieldServiceTests` (`..._TheWidthATracksPassWasCountedIn_...`).
 
 **Single guidance service** (`TrackGuidanceService`) handles both Pure Pursuit and Stanley algorithms for all track types. This replaced 4 separate guidance services and reduced ~2,100 lines of duplicated code.
