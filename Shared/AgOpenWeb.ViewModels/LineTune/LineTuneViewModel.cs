@@ -235,7 +235,11 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
     /// </summary>
     private void KeepComparison(LineTuneBothModes compare, string vehicle)
     {
-        if (compare.Tried == 0)
+        // Nothing measured, nothing kept. A value being tried when the comparison stopped counts once it had moved
+        // the line out (its run keeps it, finished 0): by the values finished alone, that run was in the history
+        // with no comparison beside it (Sourcery on fork #541).
+        static bool Measured(LineTuneRun? run) => run != null && (run.Levels.Count > 0 || run.Unfinished is { Out: not null });
+        if (!Measured(compare.First) && !Measured(compare.Second))
             return;
         string outcome = compare.Stage switch
         {
@@ -310,8 +314,7 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
             case nameof(GuidanceConfig.StanleyHeadingErrorGain):
             case nameof(GuidanceConfig.PurePursuitIntegralGain):
             case nameof(GuidanceConfig.StanleyIntegralGainAB):
-                _run.Stop("A steering setting was changed.");
-                _run.DropResult("A steering setting was changed.");
+                _run.Invalidate("A steering setting was changed.");
                 break;
         }
     }
@@ -338,8 +341,7 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
             case nameof(VehicleConfig.MaxAngularVelocity):
             case nameof(VehicleConfig.AntennaPivot):
             case nameof(VehicleConfig.AntennaOffset):
-                _run.Stop("A steering setting was changed.");
-                _run.DropResult("A steering setting was changed.");
+                _run.Invalidate("A steering setting was changed.");
                 break;
         }
     }
@@ -350,8 +352,7 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
     {
         if (e.PropertyName != nameof(ConfigurationStore.ActiveVehicleProfileName) || _run == null)
             return;
-        _run.Stop("Another vehicle profile was loaded.");
-        _run.DropResult("Another vehicle profile was loaded.");
+        _run.Invalidate("Another vehicle profile was loaded.");
     }
 
     /// <summary>One GPS cycle, on the host loop (MainViewModel.ApplyGpsCycleResult).</summary>

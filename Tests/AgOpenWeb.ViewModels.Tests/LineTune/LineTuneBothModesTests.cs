@@ -85,10 +85,17 @@ public class LineTuneBothModesTests
         // Every value Stanley tried steered by Stanley, every Pure Pursuit one by Pure Pursuit.
         Assert.That(both.First.Levels.All(l => l.Gains.Stanley == false), Is.True);
         Assert.That(both.Second.Levels.All(l => l.Gains.Stanley == true), Is.True);
-        // The value proposed is one of the two bests, with its way.
+        // The value proposed is the best of the way the two measured results choose, with its way. Which run it
+        // must be is worked out here from what each measured, not read back from the value proposed: that passed
+        // whichever run was kept (Sourcery on fork #541).
+        var choice = LineTuneBothModes.Choose(both.First.FoundLevel, both.Second.FoundLevel, "Pure Pursuit", "Stanley");
+        Assert.That(choice, Is.Not.Null);
+        var winner = choice!.Value.PickOther ? both.Second : both.First;
         Assert.That(both.Found, Is.Not.Null);
-        Assert.That(both.Found, Is.EqualTo(both.Found!.Stanley == true ? both.Second.Found : both.First.Found));
-        Assert.That(both.Stanley, Is.EqualTo(both.Found.Stanley));
+        Assert.That(both.Found, Is.EqualTo(winner.Found));
+        Assert.That(both.Found!.Stanley, Is.EqualTo(winner.Stanley), "the value carries its way");
+        Assert.That(both.Stanley, Is.EqualTo(winner.Stanley));
+        Assert.That(both.Why, Is.EqualTo(choice.Value.Why));
         Assert.That(both.ResultText, Does.Contain(" is better here: ").Or.Contain("came back about the same"));
         Assert.That(both.ResultText, Does.Contain("Pure Pursuit").And.Contain("Stanley"));
         Assert.That(both.Measurements, Does.StartWith("Pure Pursuit:\n").And.Contain("\nStanley:\n"));
@@ -101,6 +108,30 @@ public class LineTuneBothModesTests
         Assert.That(ended, Has.Count.EqualTo(2));
         Assert.That(log.Any(l => l.StartsWith("Started, the way you do not steer by, to compare: Stanley")), Is.True);
         Assert.That(log.Any(l => l.StartsWith("Both ways ended (Result):")), Is.True);
+    }
+
+    [Test]
+    public void The_other_way_is_proposed_when_it_is_the_better_one()
+    {
+        // The operator steers by Stanley with a calm Aggressiveness; on this tractor Pure Pursuit gets back quicker.
+        // A known winner, and it is the second run's: a comparison that always kept the first run's value fails here.
+        var sim = new LineTuneSim { Stanley = true, StanleyDist = 0.8, StanleyHead = 1.0 };
+        Settle(sim, 10);
+        var both = NewBoth(sim);
+        both.Start();
+        Assert.That(both.Stanley, Is.True, "his own way first");
+        Drive(sim, both, 1800);
+        Report(both);
+
+        Assert.That(both.Stage, Is.EqualTo(LineTuneStage.Result), both.ResultText);
+        Assert.That(both.Second, Is.Not.Null);
+        Assert.That(both.First.FoundLevel, Is.Not.Null, "Stanley found a value too: there was a choice to make");
+        Assert.That(both.Second!.FoundLevel!.SettleS, Is.LessThan(both.First.FoundLevel!.SettleS), "Pure Pursuit came back quicker");
+        Assert.That(both.Found, Is.EqualTo(both.Second.Found));
+        Assert.That(both.Found!.Stanley, Is.False);
+        Assert.That(both.Stanley, Is.False, "the way of the value found");
+        Assert.That(both.ResultText, Does.StartWith("Pure Pursuit is better here: back on the line quicker"));
+        Assert.That(both.ResultText, Does.Contain("Use these values switches AutoSteer to Pure Pursuit."));
     }
 
     [Test]
@@ -163,6 +194,106 @@ public class LineTuneBothModesTests
         Assert.That(both.Found, Is.Null);
         Assert.That(both.ResultText, Does.StartWith("Stopped. Nothing was changed"));
         Assert.That(sim.Override, Is.Null);
+    }
+
+    /// <summary>
+    /// Drives the comparison to the wait between its two ways: from the first way's third value on the wheels are
+    /// held straight (a hand on the steering wheel), so that value never gets to the moved line, is too slow and
+    /// the last, and the first run ends with its move back still on its way. <paramref name="inTheWait"/> runs in
+    /// the wait's first cycle, the wheels let go again. A run whose last value came back has its line back already,
+    /// and the other way starts in the same cycle.
+    /// </summary>
+    private static bool DriveToTheWaitBetween(LineTuneSim sim, LineTuneBothModes both, Action inTheWait)
+    {
+        bool reached = false;
+        Drive(sim, both, 3600, _ =>
+        {
+            if (both.First.Levels.Count >= 2 && both.First.Active)
+            {
+                sim.MaxSteer = 0;
+                sim.Wheel = 0;
+                sim.Heading = 0;
+            }
+            if (reached || both.First.Active || both.Second != null || !both.Active) return;
+            reached = true;
+            sim.MaxSteer = 35;
+            inTheWait();
+        });
+        return reached;
+    }
+
+    [Test]
+    public void The_first_ways_last_move_back_on_its_way_is_not_taken_for_a_hand()
+    {
+        var sim = new LineTuneSim();
+        Settle(sim, 10);
+        var both = NewBoth(sim);
+        both.Start();
+        double lineInTheWait = double.NaN;
+        bool reached = DriveToTheWaitBetween(sim, both, () => lineInTheWait = sim.NudgeOffset);
+        Report(both);
+
+        Assert.That(reached, Is.True, "the wait between the two ways was reached");
+        Assert.That(lineInTheWait, Is.EqualTo(LineTuneRun.StepM).Within(1e-9), "the line was still moved out: its move back on its way");
+        Assert.That(both.First.Stage, Is.EqualTo(LineTuneStage.Result));
+        Assert.That(both.Second, Is.Not.Null, "the other way is measured once the line is back");
+        Assert.That(both.Second!.Stage, Is.EqualTo(LineTuneStage.Result), both.ResultText);
+        Assert.That(both.Stage, Is.EqualTo(LineTuneStage.Result));
+        sim.Cycle();
+        Assert.That(sim.NudgeOffset, Is.EqualTo(0).Within(1e-9));
+    }
+
+    [Test]
+    public void A_line_moved_by_hand_between_the_two_ways_ends_the_comparison_with_the_first_ways_value()
+    {
+        // Sourcery on fork #541: between the two runs only the time was looked at, so a nudge button pressed while
+        // the first run's last move back was on its way became the second run's line once the time was up.
+        var sim = new LineTuneSim();
+        Settle(sim, 10);
+        var both = NewBoth(sim);
+        both.Start();
+        bool reached = DriveToTheWaitBetween(sim, both, () => sim.HandNudge(0.10));   // the operator's own nudge button
+        Report(both);
+
+        Assert.That(reached, Is.True, "the wait between the two ways was reached");
+        Assert.That(both.Second, Is.Null, "the other way is not measured on a line the operator moved");
+        Assert.That(both.Stage, Is.EqualTo(LineTuneStage.Result), both.ResultText);
+        Assert.That(both.Found, Is.EqualTo(both.First.Found));
+        Assert.That(both.ResultText, Does.StartWith(
+            "The line was moved by hand. Stanley was not measured to the end, so this is Pure Pursuit's value only"));
+        Assert.That(sim.Override, Is.Null);
+        sim.Cycle();
+        Assert.That(sim.NudgeOffset, Is.EqualTo(0.10).Within(1e-9), "his nudge stays; the run's own move went back");
+    }
+
+    [Test]
+    public void What_no_longer_fits_the_tractor_while_the_other_way_is_measured_offers_nothing()
+    {
+        // Sourcery on fork #541: a steering setting changed while the second way was measured first offered the
+        // first way's value (kept in the history as found), then dropped it.
+        var sim = new LineTuneSim();
+        Settle(sim, 10);
+        var both = NewBoth(sim);
+        var stages = new List<LineTuneStage>();
+        both.Ended = () => stages.Add(both.Stage);
+        both.Start();
+        Drive(sim, both, 1800, _ =>
+        {
+            if (both.Second is { Levels.Count: >= 1 } && both.Active) both.Invalidate("A steering setting was changed.");
+        });
+        Report(both);
+
+        Assert.That(both.Second, Is.Not.Null);
+        Assert.That(both.Second!.Stage, Is.EqualTo(LineTuneStage.Stopped));
+        Assert.That(stages, Is.EqualTo(new[] { LineTuneStage.Stopped }), "ended once, stopped: never as a value found");
+        Assert.That(both.Stage, Is.EqualTo(LineTuneStage.Stopped));
+        Assert.That(both.Found, Is.Null);
+        Assert.That(both.Stanley, Is.False, "nothing was chosen: the operator's own way, not the one measured last");
+        Assert.That(both.ResultText, Is.EqualTo(
+            "A steering setting was changed. The value Pure Pursuit found was not used: run it again."));
+        Assert.That(sim.Override, Is.Null);
+        sim.Cycle();
+        Assert.That(sim.NudgeOffset, Is.EqualTo(0).Within(1e-9));
     }
 
     [Test]

@@ -306,7 +306,9 @@ window.RemoteTransport = {
           // stage: 0 idle, 1 waiting, 2 measuring, 3 result, 4 accepted, 5 stopped, 6 failed.
           let lineTune = null;
           if (o < dv.byteLength && u8()) {
-            const stage = u8(), way = u8();   // way: bit 0 Stanley, bit 1 both ways compared
+            // way: 1 Stanley, 0 Pure Pursuit. "Both ways compared" is the frame's tail (below); the builds between
+            // fork #541 and its review's fix put it in this byte's bit 1.
+            const stage = u8(), way = u8();
             lineTune = { stage, stanley: !!(way & 1), both: !!(way & 2), tried: u8(), description: str(), result: str(), measurements: str() };
           }
           // Modules found on two network links (append-only): one is now (nothing from it is
@@ -347,6 +349,11 @@ window.RemoteTransport = {
               implementGps.lineMeasuring = !!u8();
             }
           }
+          // The frame's tail (fork only): fields added to parts of the frame older pages already read. Each is read
+          // only when the frame has it (a host older than this page ends before it), in WireCodec's order.
+          // Tuning on the line compares both ways.
+          const lineTuneBoth = o < dv.byteLength && !!u8();
+          if (lineTune && lineTuneBoth) lineTune.both = true;
           handlers.onStatusBar && handlers.onStatusBar({
             fixQuality, fixText, age, sats, isMetric,
             gpsOk, imuOk, autoSteerOk, machineOk, imuIp, autoSteerIp, machineIp,

@@ -14,7 +14,7 @@ public interface ILineTuneSession
 {
     LineTuneStage Stage { get; }
     bool Active { get; }
-    /// <summary>The way measured now; once a value is found, the way it steers.</summary>
+    /// <summary>The way measured now; once a value is found, the way it steers; ended with none, the operator's own.</summary>
     bool Stanley { get; }
     /// <summary>The run compares Pure Pursuit and Stanley.</summary>
     bool BothModes { get; }
@@ -28,6 +28,9 @@ public interface ILineTuneSession
     void Start();
     void Stop(string why);
     void DropResult(string why);
+    /// <summary>What the run measures, or the value it found, no longer fits the tractor (a steering setting
+    /// changed, another vehicle profile loaded): it stops, and nothing found is offered or can be taken.</summary>
+    void Invalidate(string why);
     void MarkAccepted(string text);
     void OnSample(in LineTuneSample s);
 }
@@ -74,7 +77,10 @@ public sealed class LineTuneBothModes : ILineTuneSession
     public LineTuneStage Stage => _stage;
     public bool Active => _stage is LineTuneStage.Waiting or LineTuneStage.Measuring;
     public bool BothModes => true;
-    public bool Stanley => Found?.Stanley ?? (Second ?? First).Stanley;
+    // Ended with no value (neither way held the line, or stopped): nothing was chosen, so the operator's own way,
+    // the first run's. The second run's way was given, and the calibration history said that way was the one chosen
+    // (Sourcery on fork #541).
+    public bool Stanley => Found?.Stanley ?? (Active ? (Second ?? First).Stanley : First.Stanley);
     public string Description => _description;
     public string ResultText => _result;
     public int Tried => First.Levels.Count + (Second?.Levels.Count ?? 0);
@@ -135,6 +141,34 @@ public sealed class LineTuneBothModes : ILineTuneSession
         _log?.Invoke(_result);
     }
 
+    /// <summary>
+    /// What was measured no longer fits the tractor: the comparison stops and offers nothing, not the first way's
+    /// value either (it was measured with the settings as they were). <see cref="Stop"/> offers that value, so
+    /// stopped that way and dropped just after, the comparison was first kept in the calibration history as a value
+    /// found (Sourcery on fork #541).
+    /// </summary>
+    public void Invalidate(string why)
+    {
+        if (!Active)
+        {
+            DropResult(why);
+            return;
+        }
+        if (First.Active)
+        {
+            First.Stop(why);
+            EndStopped(First.ResultText);
+            return;
+        }
+        if (Second is { Active: true })
+            Second.Stop(why);
+        _between = false;
+        Found = null;
+        EndStopped(why + (First.Stage == LineTuneStage.Result
+            ? " The value " + ModeName(First.Stanley) + " found was not used: run it again."
+            : " Nothing was changed: your own values steer."));
+    }
+
     public void MarkAccepted(string text)
     {
         _stage = LineTuneStage.Accepted;
@@ -168,9 +202,21 @@ public sealed class LineTuneBothModes : ILineTuneSession
                     : $"{ModeName(First.Stanley)} done, no value held the line well. Now {ModeName(!First.Stanley)}.");
             }
             // The first run's last move back reaches the line a cycle or two later: the second run would take it
-            // for the operator's hand and stop.
-            if (s.TimeS < First.MoveBackDueS && Math.Abs(s.NudgeOffset - First.ExpectedNudge) > 0.005)
+            // for the operator's hand and stop. Until it shows, the line is where it was before that move. Anywhere
+            // else, or still there when the time for the move is up, the line was moved by hand (a nudge button, a
+            // snap, the reset, another line): the comparison ends, as a run of one way does, with what the first way
+            // found. The wait only looked at the time, so a line moved by hand in it was the second run's line once
+            // the time was up (Sourcery on fork #541).
+            double expect = First.ExpectedNudge;
+            if (!double.IsNaN(expect) && Math.Abs(s.NudgeOffset - expect) > 0.005)
             {
+                bool onItsWay = s.TimeS < First.MoveBackDueS && Math.Abs(s.NudgeOffset - First.NudgeBeforeLastMove) <= 0.005;
+                if (!onItsWay)
+                {
+                    _between = false;
+                    Finish(stoppedWhy: "The line was moved by hand.");
+                    return;
+                }
                 _stage = LineTuneStage.Waiting;
                 _description = string.Create(Inv, $"{ModeName(First.Stanley)} done. Moving the line back, then {ModeName(!First.Stanley)}.");
                 return;

@@ -276,6 +276,9 @@ public sealed class LineTuneRun : ILineTuneSession
     /// which its last move back shows on the line: a run that follows on the same line waits for it.</summary>
     public double ExpectedNudge => _expectNudge;
     public double MoveBackDueS => _movingBackUntil;
+    /// <summary>Where the line still is while the run's last move has not shown on it yet (the cycle's frame):
+    /// until <see cref="MoveBackDueS"/> a line there is the move back on its way, not the operator's hand.</summary>
+    public double NudgeBeforeLastMove => _expectNudge - _pendingShift;
     /// <summary>The speed the run measures at (km/h; 0 until it starts measuring).</summary>
     public double RunSpeedKmh { get; private set; }
     /// <summary>What the run does, one line each (a value started, how a move went, why it waits
@@ -452,6 +455,14 @@ public sealed class LineTuneRun : ILineTuneSession
         Description = "";
         ResultText = why + " The value found was not used: run it again.";
         Note(ResultText);
+    }
+
+    /// <summary>What the run measures, or the value it found, no longer fits the tractor (a steering setting
+    /// changed, another vehicle profile loaded): it stops, and a value found can't be taken.</summary>
+    public void Invalidate(string why)
+    {
+        Stop(why);
+        DropResult(why);
     }
 
     public bool Active => Stage is LineTuneStage.Waiting or LineTuneStage.Measuring;

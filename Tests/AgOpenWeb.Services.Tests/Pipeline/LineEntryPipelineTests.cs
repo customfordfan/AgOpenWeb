@@ -56,6 +56,20 @@ public class LineEntryPipelineTests
     private GpsPipelineService _pipeline = null!;
     private List<GpsCycleResult> _results = null!;
     private ConfigurationStore _config = null!;
+    private HookedGuidance _lineGuidance = null!;
+
+    /// <summary>The real line guidance, with a look at what each call is given (and a moment, part way through a GPS
+    /// cycle, for a test to do what the host loop does then).</summary>
+    private sealed class HookedGuidance : ITrackGuidanceService
+    {
+        private readonly TrackGuidanceService _real = new();
+        public Action<AgOpenWeb.Models.Track.TrackGuidanceInput>? Before;
+        public AgOpenWeb.Models.Track.TrackGuidanceOutput CalculateGuidance(AgOpenWeb.Models.Track.TrackGuidanceInput input)
+        {
+            Before?.Invoke(input);
+            return _real.CalculateGuidance(input);
+        }
+    }
 
     [SetUp]
     public void SetUp()
@@ -86,8 +100,9 @@ public class LineEntryPipelineTests
             .Returns(ci => ci.ArgAt<double>(0));
         _intents = new PipelineIntents();
         _audio = Substitute.For<IAudioService>();
+        _lineGuidance = new HookedGuidance();
         _pipeline = new GpsPipelineService(
-            _gpsService, toolPosition, new TrackGuidanceService(),
+            _gpsService, toolPosition, _lineGuidance,
             sectionControl, coverage, autoSteer,
             new YouTurnGuidanceService(),
             new YouTurnStateMachine(
@@ -277,6 +292,39 @@ public class LineEntryPipelineTests
         Assert.That(Math.Abs(asOther - own), Is.GreaterThan(0.5), "the scenario: the two ways steer differently here");
         Assert.That(tried, Is.EqualTo(asOther).Within(1e-9), "steered as the other way");
         Assert.That(SteerOnTheLine(operatorStanley, operatorStanley), Is.EqualTo(own).Within(1e-9), "its own way, as before");
+    }
+
+    [Test]
+    public void A_tuning_run_that_swaps_its_gains_part_way_through_a_cycle_steers_the_whole_cycle_by_one_of_them(
+        [Values] bool operatorStanley)
+    {
+        // The run swaps the override on the host loop while the GPS cycle works out its guidance on its own thread.
+        // The cycle read the way of steering and each gain one by one, so a swap between two reads gave it the way of
+        // one and the rest of another: here the swap comes as the line's guidance is asked, and the goal marker,
+        // read after it, was the new way's (none for a line Pure Pursuit steered, one for a line Stanley did).
+        SteerOnTheLine(operatorStanley, null);
+        var other = new AgOpenWeb.Models.Pipeline.GuidanceGainsOverride(3.0, 1.2, 1.0, Stanley: !operatorStanley);
+        AgOpenWeb.Models.Track.TrackGuidanceInput? swapped = null, next = null;
+        _lineGuidance.Before = input =>
+        {
+            if (swapped == null)
+            {
+                swapped = input;
+                _pipeline.SetGuidanceGainsOverride(other);
+            }
+            else
+                next ??= input;
+        };
+        var during = Cycle(_passLineE + 0.4, 100.6, 0.05);
+        var after = Cycle(_passLineE + 0.4, 100.8, 0.05);
+
+        Assert.That(swapped, Is.Not.Null, "the scenario: the line's guidance was asked in that cycle");
+        Assert.That(swapped!.UseStanley, Is.EqualTo(operatorStanley), "steered the operator's way: the swap came after");
+        Assert.That(during.Guidance!.HasGoalPoint, Is.EqualTo(!operatorStanley),
+            "the goal marker is the one of the way that steered this cycle");
+        Assert.That(next, Is.Not.Null);
+        Assert.That(next!.UseStanley, Is.EqualTo(!operatorStanley), "the next cycle steers the other way");
+        Assert.That(after.Guidance!.HasGoalPoint, Is.EqualTo(operatorStanley));
     }
 
     [Test]
