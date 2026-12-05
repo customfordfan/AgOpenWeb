@@ -84,6 +84,38 @@ public class VehicleConfig : ObservableObject
         set => SetProperty(ref _rearTyre, TyreSize.Normalise(value) ?? "");
     }
 
+    private double _cabWidth, _cabLength, _cabBack;
+    /// <summary>
+    /// A tractor's cab roof, outside edge to outside edge across (Vehicle > Cab roof, metres), saved with the vehicle
+    /// profile: with <see cref="CabLength"/> also over 0 the map draws the roof that size, its back edge
+    /// <see cref="CabBack"/> ahead of the rear axle. 0 (the default) draws the picture's own roof, which is 72 % of the
+    /// track. Drawing only (fork only).
+    /// </summary>
+    public double CabWidth
+    {
+        get => _cabWidth;
+        set => SetProperty(ref _cabWidth, CabSize(value, MaxCabSize));
+    }
+
+    /// <summary>The cab roof's length, front edge to back edge (metres); 0 the picture's own. See <see cref="CabWidth"/>.</summary>
+    public double CabLength
+    {
+        get => _cabLength;
+        set => SetProperty(ref _cabLength, CabSize(value, MaxCabSize));
+    }
+
+    /// <summary>The cab roof's back edge from the rear axle (metres, + ahead). See <see cref="CabWidth"/>.</summary>
+    public double CabBack
+    {
+        get => _cabBack;
+        set => SetProperty(ref _cabBack, double.IsFinite(value) ? Math.Clamp(value, -MaxCabBack, MaxCabBack) : 0);
+    }
+
+    /// <summary>The largest cab roof width and length, and how far its back edge may be from the rear axle (metres).</summary>
+    public const double MaxCabSize = 5, MaxCabBack = 3;
+
+    private static double CabSize(double value, double max) => double.IsFinite(value) && value > 0 ? Math.Min(value, max) : 0;
+
     // Physical dimensions
     private double _wheelbase = 2.5;
     public double Wheelbase

@@ -12,7 +12,8 @@ namespace AgOpenWeb.Services.Tests;
 
 /// <summary>Dual wheels on the map (Vehicle > Wheels; fork only) are the vehicle profile's: a tractor with
 /// dual rear wheels keeps them when its profile is opened again. A profile saved before the setting, or
-/// with a value that is not a choice, has single wheels, as a new profile. The same for the tyre sizes.</summary>
+/// with a value that is not a choice, has single wheels, as a new profile. The same for the tyre sizes and the cab
+/// roof.</summary>
 [TestFixture]
 public class VehicleWheelsProfileTests
 {
@@ -156,6 +157,75 @@ public class VehicleWheelsProfileTests
         store.Vehicle.RearTyre = "650/65R42";
         AgOpenGpsSettings.ApplyToStore(new System.Collections.Generic.Dictionary<string, string>(), "Imported", "Imported.xml", store);
         Assert.That((store.Vehicle.FrontTyre, store.Vehicle.RearTyre), Is.EqualTo(("", "")), "AgOpenGPS");
+    }
+
+    [Test]
+    public void The_cab_roof_is_saved_with_the_vehicle_profile()
+    {
+        var src = new ConfigurationStore();
+        src.Vehicle.CabWidth = 1.75; // the tester's Puma
+        src.Vehicle.CabLength = 1.65;
+        src.Vehicle.CabBack = 0.20;
+        VehicleProfileJsonService.Save(_dir, "Puma", src);
+
+        var dst = new ConfigurationStore();
+        dst.Vehicle.CabWidth = 1.5; // the vehicle before
+        dst.Vehicle.CabLength = 1.9;
+        dst.Vehicle.CabBack = -0.1;
+        Assert.That(VehicleProfileJsonService.Load(_dir, "Puma", dst), Is.True);
+        Assert.That((dst.Vehicle.CabWidth, dst.Vehicle.CabLength, dst.Vehicle.CabBack), Is.EqualTo((1.75, 1.65, 0.20)));
+    }
+
+    [Test]
+    public void A_profile_saved_before_the_cab_roof_has_the_pictures_own()
+    {
+        VehicleProfileJsonService.Save(_dir, "Old", new ConfigurationStore());
+        var path = Path.Combine(_dir, "Old.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        var vehicle = node["vehicle"]!.AsObject();
+        Assert.That(vehicle.ContainsKey("cabWidth"), Is.True, "the setting is written");
+        vehicle.Remove("cabWidth");
+        vehicle.Remove("cabLength");
+        vehicle.Remove("cabBack");
+        File.WriteAllText(path, node.ToJsonString());
+
+        var dst = new ConfigurationStore();
+        dst.Vehicle.CabWidth = 1.75; // the vehicle that was active before
+        dst.Vehicle.CabLength = 1.65;
+        dst.Vehicle.CabBack = 0.20;
+        Assert.That(VehicleProfileJsonService.Load(_dir, "Old", dst), Is.True);
+        Assert.That((dst.Vehicle.CabWidth, dst.Vehicle.CabLength, dst.Vehicle.CabBack), Is.EqualTo((0.0, 0.0, 0.0)));
+    }
+
+    [Test]
+    public void A_new_an_older_and_an_AgOpenGPS_vehicle_have_the_pictures_cab_roof()
+    {
+        var store = new ConfigurationStore();
+        void Set() { store.Vehicle.CabWidth = 1.75; store.Vehicle.CabLength = 1.65; store.Vehicle.CabBack = 0.20; }
+        (double, double, double) Roof() => (store.Vehicle.CabWidth, store.Vehicle.CabLength, store.Vehicle.CabBack);
+
+        Set();
+        new TestVehicleProfileService(_dir).CreateDefaultProfile("New", store);
+        Assert.That(Roof(), Is.EqualTo((0.0, 0.0, 0.0)), "new");
+
+        ProfileJsonServiceV1.Save(_dir, "Older", new ConfigurationStore());
+        Set();
+        Assert.That(ProfileJsonServiceV1.Load(_dir, "Older", store), Is.True);
+        Assert.That(Roof(), Is.EqualTo((0.0, 0.0, 0.0)), "older format");
+
+        Set();
+        AgOpenGpsSettings.ApplyToStore(new System.Collections.Generic.Dictionary<string, string>(), "Imported", "Imported.xml", store);
+        Assert.That(Roof(), Is.EqualTo((0.0, 0.0, 0.0)), "AgOpenGPS");
+    }
+
+    [TestCase(-1.0, 0.0)]
+    [TestCase(double.NaN, 0.0)]
+    [TestCase(9.0, VehicleConfig.MaxCabSize)]
+    [TestCase(1.75, 1.75)]
+    public void A_cab_roof_size_that_is_not_one_is_the_pictures(double typed, double kept)
+    {
+        var v = new VehicleConfig { CabWidth = typed, CabLength = typed };
+        Assert.That((v.CabWidth, v.CabLength), Is.EqualTo((kept, kept)));
     }
 
     private sealed class TestVehicleProfileService : VehicleProfileService

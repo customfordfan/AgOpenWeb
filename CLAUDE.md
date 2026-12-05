@@ -844,6 +844,15 @@ tyre is that size. Empty, the picture's own, as before. A tractor only (the box 
 an older profile and a new one have none. Drawing only. Tests: `TyreSizeTests` (Models), `VehicleWheelsProfileTests`,
 `TyreSizeConfigSetTests` (ViewModels: a value refused leaves the size kept).
 
+**A tractor's cab roof at its size** (Vehicle › *Cab roof*, Width, Length and Back edge ahead of the rear axle:
+`VehicleConfig.CabWidth`, `CabLength`, `CabBack`, metres, `vehicle.cabWidth` / `cabLength` / `cabBack`, saved with the vehicle
+profile, the Config frame's three f64 after the tyres; 0 by default; fork only): the picture's roof is 72 % of the track
+wide and a fifth of the picture long whatever the tractor, 1.31 m wide on a tester's 1.81 m track, and his GPS antennas,
+on the edges of a wider roof, were drawn beside it (5 Dec 2026). With a width and a length (`cabRoof` in `js/map-draw.js`)
+the picture is drawn without its roof (`VEH_ROOF`, clipped out) and its roof again over it at that size, centred, its back
+edge that far ahead of the rear axle; width or length 0 is the picture's own. A tractor only; AgOpenGPS, an older profile
+and a new one have none. Drawing only. Tests: `VehicleWheelsProfileTests`.
+
 **Rolling wheels on the map** (Screen & Alerts › *Rolling Wheels*, `DisplayConfig.RollingWheels`, `display.rollingWheels`,
 in AppSettings, on by default; the Display part of the Config frame ends with it; fork only): the tyres' tread moves as
 the wheels roll (`js/map-draw.js`). Each tyre is drawn under its picture as a cylinder seen from above
@@ -1183,7 +1192,7 @@ wiring's `extras.set`). Tests: `SteerTestsExtraTests` (ViewModels).
 *Map drawings: implement pictures, colours, texture, wheels and lights* (`mapDrawings`, the page only): off, the map is
 drawn as official's: `implementPictureSk` draws no picture (the section bars and the hitch line, no links of its own),
 `vehicleTinted` gives the picture as it is (no colour, the tractor's own tail lights and links, so `tailLightsSk` draws
-no brake lights), `vehRolling` and `vehDualWheels` say none, an articulated half is drawn whole (`artHalfSk`) and the
+no brake lights), `vehRolling` and `vehDualWheels` say none, `cabRoof` gives the picture's roof, an articulated half is drawn whole (`artHalfSk`) and the
 painted area has the plain colour (`coverageWork` in `js/map-layers.js`). Their settings are hidden and kept.
 *Bug report: screenshot, field image, send to Renato* (`bugReport`, the page only): off, the bug report panel is
 official's: no Take Screenshot, the field's background image always in (`app.bugReport`'s third field 1), and Send Report

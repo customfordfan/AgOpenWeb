@@ -582,6 +582,8 @@ input.as-valbox { width: 80px; box-sizing: content-box; }
 .vc-colourrow .cfg-color { margin-top: 1px; }
 /* Vehicle > Wheels: a tractor's tyres as written on them (fork only). */
 .vc-tyre { display: flex; align-items: center; gap: 6px; color: var(--text-2); font: 600 12px system-ui, sans-serif; }
+/* Vehicle > Cab roof: three boxes that wrap on a narrow panel (fork only). */
+.vc-cabrow { flex-wrap: wrap; gap: 8px 14px; }
 .cfg-text { width: 112px; height: 34px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-input);
   color: var(--text); font: 600 14px ui-monospace, monospace; padding: 0 8px; box-sizing: border-box; }
 .cfg-text:focus { outline: none; border-color: #4A90D9; }

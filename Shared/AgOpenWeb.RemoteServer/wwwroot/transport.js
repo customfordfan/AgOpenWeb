@@ -482,6 +482,7 @@ window.RemoteTransport = {
             trackWidth: f64(), antennaPivot: f64(), antennaHeight: f64(), antennaOffset: f64(),
             imuPivot: f64(), imuHeight: f64(), imuOffset: f64(), color: i32(), dualWheels: i32(),
             frontTyre: str(), rearTyre: str(), // as written on the tyres, '' the picture's (fork only)
+            cabWidth: f64(), cabLength: f64(), cabBack: f64(), // the cab roof (m), width or length 0 the picture's (fork only)
           };
           const gps = {
             isDualGps: !!u8(), dualHeadingOffset: f64(), dualReverseDistance: f64(),

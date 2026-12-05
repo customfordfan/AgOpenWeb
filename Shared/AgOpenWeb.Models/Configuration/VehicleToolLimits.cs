@@ -40,6 +40,10 @@ public static class VehicleToolLimits
         ["vehicle.imuPivot"] = new(-10, 10, Unit.Metre, "IMU pivot"),
         ["vehicle.imuHeight"] = new(0, 10, Unit.Metre, "IMU height"),
         ["vehicle.imuOffset"] = new(-5, 5, Unit.Metre, "IMU offset"),
+        // A tractor's cab roof on the map (fork only): 0 is the picture's own.
+        ["vehicle.cabWidth"] = new(0, VehicleConfig.MaxCabSize, Unit.Metre, "Cab roof width"),
+        ["vehicle.cabLength"] = new(0, VehicleConfig.MaxCabSize, Unit.Metre, "Cab roof length"),
+        ["vehicle.cabBack"] = new(-VehicleConfig.MaxCabBack, VehicleConfig.MaxCabBack, Unit.Metre, "Cab roof back edge"),
         ["vehicle.type"] = new(0, 2, Unit.None, "Vehicle type"),
         ["gps.dualHeadingOffset"] = new(-180, 180, Unit.Degree, "Heading offset"),
         // AgOpenGPS offers two pairs only (5 cm / 50 cm and 10 cm / 100 cm, ConfigData): any
