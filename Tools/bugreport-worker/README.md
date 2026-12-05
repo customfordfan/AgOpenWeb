@@ -60,3 +60,35 @@ develop has no commit from the last 25 hours. `NIGHTLY_CRON` must be one of `[tr
 The App needs **Actions: Read and write**; after adding it in the App's settings, accept the new
 permission on the installation (organisation settings → GitHub Apps → Configure). The Worker's
 log (dashboard → Workers → `agopenweb-bugreports` → Logs) shows each start or why it failed.
+
+## Renato's version (fork only)
+
+renatorgr/AgOpenWeb has its own service: the app's *Renato (this version)* sends there
+(`app.bugReport.sendFork`). `src/fork-reports.js`, config `wrangler.fork.toml`.
+
+- The issue is opened on the fork, as `reports.js` opens it on the official repository.
+- The dump is not kept in R2: R2 and Cloudflare Access ask for a payment method even on the
+  free plan. It is a file of the month's release (`reports-YYYY-MM`) in the private repository
+  `DUMPS_REPO`; the issue has only its link, which opens for the people that repository lets in.
+- No title or description is needed, only a way to reply (a GitHub username, or an email in the
+  dump's `contact.txt`). Builds of commits on `BUILD_BRANCHES` only.
+- With GitHub down nothing is kept: 503, and the app's outbox sends the report again later.
+  So no cron and no pruning.
+
+**Setup**, once:
+
+1. Cloudflare (free plan): Workers & Pages, pick the workers.dev subdomain (`renatorgr`, which
+   `BugReportRemote.DefaultForkEndpoint` names). Then My Profile, API Tokens, Create Token,
+   template **Edit Cloudflare Workers**.
+2. GitHub: the private repository `AgOpenWeb-Reports` (with a README, so it has a commit). Issues
+   on in the fork's settings.
+3. A GitHub App on Renato's account: Webhook off; Repository permissions **Issues: Read and
+   write** and **Contents: Read and write**; only this account. Generate its private key, then
+   install it on `AgOpenWeb` and `AgOpenWeb-Reports` only.
+4. The fork's Actions secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+   `FORK_REPORTS_APP_ID`, `FORK_REPORTS_APP_KEY` (the whole `.pem`).
+5. Run the workflow **Fork bug report service** (`.github/workflows/fork-bugreport-deploy.yml`).
+   It tests, deploys, gives the Worker the App's ID and key, and checks `/v1/health`. After that it
+   deploys again by itself when the service's code changes on implements-extras.
+
+Tests: `test/fork.test.js` (with the rest, `node --test test/*.test.js`).

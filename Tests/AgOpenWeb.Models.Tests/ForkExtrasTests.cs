@@ -160,6 +160,16 @@ public class ForkExtrasTests
     }
 
     [Test]
+    public void A_report_goes_to_Renatos_service_only_with_the_bug_report_extra_on()
+    {
+        Assert.That(ForkExtras.OwnerOf("app.bugReport.sendFork"), Is.EqualTo(ForkExtra.BugReport));
+        Assert.That(ForkExtras.Takes("app.bugReport.sendFork", ForkExtra.BugReport), Is.False);
+        Assert.That(ForkExtras.Takes("app.bugReport.sendFork", ForkExtra.SteerTests), Is.True, "another extra off");
+        foreach (var cmd in new[] { "app.bugReport", "app.bugReport.send" })
+            Assert.That(ForkExtras.Takes(cmd, ForkExtra.BugReport), Is.True, cmd + ": the official app's");
+    }
+
+    [Test]
     public void Only_the_virtual_terminal_waits_for_the_next_start()
     {
         Assert.That(ForkExtras.All.Where(x => x.AtNextStart).Select(x => x.Extra), Is.EqualTo(new[] { ForkExtra.VirtualTerminal }));

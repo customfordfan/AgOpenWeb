@@ -110,7 +110,7 @@ public enum ForkExtra : uint
     MapDrawings = 262144,
     /// <summary>
     /// The fork's bug report: Take Screenshot, the choice to leave the field's background image out (off by default)
-    /// and who the report goes to (Renato: saved and sent in a Telegram chat, or the official maintainers). Off, as
+    /// and who the report goes to (Renato, by his version's own report service, or the official maintainers). Off, as
     /// official: no screenshot button, the background image always in, and Send Report to the official maintainers'
     /// service. The page only; the choice of who it goes to is kept in the browser.
     /// </summary>
@@ -202,6 +202,8 @@ public static class ForkExtras
     {
         "field.move" or "headland.alongPasses" or "area.select" => ForkExtra.FieldTools,
         "linetune.start" or "linetune.accept" or "sim.driveSteering" => ForkExtra.SteerTests,
+        // Send Report to Renato's version's own service: with the extra off the page sends to the official one.
+        "app.bugReport.sendFork" => ForkExtra.BugReport,
         // The obstacle tools (round obstacles, one drawn on the map) and the fork's two choices. U-turn, drive through,
         // hard, soft and deleting are the official app's and are taken with the extra off.
         "boundary.circle.add" or "boundary.circle.diameter" or "boundary.circle.diameterAll" or "boundary.circle.move"
