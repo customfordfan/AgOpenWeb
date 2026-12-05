@@ -1431,11 +1431,15 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   again, quicker, once it is used a lot, and that turn took 1.88 s cold and 0.36 s in the same app a second time (its
   omega try along the pass 0.48 s and 0.14 s). `YouTurnWarmUp` (started once per process by `WebBackend.StartServices`, a
   background thread below normal priority, its own configuration store, services and fields, the planner's log nowhere)
-  plans twelve turns twice at start: the Sagitta turn for the front boom and for the pivot, the K-turn and the keyhole,
-  each in the snake and the normal mode by a side fence and before an obstacle. After Sourcery's review (fork #415,
-  3 Dec 2026): its start never throws (a thread that cannot be made is a line in the log), a turn that throws is said in
-  the app's log and the next one is planned, and one line says how many turns it planned and how long it took
-  (`[YouTurn] Warm-up: 12 turns planned in 0.7 s`). It does not hold the start up: the first turn is looked for well after
+  plans sixteen turns twice at start: the Sagitta turn for the front boom and for the pivot, the K-turn and the keyhole,
+  each in the snake and the normal mode by a side fence, before an obstacle (two rows skipped: a wide turn, whatever the
+  style but the K-turn) and onto the pass beside (each style's own shape, the boom's own plan). After Sourcery's review
+  (fork #415, 3 Dec 2026): its start never throws (a thread that cannot be made is a line in the log), a turn that throws
+  is said in the app's log and the next one is planned, and one line says how many turns it planned and how long it took
+  (`[YouTurn] Warm-up: 16 turns planned in 0.7 s`). After Sourcery's review of #470 (5 Dec 2026): nothing leaves its
+  thread (`RunGuarded`: an exception left on a thread ends the process), a rig that cannot be set up is left out as a
+  turn that throws, the app's log is written best-effort, a thread that could not be started is tried again at the next
+  backend start, and its test holds each style to its own shape (the K-turn's 2.2 rad, the keyhole not the Sagitta). It does not hold the start up: the first turn is looked for well after
   the start (a field opened, AutoSteer on, the end of a pass near), and a cold build still stops between its tries (the
   longest cycle on 28R without the warm-up, 0.58 s). On 28R from a fresh start (the cloud, 1 Dec 2026): before, one cycle of 1.76 s and AutoSteer off;
   with the build over cycles, the longest 0.58 s and the turn planned 3.6 s after AutoSteer went on; with the warm-up too,
