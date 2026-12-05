@@ -762,11 +762,19 @@ public class Track
 width (the implement's width less its overlap) plus the operator's nudge, and `Track.PassWidth` the width it was counted
 in (`passWidth` in `field.geojson`, set by `SaveTracksToFile` and Swap A/B, copied with the track). Selecting a track reads
 the pair in that width (`TrackPassPosition.Read`, the `SelectedTrack` setter): with another implement the nudge stays
-what it was and the pass is the one of the new width nearest where the old one ran; a track with no width kept (older
-files, imports) is read in the width in use, as before (and as official). Read in the new width, a track left on pass -16
+what it was and the pass is the one of the new width nearest where the old one ran. A track with no width kept (older
+files, imports) is given one as the field's tracks load (`TrackFile.Load`, `TrackPassPosition.CountedWidth`): the width in
+use when its number is whole passes of it, else the widest tool profile's pass width it is whole passes of
+(`ToolProfilePassWidths`, every profile in the data folder), else none and it is read in the width in use, as before (and
+as official); the next save keeps it. A tester's lines saved with his 8 m sprayer before the width was kept opened with
+his drill nudged -0.656, +1.408 and -0.540 m (Couto da Ribeira, 5 Dec 2026). Read in the new width, a track left on pass -16
 with an 8 m boom (-128 m) opened with a 3 m drill as pass -43 and a nudge of +1 m nobody made: the pass label read
-"100 cm>" and every pass of a day's sowing ran 1 m right of where the line puts it (a tester's field, 3 Dec 2026). Tests: `TrackPassPositionTests`
-(Models), `TrackPassWidthTests`, `GeoJsonFieldServiceTests` (`..._TheWidthATracksPassWasCountedIn_...`).
+"100 cm>" and every pass of a day's sowing ran 1 m right of where the line puts it (a tester's field, 3 Dec 2026).
+Until a cycle has taken a track chosen anew, `State.Guidance` (the cycle's mirror) still holds the last track's pass and
+nudge, so a push before then (`SyncGuidanceStateToPipeline`, with `State.Guidance.ActiveTrack` not the track) reads the
+track's own pair again, not the mirror's, and Swap A/B mirrors that pair: the line cycle button pushed twice and gave the
+next line the last one's pass and nudge (a tester's line opened 66 cm off, Couto da Ribeira, 5 Dec 2026). Tests: `TrackPassPositionTests`
+(Models), `TrackPassWidthTests`, `ToolProfilePassWidthsTests`, `GeoJsonFieldServiceTests` (`..._TheWidthATracksPassWasCountedIn_...`).
 
 **Single guidance service** (`TrackGuidanceService`) handles both Pure Pursuit and Stanley algorithms for all track types. This replaced 4 separate guidance services and reduced ~2,100 lines of duplicated code.
 

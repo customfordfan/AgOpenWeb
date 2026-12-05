@@ -1531,8 +1531,7 @@ public partial class MainViewModel
         else
             SwitchYouTurn(false, "track changed");
 
-        SelectedTrack = next;
-        SyncGuidanceStateToPipeline();
+        SelectedTrack = next; // the setter pushes it to the pipeline with its own pass and nudge
         StatusMessage = $"Active track: {next.Name}";
     }
 
@@ -1758,12 +1757,12 @@ public partial class MainViewModel
         // nudge to keep the guidance line where it physically is (an engaged tractor on
         // pass 3 right must not jump to pass 3 left). Pass n is (n + ½) widths out
         // (PassGeometry), so its mirror is pass -n - 1; on a boundary-follow track, -n.
-        // The pair goes to the pipeline with the re-pushed track (SetActiveTrack); the
-        // cycle's next snapshot mirrors it.
+        // The pair goes to the pipeline with the re-pushed track (SetActiveTrack); the cycle's next snapshot
+        // mirrors it. Seeded from State.Guidance only when it is this track's: else the sync reads the swapped NudgeDistance.
         int mirror = track.NoPassOffset ? 0 : -1;
         double width = track.PassWidth > TrackPassPosition.MinWidth ? track.PassWidth : ConfigStore.ActualToolWidth - ConfigStore.Tool.Overlap;
         bool isActive = track == SelectedTrack;
-        if (isActive)
+        if (isActive && ReferenceEquals(State.Guidance.ActiveTrack, track))
         {
             _pendingInitialPathsAway = -State.Guidance.HowManyPathsAway + mirror;
             _pendingInitialNudgeOffset = -State.Guidance.NudgeOffset;

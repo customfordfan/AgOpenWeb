@@ -393,12 +393,13 @@ public partial class MainViewModel
     {
         AssertHostLoop();
         var track = SelectedTrack;
-        // Use pending initial values if the SelectedTrack setter just seeded
-        // them; otherwise re-push the current State.Guidance (which the cycle
-        // wrote on the last snapshot). The pipeline's SetActiveTrack is
-        // idempotent when the values haven't changed.
-        int pathsAway = _pendingInitialPathsAway ?? State.Guidance.HowManyPathsAway;
-        double nudgeOffset = _pendingInitialNudgeOffset ?? State.Guidance.NudgeOffset;
+        // The pass and nudge the SelectedTrack setter or Swap A/B just seeded; else State.Guidance's (the cycle's), but only
+        // once it is this track's: until a cycle has taken a track chosen anew it holds the last track's, and pushed again it
+        // put the last line's pass and nudge on the new one (the cycle button pushed twice: a tester's line opened 66 cm off
+        // with the Boundary Curve's nudge, Couto da Ribeira, 5 Dec 2026). Then the track's own pair, as the setter read it.
+        var (pathsAway, nudgeOffset) = _pendingInitialPathsAway is { } seedPass && _pendingInitialNudgeOffset is { } seedNudge ? (seedPass, seedNudge)
+            : track != null && !ReferenceEquals(State.Guidance.ActiveTrack, track) ? AgOpenWeb.Models.Track.TrackPassPosition.Read(track, ConfigStore.ActualToolWidth - Tool.Overlap)
+            : (State.Guidance.HowManyPathsAway, State.Guidance.NudgeOffset);
         _pendingInitialPathsAway = null;
         _pendingInitialNudgeOffset = null;
 

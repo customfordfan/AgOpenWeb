@@ -79,6 +79,59 @@ public class TrackPassPositionTests
         Reads(TrackPassPosition.Read(Line(-128, 8), TrackPassPosition.MinWidth), 0, 0.0);
     }
 
+    // A track saved before its width was kept: the width it was counted in, told from its number (CountedWidth).
+    // A tester's Couto da Ribeira lines, saved with the 8 m sprayer, opened with the 2.956 m drill nudged -0.656,
+    // +1.408 and -0.540 m (5 Dec 2026).
+    private static readonly double[] CoutoImplements = { 2.956, 8 };
+
+    [TestCase(224, 28)]   // the Boundary Curve
+    [TestCase(96, 12)]    // A+300
+    [TestCase(-104, -13)] // A+351
+    public void A_line_saved_with_the_8_m_sprayer_is_read_in_8_m_with_the_drill_and_no_nudge(double nudgeDistance, int sprayerPass)
+    {
+        var line = Line(nudgeDistance, 0);
+        Assert.That(Math.Abs(TrackPassPosition.Read(line, 2.956).Nudge), Is.GreaterThan(0.5), "the nudge nobody made");
+
+        line.PassWidth = TrackPassPosition.CountedWidth(line, 2.956, CoutoImplements);
+
+        Assert.That(line.PassWidth, Is.EqualTo(8));
+        var (pass, nudge) = TrackPassPosition.Read(line, 2.956);
+        Assert.That(nudge, Is.EqualTo(0).Within(1e-9));
+        // the drill's pass nearest where the sprayer's ran
+        Assert.That(pass, Is.EqualTo(PassGeometry.Nearest(line, PassGeometry.Offset(line, sprayerPass, 8), 2.956)));
+    }
+
+    [Test]
+    public void A_line_that_is_whole_passes_of_the_width_in_use_is_counted_in_it()
+    {
+        Assert.That(TrackPassPosition.CountedWidth(Line(32 * 2.956, 0), 2.956, CoutoImplements), Is.EqualTo(2.956));
+        // then another implement reads it as #478 does: no nudge
+        var line = Line(32 * 2.956, 2.956);
+        Assert.That(TrackPassPosition.Read(line, 8).Nudge, Is.EqualTo(0).Within(1e-9));
+    }
+
+    [Test]
+    public void A_line_with_a_nudge_made_or_with_nothing_to_tell_is_read_as_before()
+    {
+        Assert.That(TrackPassPosition.CountedWidth(Line(96.3, 0), 2.956, CoutoImplements), Is.EqualTo(0), "12 passes of 8 m and 0.3 m nudged");
+        Assert.That(TrackPassPosition.CountedWidth(Line(0, 0), 2.956, CoutoImplements), Is.EqualTo(0), "pass 0, no nudge: any width");
+        Assert.That(TrackPassPosition.CountedWidth(Line(96, 0), 2.956, Array.Empty<double>()), Is.EqualTo(0), "no other implement");
+        Assert.That(TrackPassPosition.CountedWidth(Line(96, 0), 0, new double[] { 0, double.NaN }), Is.EqualTo(0), "no widths");
+    }
+
+    [Test]
+    public void A_line_with_its_width_kept_keeps_it()
+    {
+        Assert.That(TrackPassPosition.CountedWidth(Line(96, 3), 2.956, CoutoImplements), Is.EqualTo(3));
+    }
+
+    [Test]
+    public void Whole_passes_of_two_implements_is_counted_in_the_widest()
+    {
+        // 96 m is 12 passes of 8 m and 32 of 3 m: no nudge either way, one answer
+        Assert.That(TrackPassPosition.CountedWidth(Line(96, 0), 2.956, new double[] { 3, 8, 2.956 }), Is.EqualTo(8));
+    }
+
     private static void Reads((int Pass, double Nudge) read, int pass, double nudge)
     {
         Assert.That(read.Pass, Is.EqualTo(pass));
