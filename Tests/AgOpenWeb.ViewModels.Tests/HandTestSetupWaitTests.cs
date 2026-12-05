@@ -179,4 +179,24 @@ public class HandTestSetupWaitTests
         Assert.That((_vm.UTurnSkipMode, _vm.UTurnSkipRows), Is.EqualTo((1, 2)));
         Assert.That(_toasts, Has.Some.StartsWith("U-turn skip not put back: it is kept per field now"));
     }
+
+    [Test]
+    public void The_skip_stays_in_the_copy_while_it_is_kept_per_field()
+    {
+        var tests = SkipSet(out _);   // kept per field by definition
+        tests.Stop();
+        Assert.That((_vm.UTurnSkipMode, _vm.UTurnSkipRows), Is.EqualTo((1, 2)));
+        Assert.That(_toasts, Has.None.Contains("U-turn skip"));
+    }
+
+    [Test]
+    public void The_skip_is_put_back_when_it_stops_being_kept_per_field_before_the_test_ends()
+    {
+        // Sourcery on fork #529: kept per field when the test set it and switched off before it ended, the test's skip
+        // stayed in use and carried over to the next field.
+        var tests = SkipSet(out _);   // kept per field by definition
+        _store.ForkExtras.Off |= ForkExtra.UTurnSkipPerField;
+        tests.Stop();
+        Assert.That((_vm.UTurnSkipMode, _vm.UTurnSkipRows), Is.EqualTo((0, 0)));
+    }
 }

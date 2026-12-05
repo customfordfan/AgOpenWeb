@@ -469,13 +469,15 @@ on (`TractorEpoch.LineKey`, the pass of the tractor fix it was paired with: an i
 so one drained after a U-turn was the last pass's). A way only offered (Ask, the dead end's way from 80 m before the
 end of the pass) leaves the tractor on its pass (`PassOf`). Switching Implement GPS off eases the line back as the
 tractor drives (`OnCycle` steps it on with nothing measured), and a tool that is not trailing forgets the shift and its
-measures (`ForgetShiftUnlessTrailing`, each fix and on the 5 Hz look), so a trailing tool chosen again starts from 0. The
+measures, as does another tool profile in use, trailing too (`ForgetShiftOfAnotherTool`, each fix and on the 5 Hz look),
+so a trailing tool chosen again starts from 0. The
 service steps it once per tractor
-fix in `OnCycle` (host loop), raises `LineShiftChanged` when the shift changes, and `WebBackend.WireCrossServices` joins
-that to `IGpsPipelineService.SetImplementLineShift` (a volatile double the cycle's thread reads, held to ±20 cm). The
+fix in `OnCycle` (host loop), raises `LineShiftChanged` when the shift or its pass changes, and
+`WebBackend.WireCrossServices` joins that to `IGpsPipelineService.SetImplementLineShift` (the shift held to ±20 cm, with
+the pass it is for: the line, the pass and the way along it, one object replaced whole that the cycle's thread reads). The
 cycle's `GuidanceStep.CalculateTrackGuidance` gives the guidance a tractor moved by minus the shift across its heading
-(a trailing tool only, never in reverse): the pass, its Go around bends, the guards, the U-turn and the map are as
-before, nothing allocated per fix. The shift is also worked out with the option off (`WouldM`): the Status frame's
+(a trailing tool only, never in reverse, and only on the pass the shift is for, `ImplementLineShiftOn`): the pass, its Go
+around bends, the guards, the U-turn and the map are as before, nothing allocated per fix. The shift is also worked out with the option off (`WouldM`): the Status frame's
 `ImplementGps` ends with `SteerOn`, `LineShiftM`, `LineWouldM`, `LineMeasuring` (`implGpsShiftLine` in `js/network.js`
 says it; `transport.js` reads them, and the WORK input's two before them, only when the frame has them: a page newer than
 its host found the frame ending there and every Status frame failed), and the day's file ends with `line_would_cm` and `line_shift_cm`, so a day with the option off shows what it
@@ -483,32 +485,59 @@ would have done. The option can be switched with AutoSteer on: the line eases ac
 sections still follow the model (phase 2). Measured on a tester's Eucaliptal sowing (3 Dec 2026, 72 minutes of straight
 passes, both receivers RTK fixed): the drill 5.1 cm left of the model on average, more than 10 cm off 15.5 % of the time;
 replayed with this shift, 0.5 cm and 3.8 % (0.8 cm and 3.9 % with the first average, which let an old slip fade
-instead of dropping it; Sourcery on fork #484). Tests: `ImplementLineShiftTests` (Models), `ImplementLinePassTests`,
-`ImplementLineShiftGuidanceTests` (Services: the line steered, a fixed tool not moved), `ImplementGpsServiceTests`
+instead of dropping it; Sourcery on fork #484). After Sourcery's review of fork #524 (5 Dec 2026): the shift is told
+to the cycle with its pass (`ImplementLineShift.Pass`), and the cycle moves the line of that pass only: the host loop
+puts the shift to 0 for another pass once it has the result of the cycle that first steered it, so that cycle, and any
+before the host loop caught up, steered the new pass by the last one's shift, the wrong way after a U-turn; the shift is
+stepped with every tractor fix while Implement GPS is off too (stepped only while the line was moved, the place the
+next step is measured from stayed where the listener stopped, and switched on again within 5 m the first fix was one
+step of all the way driven meanwhile: up to 10 cm at once), and one fix moves the line by no more than a metre driven
+allows, 2 cm, whatever gap came before it (`ImplementLineShift.RateStepM`); another tool profile in use
+(`ConfigurationStore.ActiveToolProfileName`: loaded, renamed, saved under another name) forgets the shift, its measures
+and the tractor fixes kept for pairing, as two trailed implements slide differently and the second started from the
+first one's shift. Tests: `ImplementLineShiftTests` (Models), `ImplementLinePassTests`,
+`ImplementLineShiftGuidanceTests` (Services: the line steered, a fixed tool not moved, another pass, way or line not
+moved by the last one's shift, the pass a cycle's result names), `ImplementGpsServiceTests`
 (ViewModels: the drill heard on a pass, the option off, a drill lifted, switched off, the last pass's slip, a tool
-not trailing).
+not trailing, the shift told with its pass, switched off and on again, another trailed implement).
 
 ### The ground left to paint and the time left
 The status bar's Stats page ("Done ... Left ...%") and the field data card's Remaining and Time left come from the
 host (fork only). `CoverageMapService.MeasureCoverage` counts the coverage map's 0.1 m cells inside the field's
 boundary less its obstacles, and how many are painted (`CoverageAreaCount`: a row of cells at a time, the bits a word
-at a time; a 15 ha field in a few milliseconds), every 3 s on a worker thread (`MainViewModel.FieldProgress`). Done
+at a time; a 15 ha field in a few milliseconds), every 3 s on a worker thread (`FieldProgressService`, below). Done
 is the ground inside painted, Left what is still to paint: the page took every pass painted (headland passes, overlap,
 paint outside the fence) from the headland's area and read "Left -14%" (Tapada da Casa, simulator, 23 Nov 2026). The
 time left is that ground at the job's pace (`JobPace`): the ground painted for each second of work, work being the
 tractor moving faster than 1 km/h within 30 m of the field, turns included, stops and trips off the field not;
 kept in `job.json` (`workSeconds`, `workPaintedSqM`), so a job opened again goes on at its own pace. Its first 2
 minutes the speed times the implement stands in, as AgOpenGPS. The instant speed times the width swung by 13 minutes
-at 8 km/h ± 1 with 10 ha to do; the job's pace by seconds (`JobPaceTests`). Tests: `CoverageAreaCountTests`,
-`JobPaceTests`, `FieldProgressTests`.
+at 8 km/h ± 1 with 10 ha to do; the job's pace by seconds (`JobPaceTests`). A step of more than 5 s between two
+samples is a gap (the host held up, a tablet asleep), in real seconds: in the simulator's time-lapse a sample a second
+is ten seconds of work (`JobPace.Sample`'s `timeScale`, the motion clock's rate, the faster of now and the last tick's
+so the tick a change falls in counts). Held to 5 s on the motion clock, a job driven at 10x never got its pace (5 Dec
+2026). Tests: `CoverageAreaCountTests`, `JobPaceTests`, `FieldProgressTests`.
 
 **Unpainted in an area** (the field card's button; fork only): the operator taps the corners of an area on the map
 (`startAreaDraw` in `js/overlays.js`, as an obstacle drawn on the map: a double tap or Finish closes it), and from
-the third corner each tap sends it (`area.select|e,n;...`, `MainViewModel.SetAreaSelection`, kept in
+the third corner each tap sends it (`area.select|e,n;...`, `FieldProgressService.SetAreaSelection`, kept in
 `FieldToolsState.AreaSelection` and drawn from the Scene's `AreaSelection` on every screen). It is counted with the
 field, kept to the field (`MeasureCoverage`'s clip: the boundary less its obstacles): its ground in the field, how
 much of that is still to paint and the time to paint it at the job's pace, in a panel in the field card's place,
 counted again every 3 s as the work goes on, until Close (`area.clear`) or the field closes. Not saved.
+
+**A service of its own** (5 Dec 2026, the rules of *MainViewModel is the control brain* below): all of it is
+`FieldProgressService` (`Services/Fields`), which was the view model's part `MainViewModel.FieldProgress.cs` (10 fields,
+300 lines). It takes the coverage map, the job service, `ConfigurationStore`, the host loop and its timers by injection,
+and the three parts of the application's state it reads, not the whole (`FieldState`, `VehicleState`, `FieldToolsState`:
+a service takes no `ApplicationState`, `ThreadingModelTests`; `BackendServices.FieldProgress` gives them, and each
+scenario rig registers it through that). Its class comment states its thread: the host loop owns its state (`Open`,
+`Close`, `SetAreaSelection`, its 1 s timer), the count runs on a worker and writes five numbers the web server's threads
+read. The view model keeps one field and two lines: its field session's open step calls `Open` once the coverage is
+loaded, its close step `Close` (`MainViewModel.FieldProgress.cs`). `RemoteServerWiring` takes the service from the
+container for the field card's numbers and for `area.select` / `area.clear`; `WebBackend.StopServices` stops its timer.
+A new part of this feature goes in the service, not in the view model. It is what official issue #542 asks for (the
+average work rate of a job), kept ready for its sprint.
 
 ### Host ↔ client commands
 The client sends `id|arg` strings (`transport.send('track.select|0')`). `RemoteServerWiring`
@@ -1333,7 +1362,13 @@ and `untrack`). The map's area is set by `setMapArea(l, r)`; what that means for
    (`GapsClosedNeeded`: near a set point that never moves they show nothing of the direction, and a set point coming
    back to still wheels closes nothing); another vehicle profile loaded forgets it too, the time across the change
    with it; the PGN 253 receive threads (a listener each) take turns at the detector (`_runawayLock`, the kickout
-   outside it); the log line also says the time near the set point and the gaps closed. Tests: `SteerRunawayTests`.
+   outside it); the log line also says the time near the set point and the gaps closed. After Sourcery's review of fork #526
+   (5 Dec 2026): a steering set up anew also forgets the readings kept for the judging (another profile's sensor
+   zero moved the angle read with the wheels still, and the jump was judged as a runaway); a runaway found takes
+   AutoSteer off there, under the detector's lock, so one runaway is one kickout; a gap left open as AutoSteer goes
+   off or is paused is forgotten (`NotSteering`: a hand closes it then, not the steering); with AutoSteer on and the
+   module's PWM 0 a reading near the set point closes the gap (`AddAtRest`: the motor comes to rest as the wheels
+   get there), and one away from it forgets the gap (a module that is not steering). Tests: `SteerRunawayTests`.
    Fork only
 
 ## Code Style
@@ -2157,7 +2192,7 @@ wheels are kept off the crop by the four cells round each point (`FreeSpaceGrid.
 centre, and by its own cell a point could be half a cell's diagonal over it), and checked again on the real headland
 line and the map (`RigOverCrop`, 0.1 m allowed for the rig followed in other steps); an answer is not taken in the
 cycle a manual U-turn is asked; the grid's build looks at the cancel and its time comes out of the 3 s; an AgOpenGPS
-profile read in gets *Ask*. After Sourcery's review of fork #486 (5 Dec 2026): the ground the implement sweeps is looked at every 0.25 m across it and along each point's track before a way is given (`HeadlandWaySearch.ImplementOverCrop`, on the search's thread: the search and the cycle's check look at its points a metre apart, and a narrow tongue of crop between two was crossed); a way driven when the setting is switched Off takes AutoSteer off (`SwitchedOffReason`); the field's stamp mixes every point of the headland line (FNV-1a, `HeadlandWayStep.FieldStamp`: a weighted sum missed two points moved by amounts that cancel); the settings stamp holds the implement's whole width beside the pass spacing; and the grid's build stops inside its fills and distances when the search is cancelled or out of its time (a build past the 3 s says so). The guards (the hard fence, hard obstacles) still watch it. Threads: the cycle owns
+profile read in gets *Ask*. After Sourcery's review of fork #486 (5 Dec 2026): the ground the implement sweeps is looked at every 0.25 m across it and along each point's track before a way is given (`HeadlandWaySearch.ImplementOverCrop`, on the search's thread: the search and the cycle's check look at its points a metre apart, and a narrow tongue of crop between two was crossed); a way driven when the setting is switched Off takes AutoSteer off (`SwitchedOffReason`); the field's stamp mixes every point of the headland line (FNV-1a, `HeadlandWayStep.FieldStamp`: a weighted sum missed two points moved by amounts that cancel); the settings stamp holds the implement's whole width beside the pass spacing; and the grid's build stops inside its fills and distances when the search is cancelled or out of its time (a build past the 3 s says so). After Sourcery's review of fork #525 (5 Dec 2026): that close look also follows the two sides of an implement with a body (its front edge to its rear one, `RigFootprint.HasBody`) from pose to pose and looks at the ground under the body where the way starts (crop between the two edges' tracks, under the body at the start or come over from the side as the implement swings, was missed); it takes the goal's pose too (`HeadlandWaySearch.WayOverCrop`: the search holds the rig off the crop there, only the run into the crop after it is the pass's), and stops at the next pose when the search is cancelled (600 m of way with a 24 m implement: 0.03 s beside the crop, 0.3 s all over worked crop). The guards (the hard fence, hard obstacles) still watch it. Threads: the cycle owns
 the step; the search runs on the thread pool on an immutable `HeadlandWayInput`, **always**: in the cycle only for
 the tests that ask for it (`GpsPipelineService.HeadlandWayInline`). Run in the cycle in every synchronous one (the
 scenario harnesses) and in the simulator's time-lapse (on the host loop), it held the cycle up to its whole 3 s, and

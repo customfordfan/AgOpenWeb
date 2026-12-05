@@ -335,6 +335,7 @@ public sealed class DayRig : IAsyncDisposable
         services.AddSingleton<ISteerMachineLoopService>(sp => sp.GetRequiredService<ManualSteerMachineLoop>());
         services.AddSingleton<AgOpenWeb.Services.Pipeline.ControlTick>();
         services.AddSingleton<AgOpenWeb.ViewModels.RenderPose>();
+        services.AddSingleton(sp => AgOpenWeb.RemoteWiring.BackendServices.FieldProgress(sp)); // the ground left to paint, the job's pace (fork only)
         services.AddSingleton<AgOpenWeb.Services.Implement.ImplementGpsService>(); // the implement's GPS (fork only): its port opens only with its setting on
         services.AddSingleton<IGpsPipelineService, GpsPipelineService>();
         services.AddSingleton<IMapService, NullMapService>();

@@ -76,6 +76,7 @@ public partial class MainViewModel : ObservableObject
     private readonly ConfigurationStore _configStore;
     private readonly IUiTimerFactory _timerFactory;
     private readonly Services.Implement.ImplementGpsService _implementGps; // a GPS on a trailed implement, UDP 9990 (fork only)
+    private readonly Services.Fields.FieldProgressService _fieldProgress; // the ground left to paint, the job's pace (fork only)
     private readonly IUiTimer _simulatorTimer;
     // PERF-05 Phase 2c #2: unified 5 Hz status-display tick, decoupled from
     // every data source (GPS 10 Hz, control loop 100 Hz, AutoSteer 100 Hz).
@@ -195,9 +196,11 @@ public partial class MainViewModel : ObservableObject
         IUiDispatcher uiDispatcher,
         IUiTimerFactory uiTimerFactory,
         Services.Implement.ImplementGpsService implementGps,
+        Services.Fields.FieldProgressService fieldProgress,
         IIsobusTaskControllerService? isobus = null)
     {
         _isobus = isobus;
+        _fieldProgress = fieldProgress;
         _implementGps = implementGps;
         _implementGps.FailureReported += ReportFailure; // the implement's WORK input lost while in work (fork only)
         _logger = logger;

@@ -141,6 +141,10 @@ public sealed class RigFootprint
         }
     }
 
+    /// <summary>True when the implement has a body with a length: <see cref="ImplementPoints"/> then writes its rear
+    /// edge second, after the front one.</summary>
+    public bool HasBody => Math.Abs(Tool.Length) > 1e-6;
+
     /// <summary>The most points <see cref="ImplementPoints"/> writes.</summary>
     public int MaxImplementPoints => 3 * (Math.Max(1, (int)Math.Ceiling(Tool.Width / 1.0)) + 1);
 
