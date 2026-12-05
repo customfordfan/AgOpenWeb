@@ -311,6 +311,7 @@ public static partial class RemoteServerWiring
             case "display.startFullscreen": disp.StartFullscreen = B(); cfg.SaveAppSettings(); return;
             case "display.imageryVisible": disp.ImageryVisible = B(); cfg.SaveAppSettings(); return;
             case "display.rollingWheels": disp.RollingWheels = B(); cfg.SaveAppSettings(); return;
+            case "display.fieldCardOpacity": if (I(out var fco)) { disp.FieldCardOpacity = fco; cfg.SaveAppSettings(); } return;
             case "display.elevationLogEnabled": disp.ElevationLogEnabled = B(); cfg.SaveAppSettings(); return;
             // --- AutoSteer config (Phase 9). Live effect on ConfigStore.AutoSteer (the
             // SoT the VM binds to); MarkChanged re-fingerprints so the Config frame

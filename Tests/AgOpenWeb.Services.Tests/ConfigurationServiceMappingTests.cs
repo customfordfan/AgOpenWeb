@@ -156,6 +156,32 @@ public class ConfigurationServiceMappingTests
     }
 
     [Test]
+    public void FieldCardOpacity_SolidByDefault_LoadAndSave_HeldToItsRange()
+    {
+        // Screen & Alerts › Field Card Background (fork): 100 % (solid, as before) for a new install and for an
+        // AppSettings file written before it; a value out of range is held to 10-100.
+        var old = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"ImageryVisible\":true}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(new DisplayConfig().FieldCardOpacity, Is.EqualTo(100));
+            Assert.That(old!.FieldCardOpacity, Is.EqualTo(100));
+        });
+
+        _settings.FieldCardOpacity = 50;
+        _service.LoadAppSettings();
+        Assert.That(_service.Store.Display.FieldCardOpacity, Is.EqualTo(50), "load");
+
+        _settings.FieldCardOpacity = 100;
+        _service.SaveAppSettings();
+        Assert.That(_settings.FieldCardOpacity, Is.EqualTo(50), "save");
+
+        var d = new DisplayConfig { FieldCardOpacity = 0 };
+        Assert.That(d.FieldCardOpacity, Is.EqualTo(DisplayConfig.FieldCardOpacityMin), "never invisible");
+        d.FieldCardOpacity = 250;
+        Assert.That(d.FieldCardOpacity, Is.EqualTo(100));
+    }
+
+    [Test]
     public void ForkExtras_LoadAndSave_NameOnlyTheExtrasSwitchedAwayFromTheirDefault()
     {
         // The Fork Extras page (fork): this computer's choice, in AppSettings by key: the extras on by default switched

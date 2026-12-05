@@ -83,7 +83,7 @@ public class MainViewModelBuilder
             ConfigurationStore.Instance, dispatcher, timers, PositionEstimator);
         ImplementGps = new AgOpenWeb.Services.Implement.ImplementGpsService(ConfigurationStore.Instance,
             dispatcher, timers, NullLogger<AgOpenWeb.Services.Implement.ImplementGpsService>.Instance);
-        FieldProgress = new AgOpenWeb.Services.Fields.FieldProgressService(CoverageMapService, JobService,
+        FieldProgress = new AgOpenWeb.Services.Fields.FieldProgressService(CoverageMapService, JobService, SectionControlService,
             ConfigurationStore.Instance, appState.Field, appState.Vehicle, appState.FieldTools,
             dispatcher, timers, NullLogger<AgOpenWeb.Services.Fields.FieldProgressService>.Instance);
         var vm = new MainViewModel(

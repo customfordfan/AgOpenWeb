@@ -33,6 +33,10 @@ namespace AgOpenWeb.Services.Fields;
 /// goes on at its own pace.</item>
 /// <item>An area selected on the map (<see cref="SetAreaSelection"/>) is counted with the field: its ground inside
 /// the field, how much of that is still to paint and the time to paint it.</item>
+/// <item>The field card's Work time and Sections on are the job's own too: the pace's seconds of work, and the
+/// seconds with at least one section on (<see cref="ISectionControlService.IsAnySectionOn"/> at each sample), both
+/// kept in the job (<see cref="Models.Job.Job.SectionsOnSeconds"/>). A tester asked for the time spent working
+/// (5 Dec 2026).</item>
 /// </list>
 ///
 /// <para>A service of its own (it was the view model's part <c>MainViewModel.FieldProgress.cs</c> until the rules of
@@ -52,7 +56,7 @@ namespace AgOpenWeb.Services.Fields;
 /// rings and a selection copied for it; it writes its numbers and the host loop takes them back (another field, another
 /// selection) under one lock, so a count that ends as the field closes never shows as the next field's. The numbers
 /// (<see cref="FieldInsideSqM"/> and the rest) are read by the web server's threads for the Status frame: each is one
-/// double, read whole, the job's pace and the speed times the width too (the host loop writes both after each sample;
+/// double, read whole, the job's pace, its two times and the speed times the width too (the host loop writes them after each sample;
 /// <see cref="JobPace"/> itself is the host loop's alone). <see cref="Stop"/> may come from any thread: it waits for a
 /// tick already at work, and after it nothing is sampled, counted or started again by this backend.</para>
 /// </summary>
@@ -74,6 +78,7 @@ public sealed class FieldProgressService
 
     private readonly ICoverageMapService _coverage;
     private readonly IJobService _jobs;
+    private readonly ISectionControlService _sections;
     private readonly ConfigurationStore _config;
     private readonly FieldState _field;
     private readonly VehicleState _vehicle;
@@ -105,11 +110,14 @@ public sealed class FieldProgressService
     private double _selectionInsideSqM = double.NaN;
     private double _selectionPaintedSqM = double.NaN;
     private double _paceSqMPerSecond = double.NaN; // the job's pace after its last sample, for the other threads
+    private double _workSeconds = double.NaN;       // and its work time and time with a section on
+    private double _sectionsOnSeconds = double.NaN;
     private double _instantSqMPerSecond;           // the speed times the width at the last sample, for the other threads
 
     public FieldProgressService(
         ICoverageMapService coverage,
         IJobService jobs,
+        ISectionControlService sections,
         ConfigurationStore config,
         FieldState field,
         VehicleState vehicle,
@@ -120,6 +128,7 @@ public sealed class FieldProgressService
     {
         _coverage = coverage;
         _jobs = jobs;
+        _sections = sections;
         _config = config;
         _field = field;
         _vehicle = vehicle;
@@ -149,6 +158,13 @@ public sealed class FieldProgressService
     /// <summary>The job's pace, ha/hr; NaN until it has <see cref="JobPace.MinWorkSeconds"/> of work.</summary>
     public double JobPaceHaPerHour => Volatile.Read(ref _paceSqMPerSecond) * 3600 / 10000;
 
+    /// <summary>The job's time of work so far, seconds (moving on or near the field, turns included: the pace's own
+    /// hours); NaN with no field open.</summary>
+    public double JobWorkSeconds => Volatile.Read(ref _workSeconds);
+
+    /// <summary>The job's time with at least one section on so far, seconds; NaN with no field open.</summary>
+    public double JobSectionsOnSeconds => Volatile.Read(ref _sectionsOnSeconds);
+
     /// <summary>The time to paint what is left of the field, seconds: at the job's pace, or before it has one at the
     /// speed times the whole implement; NaN with no boundary or nothing to go on.</summary>
     public double FieldTimeLeftSeconds =>
@@ -175,10 +191,8 @@ public sealed class FieldProgressService
     public void Open()
     {
         OwnerThread.Assert(_dispatcher, "Field progress");
-        var job = _jobs.ActiveJob;
-        _jobPace.Start(job?.WorkSeconds ?? 0, job?.WorkPaintedSqM ?? 0);
-        Volatile.Write(ref _paceSqMPerSecond, _jobPace.PaceSqMPerSecond);
-        Volatile.Write(ref _instantSqMPerSecond, InstantSqMPerSecond());
+        _jobPace.Start(_jobs.ActiveJob);
+        PublishPace();
         _lastCountAt = double.NaN;
         Forget();
         lock (_tickGate)
@@ -211,7 +225,19 @@ public sealed class FieldProgressService
         Forget();
         _jobPace.Start(0, 0);
         Volatile.Write(ref _paceSqMPerSecond, double.NaN);
+        Volatile.Write(ref _workSeconds, double.NaN);
+        Volatile.Write(ref _sectionsOnSeconds, double.NaN);
         Volatile.Write(ref _instantSqMPerSecond, 0);
+    }
+
+    /// <summary>The pace, the job's two times and the speed times the width as the last sample left them, for the
+    /// other threads.</summary>
+    private void PublishPace()
+    {
+        Volatile.Write(ref _paceSqMPerSecond, _jobPace.PaceSqMPerSecond);
+        Volatile.Write(ref _workSeconds, _jobPace.WorkSeconds);
+        Volatile.Write(ref _sectionsOnSeconds, _jobPace.SectionsOnSeconds);
+        Volatile.Write(ref _instantSqMPerSecond, InstantSqMPerSecond());
     }
 
     /// <summary>The backend stops (<c>WebBackend.StopServices</c>). Any thread: it waits for a tick already at work
@@ -318,14 +344,9 @@ public sealed class FieldProgressService
     {
         OwnerThread.Assert(_dispatcher, "Field progress");
         if (_stopped) return;
-        _jobPace.Sample(seconds, _coverage.ActualAreaCovered, IsWorking(), realSeconds);
-        Volatile.Write(ref _paceSqMPerSecond, _jobPace.PaceSqMPerSecond);
-        Volatile.Write(ref _instantSqMPerSecond, InstantSqMPerSecond());
-        if (_jobs.ActiveJob is { } job)
-        {
-            job.WorkSeconds = _jobPace.WorkSeconds;
-            job.WorkPaintedSqM = _jobPace.PaintedSqM;
-        }
+        _jobPace.Sample(seconds, _coverage.ActualAreaCovered, IsWorking(), realSeconds, _sections.IsAnySectionOn);
+        PublishPace();
+        if (_jobs.ActiveJob is { } job) _jobPace.CopyTo(job);
     }
 
     /// <summary>Moving, and on the field or near it (anywhere, with no boundary).</summary>

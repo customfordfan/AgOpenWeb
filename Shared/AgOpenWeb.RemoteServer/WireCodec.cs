@@ -498,6 +498,7 @@ public static class WireCodec
         w.Write(d.UiScale); // i32 — UI size, percent
         DB(d.ImageryVisible); // the field's aerial imagery on the map (#500)
         DB(d.RollingWheels); // the tyres' tread turns as the wheels roll (fork only)
+        w.Write(d.FieldCardOpacity); // i32 — how solid the field card's background is, percent (fork only)
 
         // AutoSteer config tab (full 9-tab surface). Append-only; field order mirrors
         // AutoSteerConfigDto exactly so transport.js decodes it positionally.
@@ -910,7 +911,8 @@ public static class WireCodec
         // actual area, trip area (m²), trip distance (m), work rate of the sections on (ha/hr, fork),
         // ground inside the field painted and still to paint (m²), the job's pace (ha/hr) and the
         // time left (s), the area selected on the map: inside the field, still to paint (m²) and
-        // its time left (s); NaN when not known (fork).
+        // its time left (s), the job's work time and its time with a section on (s); NaN when not
+        // known (fork).
         var fd = s.FieldData;
         w.Write((byte)(fd != null ? 1 : 0));
         if (fd != null)
@@ -927,6 +929,8 @@ public static class WireCodec
             w.Write(fd.SelectionInsideSqM);
             w.Write(fd.SelectionUnpaintedSqM);
             w.Write(fd.SelectionTimeLeftSeconds);
+            w.Write(fd.WorkSeconds);
+            w.Write(fd.SectionsOnSeconds);
         }
         // Network IO: PGN 100 sent (append-only, #337).
         w.Write((byte)(s.SendCorrectedPosition ? 1 : 0));

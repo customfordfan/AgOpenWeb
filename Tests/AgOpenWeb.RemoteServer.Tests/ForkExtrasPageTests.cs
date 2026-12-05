@@ -57,6 +57,33 @@ public class ForkExtrasPageTests
     }
 
     [Test]
+    public void The_field_card_is_solid_with_its_look_switched_off_and_its_work_time_rows_are_the_forks()
+    {
+        // Field card see-through and compact (fieldCardLook): its one door is applyFieldCardLook, run on every Config
+        // frame; off, the background is 100 %. The Work time and Sections on rows hide with Ground left, time left and
+        // work time off (fx-fork-row), as the Pace row.
+        var overlays = File.ReadAllText(Path.Combine(WwwRoot(), "js", "overlays.js"));
+        var core = File.ReadAllText(Path.Combine(WwwRoot(), "js", "core.js"));
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "fork-extras.css"));
+        var setup = File.ReadAllText(Path.Combine(WwwRoot(), "js", "skia-setup.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(overlays, Does.Contain("const pct = extraOn(FX.FIELD_CARD_LOOK) ? fieldCardOpacity() : 100;"));
+            Assert.That(core, Does.Contain("applyFieldCardLook();"));
+            Assert.That(css, Does.Contain("color-mix(in srgb, var(--panel) var(--fc-bg, 100%), transparent)"));
+            // Off, the two buttons are laid out as the card's own children, as official's.
+            Assert.That(css, Does.Contain(".fc-btns { display: contents; }"));
+            // What a see-through card still covers (the gauge, the camera pad, the clock) is hidden until it is closed.
+            Assert.That(setup, Does.Contain("coveredBySideCard(lr, clock);"));
+            Assert.That(css, Does.Contain("body.fc-see .fc-covered { visibility: hidden; }"));
+            foreach (var id in new[] { "fc-worktime", "fc-sectionson" })
+                Assert.That(Regex.IsMatch(html, $@"<div class=""gc-row fx-fork-row""><span class=""gc-k"">[^<]+</span><span class=""gc-v"" id=""{id}"">"),
+                    Is.True, id);
+        });
+    }
+
+    [Test]
     public void The_diagnostics_line_shows_with_the_marker_or_with_its_extra_on()
     {
         var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "overlays.js"));
@@ -334,6 +361,27 @@ public class ForkExtrasPageTests
         var decode = transport[..transport.IndexOf("handlers.onConfig && handlers.onConfig(", StringComparison.Ordinal)].TrimEnd();
         Assert.That(decode.Replace("\r\n", "\n"), Does.EndWith("const forkExtrasOff = i32() >>> 0;\n          const barButtonsHidden = i32() >>> 0;"),
             "the page reads them last, in the same order");
+    }
+
+    [Test]
+    public void The_field_cards_background_and_work_times_are_read_where_the_host_writes_them()
+    {
+        // Both are appended to a block in the middle of a frame: read anywhere else, every field after them is wrong.
+        var codec = File.ReadAllText(Path.Combine(WwwRoot(), "..", "WireCodec.cs")).Replace("\r\n", "\n");
+        var transport = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js")).Replace("\r\n", "\n");
+        Assert.Multiple(() =>
+        {
+            // The Display part of the Config frame ends: ..., rolling wheels (u8), the field card's background (i32).
+            Assert.That(Regex.IsMatch(codec, @"DB\(d\.RollingWheels\);[^\n]*\n\s*w\.Write\(d\.FieldCardOpacity\);[^\n]*\n\s*\n\s*// AutoSteer config tab"),
+                Is.True, "the host: after RollingWheels, last of Display");
+            Assert.That(Regex.IsMatch(transport, @"rollingWheels: !!u8\(\),\n\s*fieldCardOpacity: i32\(\),[^\n]*\n\s*\};"),
+                Is.True, "the page: after rollingWheels, last of display");
+            // The Status frame's field data ends: ..., the selection's time left, the work time, the time with a section on.
+            Assert.That(Regex.IsMatch(codec, @"w\.Write\(fd\.SelectionTimeLeftSeconds\);\n\s*w\.Write\(fd\.WorkSeconds\);\n\s*w\.Write\(fd\.SectionsOnSeconds\);\n\s*\}"),
+                Is.True, "the host: the two times last");
+            Assert.That(Regex.IsMatch(transport, @"selTimeLeftS: f64\(\),\n\s*workS: f64\(\), sectionsOnS: f64\(\) \};"),
+                Is.True, "the page: the two times last");
+        });
     }
 
     private static string WwwRoot()

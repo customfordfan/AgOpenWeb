@@ -788,6 +788,14 @@ display.extraGuidelinesCount
   js       extraGuidelinesCount: used by no script; shown in settings-panels.js
   save     ConfigurationService
 
+display.fieldCardOpacity
+  writes   DisplayConfig.FieldCardOpacity
+  app      ForkExtra (initializer)
+  page     SceneProjector.BuildDisplay -> FieldCardOpacity
+  page     SceneProjector.ConfigFingerprint
+  js       fieldCardOpacity: overlays.js; shown in index.html, settings-panels.js
+  save     AppSettings (initializer), ConfigurationService
+
 display.fieldTextureMoveable
   writes   DisplayConfig.FieldTextureMoveable
   page     SceneProjector.BuildDisplay -> FieldTextureMoveable

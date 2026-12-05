@@ -552,6 +552,32 @@ container for the field card's numbers and for `area.select` / `area.clear`; `We
 A new part of this feature goes in the service, not in the view model. It is what official issue #542 asks for (the
 average work rate of a job), kept ready for its sprint.
 
+**Work time and Sections on** (the field card's rows under Pace; fork only; a tester asked for the time spent working,
+5 Dec 2026): the job's work time (`JobPace.WorkSeconds`, the pace's own hours) and its time with at least one section
+on (`JobPace.SectionsOnSeconds`, from `ISectionControlService.IsAnySectionOn` at each 1 s sample, wherever the tractor
+is and moving or not, the same gaps over 5 s left out), as h:mm. Both are kept in `job.json` (`workSeconds`,
+`sectionsOnSeconds`: `JobPace.Start(job)` and `CopyTo(job)`) and start again with the pace when the applied area is
+deleted. The card reads them from the service (`FieldProgressService.JobWorkSeconds`, `JobSectionsOnSeconds`, written
+by the host loop after each sample as its pace is; the view model gets no member): the field data block of the Status
+frame ends with them. Hidden with Fork Extras › *Ground left, time left and work time* off. In the simulator's 10x both
+count the motion clock's time, ten seconds for each real one, with a gap judged on the real clock, as the pace does
+(`JobPace.Sample`'s `realSeconds`). Tests: `JobPaceTests`, `FieldProgressTests`.
+
+**The field card see-through and compact** (fork only; the same tester, whose card covered much of the map at UI size
+115 % and 150 %): Screen & Alerts › *Field Card Background* (`DisplayConfig.FieldCardOpacity`, `display.fieldCardOpacity`,
+percent, 10 to 100, 100 by default, in AppSettings; the Display part of the Config frame ends with it, an i32 after
+`RollingWheels`) sets how solid the card's background is: `applyFieldCardLook` in `js/overlays.js` (every Config frame)
+sets `--fc-bg` and `body.fc-see`, and `css/fork-extras.css` draws the card and the area panel with
+`color-mix(in srgb, var(--panel) var(--fc-bg), transparent)` (a browser without it keeps the solid one), their words
+with an outline and a halo in the panel's colour, the row names in the full text colour, and their buttons solid. Its rows and rules are closer and its two buttons side by side
+(`.fc-btns`: `display: contents` with the extra off, so they are laid out as official's; the row asks no width of the
+card), their height still the status bar's 40 px for a finger: at UI size 150 % the card is 377 × 445 px with the two
+new rows where it was 404 × 530. What a see-through card still covers (the roll gauge and the camera pad where
+`underSideCard` found no room under it, the clock) would show between its rows, so `coveredBySideCard`
+(`js/skia-setup.js`, from `placeCorner`) marks it `fc-covered` and `body.fc-see .fc-covered` hides it until the card
+is closed, as a solid card hid it. Fork Extras › *Field card see-through and compact* (`fieldCardLook`, the page only) off: solid and spaced
+as official, the setting hidden (`data-fx`) and kept.
+
 ### Host ↔ client commands
 The client sends `id|arg` strings (`transport.send('track.select|0')`). `RemoteServerWiring`
 (in `RemoteWiring`) switches on the id and calls the VM; `RemoteServerWiring.Helpers.cs` holds
@@ -1234,6 +1260,9 @@ turn and every manual turn and way too), no teardrop is made (`TeardropOn`) and 
 (`NearCropOn`). A turn planned and not yet driven is
 planned again when it changes (the plan's reach and swing stamps, `EndKey` with `ForkExtras.Off`). The page hides those
 settings (`data-fx="uTurnExtras"`).
+*Field card see-through and compact* (`fieldCardLook`, the page only): off, the field card and the area panel are solid
+and spaced as official (`applyFieldCardLook` puts `--fc-bg` at 100 %), and Screen & Alerts hides *Field Card
+Background* (`data-fx`; *The ground left to paint and the time left*, above).
 *Field tools: move the field, Along the Passes, unpainted in an area* (`fieldTools`): off, the page hides Offset Fix ›
 *Move the field instead*, Headland › *Along the Passes* and the field card's *Unpainted in an area* with its panel, and the
 host takes none of their commands: **an extra's commands are refused at one door** (`ForkExtras.OwnerOf`, the map of a

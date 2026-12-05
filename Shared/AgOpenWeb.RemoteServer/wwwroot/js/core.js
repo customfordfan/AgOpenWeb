@@ -457,6 +457,7 @@ const transport = RemoteTransport.create({
   onConfig(c) {
     config = c; configDirty = true; applyTheme(c && c.display && c.display.isDayMode); applyUiScale(c && c.display && c.display.uiScale);
     ForkExtras.onConfig(c); // the extras switched off on the Fork Extras page (fork only, js/fork-extras.js)
+    applyFieldCardLook(); // how solid the field card's background is (fork only, js/overlays.js)
     BarButtons.onConfig(c); // the buttons hidden on the Bar Buttons page (fork only, js/bar-buttons.js)
   },
   onProfiles(p) { profiles = p; profilesDirty = true; },

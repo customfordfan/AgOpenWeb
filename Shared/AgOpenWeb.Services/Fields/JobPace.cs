@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using AgOpenWeb.Models.Job;
 
 namespace AgOpenWeb.Services.Fields;
 
@@ -12,7 +13,8 @@ namespace AgOpenWeb.Services.Fields;
 /// (AgOpenGPS's time left) jumped with every change of speed on a slope and was ∞ in every turn and stop.
 /// Work is time with the tractor moving (above <see cref="MovingMps"/>) on or near the field; a stop (a refill,
 /// a word with someone) or a trip off the field is not counted, nor is ground painted then. Kept in the job
-/// (<see cref="AgOpenWeb.Models.Job.Job.WorkSeconds"/>), so a job opened again goes on at its own pace. Fork only.
+/// (<see cref="AgOpenWeb.Models.Job.Job.WorkSeconds"/>), so a job opened again goes on at its own pace. The time
+/// with a section on is kept beside it (<see cref="SectionsOnSeconds"/>): the field card shows both. Fork only.
 /// </summary>
 public sealed class JobPace
 {
@@ -42,16 +44,34 @@ public sealed class JobPace
     /// <summary>Ground painted while working, m² (painted once; overlap is not new ground).</summary>
     public double PaintedSqM { get; private set; }
 
+    /// <summary>Seconds with at least one section on (applying) in the job. Counted wherever the tractor is and
+    /// whether it moves or not (a section on is product going out), with the same gaps left out as the work.</summary>
+    public double SectionsOnSeconds { get; private set; }
+
     /// <summary>Start on a job with what it had: the next sample is the first, so the job's coverage
     /// already on the map is not taken for work.</summary>
-    public void Start(double workSeconds, double paintedSqM)
+    public void Start(double workSeconds, double paintedSqM, double sectionsOnSeconds = 0)
     {
-        WorkSeconds = double.IsFinite(workSeconds) && workSeconds > 0 ? workSeconds : 0;
-        PaintedSqM = double.IsFinite(paintedSqM) && paintedSqM > 0 ? paintedSqM : 0;
+        WorkSeconds = PositiveOrZero(workSeconds);
+        PaintedSqM = PositiveOrZero(paintedSqM);
+        SectionsOnSeconds = PositiveOrZero(sectionsOnSeconds);
         _lastSeconds = double.NaN;
         _lastReal = double.NaN;
         _lastPainted = double.NaN;
     }
+
+    /// <summary>Start on <paramref name="job"/> with what it has kept (none: from nothing).</summary>
+    public void Start(Job? job) => Start(job?.WorkSeconds ?? 0, job?.WorkPaintedSqM ?? 0, job?.SectionsOnSeconds ?? 0);
+
+    /// <summary>What the job has done so far, into <paramref name="job"/> (saved with it).</summary>
+    public void CopyTo(Job job)
+    {
+        job.WorkSeconds = WorkSeconds;
+        job.WorkPaintedSqM = PaintedSqM;
+        job.SectionsOnSeconds = SectionsOnSeconds;
+    }
+
+    private static double PositiveOrZero(double v) => double.IsFinite(v) && v > 0 ? v : 0;
 
     /// <summary>One sample: the clock the work is timed on (s; the motion clock, which the simulator's time-lapse
     /// runs ten times faster), the ground painted on the map at least once (m²), and whether the tractor is working
@@ -59,8 +79,10 @@ public sealed class JobPace
     /// number: the same clock): the work is the first clock's step, a gap is a step of the real one past
     /// <see cref="MaxStepSeconds"/>, whatever the first clock's rate was meanwhile. Held to the work's own clock, a
     /// sample at 10x was ten seconds, a gap, and the pace of a job driven at 10x never came; held to the faster of
-    /// the rates at the two samples (the first fix), a real pause just after the 10x went off counted as work.</summary>
-    public void Sample(double seconds, double paintedSqM, bool working, double realSeconds = double.NaN)
+    /// the rates at the two samples (the first fix), a real pause just after the 10x went off counted as work.
+    /// <paramref name="sectionsOn"/> is whether at least one section is on: its time is counted moving or not, on
+    /// the field or off it (<see cref="SectionsOnSeconds"/>), the same gaps left out.</summary>
+    public void Sample(double seconds, double paintedSqM, bool working, double realSeconds = double.NaN, bool sectionsOn = false)
     {
         double dt = seconds - _lastSeconds, dA = paintedSqM - _lastPainted;
         double realDt = double.IsFinite(realSeconds) && double.IsFinite(_lastReal) ? realSeconds - _lastReal : dt;
@@ -74,9 +96,12 @@ public sealed class JobPace
             // The applied area was deleted: the job starts again.
             WorkSeconds = 0;
             PaintedSqM = 0;
+            SectionsOnSeconds = 0;
             return;
         }
-        if (!(dt > 0) || !(realDt <= MaxStepSeconds) || !working) return;
+        if (!(dt > 0) || !(realDt <= MaxStepSeconds)) return;
+        if (sectionsOn) SectionsOnSeconds += dt;
+        if (!working) return;
         WorkSeconds += dt;
         if (dA > 0 && dA <= MaxPaintSqMPerSecond * dt) PaintedSqM += dA;
     }

@@ -14,7 +14,38 @@
 
 /* Field card beside the buttons, switched off: under the fix readout, as official. */
 body.fx-off-fieldCard #sb-fieldcard { position: absolute; top: calc(100% + 8px); left: 0; right: auto; }
-/* Ground left and time left: the Pace row is the fork's, Actual remaining the official app's. */
+/* Field card see-through and compact (fieldCardLook): the card, and the area panel in its place, let the map show
+   through as Screen & Alerts › Field Card Background sets (--fc-bg, applyFieldCardLook in js/overlays.js: 100% with the
+   extra off), their words with an outline and a halo in the card's own colour so they still read over the map, the
+   row names in the full text colour, their buttons solid.
+   Its rows and rules closer and its two buttons side by side, so it stands lower on a screen at UI size 115 % and
+   150 %. Switched off: solid, and spaced as official. A browser without color-mix keeps the solid background. */
+body.fx-off-fieldCardLook [data-fx="fieldCardLook"] { display: none !important; }
+#sb-fieldcard, #area-panel { background: color-mix(in srgb, var(--panel) var(--fc-bg, 100%), transparent); }
+body.fc-see :is(#sb-fieldcard, #area-panel) { box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+body.fc-see :is(#sb-fieldcard, #area-panel) :is(.gc-ll, .gc-k, .gc-v) {
+  text-shadow: -1px -1px 0 var(--panel), 1px -1px 0 var(--panel), -1px 1px 0 var(--panel), 1px 1px 0 var(--panel),
+    0 0 2px var(--panel), 0 0 4px var(--panel), 0 0 6px var(--panel); }
+body.fc-see :is(#sb-fieldcard, #area-panel) .gc-k { color: var(--text); font-weight: 600; }
+body.fc-see :is(#sb-fieldcard, #area-panel) .gc-v { color: var(--text); }
+body.fc-see :is(#sb-fieldcard, #area-panel) .gc-rule { background: rgba(var(--ov), 0.45); }
+body.fc-see :is(#sb-fieldcard, #area-panel) button { background: var(--panel); }
+/* The gauge, the camera pad and the clock left under the card (placeCorner, js/skia-setup.js) would show through it. */
+body.fc-see .fc-covered { visibility: hidden; }
+body:not(.fx-off-fieldCardLook) :is(#sb-fieldcard, #area-panel) { padding: 7px 10px; }
+body:not(.fx-off-fieldCardLook) :is(#sb-fieldcard, #area-panel) .gc-rule { margin: 3px 0; }
+body:not(.fx-off-fieldCardLook) :is(#sb-fieldcard, #area-panel) .gc-row { padding: 0; }
+/* The two buttons: laid out as the card's own children with the extra off (official's: one under the other, and the
+   card as wide as the two side by side would be). With it on, side by side: Reset trip as wide as its words, the other
+   the rest of the row, on two lines when it must; the row asks no width of the card (width 0, min-width 100 %), so
+   the card is as wide as its rows. Their height stays the status bar's 40 px for a finger. */
+.fc-btns { display: contents; }
+body:not(.fx-off-fieldCardLook) .fc-btns { display: flex; gap: 6px; width: 0; min-width: 100%; }
+body:not(.fx-off-fieldCardLook) :is(#fc-reset, #fc-area) { width: auto; margin-top: 5px; line-height: 1.15; }
+body:not(.fx-off-fieldCardLook) #fc-reset { flex: 1 0 auto; }
+body:not(.fx-off-fieldCardLook) #fc-area { flex: 999 1 0; min-width: 0; }
+
+/* Ground left and time left: the Pace, Work time and Sections on rows are the fork's, Actual remaining the official app's. */
 body.fx-off-fieldLeft #sb-fieldcard .fx-fork-row,
 body:not(.fx-off-fieldLeft) #sb-fieldcard .fx-official-row { display: none; }
 

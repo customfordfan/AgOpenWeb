@@ -1223,7 +1223,7 @@ public static partial class RemoteServerWiring
 
                     // Field data card (#321): boundary area, actual area, the trip counters and the
                     // work rate of the sections that are on; the ground left to paint, the job's pace
-                    // and the time left (fork).
+                    // and the time left; the job's work time and time with a section on (fork).
                     var fieldDataCoverage = services.GetRequiredService<AgOpenWeb.Services.Interfaces.ICoverageMapService>();
                     server.FieldDataProvider = () => vm.IsFieldOpen
                         ? new AgOpenWeb.RemoteServer.FieldDataDto(vm.FieldBoundaryAreaSqM,
@@ -1231,7 +1231,8 @@ public static partial class RemoteServerWiring
                             vm.WorkRateHaPerHour, fieldProgress.FieldPaintedSqM, fieldProgress.FieldUnpaintedSqM,
                             fieldProgress.JobPaceHaPerHour, fieldProgress.FieldTimeLeftSeconds,
                             fieldProgress.SelectionInsideSqM, fieldProgress.SelectionUnpaintedSqM,
-                            fieldProgress.SelectionTimeLeftSeconds)
+                            fieldProgress.SelectionTimeLeftSeconds, fieldProgress.JobWorkSeconds,
+                            fieldProgress.JobSectionsOnSeconds)
                         : null;
 
                     // ISOBUS task controller (#312): its heartbeat for the status frame.

@@ -453,6 +453,8 @@ addEventListener('pointerdown', () => {
 // Worked counts every pass (overlap included); Actual is the ground covered at least once.
 // Remaining is the ground inside the field (less its obstacles) not painted yet, Time left that
 // ground at the job's Pace (ha per hour of work, turns included), both from the host (fork).
+// Work time is the job's time moving on or near the field (Pace's hours), Sections on its time with
+// a section on, both kept in the job (JobPace; fork).
 const FC = {
   card: document.getElementById('sb-fieldcard'), reset: document.getElementById('fc-reset'),
   name: document.getElementById('fc-name'), total: document.getElementById('fc-total'),
@@ -462,7 +464,22 @@ const FC = {
   actRemain: document.getElementById('fc-actremain'), // the official app's row: the fork's extra switched off
   rate: document.getElementById('fc-rate'), tripArea: document.getElementById('fc-triparea'),
   tripDist: document.getElementById('fc-tripdist'),
+  workTime: document.getElementById('fc-worktime'), sectionsOn: document.getElementById('fc-sectionson'),
 };
+// Screen & Alerts › Field Card Background (display.fieldCardOpacity, fork only): how solid the card's
+// background is, percent; 100 before the first Config frame.
+function fieldCardOpacity() {
+  const v = config && config.display ? config.display.fieldCardOpacity : 100;
+  return Number.isFinite(v) && v > 0 ? Math.min(100, v) : 100;
+}
+// The card, and the area panel in its place, let the map show through by that much, their words with a
+// halo in the card's colour so they still read (css/fork-extras.css: --fc-bg, body.fc-see). Fork Extras ›
+// fieldCardLook off: solid, as official. Every Config frame (core.js).
+function applyFieldCardLook() {
+  const pct = extraOn(FX.FIELD_CARD_LOOK) ? fieldCardOpacity() : 100;
+  document.documentElement.style.setProperty('--fc-bg', pct + '%');
+  document.body.classList.toggle('fc-see', pct < 100);
+}
 SB.rot.addEventListener('pointerdown', e => {
   e.stopPropagation();
   if (!scene || !scene.hasField) return;
@@ -579,6 +596,9 @@ function renderFieldCard() {
   FC.rate.textContent = fmtRate(workingRateHa());
   FC.tripArea.textContent = fmtArea(fd.tripAreaSqM);
   FC.tripDist.textContent = fmtUnit(fd.tripDistanceM, 'm', 0);
+  // h:mm, — with no job (the rows are the fork's: hidden with Ground left and time left off).
+  FC.workTime.textContent = Number.isFinite(fd.workS) ? fmtHoursMinutes(fd.workS) : '—';
+  FC.sectionsOn.textContent = Number.isFinite(fd.sectionsOnS) ? fmtHoursMinutes(fd.sectionsOnS) : '—';
   if (total > 0 && !extraOn(FX.FIELD_LEFT)) {
     // Switched off on the Fork Extras page: the official app's rows (Actual remaining in Pace's place, by CSS).
     const left = Math.max(0, total - worked), haPerHr = officialRateHa();

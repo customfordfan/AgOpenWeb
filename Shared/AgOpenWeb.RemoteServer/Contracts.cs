@@ -417,12 +417,14 @@ public record DataStreamDto(string Name, int Finding, bool Faulty, double RateHz
 /// The ground inside the field (boundary less obstacles) painted and still to paint, m², the job's pace
 /// (ha/hr) and the time to paint what is left (s): NaN when not known (<c>MainViewModel.FieldProgress</c>;
 /// fork only). The area selected on the map: its ground inside the field and still to paint, m², and the
-/// time to paint it, s; NaN with no selection (fork only).</summary>
+/// time to paint it, s; NaN with no selection (fork only). The job's work time (the tractor moving on or near
+/// the field) and its time with a section on, s; NaN with no job (<c>JobPace</c>; fork only).</summary>
 public record FieldDataDto(double BoundaryAreaSqM, double ActualAreaSqM, double TripAreaSqM, double TripDistanceM,
     double WorkRateHaPerHour = 0, double PaintedInsideSqM = double.NaN, double UnpaintedSqM = double.NaN,
     double PaceHaPerHour = double.NaN, double TimeLeftSeconds = double.NaN,
     double SelectionInsideSqM = double.NaN, double SelectionUnpaintedSqM = double.NaN,
-    double SelectionTimeLeftSeconds = double.NaN);
+    double SelectionTimeLeftSeconds = double.NaN, double WorkSeconds = double.NaN,
+    double SectionsOnSeconds = double.NaN);
 
 /// <summary>The ISOBUS task controller's heartbeat (PGN 240): whether section control is
 /// enabled on the implement, the implement's section count (0 = no implement), how many
@@ -561,7 +563,9 @@ public record DisplayConfigDto(
     // The field's aerial imagery shown on the map (#500).
     bool ImageryVisible,
     // Rolling wheels on the map (fork only): the tyres' tread turns as the wheels roll.
-    bool RollingWheels = true);
+    bool RollingWheels = true,
+    // How solid the field data card's background is, percent (fork only).
+    int FieldCardOpacity = 100);
 
 /// <summary>Tool/Implement tab (ConfigStore.Tool + NumSections). Type: 0 front, 1 rear,
 /// 2 TBT, 3 trailing. Arrays fixed-size (16 widths/colours, 9 zone ranges).</summary>
