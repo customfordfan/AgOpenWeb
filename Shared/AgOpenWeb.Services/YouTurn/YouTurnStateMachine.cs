@@ -250,6 +250,19 @@ public sealed class YouTurnStateMachine
         double headingRadians = currentPosition.Heading * Math.PI / 180.0;
         bool isCurve = track.Points.Count > 2;
 
+        // A turn moved towards the crop was measured as the app steers it at a speed: faster, Pure Pursuit starts
+        // the turn earlier and the implement could reach the crop, so a turn planned and not yet started is planned
+        // again once the tractor goes faster than it was driven at (Sourcery on fork #466). Planned again, it is
+        // moved no nearer than that speed lets it, so it is never behind the one dropped. Fork only.
+        if (_nearCropPlanned is { } nearCrop && ReferenceEquals(turn.TurnPath, nearCrop.Path)
+            && !turn.IsExecuting && !turn.IsTriggered && Math.Abs(currentPosition.Speed) * 3.6 > nearCrop.Kmh)
+        {
+            _logger.LogInformation("[YouTurn] Near the crop: the turn was measured at {Kmh:F0} km/h and the tractor goes {Now:F1} km/h: planned again",
+                nearCrop.Kmh, Math.Abs(currentPosition.Speed) * 3.6);
+            _nearCropPlanned = null;
+            DiscardPlannedTurn(turn);
+        }
+
         // Local AB heading. For curves, use the heading at the nearest point;
         // for AB lines, derive from the two endpoints.
         double abHeading;
@@ -1898,7 +1911,8 @@ public sealed class YouTurnStateMachine
                 c.ForkExtras.Off),
             HashCode.Combine(ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance, ctx.IsAlternateSkipMode, g.UTurnForFrontTool,
                 g.UTurnForTrailedTool, g.UTurnTrailedOpen, c.Tool.MayPassOverLowObstacles, g.UTurnTeardrop),
-            HashCode.Combine(g.UTurnNearCrop, c.Tool.IsHeadlandSectionControl, g.LineEntryStraight));
+            HashCode.Combine(g.UTurnNearCrop, c.Tool.IsHeadlandSectionControl, g.LineEntryStraight,
+                YouTurnCreationService.NearCropStamp(c)));
         return new EndTried(track, guidance.HowManyPathsAway, guidance.IsHeadingSameWay, guidance.NudgeOffset,
             turn.SnakeSequence, fieldStamp, ctx.UTurnSkipRows, turn.NextUTurnDirectionLeftOverride, settings);
     }
@@ -1965,6 +1979,9 @@ public sealed class YouTurnStateMachine
     // search's end, the pass aimed at, the side, the offset) and the Tick it stopped in: gone on with in
     // the very next cycle when the search comes to the same turn, else dropped.
     private YouTurnCreationService.TurnBuild? _pendingBuild;
+    // The turn taken as planned when it was moved towards the crop, and the speed it was driven at in the model
+    // (YouTurnCreationService.NearCropKmh): planned again once the tractor goes faster. Fork only.
+    private (List<Vec3> Path, double Kmh)? _nearCropPlanned;
     private (EndTried End, int? Pass, bool Left, double Offset) _pendingBuildFor;
     private int _pendingBuildTick;
 
@@ -3279,6 +3296,7 @@ public sealed class YouTurnStateMachine
         turn.TurnPath = result.Path;
         turn.ArcStart = result.ArcStart;
         turn.TurnAtObstacle = result.AtObstacle;
+        _nearCropPlanned = result.NearCropGain > 0 ? (result.Path, result.NearCropKmh) : null;
         turn.TurnAtObstacleIndex = result.AtObstacleIndex;
         _plannedObstacleStamp = YouTurnCreationService.ObstacleStamp(ctx.Boundary);
         turn.YouTurnCounter = 0;

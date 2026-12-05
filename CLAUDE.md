@@ -1531,18 +1531,26 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   planned and on the path as steered, the smaller (Sourcery on fork #431): Pure Pursuit aims ahead, so it starts the turn
   early and comes onto the next pass gradually, and the path is driven in the U-turn speed warning's model
   (`UTurnSpeed.Run` with its `driven` track, `UTurnSpeed.TractorOf`: the app's own U-turn steering, the operator's
-  look-ahead and gains, the wheels 0.2 s late at the measured wheel speed) at the tractor's speed, at least
-  `NearCropDriveKmh` (8 km/h); a drive the model loses moves no turn. Measured on the plan alone, the 8 m rear boom's turn
+  look-ahead and gains, the wheels 0.2 s late at the measured wheel speed) at the tractor's speed plus 1 km/h
+  (`NearCropSpeedHeadroomKmh`), at least `NearCropDriveKmh` (8 km/h), kept with the turn (`TurnPathResult.NearCropKmh`):
+  a turn moved near the crop and not yet started is planned again once the tractor goes faster than that (the state
+  machine's `_nearCropPlanned`; Sourcery on fork #466: faster, Pure Pursuit starts the turn earlier); a drive the model
+  loses moves no turn. Measured on the plan alone, the 8 m rear boom's turn
   was moved 14.4 m, and steered at 8 km/h the boom was 4.0 m over the crop while it turned and came back over it 4.3 m
   before it was straight. The width is looked at every 0.5 m and at every corner of the crop ahead of it, and a width that
-  crosses the crop's edge is over it (a tongue of crop between two points was missed); behind a trailed implement the
+  crosses the crop's edge is over it (a tongue of crop between two points was missed), and so is the ground the width
+  sweeps from one point of the path to the next, from the last one straight on the pass (`SweepRoom`: an end's track
+  across an edge of the crop, or a corner of the crop between the two widths; the path's points can be metres apart,
+  Sourcery on fork #466); behind a trailed implement the
   pivot is driven on five times its trailing lengths, 40 m at least (`CropEdgeRoom.TailFor`: a big trailed sprayer 10 to
   12 m behind its pin was never straight within 40 m). Taken when it leaves the pass
   `NearCropMinGain` (1 m) or more earlier (`TurnPathResult.NearCropGain`, a `[YouTurn] Near the crop` log line with the
   rooms as planned and as steered); otherwise,
   and at an obstacle, for a turn an obstacle seated back, the teardrop, a K-turn and the simple fallback, the turn as
   planned. A turn planned and not yet driven is planned again when the setting, the headland section control or the
-  straight change (`EndKey`, `UTurnStep`'s `_youTurnNearCrop`, `NearCropStamp`: the straight too, which it missed). On the
+  straight change, or anything the room is measured with: the tractor and its U-turn steering as the model drives it
+  (`UTurnSpeed.TractorOf`), the implement's place (`RigGeometry.Stamp`) and width (`EndKey`, `UTurnStep`'s
+  `_youTurnNearCrop`, `NearCropStamp`: the straight too, which it missed, and the rest, Sourcery on fork #466). On the
   test field (a 24 m headland, the turn line 1.5 m from the fence, R 5.4 m): an 8 m rear boom's turn leaves the pass
   6.3 m earlier (as steered, the boom comes onto the next pass gradually: 14.4 m measured on the plan alone), a trailed
   drill's 3.7 m; a front boom

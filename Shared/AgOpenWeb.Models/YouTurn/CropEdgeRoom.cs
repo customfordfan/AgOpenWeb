@@ -130,10 +130,18 @@ namespace AgOpenWeb.Models.YouTurn
             if (firstOff == 0 || settled >= n)
                 return new Result(double.NegativeInfinity, double.NegativeInfinity, false);
 
-            var edges = EdgesNear(crop, swept, firstOff, settled);
+            // The ground swept from the last position straight on the pass it leaves onwards, to the first
+            // straight on the next pass.
+            var edges = EdgesNear(crop, swept, firstOff - 1, settled);
             double turnRoom = double.PositiveInfinity;
-            for (int i = firstOff; i < settled; i++)
-                turnRoom = Math.Min(turnRoom, WidthRoom(swept.LeftEdge[i], swept.RightEdge[i], edges, crop, ue, un));
+            var quad = new Vec3[4];   // the four ends of two widths in a row, filled by SweepRoom
+            for (int i = firstOff - 1; i < settled; i++)
+            {
+                if (i >= firstOff)
+                    turnRoom = Math.Min(turnRoom, WidthRoom(swept.LeftEdge[i], swept.RightEdge[i], edges, crop, ue, un));
+                turnRoom = Math.Min(turnRoom, SweepRoom(swept.LeftEdge[i], swept.RightEdge[i],
+                    swept.LeftEdge[i + 1], swept.RightEdge[i + 1], edges, ue, un, quad));
+            }
             double enterRoom = WidthRoom(swept.LeftEdge[settled], swept.RightEdge[settled], edges, crop, ue, un) - straight;
             return new Result(Math.Min(turnRoom, Reach), Math.Min(enterRoom, Reach), true);
         }
@@ -209,6 +217,33 @@ namespace AgOpenWeb.Models.YouTurn
                 if (t < room) room = t;
                 t = ToWidth(b, ue, un, left, we, wn);
                 if (t < room) room = t;
+            }
+            return room;
+        }
+
+        /// <summary>
+        /// The room for the ground the working width sweeps from one position to the next (Sourcery on fork #466):
+        /// the positions are those of the path, which a drive at speed spaces further apart, so a corner of the
+        /// crop could lie between two widths, neither of them over it, or a narrow tongue of crop between them.
+        /// The width's two ends draw a line each from one position to the next: one that crosses an edge of the
+        /// crop, or a corner of the crop inside the four ends, is over the crop; else how far each corner is from
+        /// those two lines forward along the pass (the widths themselves: <see cref="WidthRoom"/>).
+        /// </summary>
+        private static double SweepRoom(Vec3 l0, Vec3 r0, Vec3 l1, Vec3 r1, List<(Vec2 A, Vec2 B)> edges,
+            double ue, double un, Vec3[] quad)
+        {
+            double room = double.PositiveInfinity;
+            quad[0] = l0; quad[1] = r0; quad[2] = r1; quad[3] = l1;
+            double le = l1.Easting - l0.Easting, ln = l1.Northing - l0.Northing;
+            double se = r1.Easting - r0.Easting, sn = r1.Northing - r0.Northing;
+            foreach (var (a, b) in edges)
+            {
+                if (Crosses(l0, l1, a, b) || Crosses(r0, r1, a, b)
+                    || GeometryMath.IsPointInPolygon(quad, a.Easting, a.Northing)
+                    || GeometryMath.IsPointInPolygon(quad, b.Easting, b.Northing))
+                    return -WidthStep; // over the crop between the two positions
+                room = Math.Min(room, Math.Min(ToWidth(a, ue, un, l0, le, ln), ToWidth(a, ue, un, r0, se, sn)));
+                room = Math.Min(room, Math.Min(ToWidth(b, ue, un, l0, le, ln), ToWidth(b, ue, un, r0, se, sn)));
             }
             return room;
         }

@@ -180,6 +180,7 @@ public class NearCropTurnPlanTests
         Assert.That(near.Path, Is.Not.Null);
         Assert.That(near.UsedFallback, Is.False);
         Assert.That(near.NearCropGain, Is.GreaterThan(5), "moved well back towards the crop");
+        Assert.That(near.NearCropKmh, Is.EqualTo(YouTurnCreationService.NearCropDriveKmh), "standing: driven at 8 km/h in the model");
         Assert.That(Top(near.Path!), Is.EqualTo(Top(atLine.Path!) - near.NearCropGain).Within(0.01));
 
         double nextX = PassX - 2 * Width;
@@ -217,6 +218,8 @@ public class NearCropTurnPlanTests
             var (turnLow, settledLow) = WorkLows(Steered(near.Path!, kmh), nextX);
             TestContext.Out.WriteLine($"{kmh:F0} km/h: gain {near.NearCropGain:F1}; as steered off the crop in the turn {turnLow - CropNorth:F2} m, straight on the next pass {settledLow - CropNorth:F2} m before it");
             Assert.That(near.NearCropGain, Is.GreaterThan(YouTurnCreationService.NearCropMinGain), $"{kmh} km/h: still moved");
+            Assert.That(near.NearCropKmh, Is.EqualTo(kmh + YouTurnCreationService.NearCropSpeedHeadroomKmh).Within(1e-9),
+                $"{kmh} km/h: driven in the model a little faster than the tractor goes");
             Assert.That(turnLow, Is.GreaterThanOrEqualTo(CropNorth + YouTurnCreationService.NearCropMargin - 0.05),
                 $"{kmh} km/h: as steered, the boom off the crop wherever it is not straight on a pass");
             Assert.That(settledLow, Is.GreaterThanOrEqualTo(CropNorth + 3 + YouTurnCreationService.NearCropMargin - 0.05),
@@ -333,6 +336,45 @@ public class NearCropTurnPlanTests
         Assert.That(near.Path, Is.Not.Null, "never no turn where there was one");
         Assert.That(near.NearCropGain, Is.EqualTo(0));
         Assert.That(Top(near.Path!), Is.EqualTo(Top(atLine.Path!)).Within(0.01));
+    }
+
+    [Test]
+    public void A_turn_moved_near_the_crop_is_planned_again_when_the_tractor_goes_faster_than_it_was_driven_at()
+    {
+        // Sourcery on fork #466: the turn is moved as near the crop as the implement keeps off it as the app steers
+        // it at the tractor's speed, and faster Pure Pursuit starts the turn earlier. The state machine plans a turn
+        // not yet started again once the tractor goes faster than it was driven at in the model (its speed then
+        // plus a kilometre an hour). Planned again it is moved no nearer the crop. Fork only.
+        var creation = NewCreation(nearCrop: true);
+        var sm = new YouTurnStateMachine(creation,
+            new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, ConfigurationStore.Instance),
+            NullLogger<YouTurnStateMachine>.Instance, ConfigurationStore.Instance);
+        var field = Field();
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+        double northing = 0;
+        YouTurnStateMachine.TickContext At(double kmh) => new(
+            new Position { Easting = PassX, Northing = northing += 0.5, Heading = 0, Speed = kmh / 3.6 },
+            Line, field, TurnLine(), UTurnSkipRows: 1, IsSkipWorkedMode: false,
+            HeadlandCalculatedWidth: Headland, HeadlandDistance: Headland, WorkHeadlandLine: Crop());
+
+        sm.Tick(At(8), guidance, turn);
+        var planned = turn.TurnPath;
+        Assert.That(planned, Is.Not.Null, "the scenario: a turn planned at 8 km/h");
+        Assert.That(Top(planned!), Is.LessThan(FenceNorth - Distance - 1), "and moved towards the crop");
+
+        sm.Tick(At(8.9), guidance, turn);
+        Assert.That(turn.TurnPath, Is.SameAs(planned), "within the kilometre an hour it was driven faster at: kept");
+
+        sm.Tick(At(14), guidance, turn);
+        var again = turn.TurnPath;
+        TestContext.Out.WriteLine($"top at 8 km/h {Top(planned!):F2}, at 14 km/h {(again == null ? "none" : Top(again).ToString("F2"))}");
+        Assert.That(again, Is.Not.SameAs(planned), "faster than that: planned again");
+        Assert.That(again, Is.Not.Null, "and made");
+        Assert.That(Top(again!), Is.GreaterThanOrEqualTo(Top(planned!) - 0.01), "no nearer the crop than at 8 km/h");
+
+        sm.Tick(At(14.5), guidance, turn);
+        Assert.That(turn.TurnPath, Is.SameAs(again), "planned for 14 km/h, kept at 14.5");
     }
 
     [Test]

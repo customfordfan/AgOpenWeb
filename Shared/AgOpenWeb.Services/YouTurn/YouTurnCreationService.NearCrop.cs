@@ -8,6 +8,7 @@ using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Pipeline;
+using AgOpenWeb.Models.Tool;
 using AgOpenWeb.Models.YouTurn;
 using AgOpenWeb.Services.Pipeline;
 using Microsoft.Extensions.Logging;
@@ -58,6 +59,14 @@ public partial class YouTurnCreationService
     /// </summary>
     public const double NearCropDriveKmh = 8.0;
 
+    /// <summary>
+    /// The turn is driven in the model this much faster than the tractor goes, km/h, and planned again once the
+    /// tractor goes faster than it was driven (the state machine; Sourcery on fork #466): faster, Pure Pursuit
+    /// starts the turn earlier. The headroom keeps a receiver's speed, a few tenths either way, from planning the
+    /// turn again and again.
+    /// </summary>
+    public const double NearCropSpeedHeadroomKmh = 1.0;
+
     /// <summary>How far the pivot's track as steered is taken to have been on the pass before the turn, m: the
     /// pass's heading for <see cref="CropEdgeRoom"/>, and a trailed implement in line behind.</summary>
     private const double NearCropLeadIn = 3.0;
@@ -85,12 +94,20 @@ public partial class YouTurnCreationService
         && config.ForkExtras.IsOn(ForkExtra.UTurnExtras);
 
     /// <summary>
-    /// What a turn planned near the crop was made for: -1 when it is not on (<see cref="NearCropOn"/>), else the
-    /// straight asked on the next pass (<see cref="GuidanceConfig.LineEntryStraight"/>). A turn planned and not yet
-    /// driven is planned again when it changes (the U-turn step).
+    /// What a turn planned near the crop was made for: -1 when it is not on (<see cref="NearCropOn"/>), else a stamp
+    /// of every setting the room is measured with: the straight asked on the next pass
+    /// (<see cref="GuidanceConfig.LineEntryStraight"/>), the tractor and its U-turn steering as the model drives the
+    /// turn (<see cref="UTurnSpeed.TractorOf"/>: the wheelbase, the steering's limit and speed, Pure Pursuit or
+    /// Stanley and their gains, the look-ahead's settings) and the implement (<see cref="RigGeometry.Stamp"/>, its
+    /// width). A turn planned and not yet driven is planned again when it changes (the U-turn step), and a build
+    /// stopped between two tries is not gone on with (the state machine's end key holds it; Sourcery on fork #466:
+    /// only the straight was in it). The tractor's speed is the state machine's (<see cref="NearCropSpeedHeadroomKmh"/>).
     /// </summary>
     internal static double NearCropStamp(ConfigurationStore config) =>
-        NearCropOn(config) ? Math.Max(0.0, config.Guidance.LineEntryStraight) : -1.0;
+        NearCropOn(config)
+            ? (uint)HashCode.Combine(Math.Max(0.0, config.Guidance.LineEntryStraight), UTurnSpeed.TractorOf(config),
+                RigGeometry.Stamp(config.Vehicle, config.Tool), config.ActualToolWidth)
+            : -1.0;
 
     /// <summary>
     /// <paramref name="made"/> moved back along its pass towards the crop (<paramref name="crop"/>, the
@@ -129,7 +146,7 @@ public partial class YouTurnCreationService
         double lateral = PlannedTurnOffset(config, turn.NextTrackTurnOffset, uTurnSkipRows);
         double straight = Math.Max(0.0, config.Guidance.LineEntryStraight);
         var tractor = UTurnSpeed.TractorOf(config);
-        double kmh = Math.Max(Math.Abs(currentPosition.Speed) * 3.6, NearCropDriveKmh);
+        double kmh = Math.Max(Math.Abs(currentPosition.Speed) * 3.6 + NearCropSpeedHeadroomKmh, NearCropDriveKmh);
         Func<double, double, double> lookAhead = (v, xte) => GoalLookAheadDistance.For(config, v, xte);
         // The room on the path planned and on the path as steered, the smaller; none when the model loses the turn.
         CropEdgeRoom.Result planned = default, asSteered = default;
@@ -215,7 +232,7 @@ public partial class YouTurnCreationService
         }
         _logger.LogInformation("[YouTurn] Near the crop: the turn leaves the pass {G:F1} m earlier, the implement {R:F1} m off the crop to spare ({Ms:F0} ms)",
             gain, bestSpare + NearCropMargin, BuildMsSince(started));
-        yield return best.Value with { NearCropGain = gain };
+        yield return best.Value with { NearCropGain = gain, NearCropKmh = kmh };
     }
 
     /// <summary>The rooms measured, for the log: in the turn and on the next pass, as planned and as steered.</summary>
