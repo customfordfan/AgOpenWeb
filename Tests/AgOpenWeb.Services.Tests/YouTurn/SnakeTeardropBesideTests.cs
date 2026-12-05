@@ -90,19 +90,30 @@ public class SnakeTeardropBesideTests
     // Pass 0 heading north, the passes east of it worked: pass -3 is the order's next.
     private (string? Said, YouTurnWorkingState Turn) Tick()
     {
+        var (said, turn, _) = TickWithGuidance();
+        return (said, turn);
+    }
+
+    private YouTurnStateMachine.TickContext Ctx(double north = 0)
+    {
         Func<double, double, bool> covered = (e, n) => e > PassX(0) + ToolWidth / 2;
-        var ctx = new YouTurnStateMachine.TickContext(
-            new Position { Easting = PassX(0), Northing = 0, Heading = 0, Speed = 2.78 },
+        return new YouTurnStateMachine.TickContext(
+            new Position { Easting = PassX(0), Northing = north, Heading = 0, Speed = 2.78 },
             _track, _boundary, _turnLine,
             UTurnSkipRows: 2, IsSkipWorkedMode: true,
             HeadlandCalculatedWidth: 20, HeadlandDistance: 20,
             IsPointCovered: covered, WorkHeadlandLine: _crop, PassEndLine: _crop);
+    }
+
+    private (string? Said, YouTurnWorkingState Turn, GuidanceWorkingState Guidance) TickWithGuidance(double north = 0)
+    {
+        var ctx = Ctx(north);
         var guidance = new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true };
         var turn = new YouTurnWorkingState { IsEnabled = true };
         var effects = _sm.Tick(ctx, guidance, turn);
         string? said = effects.StatusMessage;
         if (turn.TurnPath == null) effects = _sm.Tick(ctx, guidance, turn);
-        return (effects.StatusMessage ?? said, turn);
+        return (effects.StatusMessage ?? said, turn, guidance);
     }
 
     [Test]
@@ -162,6 +173,35 @@ public class SnakeTeardropBesideTests
         Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-1).Or.EqualTo(-2), "a pass nearer than the order's");
         Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake: turning onto pass") && l.Contains("rather than pass -3")
             && !l.Contains("teardrop")), Is.True, "taken for leaving less to do, and no teardrop");
+    }
+
+    [Test]
+    public void A_pass_beside_where_a_turn_landed_before_is_not_taken_again_over_the_order_s_pass()
+    {
+        // The case above, the turn onto the pass beside driven to its end, then the same end again with
+        // the ground as it was: a turn onto the pass beside lands where the last one did and leaves the same
+        // ground to do, so the gain the weighing sees was not had. The order's pass is taken. On a tester's
+        // field (Casa, the farm job harness, a 3 m drill, 5 Dec 2026) the snake went 40 -> 39 -> 40 -> 39,
+        // each turn onto the pass beside landing where the one before had and leaving the same 67.5 m.
+        ConfigurationStore.Instance.Guidance.UTurnTeardrop = false;
+        _boundary.InnerBoundaries.Add(Obstacle((-19, 0), (-11, 8)));
+        // 30 m before where the first test stands, so the turn onto pass -3, seated back for the small
+        // obstacle on it, still starts ahead of the tractor.
+        const double North = -30;
+        var (said, turn, guidance) = TickWithGuidance(North);
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-1).Or.EqualTo(-2), $"the scenario: the pass beside, not \"{said}\"");
+        int beside = turn.ReturnPassTargetPath!.Value;
+        turn.IsExecuting = true;
+        _sm.CompleteFromGuidance(Ctx(North), guidance, turn);
+        Assert.That(guidance.HowManyPathsAway, Is.EqualTo(beside), "the scenario: the turn landed on the pass beside");
+        _log.Lines.Clear();
+
+        (said, turn, _) = TickWithGuidance(North);
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-3), "the order's pass, not the pass beside again");
+        Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake: turning onto pass") && l.Contains("beside")), Is.False);
     }
 
     [Test]
