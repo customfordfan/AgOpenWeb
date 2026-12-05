@@ -1347,15 +1347,29 @@ function boundaryMenuSelectedRing() {
 // Each picture is drawn only with the tool type it is made for; otherwise the section bars and the
 // hitch line, as before. Over a picture the section bars shrink to a strip where it works.
 const implPics = {}; // loaded the first time a picture is drawn
-// A picture that failed to load (a second screen's Wi-Fi dropping the request) is asked for again 5 s later, not left as
-// none: the map drew the section bars for good, with the picture chosen (Sourcery on fork #331).
-const IMPL_PIC_RETRY_MS = 5000;
+// A picture that failed to load (a second screen's Wi-Fi dropping the request) is asked for again, not left as none: the
+// map drew the section bars for good, with the picture chosen (Sourcery on fork #331). 5 s after the first failure, twice
+// as long after each one after it, a minute at most, so a picture the host does not have is not asked for every 5 s by
+// every screen; and a request with no answer in 20 s counts as a failure and is made again (a request a Wi-Fi dropped can
+// stay pending with no error; Sourcery on fork #496).
+const IMPL_PIC_RETRY_MS = 5000, IMPL_PIC_RETRY_MAX_MS = 60000, IMPL_PIC_STALL_MS = 20000;
+function implPicWait(fails) { return Math.min(IMPL_PIC_RETRY_MS * 2 ** Math.max(fails - 1, 0), IMPL_PIC_RETRY_MAX_MS); }
 function implSprite(src) {
-  let s = implPics[src];
-  if (s && s.failedAt && performance.now() - s.failedAt > IMPL_PIC_RETRY_MS) s = null;
+  const now = performance.now();
+  let s = implPics[src], fails = 0;
+  if (s && !s.ready) {
+    const stalled = !s.failedAt && now - s.askedAt > IMPL_PIC_STALL_MS;
+    if (stalled || (s.failedAt && now - s.failedAt > implPicWait(s.fails))) {
+      s.img.onload = s.img.onerror = null; // a late answer to the request given up is not taken
+      fails = s.fails + (stalled ? 1 : 0);
+      s = null;
+    }
+  }
   if (!s) {
     const t = s = implPics[src] = loadSprite(src);
-    t.img.onerror = () => { t.failedAt = performance.now(); };
+    t.fails = fails;
+    t.askedAt = now;
+    t.img.onerror = () => { t.fails++; t.failedAt = performance.now(); };
   }
   return skSprite(s);
 }
