@@ -158,6 +158,7 @@ function skFrame(ts) {
   maybeSaveView();           // persist tilt/zoom changes (debounced) — issue #35
   sampleCurveMark();         // drop record-curve path dots as the vehicle drives
   noteCameraMs(performance.now() - _now);
+  rollFrame++;               // every frame, the map drawn or not: an implement's wheels roll from the frame before only (fork)
   // Under a full card drawer the map isn't seen, so it isn't drawn (a tablet's battery); the
   // first frame after it opens draws from the latest state.
   if (skSurface && !CardPane.coversMap) {
