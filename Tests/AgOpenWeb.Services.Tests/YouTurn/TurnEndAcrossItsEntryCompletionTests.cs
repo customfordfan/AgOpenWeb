@@ -111,6 +111,32 @@ public class TurnEndAcrossItsEntryCompletionTests
         Assert.Fail("the turn never completed");
     }
 
+    // Backing up through the state machine (Sourcery on fork #531): reversing, the tractor's heading
+    // is not the way it moves, so CheckCompletion takes the nearest point. Backed up along the entry
+    // where the exit's last metres lie across it, facing the way the exit runs (south, 24° from it),
+    // the nearest point is the entry's: the turn goes on. Taken by the tractor's heading it would be
+    // the exit's last point, and the turn would be done with the loop still to drive.
+    [Test]
+    public void Backing_up_along_the_entry_where_the_exit_crosses_it_the_turn_goes_on()
+    {
+        var path = TurnEndingAcrossItsEntry();
+        var guidance = new GuidanceWorkingState { IsHeadingSameWay = true, IsReverse = true };
+        var turn = new YouTurnWorkingState
+        {
+            IsEnabled = true, IsTriggered = true, IsExecuting = true,
+            TurnPath = path, PreviousDistToTurnEnd = double.MaxValue,
+        };
+        var end = path[^1];
+        var pos = new Position { Easting = 0, Northing = Math.Round(end.Northing * 2) / 2, Heading = 180 };
+        Assert.That(YouTurnStateMachine.ComputeRemainingArcLength(path, pos, Math.PI), Is.LessThan(4.0),
+            "by the tractor's heading the point is the exit's last metres");
+        var ctx = new YouTurnStateMachine.TickContext(pos, _track, null, null,
+            UTurnSkipRows: 0, IsSkipWorkedMode: false,
+            HeadlandCalculatedWidth: 10.0, HeadlandDistance: 5.0);
+        _stateMachine.TickExecutingTurn(in ctx, guidance, turn);
+        Assert.That(turn.IsExecuting, Is.True, "backing up on the entry, the turn is not done");
+    }
+
     // Backing up (a K-turn backs out of its arc), the tractor faces against its path: the point it
     // is at is the nearest whatever way the path runs there, as before.
     [Test]
