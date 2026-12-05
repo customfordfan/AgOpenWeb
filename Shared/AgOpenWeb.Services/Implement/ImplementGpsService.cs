@@ -442,10 +442,14 @@ public sealed class ImplementGpsService : IDisposable
     /// <remarks>The rows this run of the app made, every one heard, a row the file did not take too (the disk full, the
     /// day's 512 MB reached): a report is about what the app saw. Not read from the file: the host loop never waits for
     /// the disk, and after a restart the day's file still has the rows before it (Sourcery on fork #476). Their age is
-    /// by the monotonic clock (<see cref="ImplementGpsRecentRows"/>).</remarks>
+    /// by the monotonic clock (<see cref="ImplementGpsRecentRows"/>). The fixes heard since the last look are taken
+    /// first, as a look takes them, so the report ends with the newest (Sourcery on fork #521); a fix heard in the last
+    /// half second that still waits for its tractor fix (<see cref="ImplementGpsTracker.HoldMs"/>) has no row yet and
+    /// is not in it.</remarks>
     public string? RecentCsv()
     {
         OwnerThread.Assert(_dispatcher, "The implement GPS's recent rows");
+        Drain();
         return _recent.Csv(ImplementGpsLog.Header, Environment.TickCount64);
     }
 

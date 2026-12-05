@@ -30,7 +30,7 @@ public sealed class ImplementGpsReceiver : IDisposable
 {
     /// <summary>The port the board sends to (renatorgr/Boards, the firmware's <c>zImplement.ino</c>).</summary>
     public const int Port = 9990;
-    private const int MaxQueued = 100;    // 10 s at 10 Hz; the host loop takes them at every fix
+    internal const int MaxQueued = 100;   // 10 s at 10 Hz; the host loop takes them at every fix
     /// <summary>The sender followed is kept this long after its last fix; then the next one heard is followed.</summary>
     public const long SenderHoldMs = 5000;
     /// <summary>More fixes than this in a second are not taken (receivers send 10, at most 20).</summary>
