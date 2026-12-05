@@ -413,6 +413,42 @@ public class NearCropTurnPlanTests
     }
 
     [Test]
+    public void The_turn_as_planned_is_not_taken_for_a_steering_changed_since_it_was_built()
+    {
+        // Sourcery on fork #574: the turn as planned at the turn line is built with the turn moved near the crop,
+        // for the steering then. Taken in its place it was stamped with the steering as it is now, so a setting
+        // changed since kept it: here Max Steer Angle set down until the radius is tighter than AutoSteer steers.
+        var creation = NewCreation(nearCrop: true);
+        var sm = new YouTurnStateMachine(creation,
+            new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, ConfigurationStore.Instance),
+            NullLogger<YouTurnStateMachine>.Instance, ConfigurationStore.Instance);
+        var field = Field();
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+        YouTurnStateMachine.TickContext At(double northing, double kmh) => new(
+            new Position { Easting = PassX, Northing = northing, Heading = 0, Speed = kmh / 3.6 },
+            Line, field, TurnLine(), UTurnSkipRows: 1, IsSkipWorkedMode: false,
+            HeadlandCalculatedWidth: Headland, HeadlandDistance: Headland, WorkHeadlandLine: Crop());
+
+        sm.Tick(At(0.5, 8), guidance, turn);
+        var moved = turn.TurnPath;
+        Assert.That(moved, Is.Not.Null, "the scenario: a turn planned at 8 km/h");
+        double start = moved![0].Northing;
+        sm.Tick(At(start - 10, 8), guidance, turn);
+        Assert.That(turn.TurnPath, Is.SameAs(moved), "the scenario: kept until something changes");
+
+        // 2.9 m ÷ tan 20° = 8.0 m, and the U-turn radius is 5.4 m. Faster too, in the same cycle.
+        ConfigurationStore.Instance.Vehicle.MaxSteerAngle = 20;
+        var effects = sm.Tick(At(start - 9.5, 14), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null, "no turn built for the steering before is kept or put in its place");
+            Assert.That(turn.IsTriggered || turn.IsExecuting, Is.False);
+            Assert.That(effects.StatusMessage, Does.StartWith("No U-turn: the U-turn radius of 5.4 m is tighter than AutoSteer steers this tractor"));
+        });
+    }
+
+    [Test]
     public void A_turn_built_over_cycles_while_the_tractor_speeds_up_near_it_is_taken_as_planned()
     {
         // Sourcery on fork #514: a build that goes over GPS cycles is made from where the tractor was when it
