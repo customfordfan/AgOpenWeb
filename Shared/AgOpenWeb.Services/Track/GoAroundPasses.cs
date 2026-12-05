@@ -224,12 +224,16 @@ public sealed class GoAroundPasses
     /// lap ran across hard Go around obstacles with AutoSteer on.</para>
     /// </summary>
     public ObstacleDetour.Bend? For(Models.Track.Track track, double distAway, IReadOnlyList<Vec3> pass, Boundary? boundary,
-        Lap lap = Lap.None)
+        Lap lap = Lap.None) => For(track, distAway, pass, boundary, lap, FenceCornerReach);
+
+    // As For, with the rig's reach from the line given for the corners of a hard fence.
+    private ObstacleDetour.Bend? For(Models.Track.Track track, double distAway, IReadOnlyList<Vec3> pass, Boundary? boundary,
+        Lap lap, double cornerReach)
     {
         if (track.IsClosed && lap == Lap.None) return null;
         // The pass's corners of a hard fence (FenceCorners) are gone round as Go around obstacles of
         // this pass: the field with them is another Boundary, the same while nothing changed.
-        var field = WithFenceCorners(track, distAway, pass, boundary);
+        var field = WithFenceCorners(track, distAway, pass, boundary, cornerReach);
         if (!HasGoRound(field)) return null;
         _field = boundary;
         if (_pins.Count > 0) DropPinsOfOtherObstacles(boundary!);
@@ -244,11 +248,16 @@ public sealed class GoAroundPasses
     /// the pass itself: for the U-turn state machine, which finds the end of the pass on it (the end
     /// ahead, and the next end after a turn's landing). Bent at a corner, the pass does not end
     /// there, as the pipeline steers it and the planner walks it. Fork only.
+    /// <para><paramref name="onToolLine"/>: the pass given is the implement's own line, as the state
+    /// machine walks it (<see cref="YouTurn.PassEnds.RigSides"/>), so the corners are looked for as far
+    /// as the rig reaches from that line (<see cref="FenceCornerReachFrom"/>).</para>
     /// </summary>
-    public List<Vec3> BentAtFenceCorners(Models.Track.Track track, double distAway, List<Vec3> pass, Boundary? boundary)
+    public List<Vec3> BentAtFenceCorners(Models.Track.Track track, double distAway, List<Vec3> pass, Boundary? boundary,
+        bool onToolLine = false)
     {
-        if (boundary == null || ReferenceEquals(WithFenceCorners(track, distAway, pass, boundary), boundary)) return pass;
-        var bend = For(track, distAway, pass, boundary);
+        double reach = FenceCornerReachFrom(onToolLine);
+        if (boundary == null || ReferenceEquals(WithFenceCorners(track, distAway, pass, boundary, reach), boundary)) return pass;
+        var bend = For(track, distAway, pass, boundary, Lap.None, reach);
         return bend != null && bend.GoneRound.Count > 0 && GoesRoundAFenceCorner(bend, boundary) ? bend.Points : pass;
     }
 
@@ -280,15 +289,20 @@ public sealed class GoAroundPasses
     /// How far the rig reaches from the pass's line, metres, for a corner of the fence: the further of its two sides
     /// (<see cref="YouTurn.PassEnds.RigSides"/>, the implement less what the hard fence guard lets it hang over, the
     /// tractor's wheels). The way the pass is driven is not known here, so an implement shifted to one side is
-    /// taken to reach that far on both. Fork only.
+    /// taken to reach that far on both. The tractor's line, which the pipeline steers and the planner plans on. Fork only.
     /// </summary>
-    public double FenceCornerReach
+    public double FenceCornerReach => FenceCornerReachFrom(onToolLine: false);
+
+    /// <summary>
+    /// As <see cref="FenceCornerReach"/>, from the implement's own line when <paramref name="onToolLine"/> (the line the
+    /// U-turn state machine walks for the end of a pass, <see cref="BentAtFenceCorners"/>): with the implement shifted
+    /// to one side the tractor's wheels then reach the shift further, and a narrow implement's line had no corner where
+    /// the end of the pass was found by the wheels (Sourcery on fork #475). Fork only.
+    /// </summary>
+    public double FenceCornerReachFrom(bool onToolLine)
     {
-        get
-        {
-            var rig = YouTurn.PassEnds.RigSides(_config, onToolLine: false);
-            return Math.Max(rig.Left, rig.Right);
-        }
+        var rig = YouTurn.PassEnds.RigSides(_config, onToolLine);
+        return Math.Max(rig.Left, rig.Right);
     }
 
     /// <summary>
@@ -298,12 +312,12 @@ public sealed class GoAroundPasses
     /// fork's obstacle extras switched off (<see cref="ForkExtra.Obstacles"/>). The same object while
     /// nothing it is made from changed.
     /// </summary>
-    private Boundary? WithFenceCorners(Models.Track.Track track, double distAway, IReadOnlyList<Vec3> pass, Boundary? boundary)
+    private Boundary? WithFenceCorners(Models.Track.Track track, double distAway, IReadOnlyList<Vec3> pass, Boundary? boundary,
+        double reach)
     {
         if (boundary?.OuterBoundary is not { IsValid: true, IsHard: true } outer || track.IsClosed || pass.Count < 2
             || !_config.ForkExtras.IsOn(ForkExtra.Obstacles))
             return boundary;
-        double reach = FenceCornerReach;
         long outline = outer.OutlineStamp, obstacles = YouTurn.YouTurnCreationService.ObstacleStamp(boundary);
         Vec3 start = pass[0], end = pass[^1];
         foreach (var e in _corners)
@@ -348,7 +362,8 @@ public sealed class GoAroundPasses
     // gone round is the pass's (GoneRound keeps the corners: it is read for whether the pass is bent,
     // and may hold indices past the field's list), while Blocked and Rounds hold only the field's own
     // obstacles. A corner with no room is not told and gets no U-turn before it: the pass ends there,
-    // as before (PassEnds.RigFits), and nothing pins the side a corner is gone round.
+    // as before (PassEnds.RigFits), and nothing pins the side a corner is gone round. The corners'
+    // rounds are kept apart (FenceCornerRounds) for the warning to slow down before their bends.
     private ObstacleDetour.Bend? WithoutCornerEntries(ObstacleDetour.Bend? bend, int real)
     {
         if (bend == null) return null;
@@ -362,6 +377,7 @@ public sealed class GoAroundPasses
         {
             Blocked = blocked ? bend.Blocked.Where(i => i < real).ToList() : bend.Blocked,
             Rounds = rounds ? bend.Rounds.Where(r => r.InnerIndex < real).ToList() : bend.Rounds,
+            FenceCornerRounds = rounds ? bend.Rounds.Where(r => r.InnerIndex >= real).ToList() : bend.FenceCornerRounds,
         };
         _cornerBends[_nextCornerBend] = (bend, shown);
         _nextCornerBend = (_nextCornerBend + 1) % _cornerBends.Length;

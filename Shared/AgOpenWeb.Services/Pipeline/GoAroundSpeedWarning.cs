@@ -38,7 +38,8 @@ public sealed class GoAroundSpeedWarning
 
     // One obstacle's bend on the line steered: the obstacle grown by the keep-out, the points of the
     // whole bend, and the points beside the obstacle.
-    private sealed record Zone(int Inner, IReadOnlyList<Vec2> Fence, int BendFrom, int BendTo, int NearFrom, int NearTo);
+    private sealed record Zone(int Inner, IReadOnlyList<Vec2> Fence, int BendFrom, int BendTo, int NearFrom, int NearTo,
+        bool FenceCorner);
 
     private IReadOnlyList<Vec3>? _line;
     private double[] _stations = Array.Empty<double>();
@@ -54,16 +55,21 @@ public sealed class GoAroundSpeedWarning
     private (object? Track, double DistAway) _pass;
 
     /// <summary>What a warning found, for the log.</summary>
-    public readonly record struct Warning(int Inner, double AheadM, double Kmh, double Cut, double Allowed, int SafeKmh, double CutAtSafe)
+    /// <param name="FenceCorner">The bend is round a corner of a hard fence (<see cref="ObstacleDetour.Bend.FenceCornerRounds"/>),
+    /// not an obstacle of the field's list.</param>
+    public readonly record struct Warning(int Inner, double AheadM, double Kmh, double Cut, double Allowed, int SafeKmh, double CutAtSafe,
+        bool FenceCorner = false)
     {
+        private string What => FenceCorner ? "a corner of the fence" : FormattableString.Invariant($"Inner {Inner + 1}");
+
         /// <summary>What the operator is told.</summary>
         public string Notice => SafeKmh > 0
-            ? $"Slow down to {SafeKmh} km/h for the bend round Inner {Inner + 1}"
-            : $"Slow right down for the bend round Inner {Inner + 1}: the steering cuts it by more than the Safety margin even slowly (raise the margin)";
+            ? $"Slow down to {SafeKmh} km/h for the bend round {What}"
+            : $"Slow right down for the bend round {What}: the steering cuts it by more than the Safety margin even slowly (raise the margin)";
 
         /// <summary>The numbers behind it, for the log.</summary>
         public string LogLine => FormattableString.Invariant(
-            $"Bend round Inner {Inner + 1} {AheadM:F0} m ahead at {Kmh:F1} km/h: the steering would cut it by {Cut:F2} m, {Allowed:F2} m allowed; ")
+            $"Bend round {What} {AheadM:F0} m ahead at {Kmh:F1} km/h: the steering would cut it by {Cut:F2} m, {Allowed:F2} m allowed; ")
             + (SafeKmh > 0
                 ? FormattableString.Invariant($"{SafeKmh} km/h cuts it by {CutAtSafe:F2} m")
                 : "no speed from 2 km/h keeps inside it");
@@ -126,7 +132,8 @@ public sealed class GoAroundSpeedWarning
             int safe = GoAroundSpeed.SafeKmh(v => CutAt(z, forward, v), allowed, kmh - ToleranceKmh);
             if (safe > 0 && kmh <= safe + ToleranceKmh) continue;
             _told.Add((z.Inner, forward));
-            warning = new Warning(z.Inner, Math.Max(0, ahead), kmh, cut, allowed, safe, safe > 0 ? CutAt(z, forward, safe) : 0);
+            warning = new Warning(z.Inner, Math.Max(0, ahead), kmh, cut, allowed, safe, safe > 0 ? CutAt(z, forward, safe) : 0,
+                z.FenceCorner);
         }
         return warning;
     }
@@ -150,7 +157,8 @@ public sealed class GoAroundSpeedWarning
         _cuts.Clear();
         _seg = -1;
         if (line.Count < 2) return;
-        foreach (var r in bend.Rounds)
+        // The field's obstacles, then the corners of a hard fence the pass goes round (fork only).
+        foreach (var (r, corner) in bend.Rounds.Select(r => (r, false)).Concat(bend.FenceCornerRounds.Select(r => (r, true))))
         {
             if (r.Fence.Count < 3) continue;
             double minE = double.MaxValue, maxE = double.MinValue, minN = double.MaxValue, maxN = double.MinValue;
@@ -180,7 +188,7 @@ public sealed class GoAroundSpeedWarning
             if (nearFrom < 0) continue;
             if (bendFrom < 0 || bendFrom > nearFrom) bendFrom = nearFrom;
             if (bendTo < nearTo) bendTo = nearTo;
-            _zones.Add(new Zone(r.InnerIndex, r.Fence, bendFrom, bendTo, nearFrom, nearTo));
+            _zones.Add(new Zone(r.InnerIndex, r.Fence, bendFrom, bendTo, nearFrom, nearTo, corner));
         }
     }
 }

@@ -3273,7 +3273,7 @@ public sealed class YouTurnStateMachine
         var pass = YouTurnCreationService.PassForTurn(track, fence.Points, offset).Pass;
         if (pass.Count < 2) return double.MaxValue;
         // Bent round a corner of the fence it goes round, it does not end there (fork only).
-        pass = GoAround.BentAtFenceCorners(track, offset, pass, ctx.Boundary);
+        pass = GoAround.BentAtFenceCorners(track, offset, pass, ctx.Boundary, onToolLine: true);
         var end = path[^1];
         int near = PassEnds.NearestIndex(pass, end.Easting, end.Northing);
         // The way the turn ends, against the pass's own order there.
@@ -3731,7 +3731,7 @@ public sealed class YouTurnStateMachine
         // the pass and the planner walks it (GoAroundPasses.BentAtFenceCorners): the pass does not end
         // there. A bend made, changed (a Go around setting, a pin) or gone is a pass walked afresh.
         // Fork only.
-        if (p.Straight.Count >= 2 && GoAround.BentAtFenceCorners(track, offset, p.Straight, ctx.Boundary) is var walked
+        if (p.Straight.Count >= 2 && GoAround.BentAtFenceCorners(track, offset, p.Straight, ctx.Boundary, onToolLine: true) is var walked
             && !ReferenceEquals(walked, p.Points))
         {
             p.Points = walked;

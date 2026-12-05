@@ -1951,7 +1951,14 @@ the bend's `Blocked` and `Rounds` (`WithoutCornerEntries`), and the pass ends th
 `FenceCornersTests` (Track), `PassEndAtFenceTipPipelineTests` (`The_pass_goes_round_the_tip...`,
 `With_no_room_round_the_tip...`); the tests of the end at a tip (`PassEndAtFenceTipPipelineTests`,
 `HardFenceGuardTurnAheadTests`, `NoDriveOnPastFenceTipPipelineTests`, `TurnLandsInPocketPipelineTests`) switch the
-extra off.
+extra off. After Sourcery's review (fork #475, 5 Dec 2026): the state machine walks the implement's own line, so it looks
+for corners as far as the rig reaches from that line (`BentAtFenceCorners`' `onToolLine`, `FenceCornerReachFrom`): with
+the implement shifted to one side the tractor's wheels reach the shift further, and a narrow implement's pass ended at a
+spike over the wheels' track while the pipeline steered round it. A corner's rounds are kept apart from `Rounds`
+(`Bend.FenceCornerRounds`) for the warning to slow down before its bend ("... for the bend round a corner of the fence",
+`GoAroundSpeedWarning`), which had none. A pass that leaves the field across a bay is a corner by its ground but has no
+bend inside the field, so it still ends there. Tests: `FenceCornersTests` (`From_the_implements_own_line_...`,
+`A_bend_round_a_corner_gets_the_warning_to_slow_down`, `A_pass_that_leaves_the_field_across_a_bay_still_ends_there`).
 
 ## Low obstacles (a ditch)
 An obstacle has a level (`BoundaryPolygon.Level`, `ObstacleLevel`; fork only): soft, low or hard, set in the boundary
