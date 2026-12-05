@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace AgOpenWeb.FieldJobScenarios.Tests;
@@ -50,7 +51,8 @@ internal static class WindowsTimer
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetProcessInformation(IntPtr process, int infoClass, ref PowerThrottlingState info, uint size);
 
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    // The W function by its own name: no name of another spelling is looked for first.
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern IntPtr CreateWaitableTimerExW(IntPtr attributes, string? name, uint flags, uint access);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -59,8 +61,14 @@ internal static class WindowsTimer
     [DllImport("kernel32.dll")]
     private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
 
-    // One timer per thread: a pace wait blocks the pool thread it runs on for its milliseconds.
-    [ThreadStatic] private static IntPtr _timer;
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    // The timers not in use: a pace wait takes one (or makes one) and gives it back, so there are never more than
+    // the waits made at the same time, and none is left behind by a pool thread that retires (one per thread was,
+    // a kernel handle open until the process ended: Sourcery on fork #485). Closed when the process ends.
+    private static readonly ConcurrentBag<IntPtr> Timers = new();
+    private static int _closeAtExit;
     private static volatile bool _noHighResolution;
 
     /// <summary>The pace's wait between two fixes: on Windows a high-resolution waitable timer on a pool thread (the
@@ -74,21 +82,35 @@ internal static class WindowsTimer
 
     private static bool SleepHighResolution(int ms)
     {
+        IntPtr timer = IntPtr.Zero;
+        bool keep = false;
         try
         {
-            if (_timer == IntPtr.Zero)
+            if (!Timers.TryTake(out timer))
             {
-                _timer = CreateWaitableTimerExW(IntPtr.Zero, null, HighResolutionTimer, TimerAllAccess);
-                if (_timer == IntPtr.Zero) { _noHighResolution = true; return false; } // before Windows 10 1803
+                timer = CreateWaitableTimerExW(IntPtr.Zero, null, HighResolutionTimer, TimerAllAccess);
+                if (timer == IntPtr.Zero) { _noHighResolution = true; return false; } // before Windows 10 1803
+                if (Interlocked.Exchange(ref _closeAtExit, 1) == 0)
+                    AppDomain.CurrentDomain.ProcessExit += (_, _) => { while (Timers.TryTake(out var t)) CloseHandle(t); };
             }
             long due = -10_000L * ms; // relative, in 100 ns
-            if (!SetWaitableTimer(_timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) { _noHighResolution = true; return false; }
-            return WaitForSingleObject(_timer, Infinite) == 0;
+            if (!SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) { _noHighResolution = true; return false; }
+            keep = WaitForSingleObject(timer, Infinite) == 0;
+            return keep;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
         {
             _noHighResolution = true;
             return false;
+        }
+        finally
+        {
+            // A timer that waited well is used again; one that failed is closed.
+            if (timer != IntPtr.Zero)
+            {
+                if (keep) Timers.Add(timer);
+                else CloseHandle(timer);
+            }
         }
     }
 

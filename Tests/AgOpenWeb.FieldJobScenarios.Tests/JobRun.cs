@@ -947,6 +947,21 @@ public sealed class JobRun : IAsyncDisposable
 
     public async Task<bool> DriveAsync()
     {
+        // The pace's timing is said once every wait is made, whatever way the drive ends (Sourcery on fork #485).
+        try { return await DriveJobAsync(); }
+        finally { SayPaceTiming(); }
+    }
+
+    /// <summary>How long the pace's waits really took (Windows only, where they can be far longer than asked:
+    /// <see cref="WindowsTimer"/>), as the job's last step.</summary>
+    private void SayPaceTiming()
+    {
+        if (OperatingSystem.IsWindows() && _paceWaits > 0)
+            S.Step(F($"harness: the pace's waits took {_paceWaitedMs / _paceWaits:0.0} ms on average, {_paceWaits} of them (AGOPENWEB_SCENARIO_PACE={PaceMs})"));
+    }
+
+    private async Task<bool> DriveJobAsync()
+    {
         if (PathOp != null)
         {
             SimTime?.Step();
@@ -1371,9 +1386,6 @@ public sealed class JobRun : IAsyncDisposable
             await PaceAsync();
         }
         CyclesAtEnd = Rig.CycleCount; FixesAtEnd = Fix;
-        // How long the pace's waits really took (Windows only, where they can be far longer than asked: WindowsTimer).
-        if (OperatingSystem.IsWindows() && _paceWaits > 0)
-            S.Step(F($"harness: the pace's waits took {_paceWaitedMs / _paceWaits:0.0} ms on average, {_paceWaits} of them (AGOPENWEB_SCENARIO_PACE={PaceMs})"));
         if (Fix >= maxFixes) Problems.Add(F($"stopped after {Seconds / 60:0} simulated minutes without AgOpenWeb reporting the end of the field"));
         S.Step(F($"drove {Seconds / 60:0.0} simulated minutes, {Turns.Count} U-turns, passes {_passEdges.Keys.DefaultIfEmpty(0).Min()}..{_passEdges.Keys.DefaultIfEmpty(0).Max()}; {(FieldDone ? (EndedBy.Length > 0 ? EndedBy : "AgOpenWeb reported the end of the field") : "the field was not reported done")}"));
         if (await Rig.ReadAsync(() => Rig.Vm.IsSectionMasterOn)) await SendAsync("section.master");
