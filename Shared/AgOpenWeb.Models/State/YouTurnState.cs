@@ -240,6 +240,20 @@ public class YouTurnState : ObservableObject
     public bool? HeldDirectionLeft { get; set; }
 
     /// <summary>
+    /// The way the next snake order goes from the pass it is planned from.
+    /// Mirror of <see cref="Pipeline.YouTurnWorkingState.SnakeOrderWay"/> for the shape the two classes
+    /// share (YouTurnWorkingStateTests); the cycle's own state, not copied here. Fork only.
+    /// </summary>
+    public int SnakeOrderWay { get; set; }
+
+    /// <summary>
+    /// The turn being driven started on the side picked with the U-turn arrow.
+    /// Mirror of <see cref="Pipeline.YouTurnWorkingState.TurnOnArrowSide"/> for the shape the two classes
+    /// share (YouTurnWorkingStateTests); the cycle's own state, not copied here. Fork only.
+    /// </summary>
+    public bool TurnOnArrowSide { get; set; }
+
+    /// <summary>
     /// The pass the turn was built to land on.
     /// Mirror of <see cref="Pipeline.YouTurnWorkingState.PlannedNextPath"/>.
     /// </summary>
@@ -264,6 +278,8 @@ public class YouTurnState : ObservableObject
         ReturnPassTargetPath = null;
         SnakeSequence = null;
         SnakeIndex = -1;
+        SnakeOrderWay = 0;
+        TurnOnArrowSide = false;
         AltSign = 0;
         CurrentZone = TractorZone.OutsideBoundary;
         NextUTurnDirectionLeftOverride = null;
@@ -281,6 +297,7 @@ public class YouTurnState : ObservableObject
         TurnAtObstacleIndex = -1;
         LastTurnWasLeft = IsTurnLeft;
         HeldDirectionLeft = null;
+        TurnOnArrowSide = false;
         PlannedNextPath = null;
         HasCompletedFirstTurn = true;
         YouTurnCounter = 0;
