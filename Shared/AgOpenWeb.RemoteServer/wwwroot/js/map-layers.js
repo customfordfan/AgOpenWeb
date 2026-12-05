@@ -486,19 +486,19 @@ function drawCoverageWorkSk(canvas, minE, minN, maxE, maxN) {
 // triangle mesh in screen pixels: the 0.6 m are laid on the ground on each side of the line
 // (mitred at a gentle bend, rounded at a sharp one, as the stroke's round join), each point
 // taken to the screen through the ground's projection, and both sides fade out over EDGE_FEATHER device pixels by the
-// vertices' alpha, as anti-aliasing does. The GPU draws it in one call, with no mask, and a
-// line off the screen costs its points' projection only. Seen from above the band is never
+// vertices' alpha, as anti-aliasing does; so do a run's two square ends, the fade across the true end, as the
+// stroke's anti-aliased butt end (a row of four faded vertices beyond it). The GPU draws it in one call, with no mask,
+// and a line off the screen costs its points' projection only. Seen from above the band is never
 // under a pixel wide, as the stroke was. Over a texture it carries the same texture, the
 // tile laid on the ground as the painted area's (perspM's x, y and w rows take the tile's
 // place on the ground to the screen, perspective too).
 const EDGE_HALF = 0.3;          // metres each side of the line (the band is 0.6 m)
-const EDGE_FEATHER = 1;         // device pixels the band's sides fade over
-const EDGE_MESH_POINTS = 16000; // points a mesh holds: 4 vertices each, under 16-bit indices
+const EDGE_REACH = EDGE_HALF * 1.04; // the furthest a side is from its line on the ground (a mitre is 3.5 % longer at most)
+const EDGE_FEATHER = 1;         // device pixels the band's sides and ends fade over
+const EDGE_MESH_POINTS = 16000; // rows a mesh holds: 4 vertices each, under 16-bit indices
+const EDGE_SOLID = 0xFFFFFFFF, EDGE_CLEAR = 0x00FFFFFF;
 const _edgePos = new Float32Array(EDGE_MESH_POINTS * 8), _edgeCol = new Uint32Array(EDGE_MESH_POINTS * 4);
 const _edgeIdx = new Uint16Array((EDGE_MESH_POINTS - 1) * 18);
-for (let v = 0; v < EDGE_MESH_POINTS * 4; v += 4) { // across the band: faded, solid, solid, faded
-  _edgeCol[v] = 0x00FFFFFF; _edgeCol[v + 1] = 0xFFFFFFFF; _edgeCol[v + 2] = 0xFFFFFFFF; _edgeCol[v + 3] = 0x00FFFFFF;
-}
 let _edgeRun = new Float64Array(2048); // one run of a line in front of the camera: e, n pairs
 function drawCoverageEdgeSk(canvas) {
   if (EDGE_OFF || !coverageEdges || !coverageEdges.length) return;
@@ -516,34 +516,51 @@ function drawCoverageEdgeSk(canvas) {
     tex.delete(); col.delete();
   }
   p.setShader(sh);
+  const m0 = M[0], m1 = M[1], m3 = M[3], m4 = M[4], m5 = M[5], m7 = M[7], m12 = M[12], m13 = M[13], m15 = M[15];
   // Near-plane gate: a point at/behind the near plane (homogeneous w < NEAR) projects to a huge/flipped place, so
   // each run in front is drawn on its own, a segment that crosses the plane cut where it crosses. Tilted, NEAR is the
-  // near plane (w = 1); the band's sides, 0.3 m off its line, are a few hundredths of w further at most.
-  const flat = Math.abs(M[12]) + Math.abs(M[13]) <= 1e-9 * Math.abs(M[15]);
+  // near plane (w = 1, a metre in front of the camera: w is the depth in metres, and a metre along the ground changes
+  // it by the sine of the tilt, SLANT, at most). A side is EDGE_REACH from its line on the ground, so its w is at most
+  // EDGE_REACH * SLANT under the line's: the line is cut that much in front of the plane (LINE_NEAR) and both sides
+  // stay in front of it too. Where the cut is, the ground is far off the screen: the screen's lowest edge is some
+  // tens of metres deep.
+  const flat = Math.abs(m12) + Math.abs(m13) <= 1e-9 * Math.abs(m15);
   const NEAR = flat ? 0.02 : 1;
-  const m0 = M[0], m1 = M[1], m3 = M[3], m4 = M[4], m5 = M[5], m7 = M[7], m12 = M[12], m13 = M[13], m15 = M[15];
+  const SLANT = Math.hypot(m12, m13), LINE_NEAR = NEAR + EDGE_REACH * SLANT;
   const fade = EDGE_FEATHER / dpr / 2;  // CSS px each way of a side's true place
   const MIN_HALF = 0.5;                 // CSS px: the band never under a pixel wide
-  const PAD = 16 + 6 * EDGE_HALF * pxPerM, W = vw + PAD, H = vh + PAD; // the band's width with room for a tilt's foreground
-  let n = 0, ni = 0;                    // points and indices in the mesh being built
+  const EDGE_SLACK = MIN_HALF + 2 * fade + 1; // CSS px a vertex goes past its side's place, at most, and one to spare
+  let n = 0, ni = 0;                    // rows and indices in the mesh being built
   const flush = () => {
     if (ni) {
       const pos = _edgePos.subarray(0, n * 8);
       const verts = CK.MakeVertices(CK.VertexMode.Triangles, pos, pos, _edgeCol.subarray(0, n * 4), _edgeIdx.subarray(0, ni), false);
-      canvas.drawVertices(verts, CK.BlendMode.Modulate, p);
-      verts.delete();
+      try { canvas.drawVertices(verts, CK.BlendMode.Modulate, p); } finally { verts.delete(); } // a throw never keeps it
     }
     n = 0; ni = 0;
+  };
+  // A row's colours across the band: faded, solid, solid, faded (an end's row: all four faded).
+  const rowCol = (r, inner) => {
+    const v = r * 4;
+    _edgeCol[v] = EDGE_CLEAR; _edgeCol[v + 1] = inner; _edgeCol[v + 2] = inner; _edgeCol[v + 3] = EDGE_CLEAR;
+  };
+  // Row a joined to row b by three bands (left fade, middle, right fade), two triangles each.
+  const join = (a, b) => {
+    a *= 4; b *= 4;
+    for (let band = 0; band < 3; band++) {
+      _edgeIdx[ni++] = a + band; _edgeIdx[ni++] = a + band + 1; _edgeIdx[ni++] = b + band;
+      _edgeIdx[ni++] = a + band + 1; _edgeIdx[ni++] = b + band + 1; _edgeIdx[ni++] = b + band;
+    }
   };
   // One place of a run into the mesh: its four vertices across the band, the band's side (ox, oy) metres out on the
   // ground from the centre (ce, cn camera-relative, on the screen at cx, cy) and the other side as far the other way,
   // each moved by half the feather out (faded) and in (solid) along the line from the centre to it on the screen;
-  // joined to the place before by three bands (left fade, middle, right fade), two triangles each.
+  // joined to the place before. A row is always kept free for a run's end (endRow).
   const put = (ce, cn, cx, cy, ox, oy, joined) => {
-    if (n === EDGE_MESH_POINTS) { // full: the run goes on in the next mesh from the last place again
+    if (n + 2 > EDGE_MESH_POINTS) { // full: the run goes on in the next mesh from the last place again
       const k = (n - 1) * 8, last = joined ? _edgePos.slice(k, k + 8) : null;
       flush();
-      if (last) { _edgePos.set(last, 0); n = 1; }
+      if (last) { _edgePos.set(last, 0); rowCol(0, EDGE_SOLID); n = 1; }
     }
     let le = ce + ox, ln = cn + oy, lw = m12 * le + m13 * ln + m15;
     let lx = (m0 * le + m1 * ln + m3) / lw - cx, ly = (m4 * le + m5 * ln + m7) / lw - cy;
@@ -558,14 +575,23 @@ function drawCoverageEdgeSk(canvas) {
     _edgePos[k + 2] = cx + lx * li; _edgePos[k + 3] = cy + ly * li;
     _edgePos[k + 4] = cx + rx * ri; _edgePos[k + 5] = cy + ry * ri;
     _edgePos[k + 6] = cx + rx * ro; _edgePos[k + 7] = cy + ry * ro;
-    if (joined && n > 0) {
-      const a = (n - 1) * 4, b = n * 4;
-      for (let band = 0; band < 3; band++) {
-        _edgeIdx[ni++] = a + band; _edgeIdx[ni++] = a + band + 1; _edgeIdx[ni++] = b + band;
-        _edgeIdx[ni++] = a + band + 1; _edgeIdx[ni++] = b + band + 1; _edgeIdx[ni++] = b + band;
-      }
-    }
+    rowCol(n, EDGE_SOLID);
+    if (joined && n > 0) join(n - 1, n);
     n++;
+  };
+  // A run's end, faded across its true place as the sides are: the end's row (the last one put, or the first, row
+  // n - 1) moved back along the run by half the feather (by half the run's first or last step on the screen if that is
+  // less), and a row of four faded vertices half the feather beyond the true end. (ux, uy) is the run's way at that
+  // end on the screen, out of the run; len its step there. At the start the faded row goes before the first row.
+  const endRow = (ux, uy, len, atStart) => {
+    const r = n - 1, k = r * 8, s = Math.min(fade, len / 2);
+    for (let j = 0; j < 8; j += 2) {
+      const x = _edgePos[k + j], y = _edgePos[k + j + 1];
+      if (atStart) { _edgePos[k + 8 + j] = x - ux * s; _edgePos[k + 9 + j] = y - uy * s; _edgePos[k + j] = x + ux * fade; _edgePos[k + j + 1] = y + uy * fade; }
+      else { _edgePos[k + j] = x - ux * s; _edgePos[k + j + 1] = y - uy * s; _edgePos[k + 8 + j] = x + ux * fade; _edgePos[k + 9 + j] = y + uy * fade; }
+    }
+    if (atStart) { rowCol(r, EDGE_CLEAR); rowCol(r + 1, EDGE_SOLID); } else rowCol(r + 1, EDGE_CLEAR);
+    join(r, r + 1); n++;
   };
   // A run of points in front of the camera into the mesh, unless it is wholly off the screen on one side. At each
   // point the side is 0.3 m out on the ground along the normals of the segments either side: a gentle bend is
@@ -574,15 +600,22 @@ function drawCoverageEdgeSk(canvas) {
   // reaches further than 0.3 m from its line.
   const run = (rs, rc) => {
     if (rc < 2) return;
+    // Off the screen when every vertex is, each point's band taken where it really goes on the screen: a side
+    // (ox, oy) out on the ground moves the point by ((m0 - x m12) ox + (m1 - x m13) oy) / w' across the screen (and
+    // likewise down), w' the side's own w, so by at most EDGE_REACH (|m0 - x m12| + |m1 - x m13|) / (w - EDGE_REACH
+    // SLANT); near the camera the band is wider, and is still seen when it reaches the screen.
     let allL = true, allR = true, allT = true, allB = true;
     for (let i = 0; i < rc; i++) {
       const e = rs[i * 2] - camE, nn = rs[i * 2 + 1] - camN, w = m12 * e + m13 * nn + m15;
-      const x = (m0 * e + m1 * nn + m3) / w, y = (m4 * e + m5 * nn + m7) / w;
-      if (x >= -PAD) allL = false; if (x <= W) allR = false; if (y >= -PAD) allT = false; if (y <= H) allB = false;
+      const x = (m0 * e + m1 * nn + m3) / w, y = (m4 * e + m5 * nn + m7) / w, d = EDGE_REACH / (w - EDGE_REACH * SLANT);
+      const rx = d * (Math.abs(m0 - x * m12) + Math.abs(m1 - x * m13)) + EDGE_SLACK;
+      const ry = d * (Math.abs(m4 - y * m12) + Math.abs(m5 - y * m13)) + EDGE_SLACK;
+      if (x + rx >= 0) allL = false; if (x - rx <= vw) allR = false; if (y + ry >= 0) allT = false; if (y - ry <= vh) allB = false;
       if (!allL && !allR && !allT && !allB) break;
     }
     if (allL || allR || allT || allB) return;
     let pnx = NaN, pny = NaN, joined = false; // the normal of the segment before (NaN: none yet)
+    let hx = NaN, hy = NaN, bx = NaN, by = NaN; // the last centre on the screen, and the one before it
     for (let i = 0; i < rc; i++) {
       const e0 = rs[i * 2], n0 = rs[i * 2 + 1];
       let qnx = NaN, qny = NaN;               // the normal of the segment after
@@ -595,6 +628,7 @@ function drawCoverageEdgeSk(canvas) {
       if (pnx !== pnx) continue;                  // no segment of any length yet
       const ce = e0 - camE, cn = n0 - camN;
       const cw = m12 * ce + m13 * cn + m15, cx = (m0 * ce + m1 * cn + m3) / cw, cy = (m4 * ce + m5 * cn + m7) / cw;
+      if (!(Math.abs(cx - hx) + Math.abs(cy - hy) < 1e-3)) { bx = hx; by = hy; hx = cx; hy = cy; }
       const dot = pnx * qnx + pny * qny;
       if (dot >= 0.866) { // mitred: the sum of the two normals, scaled to reach 0.3 m from both
         const sx = pnx + qnx, sy = pny + qny, f = 2 * EDGE_HALF / (sx * sx + sy * sy);
@@ -607,8 +641,17 @@ function drawCoverageEdgeSk(canvas) {
           put(ce, cn, cx, cy, (pnx * cs - pny * sn) * EDGE_HALF, (pnx * sn + pny * cs) * EDGE_HALF, joined || s > 0);
         }
       }
+      if (!joined) { // the run's first place (a segment of some length follows it): its end faded, out of the run
+        const ne = rs[i * 2 + 2] - camE, nn = rs[i * 2 + 3] - camN, nw = m12 * ne + m13 * nn + m15;
+        const ux = cx - (m0 * ne + m1 * nn + m3) / nw, uy = cy - (m4 * ne + m5 * nn + m7) / nw, len = Math.hypot(ux, uy);
+        if (len > 1e-6) endRow(ux / len, uy / len, len, true);
+      }
       joined = true;
       pnx = qnx; pny = qny;
+    }
+    if (joined && bx === bx) { // the run's last place: its end faded, on along the run
+      const ux = hx - bx, uy = hy - by, len = Math.hypot(ux, uy);
+      endRow(ux / len, uy / len, len, false);
     }
   };
   try {
@@ -619,11 +662,11 @@ function drawCoverageEdgeSk(canvas) {
       let rc = 0, prev = null, wPrev = 0;
       for (let i = 0; i < pl.length; i++) {
         const q = pl[i], w = pw(q.e, q.n);
-        if (!(w >= NEAR)) { // behind the near plane: end the run where the segment crosses it
-          if (rc) { const t = (NEAR - wPrev) / (w - wPrev); rs[rc * 2] = prev.e + (q.e - prev.e) * t; rs[rc * 2 + 1] = prev.n + (q.n - prev.n) * t; rc++; }
+        if (!(w >= LINE_NEAR)) { // behind the near plane: end the run where the segment crosses it
+          if (rc) { const t = (LINE_NEAR - wPrev) / (w - wPrev); rs[rc * 2] = prev.e + (q.e - prev.e) * t; rs[rc * 2 + 1] = prev.n + (q.n - prev.n) * t; rc++; }
           run(rs, rc); rc = 0;
         } else {
-          if (!rc && prev && wPrev < NEAR) { const t = (NEAR - wPrev) / (w - wPrev); rs[0] = prev.e + (q.e - prev.e) * t; rs[1] = prev.n + (q.n - prev.n) * t; rc = 1; }
+          if (!rc && prev && wPrev < LINE_NEAR) { const t = (LINE_NEAR - wPrev) / (w - wPrev); rs[0] = prev.e + (q.e - prev.e) * t; rs[1] = prev.n + (q.n - prev.n) * t; rc = 1; }
           rs[rc * 2] = q.e; rs[rc * 2 + 1] = q.n; rc++;
         }
         prev = q; wPrev = w;
