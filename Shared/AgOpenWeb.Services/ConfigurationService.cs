@@ -542,6 +542,7 @@ public class ConfigurationService(
         store.Display.StartFullscreen = settings.StartFullscreen;
         store.Display.ImageryVisible = settings.ImageryVisible;
         store.Display.RollingWheels = settings.RollingWheels;
+        store.Display.FieldCardOpacity = settings.FieldCardOpacity; // fork only
         store.ForkExtras.Off = ForkExtras.FromSaved(settings.ForkExtrasOff, settings.ForkExtrasOn); // fork only
         store.ForkExtras.HiddenButtons = BarButtons.FromKeys(settings.BarButtonsHidden);
         store.Display.SvennArrowVisible = settings.SvennArrowVisible;
@@ -634,6 +635,7 @@ public class ConfigurationService(
         settings.StartFullscreen = store.Display.StartFullscreen;
         settings.ImageryVisible = store.Display.ImageryVisible;
         settings.RollingWheels = store.Display.RollingWheels;
+        settings.FieldCardOpacity = store.Display.FieldCardOpacity; // fork only
         settings.ForkExtrasOff = ForkExtras.ToSavedOff(store.ForkExtras.Off); // fork only
         settings.ForkExtrasOn = ForkExtras.ToSavedOn(store.ForkExtras.Off);
         settings.BarButtonsHidden = BarButtons.ToKeys(store.ForkExtras.HiddenButtons);

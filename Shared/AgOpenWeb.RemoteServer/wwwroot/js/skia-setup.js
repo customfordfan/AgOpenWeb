@@ -74,6 +74,7 @@ function placeCorner() {
   const clock = document.getElementById('clock'), bar = document.getElementById('bottomstack');
   if (!rn || !lr || !clock || !bar) return;
   lr.style.right = ''; lr.style.bottom = ''; clock.style.bottom = ''; lr.classList.remove('under-row');
+  lr.classList.remove('fc-covered'); clock.classList.remove('fc-covered');
   const b = zoomRect(bar);
   // Screen pixels from the bottom edge to y, in the zoomed pixels bottom is set in.
   const above = (y, gap) => `${(innerHeight - y) / uiZoom + gap}px`;
@@ -96,6 +97,7 @@ function placeCorner() {
     lift();
   }
   underSideCard(lr);
+  coveredBySideCard(lr, clock);
 }
 // The field data card and the area panel open beside the right nav, under the U-turn arrows
 // (css/map-hud.css). At a big UI size or on a short screen they reached down over the roll gauge
@@ -105,11 +107,13 @@ function placeCorner() {
 // bottom bar and the clock (130 % and more on an 800 px screen) they stay and the card covers
 // them until it is closed. Measured on what the gauge draws: its SVG is wider than its picture.
 // Fork only.
+const sideCardRect = () => ['sb-fieldcard', 'area-panel'].map(id => zoomRect(document.getElementById(id))).find(q => q.width > 0);
+const rectsMeet = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const cornerParts = () => [...document.querySelectorAll('#rollgauge > *, #campad > button')].map(zoomRect).filter(q => q.width > 0);
 function underSideCard(lr) {
-  const card = ['sb-fieldcard', 'area-panel'].map(id => zoomRect(document.getElementById(id))).find(q => q.width > 0);
+  const card = sideCardRect();
   if (!card) return;
-  const meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-  const parts = () => [...document.querySelectorAll('#rollgauge > *, #campad > button')].map(zoomRect).filter(q => q.width > 0);
+  const meets = rectsMeet, parts = cornerParts;
   if (!parts().some(q => meets(q, card))) return;
   const keepOut = [...document.querySelectorAll('#bottomstack > *, #clock, #rightnav')].map(zoomRect).filter(q => q.width > 0);
   const bottom = lr.style.bottom;
@@ -122,6 +126,15 @@ function underSideCard(lr) {
   }
   lr.classList.remove('under-row');
   lr.style.bottom = bottom;
+}
+// What the card still covers (the gauge and the pad where they could not go under it, the clock) is marked: a
+// see-through card (Screen & Alerts > Field Card Background) would show it between its rows, so it is hidden until
+// the card is closed (body.fc-see .fc-covered, css/fork-extras.css), as a solid card hides it. Fork only.
+function coveredBySideCard(lr, clock) {
+  const card = sideCardRect();
+  if (!card) return;
+  lr.classList.toggle('fc-covered', cornerParts().some(q => rectsMeet(q, card)));
+  clock.classList.toggle('fc-covered', rectsMeet(zoomRect(clock), card));
 }
 if (window.ResizeObserver) {
   const ro = new ResizeObserver(placeCorner);

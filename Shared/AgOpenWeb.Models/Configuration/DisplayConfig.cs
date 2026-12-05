@@ -134,6 +134,19 @@ public class DisplayConfig : ObservableObject
         set => SetProperty(ref _rollingWheels, value);
     }
 
+    /// <summary>How solid the field data card's background is, in percent (fork only): 100 is as it always was,
+    /// lower lets the map show through it, its text keeping a halo so it still reads. Held to
+    /// <see cref="FieldCardOpacityMin"/> to 100.</summary>
+    private int _fieldCardOpacity = 100;
+    public int FieldCardOpacity
+    {
+        get => _fieldCardOpacity;
+        set => SetProperty(ref _fieldCardOpacity, Math.Clamp(value, FieldCardOpacityMin, 100));
+    }
+
+    /// <summary>The least <see cref="FieldCardOpacity"/>: below it the card's edge is lost on the map.</summary>
+    public const int FieldCardOpacityMin = 10;
+
     private bool _startFullscreen;
     public bool StartFullscreen
     {

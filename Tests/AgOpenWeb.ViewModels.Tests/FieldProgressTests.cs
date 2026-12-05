@@ -17,6 +17,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// and job service, as the view model is given it). The job keeps its pace, so it goes on from there when opened
 /// again; a trip off the field is not work. An area selected on the map is counted the same way, kept to the field.
 /// The view model only tells it when a field's coverage is loaded and when the field closes.
+/// The job keeps its work time and its time with a section on too, for the card's Work time and Sections on.
 /// </summary>
 [TestFixture]
 [NonParallelizable] // ConfigurationStore is a singleton
@@ -130,6 +131,29 @@ public class FieldProgressTests
     }
 
     [Test]
+    public void The_job_keeps_its_work_time_and_its_time_with_a_section_on()
+    {
+        // The field card's Work time and Sections on (fork only): moving on the field is work, a section on is
+        // counted standing too (product going out). The card reads them from the service, the job keeps them.
+        bool on = false;
+        _b.SectionControlService.IsAnySectionOn.Returns(_ => on);
+        _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+        _vm.State.Vehicle.Speed = 8 / 3.6;
+        _p.SampleJobPace(0);
+        for (int s = 1; s <= 60; s++) { on = s > 20; _p.SampleJobPace(s); } // a minute, the last 40 s spraying
+        _vm.State.Vehicle.Speed = 0;
+        for (int s = 61; s <= 70; s++) _p.SampleJobPace(s);                  // stopped, a section still on
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_p.JobWorkSeconds, Is.EqualTo(60).Within(1e-9));
+            Assert.That(_p.JobSectionsOnSeconds, Is.EqualTo(50).Within(1e-9));
+            Assert.That(_job.WorkSeconds, Is.EqualTo(60).Within(1e-9));
+            Assert.That(_job.SectionsOnSeconds, Is.EqualTo(50).Within(1e-9));
+        });
+    }
+
+    [Test]
     public void An_area_selected_is_counted_kept_to_the_field_with_its_time_left()
     {
         // The selection: its own ring, the field's rings as the clip.
@@ -191,6 +215,7 @@ public class FieldProgressTests
         // A job opened again: 10 minutes of work and 2 ha painted are in its job.json.
         _job.WorkSeconds = 600;
         _job.WorkPaintedSqM = 20000;
+        _job.SectionsOnSeconds = 480;
         _b.CoverageMapService.MeasureCoverage(Arg.Any<IReadOnlyList<IReadOnlyList<Vec2>>>(), null).Returns((99600.0, 20000.0));
         int timersBefore = _b.Timers.Count;
 
@@ -203,6 +228,8 @@ public class FieldProgressTests
             Assert.That(timer.IsEnabled, Is.True);
             Assert.That(timer.Interval, Is.EqualTo(TimeSpan.FromSeconds(1)));
             Assert.That(_p.JobPaceHaPerHour, Is.EqualTo(20000.0 / 600 * 0.36).Within(1e-9), "the job's own pace: 12 ha/hr");
+            Assert.That(_p.JobWorkSeconds, Is.EqualTo(600), "and its own times, for the card");
+            Assert.That(_p.JobSectionsOnSeconds, Is.EqualTo(480));
             Assert.That(_p.FieldUnpaintedSqM, Is.NaN, "not counted yet");
         });
 
@@ -217,8 +244,11 @@ public class FieldProgressTests
             Assert.That(timer.IsEnabled, Is.False, "stopped with the field");
             Assert.That(_p.FieldUnpaintedSqM, Is.NaN);
             Assert.That(_p.JobPaceHaPerHour, Is.NaN, "the next field's job starts its own");
+            Assert.That(_p.JobWorkSeconds, Is.NaN);
+            Assert.That(_p.JobSectionsOnSeconds, Is.NaN);
             Assert.That(_vm.State.FieldTools.AreaSelection, Is.Null, "the selection was the closed field's");
             Assert.That(_job.WorkSeconds, Is.EqualTo(600), "the job keeps what it had");
+            Assert.That(_job.SectionsOnSeconds, Is.EqualTo(480));
         });
     }
 

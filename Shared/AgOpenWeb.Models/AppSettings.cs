@@ -18,6 +18,8 @@ namespace AgOpenWeb.Models
         public bool StartFullscreen { get; set; } = false;
         public bool ImageryVisible { get; set; } = true;
         public bool RollingWheels { get; set; } = true;
+        /// <summary>How solid the field data card's background is, percent (<see cref="Configuration.DisplayConfig.FieldCardOpacity"/>; fork only).</summary>
+        public int FieldCardOpacity { get; set; } = 100;
         /// <summary>The keys of the fork's extras switched off on this computer (<see cref="ForkExtras"/>; fork
         /// only). Only the ones off are named, so an extra added later starts on.</summary>
         public List<string> ForkExtrasOff { get; set; } = new();

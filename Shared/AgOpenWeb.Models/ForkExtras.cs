@@ -30,8 +30,9 @@ public enum ForkExtra : uint
     /// <summary>The field card's and the Stats line's Rate counts the sections that are on; official: the whole implement.</summary>
     RateBySectionsOn = 16,
     /// <summary>
-    /// The ground left to paint and the time left at the job's pace, counted by the host on the coverage map, and the
-    /// Pace row; official: the boundary less the area worked, the time at the speed times the whole implement.
+    /// The ground left to paint and the time left at the job's pace, counted by the host on the coverage map, the
+    /// Pace row, and the Work time and Sections on rows (the job's <c>JobPace</c>); official: the boundary less the area
+    /// worked, the time at the speed times the whole implement, no work time.
     /// </summary>
     FieldLeftAndTimeLeft = 32,
     /// <summary>The warning to slow down before a bend round a Go around obstacle; official: no such warning.</summary>
@@ -140,6 +141,13 @@ public enum ForkExtra : uint
     /// its width. Off, as official: the field has one headland, one skip choice and one line, whatever the implement.
     /// </summary>
     PerImplement = 8388608,
+    /// <summary>
+    /// The field data card see-through and compact: its background as solid as Screen &amp; Alerts › Field Card
+    /// Background sets (<see cref="Configuration.DisplayConfig.FieldCardOpacity"/>), its words with a halo so they still
+    /// read over the map, and its rows and buttons closer together, for a screen at UI size 115 % or 150 %. Off, as
+    /// official: a solid card spaced as before; the setting is hidden and kept. The page only.
+    /// </summary>
+    FieldCardSeeThrough = 16777216,
 }
 
 /// <summary>One extra on the page: its bit, the key it is saved and sent under, and its name.</summary>
@@ -157,8 +165,9 @@ public static class ForkExtras
     public static IReadOnlyList<ForkExtraInfo> All { get; } = new[]
     {
         new ForkExtraInfo(ForkExtra.FieldCardBesideButtons, "fieldCard", "Field card beside the buttons"),
+        new ForkExtraInfo(ForkExtra.FieldCardSeeThrough, "fieldCardLook", "Field card see-through and compact"),
         new ForkExtraInfo(ForkExtra.RateBySectionsOn, "rate", "Rate counts the sections on"),
-        new ForkExtraInfo(ForkExtra.FieldLeftAndTimeLeft, "fieldLeft", "Ground left and time left"),
+        new ForkExtraInfo(ForkExtra.FieldLeftAndTimeLeft, "fieldLeft", "Ground left, time left and work time"),
         new ForkExtraInfo(ForkExtra.GoAroundSlowDownWarning, "goAroundSlowDown", "Slow down before a Go around bend"),
         new ForkExtraInfo(ForkExtra.UTurnSlowDownWarning, "uTurnSlowDown", "Slow down before a U-turn"),
         new ForkExtraInfo(ForkExtra.FrontImplementBends, "frontBends", "A front implement round bends",

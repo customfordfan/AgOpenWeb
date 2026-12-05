@@ -182,6 +182,7 @@ public static class JobJsonService
         public int UTurnCount { get; set; }
         public double WorkSeconds { get; set; }
         public double WorkPaintedSqM { get; set; }
+        public double SectionsOnSeconds { get; set; }
         public JobRig? Rig { get; set; }
 
         /// <summary>Members this build doesn't read, kept as they were.</summary>
@@ -205,6 +206,7 @@ public static class JobJsonService
             UTurnCount = j.UTurnCount,
             WorkSeconds = j.WorkSeconds,
             WorkPaintedSqM = j.WorkPaintedSqM,
+            SectionsOnSeconds = j.SectionsOnSeconds,
             Rig = j.Rig,
             Other = j.UnknownProperties?.ToDictionary(p => p.Key, p => p.Value),
         };
@@ -225,6 +227,7 @@ public static class JobJsonService
             UTurnCount = UTurnCount,
             WorkSeconds = WorkSeconds,
             WorkPaintedSqM = WorkPaintedSqM,
+            SectionsOnSeconds = SectionsOnSeconds,
             Rig = Rig,
             UnknownProperties = Other,
         };

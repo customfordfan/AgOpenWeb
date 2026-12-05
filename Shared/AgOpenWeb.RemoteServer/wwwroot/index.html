@@ -90,7 +90,8 @@
       </div>
       <!-- Field data card (#321): toggled by the rotating field line. AgOpenGPS FormFieldData.
            The fc-bnd rows need a boundary. Remaining is the ground inside the field still to paint
-           (AgOpenGPS's "Actual remaining"), Time left that at the job's Pace (fork). -->
+           (AgOpenGPS's "Actual remaining"), Time left that at the job's Pace; Work time the job's time
+           moving on the field, Sections on its time applying, both kept in job.json (fork). -->
       <div id="sb-fieldcard">
         <div class="gc-ll" id="fc-name" translate="no">—</div>
         <div class="gc-rule"></div>
@@ -99,6 +100,8 @@
         <div class="gc-row fc-bnd"><span class="gc-k">Remaining:</span><span class="gc-v" id="fc-remain">—</span></div>
         <div class="gc-row fc-bnd"><span class="gc-k">Time left:</span><span class="gc-v" id="fc-time">—</span></div>
         <div class="gc-row fc-bnd fx-fork-row"><span class="gc-k">Pace:</span><span class="gc-v" id="fc-pace">—</span></div>
+        <div class="gc-row fx-fork-row"><span class="gc-k">Work time:</span><span class="gc-v" id="fc-worktime">—</span></div>
+        <div class="gc-row fx-fork-row"><span class="gc-k">Sections on:</span><span class="gc-v" id="fc-sectionson">—</span></div>
         <div class="gc-rule"></div>
         <div class="gc-row"><span class="gc-k">Overlap:</span><span class="gc-v" id="fc-overlap">—</span></div>
         <div class="gc-row"><span class="gc-k">Actual:</span><span class="gc-v" id="fc-actual">—</span></div>
@@ -109,8 +112,11 @@
         <div class="gc-rule"></div>
         <div class="gc-row"><span class="gc-k">Trip area:</span><span class="gc-v" id="fc-triparea">—</span></div>
         <div class="gc-row"><span class="gc-k">Trip distance:</span><span class="gc-v" id="fc-tripdist">—</span></div>
-        <button id="fc-reset">Reset trip</button>
-        <button id="fc-area" class="fc-bnd" data-fx="fieldTools">Unpainted in an area</button>
+        <!-- Side by side with Fork Extras › fieldCardLook on, one under the other as official (css/fork-extras.css). -->
+        <div class="fc-btns">
+          <button id="fc-reset">Reset trip</button>
+          <button id="fc-area" class="fc-bnd" data-fx="fieldTools">Unpainted in an area</button>
+        </div>
       </div>
       <!-- An area selected on the map (fork): its ground inside the field, how much of it is still to
            paint and the time to paint it, from the host, counted again as the work goes on. In the
@@ -335,6 +341,15 @@
       <button class="sa-scale" data-scale="115">115%</button>
       <button class="sa-scale" data-scale="130">130%</button>
       <button class="sa-scale" data-scale="150">150%</button>
+    </div>
+    <!-- How solid the field card's background is (display.fieldCardOpacity, fork only): lower lets the map show
+         through it, its text keeping a halo (applyFieldCardLook in js/overlays.js). -->
+    <div class="cfg-label" data-fx="fieldCardLook">Field Card Background</div>
+    <div class="sa-grid sa-uiscale" data-fx="fieldCardLook">
+      <button class="sa-scale sa-fcbg" data-pct="100" title="Solid, as before">100%</button>
+      <button class="sa-scale sa-fcbg" data-pct="75">75%</button>
+      <button class="sa-scale sa-fcbg" data-pct="50">50%</button>
+      <button class="sa-scale sa-fcbg" data-pct="25">25%</button>
     </div>
     <!-- Where the VT and web cards go on this screen (CardPane in js/card-pane.js, kept by the browser). -->
     <div class="cfg-label fs-cardpane">VT &amp; Web Cards</div>

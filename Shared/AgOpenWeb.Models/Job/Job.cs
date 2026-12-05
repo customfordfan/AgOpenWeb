@@ -90,6 +90,12 @@ public class Job
     public double WorkPaintedSqM { get; set; }
 
     /// <summary>
+    /// Seconds with at least one section on (applying) in this job, shown on the field card beside
+    /// <see cref="WorkSeconds"/> (<c>JobPace</c>). Fork only.
+    /// </summary>
+    public double SectionsOnSeconds { get; set; }
+
+    /// <summary>
     /// The vehicle and the chain of tools the job was worked with (#547), a copy of the loaded
     /// profiles kept up to date while the job is open; null for a job saved before it was kept.
     /// </summary>

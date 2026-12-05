@@ -64,6 +64,25 @@ public class JobJsonServiceTests
     }
 
     [Test]
+    public void JobJson_TheWorkTimeAndTheTimeWithASectionOn_RoundTrip()
+    {
+        // The field card's Work time and Sections on (fork only): kept in job.json, so a job opened again goes on.
+        var job = new Job { FieldName = "north40", TaskName = "2026-12-05_spraying",
+            WorkSeconds = 5432.5, WorkPaintedSqM = 81000, SectionsOnSeconds = 4100.25 };
+
+        JobJsonService.Save(job, _tempDir);
+        var json = File.ReadAllText(JobJsonService.JobFilePath(_tempDir, job.TaskName));
+        var loaded = JobJsonService.Load(_tempDir, job.TaskName)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(json, Does.Contain("\"sectionsOnSeconds\": 4100.25"));
+            Assert.That(loaded.WorkSeconds, Is.EqualTo(5432.5));
+            Assert.That(loaded.SectionsOnSeconds, Is.EqualTo(4100.25));
+        });
+    }
+
+    [Test]
     public void JobJson_StatusSerializesAsString()
     {
         var job = new Job

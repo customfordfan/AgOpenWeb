@@ -43,7 +43,7 @@ Most of these have been offered to the official project too. When one is merged 
 
 **Fork Extras page.** File / Application Menu › *Fork Extras* switches some of this fork's extras off on this computer. An extra switched off works the official way at that point, so you can try without it on the tractor without installing another build. Every extra is on by default but one (below). The choice is kept on this computer (not in the vehicle or tool profile), written in the log, and listed in a bug report. The two that change the steering (a front implement round bends, the S onto a line beside a hard fence) are switched only with AutoSteer off. The U-turn skip kept per field can be switched off (the choice then stays in memory and carries to the next field, as in the official app), and so can the simulator's 10x time-lapse (10x then drives ten times faster, as in the official app; switched only with the 10x off). One extra is off until you switch it on, as in the official app: the diagnostics line under the status bar (FPS, LINK, CTRL), which the official app shows only with the `.show_dev_overlay` file in the AgOpenWeb folder (that still works). With *Go around, low obstacles and the obstacle tools* off (switched only with AutoSteer off), an obstacle chosen as Go around gets a U-turn before it and a low one is hard, as the official app reads the field, and the Go around column, Low, the circles, drawing and ticking tools and their settings are hidden; the choices stay in the field for when you switch it on again. With *The U-turn tab's extras* off (switched only with AutoSteer off), the U-turn tab has only the official settings: no driving across a headland gap, a new line joined at its nearest point, AutoSteer off at a dead end with no way through the headland, U-turns planned for the tractor, no teardrop and U-turns at the turn line; those settings are hidden and kept. With *Field tools* off, Offset Fix's *Move the field instead*, the headland *Along the Passes* and the field card's *Unpainted in an area* are hidden and not taken (a headland already made along the passes stays). With *Steering tests* off (switched only with AutoSteer off), the Steer Wizard has no Tune steering step and Tune on Line and the sim bar's Bench are hidden; a line tune running stops and Bench goes off. With *Map drawings* off, the map is drawn as in the official app: the section bars instead of the implement's picture, the plain coverage colour, and the vehicle pictures as they are (no maker's colour, no dual or rolling wheels, no brake lights); those settings are hidden and kept. With *Bug report* off, the bug report is made and sent as in the official app: no Take Screenshot, the field's background image always in, and Send Report to the official maintainers.
 
-- *Field card beside the buttons*, *Rate counts the sections on*, *Ground left and time left*, *Slow down before a Go around bend*, *Speeds in km/h*: the extras of the same names below.
+- *Field card beside the buttons*, *Field card see-through and compact*, *Rate counts the sections on*, *Ground left, time left and work time*, *Slow down before a Go around bend*, *Speeds in km/h*: the extras of the same names below.
 - *Web cards*, *AgShare*, *ISOBUS virtual terminal*: the official app has them built but switched off until its v1.0; this fork runs them. The virtual terminal changes the next time AgOpenWeb starts.
 - The safety stops, the bug fixes and the log lines have no switch: with every extra off this is still not the official app.
 
@@ -293,6 +293,20 @@ Flags, recorded paths and the worked area stay where the GPS put them.
 - opens next to the buttons on the right, just under the U-turn arrow, not over the map ahead of the tractor;
 - the U-turn arrow and its distance stay where they are and in sight;
 - with a bigger UI size or a short screen, where it would cover the roll gauge and the zoom buttons, those go under it while it is open (side by side if one above the other does not fit).
+
+**Field card see-through and compact.** Screen & Alerts › *Field Card Background* (100 %, 75 %, 50 %, 25 %) sets how solid the field data card's background is, so the map shows through it:
+
+- its words keep an outline and a halo in the card's own colour, so they still read over the map, and its buttons stay solid;
+- its rows are closer together and Reset trip and Unpainted in an area sit side by side, so the card is shorter and narrower at UI size 115 % and 150 % (at 150 %: 404 × 530 px before, 377 × 445 px with two more rows);
+- where it still covers the roll gauge, the zoom buttons or the clock (150 % on a short screen), those are hidden while a see-through card is open, as a solid card hid them;
+- the area panel of "Unpainted in an area", in the card's place, looks the same;
+- 100 % is the card as it was. Switched off on the Fork Extras page: solid and spaced as in the official app.
+
+**Work time on the field data card.** Under Pace, *Work time* is the job's time moving on or near the field and *Sections on* its time with at least one section on, in hours and minutes:
+
+- Work time counts the turns, not the stops (a refill, a word with someone) or a trip off the field: it is the time the Pace is worked out from;
+- Sections on counts wherever the tractor is, moving or not: a section on is product going out;
+- both are kept with the job (`job.json`), so a job opened again goes on from them, and both start again when the job's applied area is deleted.
 
 **Rate on the field data card counts the sections that are on.** The card's Rate (and the Rate in the field line) is the speed times the width of the sections that are on.
 

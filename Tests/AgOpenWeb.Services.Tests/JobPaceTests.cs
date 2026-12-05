@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using AgOpenWeb.Models.Job;
 using AgOpenWeb.Services.Fields;
 
 namespace AgOpenWeb.Services.Tests;
@@ -107,6 +108,52 @@ public class JobPaceTests
     }
 
     [Test]
+    public void The_time_with_a_section_on_counts_moving_or_not_and_leaves_gaps_out()
+    {
+        // The field card's Sections on: product going out, whether the tractor moves or not; Work time only moving.
+        var pace = new JobPace();
+        pace.Start(0, 0);
+        pace.Sample(0, 0, true, sectionsOn: false);
+        for (int s = 1; s <= 60; s++) pace.Sample(s, s * Boom * Speed, true, sectionsOn: s > 20); // 40 s spraying
+        for (int s = 61; s <= 70; s++) pace.Sample(s, 60 * Boom * Speed, false, sectionsOn: true); // standing, on
+        pace.Sample(100, 60 * Boom * Speed, true, sectionsOn: true);                               // 30 s with no sample
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(pace.WorkSeconds, Is.EqualTo(60));
+            Assert.That(pace.SectionsOnSeconds, Is.EqualTo(50), "40 s moving and 10 s standing, the gap not");
+        });
+
+        // In the simulator's time-lapse a sample a second is ten seconds with a section on, as it is of work.
+        var lapse = new JobPace();
+        lapse.Start(0, 0);
+        for (int s = 0; s <= 300; s += 10) lapse.Sample(s, s * Boom * Speed, true, timeScale: 10, sectionsOn: true);
+        lapse.Sample(400, 300 * Boom * Speed, true, timeScale: 10, sectionsOn: true); // 10 real seconds: a gap
+        Assert.That(lapse.SectionsOnSeconds, Is.EqualTo(300));
+    }
+
+    [Test]
+    public void A_job_opened_again_goes_on_from_its_time_with_a_section_on_and_keeps_it()
+    {
+        var job = new Job { WorkSeconds = 3600, WorkPaintedSqM = 20000, SectionsOnSeconds = 3000 };
+        var pace = new JobPace();
+        pace.Start(job);
+        pace.Sample(100, 20000, true, sectionsOn: true); // its coverage on the map: the first sample
+        pace.Sample(101, 20020, true, sectionsOn: true);
+        pace.CopyTo(job);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(job.WorkSeconds, Is.EqualTo(3601));
+            Assert.That(job.WorkPaintedSqM, Is.EqualTo(20020));
+            Assert.That(job.SectionsOnSeconds, Is.EqualTo(3001));
+        });
+
+        pace.Start((Job?)null); // no job: from nothing
+        Assert.That(pace.SectionsOnSeconds, Is.Zero);
+    }
+
+    [Test]
     public void Coverage_loading_between_two_samples_is_not_ground_painted()
     {
         var pace = new JobPace();
@@ -121,7 +168,7 @@ public class JobPaceTests
     public void The_applied_area_deleted_starts_the_pace_again()
     {
         var pace = new JobPace();
-        pace.Start(600, 10000);
+        pace.Start(600, 10000, 500);
         pace.Sample(0, 10000, true);
         pace.Sample(1, 0, true);
 
@@ -129,6 +176,7 @@ public class JobPaceTests
         {
             Assert.That(pace.WorkSeconds, Is.Zero);
             Assert.That(pace.PaintedSqM, Is.Zero);
+            Assert.That(pace.SectionsOnSeconds, Is.Zero, "the time with a section on too");
         });
     }
 

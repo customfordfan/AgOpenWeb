@@ -20,8 +20,11 @@ for (const b of saPanel.querySelectorAll('.sa-cardlay'))
     CardPane.setLayout(b.dataset.lay);
     for (const x of saPanel.querySelectorAll('.sa-cardlay')) x.classList.toggle('active', x.dataset.lay === CardPane.layout);
   });
-for (const b of saPanel.querySelectorAll('.sa-scale:not(.sa-cardlay)'))
+for (const b of saPanel.querySelectorAll('.sa-scale[data-scale]'))
   b.addEventListener('click', e => { e.stopPropagation(); cfgSend('display.uiScale', b.dataset.scale); });
+// Field Card Background (fork only): how solid the field card's background is, saved by the host.
+for (const b of saPanel.querySelectorAll('.sa-fcbg'))
+  b.addEventListener('pointerdown', e => { e.stopPropagation(); cfgSend('display.fieldCardOpacity', b.dataset.pct); });
 // Guidance bar (#479): the vehicle's AutoSteer settings, not display.*. The style buttons
 // pick one of two; On/Off is apart from them.
 for (const b of saPanel.querySelectorAll('.sa-opt[data-val]'))
@@ -50,7 +53,8 @@ function populateScreenAlerts() {
   saImagery.classList.toggle('active', !!d.imageryVisible && !fieldLacksImagery());
   if (document.activeElement !== saExtra) saExtra.value = d.extraGuidelinesCount;
   document.getElementById('sa-quality').textContent = d.resolutionLabel || '—';
-  for (const b of saPanel.querySelectorAll('.sa-scale:not(.sa-cardlay)')) b.classList.toggle('active', +b.dataset.scale === (d.uiScale || 100));
+  for (const b of saPanel.querySelectorAll('.sa-scale[data-scale]')) b.classList.toggle('active', +b.dataset.scale === (d.uiScale || 100));
+  for (const b of saPanel.querySelectorAll('.sa-fcbg')) b.classList.toggle('active', +b.dataset.pct === fieldCardOpacity());
   for (const b of saPanel.querySelectorAll('.sa-cardlay')) b.classList.toggle('active', b.dataset.lay === CardPane.layout);
   const a = config.autosteer;
   if (a) {
