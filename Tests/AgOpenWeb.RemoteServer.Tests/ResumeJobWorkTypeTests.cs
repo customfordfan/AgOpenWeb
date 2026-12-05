@@ -108,11 +108,44 @@ public class ResumeJobWorkTypeTests
                 "innerHTML only ever gets fixed text: the row's skeleton, " + m.Groups[1].Value);
     }
 
-    private static string ResumeJobRender()
+    /// <summary>
+    /// The job's name, its field and its work type are the operator's words (Sourcery on fork #469): the page's
+    /// translation (<c>i18n.js</c>) replaces any text that is one of its keys, so a work type typed as a word the
+    /// app also uses would show in the screen's language, not as saved. They are marked <c>translate="no"</c>,
+    /// which <c>i18n.js</c> leaves alone; "No work type" is the app's and is still translated.
+    /// </summary>
+    [Test]
+    public void The_operators_words_on_a_job_row_are_never_translated()
+    {
+        var i18n = File.ReadAllText(Path.Combine(WwwRoot(), "i18n.js"));
+        Assert.That(i18n, Does.Contain("el.closest('[translate=\"no\"]') !== null"), "i18n.js leaves translate=\"no\" alone");
+
+        var resume = ResumeJobRender();
+        Assert.Multiple(() =>
+        {
+            Assert.That(resume, Does.Contain(@"<span class=""fj-jname"" translate=""no""></span>"), "Resume Job: the job's name");
+            Assert.That(resume, Does.Contain(@"<span class=""fj-jwt"" translate=""no""></span>"), "Resume Job: its field");
+            Assert.That(resume, Does.Contain(@"<span class=""fj-jwork""></span>"), "the work type's place is translated when it says No work type");
+            var mark = resume.IndexOf("if (work) wk.setAttribute('translate', 'no');", StringComparison.Ordinal);
+            Assert.That(mark, Is.GreaterThanOrEqualTo(0), "a work type saved with the job is marked as the operator's");
+            Assert.That(mark, Is.LessThan(resume.IndexOf("wk.textContent", StringComparison.Ordinal)), "marked before its text is put in");
+        });
+
+        var jobs = Render("renderFieldsAndJobs");
+        Assert.Multiple(() =>
+        {
+            Assert.That(jobs, Does.Contain(@"<span class=""fj-jname"" translate=""no""></span>"), "Fields and Jobs: the job's name");
+            Assert.That(jobs, Does.Contain(@"<span class=""fj-jwt"" translate=""no""></span>"), "Fields and Jobs: its work type");
+        });
+    }
+
+    private static string ResumeJobRender() => Render("renderResumeJob");
+
+    private static string Render(string name)
     {
         var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fields.js"));
-        var m = Regex.Match(js, @"function renderResumeJob\(\) \{(.*?)\n\}", RegexOptions.Singleline);
-        Assert.That(m.Success, "renderResumeJob is in js/fields.js");
+        var m = Regex.Match(js, @"function " + name + @"\(\) \{(.*?)\n\}", RegexOptions.Singleline);
+        Assert.That(m.Success, name + " is in js/fields.js");
         return m.Groups[1].Value;
     }
 
