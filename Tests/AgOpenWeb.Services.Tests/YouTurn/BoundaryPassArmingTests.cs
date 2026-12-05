@@ -45,7 +45,7 @@ public class BoundaryPassArmingTests
         ConfigurationStore.SetInstance(new ConfigurationStore());
         var c = ConfigurationStore.Instance;
         c.Vehicle.Wheelbase = 2.5;
-        c.Vehicle.MaxSteerAngle = 35;
+        c.Vehicle.MaxSteerAngle = 45; // steers the 3 m turn below: 2.5 ÷ tan 45° = 2.5 m (at 35°, 3.6 m: no turn is planned)
         c.Tool.Overlap = 0;
         c.NumSections = 1;
         c.Tool.SetSectionWidth(0, (int)(ToolWidth * 100)); // 6 m
