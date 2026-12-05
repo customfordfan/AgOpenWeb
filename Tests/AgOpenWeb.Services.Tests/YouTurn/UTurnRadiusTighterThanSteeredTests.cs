@@ -149,12 +149,196 @@ public class UTurnRadiusTighterThanSteeredTests
         Assert.That(turn.TurnPath, Is.Not.Null, "the scenario: at 42° the manual turn is made");
     }
 
-    [TestCase(0.0, TestName = "No Max Steer Angle gives no tightest turn: nothing is refused")]
     [TestCase(90.0, TestName = "A Max Steer Angle of 90° gives no tightest turn: nothing is refused")]
     public void A_steer_angle_that_gives_no_radius_refuses_nothing(double maxSteerAngle)
     {
         var vehicle = new VehicleConfig { Wheelbase = 2.7, MaxSteerAngle = maxSteerAngle };
         Assert.That(YouTurnStateMachine.RadiusTighterThanSteered(vehicle, 4.3), Is.Null);
+    }
+
+    // Sourcery on fork #572: 0° gave an infinite tightest turn, which was read as nothing to refuse. The guidance
+    // holds the wheels within Max Steer Angle, so at 0° they are never turned.
+    [TestCase(0.0, "0°", TestName = "A Max Steer Angle of 0° turns no wheels: no U-turn")]
+    [TestCase(-5.0, "-5°", TestName = "A Max Steer Angle under 0° turns no wheels: no U-turn")]
+    [TestCase(double.NaN, "NaN°", TestName = "A Max Steer Angle that is no number turns no wheels: no U-turn")]
+    public void A_steer_angle_that_turns_no_wheels_refuses_every_radius(double maxSteerAngle, string shown)
+    {
+        var vehicle = new VehicleConfig { Wheelbase = 2.7, MaxSteerAngle = maxSteerAngle };
+        foreach (double radius in new[] { 4.3, 7.7, 50.0 })
+        {
+            string? why = YouTurnStateMachine.RadiusTighterThanSteered(vehicle, radius);
+            Assert.That(why, Does.StartWith($"No U-turn: Max Steer Angle is {shown}, so AutoSteer does not turn the wheels"),
+                $"radius {radius} m");
+        }
+    }
+
+    [Test]
+    public void With_Max_Steer_Angle_0_no_turn_is_planned_and_the_operator_is_told_once()
+    {
+        SetUp(maxSteerAngle: 0, uTurnRadius: 7.7);
+        var (guidance, turn) = OnPass0();
+
+        var first = _sm.Tick(Ctx(-58), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null);
+            Assert.That(_creation.TurnPathBuilds, Is.EqualTo(0));
+            Assert.That(first.TellOperator, Is.True);
+            Assert.That(first.StatusMessage, Does.StartWith("No U-turn: Max Steer Angle is 0°"));
+        });
+        var next = _sm.Tick(Ctx(-58.3), guidance, turn);
+        Assert.That(next.TellOperator, Is.False, "told once");
+
+        var manual = _sm.TriggerManual(turnLeft: true, isAutoSteerEngaged: true, Ctx(-20), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null, "nor a manual turn");
+            Assert.That(manual.StatusMessage, Does.StartWith("No U-turn: Max Steer Angle is 0°"));
+        });
+    }
+
+    // Sourcery on fork #572: a turn is planned up to 2 km before it is driven, and it was kept when the radius
+    // or the steering changed after that. The turn of 5 Dec, planned at 42° and driven at 23°, was still driven.
+    [Test]
+    public void A_turn_planned_before_Max_Steer_Angle_was_set_lower_is_dropped_and_refused()
+    {
+        SetUp(maxSteerAngle: 42, uTurnRadius: 4.3);
+        var (guidance, turn) = OnPass0();
+        _sm.Tick(Ctx(-58), guidance, turn);
+        Assert.That(turn.TurnPath, Is.Not.Null, "the scenario: at 42° the turn is planned");
+        int builds = _creation.TurnPathBuilds;
+
+        ConfigurationStore.Instance.Vehicle.MaxSteerAngle = 23;
+        var effects = _sm.Tick(Ctx(-58.3), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null, "the turn planned at 42° is not kept at 23°");
+            Assert.That(turn.IsTriggered || turn.IsExecuting, Is.False);
+            Assert.That(_creation.TurnPathBuilds, Is.EqualTo(builds), "and none is built in its place");
+            Assert.That(effects.SyncTurnPathToMap, Is.True, "the map lets go of the path");
+            Assert.That(effects.TellOperator, Is.True, "the operator is told why there is no turn now");
+            Assert.That(effects.StatusMessage, Does.StartWith("No U-turn: the U-turn radius of 4.3 m is tighter than AutoSteer steers this tractor"));
+        });
+
+        // Driven on to the end of the pass: never planned or started.
+        for (int i = 1; i <= 120; i++)
+        {
+            var later = _sm.Tick(Ctx(-58.3 - 0.3 * i), guidance, turn);
+            Assert.That(turn.TurnPath, Is.Null, $"no turn (cycle {i})");
+            Assert.That(turn.IsExecuting, Is.False, $"none driven (cycle {i})");
+            Assert.That(later.StatusMessage ?? "", Does.Not.StartWith("No U-turn: the U-turn radius"), $"told once (cycle {i})");
+        }
+    }
+
+    [Test]
+    public void A_turn_planned_before_the_radius_was_set_tighter_than_steered_is_dropped_and_refused()
+    {
+        SetUp(maxSteerAngle: 23, uTurnRadius: 7.7);
+        var (guidance, turn) = OnPass0();
+        _sm.Tick(Ctx(-58), guidance, turn);
+        Assert.That(turn.TurnPath, Is.Not.Null, "the scenario: at 7.7 m the turn is planned");
+
+        ConfigurationStore.Instance.Guidance.UTurnRadius = 4.3;
+        var effects = _sm.Tick(Ctx(-58.3), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null, "the turn planned at 7.7 m is not kept");
+            Assert.That(effects.StatusMessage, Does.StartWith("No U-turn: the U-turn radius of 4.3 m is tighter"));
+        });
+    }
+
+    [Test]
+    public void A_turn_planned_before_the_wheelbase_was_set_longer_is_dropped_and_refused()
+    {
+        SetUp(maxSteerAngle: 42, uTurnRadius: 4.3); // 2.7 ÷ tan 42° = 3.0 m
+        var (guidance, turn) = OnPass0();
+        _sm.Tick(Ctx(-58), guidance, turn);
+        Assert.That(turn.TurnPath, Is.Not.Null, "the scenario: on a 2.7 m wheelbase the turn is planned");
+
+        ConfigurationStore.Instance.Vehicle.Wheelbase = 4.5; // 4.5 ÷ tan 42° = 5.0 m
+        var effects = _sm.Tick(Ctx(-58.3), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.Null, "the turn planned for the shorter tractor is not kept");
+            Assert.That(effects.StatusMessage, Does.Contain("on a 4.5 m wheelbase turns no tighter than 5.0 m"));
+        });
+    }
+
+    [Test]
+    public void A_turn_planned_before_the_radius_was_changed_is_planned_again_once()
+    {
+        SetUp(maxSteerAngle: 23, uTurnRadius: 7.7);
+        var (guidance, turn) = OnPass0();
+        _sm.Tick(Ctx(-58), guidance, turn);
+        var planned = turn.TurnPath;
+        Assert.That(planned, Is.Not.Null, "the scenario: at 7.7 m the turn is planned");
+
+        // Nothing changed: the turn planned is kept, cycle after cycle.
+        _sm.Tick(Ctx(-58.3), guidance, turn);
+        Assert.That(turn.TurnPath, Is.SameAs(planned), "kept while nothing changes");
+        int builds = _creation.TurnPathBuilds;
+
+        ConfigurationStore.Instance.Guidance.UTurnRadius = 8.5;
+        var effects = _sm.Tick(Ctx(-58.6), guidance, turn);
+        var again = turn.TurnPath;
+        Assert.Multiple(() =>
+        {
+            Assert.That(again, Is.Not.Null, $"a turn at 8.5 m fits here (\"{effects.StatusMessage}\")");
+            Assert.That(again, Is.Not.SameAs(planned), "planned again for the new radius");
+            Assert.That(_creation.TurnPathBuilds, Is.GreaterThan(builds));
+        });
+
+        builds = _creation.TurnPathBuilds;
+        _sm.Tick(Ctx(-58.9), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.SameAs(again), "and kept from then on");
+            Assert.That(_creation.TurnPathBuilds, Is.EqualTo(builds));
+        });
+    }
+
+    [Test]
+    public void A_refused_manual_U_turn_does_not_leave_the_automatic_turn_planned_before_it()
+    {
+        SetUp(maxSteerAngle: 42, uTurnRadius: 4.3);
+        var (guidance, turn) = OnPass0();
+        _sm.Tick(Ctx(-58), guidance, turn);
+        Assert.That(turn.TurnPath, Is.Not.Null, "the scenario: at 42° the automatic turn is planned");
+
+        ConfigurationStore.Instance.Vehicle.MaxSteerAngle = 23;
+        var effects = _sm.TriggerManual(turnLeft: true, isAutoSteerEngaged: true, Ctx(-58.3), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(effects.StatusMessage, Does.StartWith("No U-turn: the U-turn radius of 4.3 m is tighter"));
+            Assert.That(turn.TurnPath, Is.Null, "the automatic turn planned at 42° goes with the refusal");
+            Assert.That(turn.IsTriggered || turn.IsExecuting, Is.False);
+            Assert.That(effects.SyncTurnPathToMap, Is.True, "the map lets go of the path");
+        });
+    }
+
+    [Test]
+    public void A_turn_being_driven_is_not_dropped_when_the_steering_changes()
+    {
+        SetUp(maxSteerAngle: 42, uTurnRadius: 4.3);
+        var (guidance, turn) = OnPass0();
+        _sm.Tick(Ctx(-58), guidance, turn);
+        var planned = turn.TurnPath;
+        Assert.That(planned, Is.Not.Null, "the scenario: at 42° the turn is planned");
+
+        // Drive on along the pass until the turn starts.
+        double n = -58;
+        for (int i = 0; i < 400 && !turn.IsExecuting; i++) _sm.Tick(Ctx(n -= 0.3), guidance, turn);
+        Assert.That(turn.IsExecuting, Is.True, "the scenario: the turn is started on its entry leg");
+        var driven = turn.TurnPath;
+
+        // Planning a turn again in its arc could whip the steering: a turn started is left as it is.
+        ConfigurationStore.Instance.Vehicle.MaxSteerAngle = 23;
+        _sm.Tick(Ctx(n - 0.3), guidance, turn);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnPath, Is.SameAs(driven));
+            Assert.That(turn.IsExecuting, Is.True);
+        });
     }
 
     [Test]

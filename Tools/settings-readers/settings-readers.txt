@@ -290,8 +290,11 @@ autosteer.maxSteerAngle
   app      SteerSettingsLog.VehicleSettings
   app      UTurnSpeed.TractorOf
   app      YouTurnStateMachine (initializer)  (via VehicleConfig.MinTurningRadius)
+  app      YouTurnStateMachine.EndKey
   app      YouTurnStateMachine.RadiusTighterThanSteered
   app      YouTurnStateMachine.RadiusTighterThanSteered  (via VehicleConfig.MinTurningRadius)
+  app      YouTurnStateMachine.SteeringNow
+  app      YouTurnStateMachine.TickCycle
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   page     SceneProjector.SimulatorWheels
@@ -2431,6 +2434,7 @@ uturn.radius
   app      YouTurnCreationService.TrailedOpenRadius
   app      YouTurnCreationService.TrailedSwingStamp
   app      YouTurnStateMachine.EndKey
+  app      YouTurnStateMachine.SteeringNow
   app      YouTurnStateMachine.TickCycle
   app      YouTurnStateMachine.TriggerManual
   page     SceneProjector.BuildConfig -> Radius
@@ -2776,8 +2780,11 @@ vehicle.wheelbase
   app      YouTurnCreationService.PrepareHeadlandWay
   app      YouTurnCreationService.RigOverCrop
   app      YouTurnStateMachine (initializer)  (via VehicleConfig.MinTurningRadius)
+  app      YouTurnStateMachine.EndKey
   app      YouTurnStateMachine.RadiusTighterThanSteered
   app      YouTurnStateMachine.RadiusTighterThanSteered  (via VehicleConfig.MinTurningRadius)
+  app      YouTurnStateMachine.SteeringNow
+  app      YouTurnStateMachine.TickCycle
   page     SceneProjector.BuildConfig -> Wheelbase
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot

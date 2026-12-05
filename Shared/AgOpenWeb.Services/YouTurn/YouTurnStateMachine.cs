@@ -154,6 +154,15 @@ public sealed class YouTurnStateMachine
     // or added after that was driven through, and one changed to drive through still turned.
     private long _plannedObstacleStamp;
 
+    // The steering the planned turn was made for: the U-turn radius, and the wheelbase and Max Steer Angle that
+    // give the tightest turn AutoSteer steers (RadiusTighterThanSteered). A turn is planned up to 2 km ahead,
+    // so one is nearly always planned: the radius set tighter, or Max Steer Angle set lower, after that left
+    // the old turn planned, and it was driven. Null: a turn this machine did not plan. Fork only.
+    private readonly record struct SteeringStamp(double UTurnRadius, double Wheelbase, double MaxSteerAngle);
+    private SteeringStamp? _plannedSteering;
+    private SteeringStamp SteeringNow() =>
+        new(_configStore.Guidance.UTurnRadius, _configStore.Vehicle.Wheelbase, _configStore.Vehicle.MaxSteerAngle);
+
     public YouTurnStateMachine(
         YouTurnCreationService creation,
         YouTurnPathingService pathing,
@@ -450,6 +459,23 @@ public sealed class YouTurnStateMachine
             effects.SyncNextTrackToMap = true;
         }
 
+        // ── STEERING CHANGED ────────────────────────────────────────────
+        // The U-turn radius, the wheelbase or Max Steer Angle changed since the planned turn was made:
+        // it is planned again this cycle, where a radius now tighter than AutoSteer steers is refused
+        // (RadiusTighterThanSteered). Kept, a turn planned at 42° was driven with Max Steer Angle set
+        // down to 23°, wide of its path. Not mid-turn. Fork only (Sourcery on fork #572).
+        if (turn.TurnPath != null && !turn.IsExecuting && !turn.IsTriggered
+            && _plannedSteering is { } plannedSteering && plannedSteering != SteeringNow())
+        {
+            _logger.LogInformation("[YouTurn] The U-turn radius or the steering changed since the turn was planned (radius {WasR:0.0#} -> {R:0.0#} m, wheelbase {WasW:0.0#} -> {W:0.0#} m, Max Steer Angle {WasA:0.#} -> {A:0.#}°) - planning it again",
+                plannedSteering.UTurnRadius, _configStore.Guidance.UTurnRadius,
+                plannedSteering.Wheelbase, _configStore.Vehicle.Wheelbase,
+                plannedSteering.MaxSteerAngle, _configStore.Vehicle.MaxSteerAngle);
+            DiscardPlannedTurn(turn);
+            effects.SyncTurnPathToMap = true;
+            effects.SyncNextTrackToMap = true;
+        }
+
         if (!ctx.IsAlternateSkipMode) turn.AltSign = 0; // pattern restarts when re-entered
 
         // ── BACK ALONG A PASS ALREADY WORKED ────────────────────────────
@@ -633,6 +659,7 @@ public sealed class YouTurnStateMachine
                 {
                     turn.TurnPath = fromHere;
                     _plannedObstacleStamp = YouTurnCreationService.ObstacleStamp(ctx.Boundary);
+                    _plannedSteering = SteeringNow();
                     turn.ArcStart = null;
                     turn.YouTurnCounter = 0;
                     turn.IsTriggered = true;
@@ -1220,6 +1247,14 @@ public sealed class YouTurnStateMachine
         {
             _logger.LogWarning("[ManualYouTurn] {Why}", tooTight);
             effects.StatusMessage = tooTight;
+            // An automatic turn planned before the radius or the steering was changed is not left to be
+            // driven either: with this radius no turn is planned (Sourcery on fork #572).
+            if (turn.TurnPath != null)
+            {
+                DiscardPlannedTurn(turn);
+                effects.SyncTurnPathToMap = true;
+                effects.SyncNextTrackToMap = true;
+            }
             return effects;
         }
 
@@ -1294,6 +1329,7 @@ public sealed class YouTurnStateMachine
         {
             turn.TurnPath = path;
             _plannedObstacleStamp = YouTurnCreationService.ObstacleStamp(ctx.Boundary);
+            _plannedSteering = SteeringNow();
             turn.YouTurnCounter = 0;
             effects.SyncTurnPathToMap = true;
             // Manual turns trigger immediately — no proximity check against the turn start.
@@ -1985,7 +2021,10 @@ public sealed class YouTurnStateMachine
             HashCode.Combine(ctx.HeadlandCalculatedWidth, ctx.HeadlandDistance, ctx.IsAlternateSkipMode, g.UTurnForFrontTool,
                 g.UTurnForTrailedTool, g.UTurnTrailedOpen, c.Tool.MayPassOverLowObstacles, g.UTurnTeardrop),
             HashCode.Combine(g.UTurnNearCrop, c.Tool.IsHeadlandSectionControl, g.LineEntryStraight,
-                YouTurnCreationService.NearCropStamp(c)));
+                YouTurnCreationService.NearCropStamp(c),
+                // What gives the tractor's tightest turn: a build stopped between two cycles is not gone on
+                // with for another steering, and an end with no turn is tried again (Sourcery on fork #572).
+                c.Vehicle.Wheelbase, c.Vehicle.MaxSteerAngle));
         return new EndTried(track, guidance.HowManyPathsAway, guidance.IsHeadingSameWay, guidance.NudgeOffset,
             turn.SnakeSequence, fieldStamp, ctx.UTurnSkipRows, turn.NextUTurnDirectionLeftOverride, settings);
     }
@@ -3442,6 +3481,7 @@ public sealed class YouTurnStateMachine
         _nearCropPlanned = result.NearCropGain > 0 ? result : null;
         turn.TurnAtObstacleIndex = result.AtObstacleIndex;
         _plannedObstacleStamp = YouTurnCreationService.ObstacleStamp(ctx.Boundary);
+        _plannedSteering = SteeringNow();
         turn.YouTurnCounter = 0;
         // Where the work leaves the pass: the pivot's turn-off, or a front implement's when the
         // turn is planned for it (a reach further on).
@@ -3556,9 +3596,18 @@ public sealed class YouTurnStateMachine
     /// with Max Steer Angle 23° on a 2.7 m wheelbase, 6.4 m at the tightest: the tractor ran 2.8 m wide of the turn
     /// and came to 3.0 m from a hard fence before the operator stopped it. Go around bends and the S onto a line beside
     /// a hard fence are opened to the tractor's tightest turn instead (<see cref="Track.GoAroundPasses"/>, the pipeline's side step).
+    ///
+    /// A Max Steer Angle of 0 or less, or one that is no number (a profile edited by hand, or one with the value
+    /// left out), is no "no limit": the guidance holds the wheels within it, so they are never turned and no
+    /// U-turn can be steered. It is refused with its own message (Sourcery on fork #572; it gave an infinite
+    /// tightest turn, read as nothing to refuse). 90° and more is the wheels turning on the spot: nothing refused.
     /// </summary>
     internal static string? RadiusTighterThanSteered(VehicleConfig vehicle, double radius)
     {
+        if (!(vehicle.MaxSteerAngle > 0))
+            return string.Format(CultureInfo.InvariantCulture,
+                "No U-turn: Max Steer Angle is {0:0.#}°, so AutoSteer does not turn the wheels. Set Max Steer Angle (AutoSteer settings) to the angle the wheels turn to - take over manually",
+                vehicle.MaxSteerAngle);
         double tightest = vehicle.MinTurningRadius;
         if (!(tightest > 0) || double.IsInfinity(tightest) || !(radius < tightest - RadiusSlackM)) return null;
         double atLeast = Math.Ceiling(tightest * 10 - 1e-6) / 10;

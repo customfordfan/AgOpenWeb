@@ -1726,7 +1726,7 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
 
 Key parameters:
 - `UTurnDistanceFromBoundary` - the turn line's distance in from the fence: the turn keeps the tractor inside it (not the implement, as AgOpenGPS). Never negative (the setter makes it 0: a negative one put the turn line outside the field), and a value that is no number is the default, 2 m
-- `UTurnRadius` - the operator's turning radius (never filled in from the tractor)
+- `UTurnRadius` - the operator's turning radius (never filled in from the tractor). **Never tighter than AutoSteer steers** (fork only; the Maxxum, 5 Dec 2026: a 4.3 m radius with Max Steer Angle 23° on a 2.7 m wheelbase, 6.4 m, ran 2.8 m wide): under wheelbase / tan(Max Steer Angle), no automatic or manual turn is made and the operator is told the radius that is (`YouTurnStateMachine.RadiusTighterThanSteered`). After Sourcery's review of fork #572 (5 Dec 2026): Max Steer Angle 0 or less, or no number, turns no wheels and refuses every turn (it read as no limit); a turn planned and not yet driven is dropped, and planned again or refused, when the radius, the wheelbase or Max Steer Angle change (`SteeringStamp`, `_plannedSteering`; a turn being driven is left alone; `EndKey` holds the two); a manual turn refused drops the automatic turn planned before it. Tests: `UTurnRadiusTighterThanSteeredTests`
 - `UTurnExtension` - the legs' length into and out of the arc
 - The headland's width plays no part in the turn: with a headland narrower than the turn is deep, the turn leaves its pass inside the headland line, still working ("Headland too narrow for this U-turn").
 
