@@ -1950,6 +1950,8 @@ public sealed class YouTurnStateMachine
     // with no crop to drive to (TurnLandsOffTheCrop).
     private readonly Dictionary<int, YouTurnCreationService.TurnPathResult> _searchNotBuilt = new();
     private readonly HashSet<int> _searchCrossesCrop = new();
+    // Passes the pass beside was looked for on with no room at this end, in this search (PassBesideInstead).
+    private readonly HashSet<int> _searchNotLandable = new();
     // A build stopped between two of its tries when the cycle's time ran out, the turn it is for (the
     // search's end, the pass aimed at, the side, the offset) and the Tick it stopped in: gone on with in
     // the very next cycle when the search comes to the same turn, else dropped.
@@ -1975,6 +1977,7 @@ public sealed class YouTurnStateMachine
         {
             _searchNotBuilt.Clear();
             _searchCrossesCrop.Clear();
+            _searchNotLandable.Clear();
             _searchTurnsMade.Clear();
             if (_retryLines is { } unfinished && _retryTick != _ticks)
             {
@@ -2212,65 +2215,73 @@ public sealed class YouTurnStateMachine
         int current = guidance.HowManyPathsAway;
         double spacing = _configStore.ActualToolWidth - _configStore.Tool.Overlap;
         if (spacing <= 0) return KeepFirst();
-        int? found = null;
+        // The passes still to do on this side, nearest first, within the teardrop's reach and nearer than
+        // `pass`: the first with room at this end whose turn is built and kept to the snake's rules is
+        // weighed against the turn onto `pass`. One with no room is passed over (Sourcery on fork #413:
+        // it stopped at the first one still to do, with room or not), and so is one whose turn was not
+        // built or was dropped, in this search or in an earlier cycle of it (Sourcery on fork #468: one
+        // built onto in an earlier cycle ended the look, and a pass further on in reach was never looked
+        // at). At most MaxOpenPassesLookedAt of them, and the look stops when this cycle's time is up and
+        // goes on in the next, the passes with no room kept (Sourcery on fork #468: with passes close
+        // together the look tested every one in reach in one cycle).
+        int looked = 0;
+        bool aimed = false;
         for (int step = 1; step < Math.Abs(pass - current) && step * spacing < reach; step++)
         {
-            int p = current + side * step;
-            if (!seq.Contains(p) || isWorked(p)) continue;
-            // The nearest one still to do with room at this end: one with none is passed over and the
-            // next one looked at, as the snake's nearest open pass is (Sourcery on fork #413: it
-            // stopped at the first one still to do, with room or not).
-            if (!SnakeLandable(in ctx, track, abHeading, p, guidance, turn)) continue;
-            found = p;
-            break;
-        }
-        if (found is not int beside || _searchNotBuilt.ContainsKey(beside) || _searchCrossesCrop.Contains(beside))
-            return KeepFirst();
+            int beside = current + side * step;
+            if (!seq.Contains(beside) || isWorked(beside)) continue;
+            if (++looked > MaxOpenPassesLookedAt) break;
+            if (_searchNotBuilt.ContainsKey(beside) || _searchCrossesCrop.Contains(beside) || _searchNotLandable.Contains(beside))
+                continue;
+            if (SearchOutOfTime()) return GoesOnNextCycle();
+            if (!SnakeLandable(in ctx, track, abHeading, beside, guidance, turn))
+            {
+                _searchNotLandable.Add(beside);
+                continue;
+            }
 
-        if (SearchOutOfTime()) return GoesOnNextCycle();
-
-        AimTurnAt(track, abHeading, guidance, turn, effects, beside, "Snake (the pass beside)");
-        string? message = effects.StatusMessage;
-        effects.PassEndNotice = null;
-        effects.PassEndNoticeFor = null;
-        if (BuildForSearch(in ctx, track, headingRadians, abHeading, guidance, turn, effects) is not { } built)
-            return GoesOnNextCycle(); // the build onto the pass beside goes on in the next cycle
-        if (built.Path == null)
-        {
-            _searchNotBuilt[beside] = built;
-            _logger.LogDebug("[YouTurn] Snake: no turn onto pass {Beside} beside either", beside);
+            AimTurnAt(track, abHeading, guidance, turn, effects, beside, "Snake (the pass beside)");
+            aimed = true;
+            string? message = effects.StatusMessage;
+            effects.PassEndNotice = null;
+            effects.PassEndNoticeFor = null;
+            if (BuildForSearch(in ctx, track, headingRadians, abHeading, guidance, turn, effects) is not { } built)
+                return GoesOnNextCycle(); // the build onto the pass beside goes on in the next cycle
+            if (built.Path == null)
+            {
+                _searchNotBuilt[beside] = built;
+                _logger.LogDebug("[YouTurn] Snake: no turn onto pass {Beside} beside either", beside);
+                continue;
+            }
+            if (TurnLandsOffTheCrop(in ctx, track, abHeading, beside, guidance, turn, effects, message))
+            {
+                _searchCrossesCrop.Add(beside);
+                continue;
+            }
+            if (TurnMissesOpenEnd(in ctx, track, beside, turn, effects, message)
+                || TurnRepeatsLanding(in ctx, track, beside, turn, effects, message)
+                || TurnLandsOnWorkedPiece(in ctx, beside, turn, effects, message))
+                continue;
+            if (TurnCrossesCrop(in ctx, track, beside, guidance, turn, effects, message))
+            {
+                _searchCrossesCrop.Add(beside);
+                continue;
+            }
+            if (!made || built.UnworkedAtEnds < first.UnworkedAtEnds - YouTurnCreationService.TeardropMinGain)
+            {
+                if (made)
+                    _logger.LogInformation("[YouTurn] Snake: turning onto pass {Beside} beside, {B:F1} m of the two passes left to do, rather than pass {Pass}, {F:F1} m{Shape}",
+                        beside, built.UnworkedAtEnds, pass, first.UnworkedAtEnds, built.Teardrop ? " (teardrop)" : "");
+                else
+                    _logger.LogInformation("[YouTurn] Snake: no turn onto pass {Pass} before the obstacle - turning onto pass {Beside} beside{Shape}",
+                        pass, beside, built.Teardrop ? " (teardrop)" : "");
+                return Search.Turn;
+            }
+            _logger.LogDebug("[YouTurn] Snake: the turn onto pass {Beside} beside would leave {B:F1} m of the two passes to do, the one onto pass {Pass} {F:F1} m - pass {Pass}",
+                beside, built.UnworkedAtEnds, pass, first.UnworkedAtEnds, pass);
             return KeepFirstAgain();
         }
-        bool fails = false;
-        if (TurnLandsOffTheCrop(in ctx, track, abHeading, beside, guidance, turn, effects, message))
-        {
-            _searchCrossesCrop.Add(beside);
-            fails = true;
-        }
-        else if (TurnMissesOpenEnd(in ctx, track, beside, turn, effects, message)
-            || TurnRepeatsLanding(in ctx, track, beside, turn, effects, message)
-            || TurnLandsOnWorkedPiece(in ctx, beside, turn, effects, message))
-            fails = true;
-        else if (TurnCrossesCrop(in ctx, track, beside, guidance, turn, effects, message))
-        {
-            _searchCrossesCrop.Add(beside);
-            fails = true;
-        }
-        if (fails) return KeepFirstAgain();
-
-        if (!made || built.UnworkedAtEnds < first.UnworkedAtEnds - YouTurnCreationService.TeardropMinGain)
-        {
-            if (made)
-                _logger.LogInformation("[YouTurn] Snake: turning onto pass {Beside} beside, {B:F1} m of the two passes left to do, rather than pass {Pass}, {F:F1} m{Shape}",
-                    beside, built.UnworkedAtEnds, pass, first.UnworkedAtEnds, built.Teardrop ? " (teardrop)" : "");
-            else
-                _logger.LogInformation("[YouTurn] Snake: no turn onto pass {Pass} before the obstacle - turning onto pass {Beside} beside{Shape}",
-                    pass, beside, built.Teardrop ? " (teardrop)" : "");
-            return Search.Turn;
-        }
-        _logger.LogDebug("[YouTurn] Snake: the turn onto pass {Beside} beside would leave {B:F1} m of the two passes to do, the one onto pass {Pass} {F:F1} m - pass {Pass}",
-            beside, built.UnworkedAtEnds, pass, first.UnworkedAtEnds, pass);
-        return KeepFirstAgain();
+        return aimed ? KeepFirstAgain() : KeepFirst();
 
         // The turn onto the pass beside is not taken: the first one again, as it was built.
         Search KeepFirstAgain()

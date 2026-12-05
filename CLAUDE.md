@@ -1498,7 +1498,10 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   further over than a teardrop reaches, so after a turn onto either is built (or not) at an obstacle, the nearest pass
   still to do on that side within `TeardropReach` with room at this end (`SnakeLandable`; one with none is passed over
   for the next) is built too (`YouTurnStateMachine.PassBesideInstead`), held to the
-  snake's checks, and taken when it leaves less to do (`SnakeTeardropBesideTests`: 7.5 m against 15.5 m); otherwise the first
+  snake's checks (one whose turn is not built or is dropped is passed over for the next too, in this cycle or a later one
+  of the search: `_searchNotBuilt`, `_searchCrossesCrop`; at most `MaxOpenPassesLookedAt` passes looked at, the look
+  stopped when the cycle's time is up and gone on with in the next, the passes with no room kept, `_searchNotLandable`;
+  Sourcery on fork #468), and taken when it leaves less to do (`SnakeTeardropBesideTests`: 7.5 m against 15.5 m); otherwise the first
   turn is taken again as built. On his field the snake on 28R, with no turn onto the order's 31R, turned onto 24R seated
   back 20 m and never looked at 27R. A build within the live cycle's budget, as every snake build (`_searchTurnsMade`
   keeps a turn built when the time runs out before the pass beside). With the teardrop off, a turn onto the order's pass seated back for an obstacle
