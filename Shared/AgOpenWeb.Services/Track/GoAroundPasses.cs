@@ -65,8 +65,10 @@ public sealed class GoAroundPasses
     // The pass being driven (its offset from the track), and the pins for it: every one.
     private double _pinsDistAway = double.NaN;
     private IReadOnlyDictionary<int, int>? _pinSides;
-    // The pins for any other pass: those of obstacles not passed yet.
+    // The pins for any other pass: those of obstacles not passed yet, of which each pass takes
+    // those it runs by on their side (PinsForOtherPass, kept per pass until the pins change).
     private IReadOnlyDictionary<int, int>? _otherPassPinSides;
+    private readonly Dictionary<double, (int Count, Vec3 Start, Vec3 End, IReadOnlyDictionary<int, int>? Pins)> _otherPassPins = new();
     // The field of the last bend asked for: a pin taken on that bend is of an obstacle of it.
     private Boundary? _field;
 
@@ -237,7 +239,7 @@ public sealed class GoAroundPasses
         if (!HasGoRound(field)) return null;
         _field = boundary;
         if (_pins.Count > 0) DropPinsOfOtherObstacles(boundary!);
-        var pins = !ReferenceEquals(track, _pinsTrack) ? null : IsPassDriven(distAway) ? _pinSides : _otherPassPinSides;
+        var pins = !ReferenceEquals(track, _pinsTrack) ? null : IsPassDriven(distAway) ? _pinSides : PinsForOtherPass(distAway, pass);
         var bend = _detour.For(track, distAway, pass, field, KeepOut, Radius, Margin, pins, track.IsClosed && lap == Lap.Whole,
             LowKeepOut);
         return ReferenceEquals(field, boundary) ? bend : WithoutCornerEntries(bend, boundary!.InnerBoundaries.Count);
@@ -525,8 +527,59 @@ public sealed class GoAroundPasses
         return Math.Abs(distAway - _pinsDistAway) < same;
     }
 
+    // The pins another pass is bent with: those of obstacles not passed yet that the pass runs by on
+    // their side, or no further than SideSlack over on the other (where the obstacle is, on the pass
+    // as given). A pass on the other side of an obstacle's centre is bent as the pipeline will
+    // steer it once the tractor is on it: by then the tractor is over on the other side and the pin
+    // is let go (Release). Held to the tractor's side, the U-turn planner bent the next pass across
+    // the obstacle towards the pass driven, built the turn's exit along that bend, and once on the
+    // pass the line steered had no such bend: "No room to go around Inner 18 on this pass" a cycle
+    // after the hand-over, and AutoSteer off with the tractor off the line (the farm job harness,
+    // Casa, a 3 m drill on passes 6 m apart, 5 Dec 2026). Fork only.
+    private IReadOnlyDictionary<int, int>? PinsForOtherPass(double distAway, IReadOnlyList<Vec3> pass)
+    {
+        var all = _otherPassPinSides;
+        if (all == null || pass.Count < 2) return all;
+        Vec3 start = pass[0], end = pass[^1];
+        if (_otherPassPins.TryGetValue(distAway, out var kept) && kept.Count == pass.Count
+            && SamePlace(kept.Start, start) && SamePlace(kept.End, end))
+            return kept.Pins;
+        Dictionary<int, int>? on = null;
+        bool same = true;
+        foreach (var (inner, side) in all)
+        {
+            if (!_pins.TryGetValue(inner, out var pin)) { same = false; continue; }
+            var (e, n) = NearestOnLine(pass, pin.CentreE, pin.CentreN);
+            if (Lateral(pin.CentreE, pin.CentreN, pin.Heading, e, n) * pin.Side < -SideSlack) { same = false; continue; }
+            (on ??= new Dictionary<int, int>())[inner] = side;
+        }
+        var pins = same ? all : on;
+        _otherPassPins[distAway] = (pass.Count, start, end, pins);
+        return pins;
+    }
+
+
+    // The point of the line nearest (e, n), the line run on past its two ends.
+    private static (double E, double N) NearestOnLine(IReadOnlyList<Vec3> line, double e, double n)
+    {
+        double bestE = line[0].Easting, bestN = line[0].Northing, best = double.MaxValue;
+        for (int i = 1; i < line.Count; i++)
+        {
+            double ae = line[i - 1].Easting, an = line[i - 1].Northing;
+            double de = line[i].Easting - ae, dn = line[i].Northing - an, len2 = de * de + dn * dn;
+            if (len2 < 1e-12) continue;
+            double t = ((e - ae) * de + (n - an) * dn) / len2;
+            if (i > 1 && t < 0) t = 0;
+            if (i < line.Count - 1 && t > 1) t = 1;
+            double pe = ae + t * de, pn = an + t * dn, d = (pe - e) * (pe - e) + (pn - n) * (pn - n);
+            if (d < best) { best = d; bestE = pe; bestN = pn; }
+        }
+        return (bestE, bestN);
+    }
+
     private void PinsChanged()
     {
+        _otherPassPins.Clear();
         if (_pins.Count == 0)
         {
             _pinSides = null;

@@ -166,18 +166,26 @@ public class GoAroundPassesTests
         passes.Steered(track, b12, 78, 97);
         Assert.That(passes.PinnedSide(Tree18), Is.EqualTo(0));
 
-        // Alongside the tree on the bend's (west) side: pinned.
-        passes.Steered(track, b12, EastingAt(b12.Points, 74.5), 74.5);
+        // Alongside the tree on the bend's (west) side, driving pass 12 north: pinned.
+        passes.LetGo(track, d12, EastingAt(b12.Points, 74.5), 74.5, travelHeading: 0);
+        passes.Steered(track, d12, b12, EastingAt(b12.Points, 74.5), 74.5, travelHeading: 0);
         int pinned = passes.PinnedSide(Tree18);
         Assert.That(pinned, Is.Not.EqualTo(0));
-        var pinned13 = passes.For(track, d13, p13, field.Boundary)!;
-        Assert.That(EastingAt(pinned13.Points, 74.5), Is.LessThan(81), "while the tractor is west of the tree, pass 13 is bent to its side too");
+        // Pass 13 runs east of the tree's centre: the U-turn planner gets it bent east, as the line
+        // will be steered once the tractor is on it, not held to the tractor's side across the tree.
+        var planned13 = passes.For(track, d13, p13, field.Boundary)!;
+        Assert.That(EastingAt(planned13.Points, 74.5), Is.GreaterThan(81 + 1),
+            "while the tractor is west of the tree, pass 13, east of it, still bends east");
+        Assert.That(passes.PinnedSide(Tree18), Is.EqualTo(pinned), "the pin still holds the pass driven");
 
         // After the U-turn next to the tree, the tractor lands on pass 13 east of it.
-        passes.Steered(track, pinned13, 82, 66);
+        passes.LetGo(track, d13, 82, 66, travelHeading: System.Math.PI);
         Assert.That(passes.PinnedSide(Tree18), Is.EqualTo(0), "over on the other side, the pin is let go");
         var free13 = passes.For(track, d13, p13, field.Boundary)!;
         Assert.That(EastingAt(free13.Points, 74.5), Is.GreaterThan(81 + 1), "and pass 13 bends east, away from the tractor's tree");
+        Assert.That(free13.Points.Select(p => (p.Easting, p.Northing)),
+            Is.EqualTo(planned13.Points.Select(p => (p.Easting, p.Northing))),
+            "the bend steered on pass 13 is the one the turn onto it was planned with");
     }
 
     [Test]
