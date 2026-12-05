@@ -877,7 +877,8 @@ implement*, above); the pictures are made by a generator kept with the tester's 
 **The seed drill's own wheels** are 1.06 m from its middle (`DRILL_WHEEL`), inside its sides, not flush with them (the
 tester, 1 Dec 2026). With *Rolling Wheels* on they are drawn again over the picture as rolling tyres
 (`rollingTyreSk`, `implWheelRoll`: the distance the wheel's place on the ground moved along the drill's heading, from
-the frame before only, a jump of 5 m or 0.5 rad not rolled, as the tractor's), and
+the frame before only, a jump of 5 m or 0.5 rad not rolled, as the tractor's; `rollFrame` counts every frame in
+`skFrame`, the map drawn or not, so the way driven under the card drawer is not rolled in one step), and
 they turn only while no section is on (`implSectionOn`: the Tick's codes 1 to 3): sowing, the drill is carried on its
 coulters with the wheels off the ground; lifted, it runs on them, and the tester asked for that as the sign of which it is.
 

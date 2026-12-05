@@ -894,7 +894,8 @@ function treadPaint(t) {
 // How far each wheel has rolled, in metres (rollDist, by a name per wheel): every frame the vehicle's move since the
 // last one (rollMotion: forward, sideways, the turn in radians, +right) is taken at the wheel, so in a turn the outer
 // wheels roll further and the steered ones follow their own heading. A jump (a new position, the simulator reset) is
-// not rolled. rollFrame counts the frames the vehicle is drawn in (an implement's wheels roll only from the frame before).
+// not rolled. rollFrame counts the map's frames, drawn or not (skFrame in js/frame.js): an implement's wheels roll only
+// from the frame before.
 let rollLast = null, rollMove = { f: 0, l: 0, th: 0 }, rollFrame = 0;
 const rollDistance = {};
 function rollMotion(p) {
@@ -1154,7 +1155,6 @@ function svennArrowSk(canvas, p) {
 function vehicleSk(canvas, p) {
   const veh = config && config.vehicle;
   const type = veh ? Math.max(0, Math.min(2, veh.type | 0)) : 0; // 0 Tractor / 1 Harvester / 2 Articulated
-  rollFrame++;
   if (vehRolling()) rollMotion(p); else rollLast = null; // once a frame, before any wheel is drawn
   if (type !== 0 && veh.trackWidth > 0.01 && veh.wheelbase > 0.01 && vehicleBodySk(canvas, p, veh, type)) return;
   if (type === 0 && tractorReady && veh && veh.trackWidth > 0.01 && veh.wheelbase > 0.01) {
@@ -1426,7 +1426,9 @@ const DRILL_WHEEL = { x: 1.06, y: 4.15, w: 0.52, d: 0.79 };
 // since the frame before, along the implement's heading h, counted only while the wheel is on the ground. Not rolled: a
 // jump (a new position, the simulator reset, the implement sprung back behind the tractor: 5 m or more, or its heading
 // turned half a radian, as rollMotion), nor the way since a frame it was not drawn in (Rolling Wheels off, another
-// picture, the map not drawn for a second): the tread took that in one step (Sourcery on fork #436).
+// picture, the map under the card drawer, the page not drawn for a second): the tread took that in one step (Sourcery
+// on fork #436 and #494: rollFrame counted only the frames the vehicle was drawn in, so after the drawer the next frame
+// still read as the one after).
 const implWheelAt = {};
 function implWheelRoll(id, e, n, h, onGround) {
   const last = implWheelAt[id], now = { e, n, h, f: rollFrame, t: performance.now() };
