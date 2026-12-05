@@ -158,6 +158,21 @@ public class GoAroundSpeedTests
     }
 
     [Test]
+    public void A_bend_told_and_forgotten_is_told_again_before_it()
+    {
+        // AutoSteer off and on again before the bend: the step forgets what was told in every cycle with AutoSteer
+        // off (GuidanceStep.TakeSlowDownNotice), and the bend is told again (Sourcery on fork #508).
+        var (bend, track, margin) = Bend();
+        var (from, _) = Stretch(bend);
+        double toldAt = bend.Points[from].Northing - GoAroundSpeedWarning.LeadSeconds * 12 / 3.6;
+        var warning = new GoAroundSpeedWarning();
+        Assert.That(Approach(warning, bend, track, margin, 12, -150, toldAt + 3), Has.Count.EqualTo(1), "told");
+        Assert.That(Approach(warning, bend, track, margin, 12, toldAt + 3, toldAt + 6), Is.Empty, "once");
+        warning.ForgetTold();
+        Assert.That(Approach(warning, bend, track, margin, 12, toldAt + 6, toldAt + 9), Has.Count.EqualTo(1), "told again");
+    }
+
+    [Test]
     public void Not_told_at_the_safe_speed_nor_with_room_to_spare()
     {
         var (bend, track, margin) = Bend();

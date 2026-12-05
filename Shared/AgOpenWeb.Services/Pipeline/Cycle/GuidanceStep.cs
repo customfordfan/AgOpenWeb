@@ -123,6 +123,9 @@ internal sealed class GuidanceStep
     // when the cycle leaves AutoSteer on (TakeSlowDownNotice).
     private string? _slowDownNotice;
     private readonly List<string> _slowDownLog = new(2);
+    // The two warnings, for their tests: what each told is forgotten here (TakeSlowDownNotice, DropUntoldSlowDown).
+    internal GoAroundSpeedWarning GoAroundSpeedWarning => _goAroundSpeed;
+    internal UTurnSpeedWarning UTurnSpeedWarning => _uTurnSpeed;
     // The pivot's distance from the line last cycle: the line steered with AutoSteer on, else the line shown.
     private double _lastLineXte;
 
@@ -135,25 +138,45 @@ internal sealed class GuidanceStep
 
     /// <summary>
     /// The warning to slow down before a Go around bend or a U-turn found this cycle, once, with its sound and log
-    /// line. None when the cycle took AutoSteer off after finding it (the end of a curve, a pass that does not fit
-    /// ahead, a guard further on in the cycle): nothing is said or sounded, and both warnings forget what they told,
-    /// so the bend or the turn is told again if AutoSteer goes on before it (Sourcery on fork #462). Fork only.
+    /// line. None with AutoSteer off at the cycle's end (the cycle took it off after finding the warning: the end of
+    /// a curve, a pass that does not fit ahead, a guard further on; or the operator did while it ran): nothing is
+    /// said or sounded, and both warnings forget what they told, so the bend or the turn is told again if AutoSteer
+    /// goes on before it (Sourcery on fork #462). They forget it in every cycle with AutoSteer off, a warning found
+    /// or not: a bend told, AutoSteer off and on again before it, was not told again (Sourcery on fork #508). Fork only.
     /// </summary>
     public string? TakeSlowDownNotice(bool autoSteerOn)
     {
         string? notice = Interlocked.Exchange(ref _slowDownNotice, null);
-        if (notice == null) return null;
         if (!autoSteerOn)
         {
-            _slowDownLog.Clear();
-            _goAroundSpeed.Reset();
-            _uTurnSpeed.Forget();
+            ForgetSlowDownsTold();
             return null;
         }
+        if (notice == null) return null;
         foreach (var line in _slowDownLog) _logger.LogInformation("{Line}", line);
         _slowDownLog.Clear();
         _audioService.Play(SoundEffect.GoAroundSlowDown);
         return notice;
+    }
+
+    /// <summary>
+    /// A warning to slow down left by a cycle that failed between <see cref="AddSlowDown"/> and
+    /// <see cref="TakeSlowDownNotice"/> (an exception: the pipeline logs it and goes on with the next fix) is
+    /// dropped at the next cycle's start, never told late, and both warnings forget it, so it is told again if it
+    /// still holds (Sourcery on fork #508). Fork only.
+    /// </summary>
+    public void DropUntoldSlowDown()
+    {
+        if (Interlocked.Exchange(ref _slowDownNotice, null) != null) ForgetSlowDownsTold();
+    }
+
+    // Nothing staged is said, and the two warnings forget what they told. Only the told state: the Go around
+    // warning keeps its line analysed and its cuts (worked out once per line), as it is looked at every cycle.
+    private void ForgetSlowDownsTold()
+    {
+        _slowDownLog.Clear();
+        _goAroundSpeed.ForgetTold();
+        _uTurnSpeed.Forget();
     }
 
     /// <summary>A warning to slow down found this cycle, told at its end (<see cref="TakeSlowDownNotice"/>).</summary>

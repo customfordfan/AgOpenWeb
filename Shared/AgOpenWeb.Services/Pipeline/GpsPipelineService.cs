@@ -715,6 +715,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // at once.
         // ── Step 1: the host loop's changes, then the intents ────────────
         lock (_stateLock) TakeHostChanges();
+        // A warning to slow down left by a cycle that failed before telling it is never told late (fork only).
+        _guidance.DropUntoldSlowDown();
 
         // ── Step 1 (cont.): drain intents — see Plans/threading_model.svg cycle worker lane.
         // Phase C consumes ManualYouTurn + ClearYouTurn here; Phase D extends
@@ -1484,7 +1486,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // Status
             StatusMessage = jumpNotice ?? statusMessage ?? youTurnTickEffects?.StatusMessage ?? fixRejectionReason,
             ObstacleNotice = _guidance.TakeObstacleNotice(),
-            SlowDownNotice = _guidance.TakeSlowDownNotice(autoSteerEngaged), // none once this cycle took AutoSteer off
+            // None once this cycle took AutoSteer off, nor once the operator did while it ran: the cycle's snapshot
+            // is from its start, and the warning is sounded here (Sourcery on fork #508; fork only).
+            SlowDownNotice = _guidance.TakeSlowDownNotice(autoSteerEngaged && IsAutoSteerEngaged),
             RtkHoldNotice = rtkHoldNotice,
             RtkHoldM = _poseStep.RtkHold.OffsetM,
             FixTimeCentiseconds = data.FixTimeCentiseconds,

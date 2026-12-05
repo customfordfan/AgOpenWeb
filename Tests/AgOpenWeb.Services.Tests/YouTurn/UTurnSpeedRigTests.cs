@@ -170,7 +170,8 @@ public class UTurnSpeedRigTests
                         {
                             var c = ConfigurationStore.Instance;
                             var tractor = new UTurnSpeed.Tractor(ObstacleScenarioRig.Wheelbase, ObstacleScenarioRig.MaxSteerDeg, wheel,
-                                false, c.Guidance.StanleyHeadingErrorGain, c.Guidance.StanleyDistanceErrorGain, c.Guidance.UTurnCompensation, c.Guidance.UTurnStyle);
+                                false, c.Guidance.StanleyHeadingErrorGain, c.Guidance.StanleyDistanceErrorGain, c.Guidance.UTurnCompensation, c.Guidance.UTurnStyle,
+                                UTurnSpeed.TractorOf(c).LookAhead);
                             var d = UTurnSpeed.Run(r.Planned, kmh, tractor,
                                 (v, x) => AgOpenWeb.Services.Pipeline.GoalLookAheadDistance.For(c, v, x),
                                 new YouTurnGuidanceService(), new Models.YouTurn.YouTurnGuidanceInput());
