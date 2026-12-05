@@ -246,6 +246,11 @@ public class DebugDumpJobContentTests
         var none = DebugDumpService.Capture(Settings(), RuntimeStateCapture.From(new ApplicationState()), store);
         using var b = ZipFile.OpenRead(DebugDumpService.WriteDump(none, outputDirectory: _dir, filePrefix: "none"));
         Assert.That(b.GetEntry("implement_gps_log.csv"), Is.Null, "no implement GPS: no file");
+
+        // the one-call dump takes it too (Sourcery on fork #476)
+        using var c = ZipFile.OpenRead(DebugDumpService.CreateDump(Settings(), RuntimeStateCapture.From(new ApplicationState()),
+            store, outputDirectory: _dir, filePrefix: "one_call", implementGpsCsv: rows));
+        Assert.That(new StreamReader(c.GetEntry("implement_gps_log.csv")!.Open()).ReadToEnd(), Is.EqualTo(rows));
     }
 
     // The report shows the state when the button was pressed: Capture reads it on the host loop,

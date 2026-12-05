@@ -197,9 +197,10 @@ public class DebugDumpService
         string? ntripSessionReport = null,
         string? ntripSummary = null,
         IReadOnlyList<AgOpenWeb.Models.State.SecondLink>? secondLinks = null,
-        string? dataQualityReport = null) =>
+        string? dataQualityReport = null,
+        string? implementGpsCsv = null) =>
         WriteDump(Capture(settingsService, runtime, configStore, ntripRtcmReport, ntripSessionReport, ntripSummary,
-                secondLinks: secondLinks, dataQualityReport: dataQualityReport),
+                secondLinks: secondLinks, dataQualityReport: dataQualityReport, implementGpsCsv: implementGpsCsv),
             additionalNotes, screenshotPng, outputDirectory, filePrefix, userAttachments, activeJobTaskName);
 
     /// <summary>
