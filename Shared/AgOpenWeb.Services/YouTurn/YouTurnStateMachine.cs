@@ -468,7 +468,17 @@ public sealed class YouTurnStateMachine
         if (turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine)
         {
             _failedEndIdle = 0;
-            if (_backAlong is { Failed: false } backAlong && headingSameWay == backAlong.SameWay)
+            if (RadiusTighterThanSteered(_configStore.Vehicle, _configStore.Guidance.UTurnRadius) is string tooTight)
+            {
+                // No turn AutoSteer can't steer is planned (fork only): told once, as any turn not made.
+                if (!_creationFailSounded)
+                {
+                    _logger.LogWarning("[YouTurn] {Why}", tooTight);
+                    effects.StatusMessage = tooTight;
+                }
+                SoundCreationFailed(effects);
+            }
+            else if (_backAlong is { Failed: false } backAlong && headingSameWay == backAlong.SameWay)
             {
                 if (!TriedJustNow(in ctx, track, guidance, turn, EndFieldStamp(in ctx)))
                     TurnAtEndOfBackAlong(in ctx, track, abHeading, headingRadians, guidance, turn, effects, backAlong);
@@ -1202,6 +1212,14 @@ public sealed class YouTurnStateMachine
             // Refuse to swap paths while the guidance service is actively following
             // one — doing so could whip the steering mid-arc.
             effects.StatusMessage = "U-turn already in progress";
+            return effects;
+        }
+
+        // A turn tighter than AutoSteer steers this tractor is not made by hand either (fork only).
+        if (RadiusTighterThanSteered(_configStore.Vehicle, _configStore.Guidance.UTurnRadius) is string tooTight)
+        {
+            _logger.LogWarning("[ManualYouTurn] {Why}", tooTight);
+            effects.StatusMessage = tooTight;
             return effects;
         }
 
@@ -3525,6 +3543,32 @@ public sealed class YouTurnStateMachine
                 : "No U-turn fits inside the boundary at this end - take over manually";
         SoundCreationFailed(effects);
     }
+
+    /// <summary>
+    /// The operator's message when the U-turn radius is tighter than AutoSteer steers this tractor, or null when it
+    /// is not, or when Max Steer Angle and the wheelbase give no radius (fork only, a safety check). AutoSteer never
+    /// steers the wheels past Max Steer Angle (the line's and the U-turn's guidance hold the angle there), so the
+    /// tightest turn it follows is the wheelbase over tan(Max Steer Angle) (<see cref="VehicleConfig.MinTurningRadius"/>),
+    /// and a turn planned tighter is not driven as planned: the wheels stay at the limit and the tractor runs wide of
+    /// it, towards the fence beyond it. Every turn is made no tighter than the U-turn radius at the tractor (a front
+    /// implement's turn: the pivot's path; a trailed implement's whole turn: its counter-arc), so the radius is what is
+    /// looked at. On a tester's Maxxum with the seed drill (Couto da Ribeira, 5 Dec 2026) the U-turn radius was 4.3 m
+    /// with Max Steer Angle 23° on a 2.7 m wheelbase, 6.4 m at the tightest: the tractor ran 2.8 m wide of the turn
+    /// and came to 3.0 m from a hard fence before the operator stopped it. Go around bends and the S onto a line beside
+    /// a hard fence are opened to the tractor's tightest turn instead (<see cref="Track.GoAroundPasses"/>, the pipeline's side step).
+    /// </summary>
+    internal static string? RadiusTighterThanSteered(VehicleConfig vehicle, double radius)
+    {
+        double tightest = vehicle.MinTurningRadius;
+        if (!(tightest > 0) || double.IsInfinity(tightest) || !(radius < tightest - RadiusSlackM)) return null;
+        double atLeast = Math.Ceiling(tightest * 10 - 1e-6) / 10;
+        return string.Format(CultureInfo.InvariantCulture,
+            "No U-turn: the U-turn radius of {0:0.0} m is tighter than AutoSteer steers this tractor (Max Steer Angle {1:0.#}° on a {2:0.0#} m wheelbase turns no tighter than {3:0.0} m). Set the U-turn radius to {3:0.0} m or more - take over manually",
+            radius, vehicle.MaxSteerAngle, vehicle.Wheelbase, atLeast);
+    }
+
+    /// <summary>A radius this little under the tractor's tightest turn is taken as that turn, m.</summary>
+    private const double RadiusSlackM = 0.01;
 
     /// <summary>No turn: the next pass ends again just after the turn would land on it (<see cref="RunAfterLanding"/>).</summary>
     public static string PassEndsAfterLandingMessage(double runM) => string.Format(CultureInfo.InvariantCulture,
