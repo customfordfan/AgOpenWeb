@@ -89,9 +89,10 @@ public class HeadlandWayStepTests
 
     /// <summary>What the step sees with the crop to E 94, the map <paramref name="covered"/> of the worked area's
     /// generation <paramref name="worked"/>, and the way driven, if any.</summary>
-    private HeadlandWayStep.View WorkedView(double n, Func<double, double, bool> covered, int worked, List<Vec3>? driven = null) =>
+    private HeadlandWayStep.View WorkedView(double n, Func<double, double, bool> covered, int worked, List<Vec3>? driven = null,
+        List<Vec3>? headland = null) =>
         new(DeadEndWayMode.Ask, Wanted: driven == null, Inline: true, _track, Pass: 0, Nudge: 0, SameWay: true,
-            new Vec3(64.5, n, 0), Speed: 2.2, WideHeadland, _boundary, SettingsStamp: 1, WayDriven: driven,
+            new Vec3(64.5, n, 0), Speed: 2.2, headland ?? WideHeadland, _boundary, SettingsStamp: 1, WayDriven: driven,
             NoTurnHere: true, IsPointCovered: covered, WorkedGeneration: worked);
 
     private static HeadlandWayInput Input() => new(
@@ -284,6 +285,69 @@ public class HeadlandWayStepTests
         var stop = _step.Tick(WorkedView(124, (_, _) => false, 9, path), Input, answer: null);
         Assert.That(stop.Action, Is.EqualTo(HeadlandWayStep.Action.Stop));
         Assert.That(stop.Reason, Is.EqualTo(HeadlandWayStep.WorkedChangedReason));
+        Assert.That(_log, Has.One.Contains("no longer fits: it crosses crop still to do"));
+    }
+
+    [Test]
+    public void A_way_taken_along_the_pass_before_it_is_checked_again_up_to_its_own_goal()
+    {
+        // Taken with the tractor 12 m along the pass before the way, the points behind it are left out of the
+        // path, and the goal's place in it was left where it was: the check again when the worked area changed
+        // read the path 12 points past the goal, past its end (Sourcery on fork #509).
+        var way = EastWay();
+        _answer = _ => (way, "found after 9 poses");
+        for (double n = 120; n < 162; n += 1)
+            _step.Tick(WorkedView(n, EastWorked, 7), Input, answer: null);
+        Assert.That(_step.Offer, Is.SameAs(way), "offered");
+        var start = _step.Tick(WorkedView(162, EastWorked, 7), Input, answer: true);
+        Assert.That(start.Action, Is.EqualTo(HeadlandWayStep.Action.Start));
+        Assert.That(start.Way!.Path[0].Northing, Is.EqualTo(162), "the stretch behind the tractor left out");
+        Assert.That(start.Way.Path[start.Way.OnPassFrom].Northing, Is.EqualTo(180), "the goal where it was on the ground");
+        var path = start.Way.Path;
+
+        Assert.That(_step.Tick(WorkedView(163, EastWorked, 8, path), Input, answer: null).Action, Is.EqualTo(HeadlandWayStep.Action.None),
+            "the same ground worked: it still fits");
+        Assert.That(_log, Has.One.Contains("checked again, it still fits"));
+    }
+
+    [Test]
+    public void A_way_driven_past_the_crop_it_crossed_is_not_stopped_for_that_crop_when_the_worked_area_is_cleared()
+    {
+        // The way crosses the passes worked from N 160 to the crop's end at N 170, then runs on in the headland
+        // to the goal at N 190. The worked area cleared with the tractor at N 185: the crop it crossed was
+        // worked when it crossed it, and judged on the map cleared it stopped AutoSteer with the rest of the way
+        // in the headland (Sourcery on fork #509). Cleared with the tractor still before that crop, it stops.
+        var cropToN170 = new List<Vec3> { new(10, 30, 0), new(94, 30, 0), new(94, 170, 0), new(10, 170, 0) };
+        var way = new HeadlandWayFound(Enumerable.Range(0, 53).Select(i => new Vec3(80, 140 + i, 0)).ToList(),
+            PrefixCount: 20, OnPassFrom: 50, Pass: -1, SameWay: true, Length: 53, ExitToStart: 2, Why: "found", Milliseconds: 5);
+
+        (HeadlandWayStep.Outcome Last, List<Vec3> Path) DriveTo(double clearedAt)
+        {
+            SetUp();
+            _answer = _ => (way, "found after 9 poses");
+            Assert.That(_step.Tick(WorkedView(120, EastWorked, 7, headland: cropToN170), Input, answer: null).Action,
+                Is.EqualTo(HeadlandWayStep.Action.Offered));
+            var start = _step.Tick(WorkedView(121, EastWorked, 7, headland: cropToN170), Input, answer: true);
+            Assert.That(start.Action, Is.EqualTo(HeadlandWayStep.Action.Start));
+            var path = start.Way!.Path;
+            HeadlandWayStep.Outcome last = start;
+            for (double n = 122; n <= clearedAt; n += 1)
+            {
+                bool cleared = n >= clearedAt;
+                last = _step.Tick(WorkedView(n, cleared ? (_, _) => false : EastWorked, cleared ? 8 : 7, path, cropToN170), Input, answer: null);
+                if (last.Action is HeadlandWayStep.Action.SwitchPass or HeadlandWayStep.Action.Trim) path = last.Way!.Path;
+                if (!cleared) Assert.That(last.Action, Is.Not.EqualTo(HeadlandWayStep.Action.Stop), $"stopped at N {n}");
+            }
+            return (last, path);
+        }
+
+        var (past, _) = DriveTo(185);
+        Assert.That(past.Action, Is.Not.EqualTo(HeadlandWayStep.Action.Stop), string.Join(" | ", _log));
+        Assert.That(_log, Has.One.Contains("checked again, it still fits"));
+
+        var (before, _) = DriveTo(150);
+        Assert.That(before.Action, Is.EqualTo(HeadlandWayStep.Action.Stop));
+        Assert.That(before.Reason, Is.EqualTo(HeadlandWayStep.WorkedChangedReason));
         Assert.That(_log, Has.One.Contains("no longer fits: it crosses crop still to do"));
     }
 

@@ -2157,7 +2157,12 @@ still a pass worked), else "it crosses crop still to do at E,N" (a new job meanw
 when the worked area is cleared or replaced (a new job, its tiles loaded, the field closed; not painting, nor a grid grown
 with its worked area): an end with no way is searched again, a way offered is dropped and searched again, and a way being
 driven is checked again on the live map and taken off with the alarm when it no longer fits
-(`HeadlandWayStep.WorkedChangedReason`; Sourcery on fork #461). The offer says it
+(`HeadlandWayStep.WorkedChangedReason`; Sourcery on fork #461). After Sourcery's review of fork #509 (5 Dec 2026): a way
+taken with the tractor along the pass before it keeps its goal's place in the path it is cut to (`StartDriving`: the
+check again read the path past its goal, or past its end and threw in the cycle), only the way still ahead of the
+tractor is judged on the crop then (`HeadlandWayFits`' `judgeFrom`, the rig followed from the start: the crop already
+crossed was worked when it was crossed, and a way with the rest in the headland was stopped), and every coverage map
+gives its own `WorkedGeneration` (no default of 0, which would never check a way again). The offer says it
 (`deadend|<pass>|worked`, `GpsPipelineService.DeadEndOverWorked`: "No U-turn here. Drive through the headland and over
 passes already worked to pass N?"), as do the toast and the log (`... 158 m over passes already worked (grid 204x412,
 0.44 ha of the crop worked, in 38 ms)`). Without a job's map it is the headland only, as before. Speed: a Dubins shot to
