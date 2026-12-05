@@ -1505,7 +1505,9 @@ namespace AgOpenWeb.Services.YouTurn
         /// <summary>
         /// The tightest bend of <paramref name="path"/>'s points <paramref name="from"/> to
         /// <paramref name="to"/> (not included) as the turn is driven: with a point at least every
-        /// metre, as the generator leaves the path once it is checked (the halving below), and
+        /// metre, as the generator leaves the path once it is checked (the halving below), but on a
+        /// stretch longer than <see cref="DenseUpTo"/> only over its first and last
+        /// <see cref="DenseEnds"/> m (its middle is a straight line, which the smoothing keeps one), and
         /// smoothed (<see cref="TurnPathSmoothing.SmoothYouTurn"/> with 6 points, which drops the
         /// first point), measured as <see cref="FrontToolLine.TightestBend"/> does over that stretch.
         /// Smoothed with the points as sparse as built, a rounded corner of the turn line (a point

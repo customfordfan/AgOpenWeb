@@ -224,9 +224,9 @@ public class WideTurnRoundTipTests
     [Test]
     public void A_stretch_thousands_of_kilometres_long_is_measured_without_millions_of_points()
     {
-        static List<Vec3> Corner(double straight)
+        static List<Vec3> Corner(double straight, double r = 5.0)
         {
-            const double r = 5.0, step = 0.54;
+            const double step = 0.54;
             var line = new List<Vec3> { new(0, -straight, 0), new(0, 0, 0) };
             for (double a = step / r; a < Math.PI / 2; a += step / r) line.Add(new Vec3(r - r * Math.Cos(a), r * Math.Sin(a), a));
             line.Add(new Vec3(r, r, Math.PI / 2));
@@ -240,11 +240,20 @@ public class WideTurnRoundTipTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         double long1e7 = YouTurnCreationService.TightestBendOnceSmoothed(far, 0, far.Count);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        TestContext.Out.WriteLine($"200 m straights {short200:F3} m, 10,000 km straights {long1e7:F3} m, {allocated / 1024} KiB");
+        // A corner of another radius reads in proportion: the bend measured is the corner's, not a
+        // number the method gives whatever the path (Sourcery on fork #540).
+        var tight = Corner(1e7, 2.5);
+        double tight1e7 = YouTurnCreationService.TightestBendOnceSmoothed(tight, 0, tight.Count);
+        var tightNear = Corner(200, 2.5);
+        double tight200 = YouTurnCreationService.TightestBendOnceSmoothed(tightNear, 0, tightNear.Count);
+        TestContext.Out.WriteLine($"200 m straights {short200:F3} m, 10,000 km straights {long1e7:F3} m, {allocated / 1024} KiB; radius 2.5 m: {tight200:F3} m and {tight1e7:F3} m");
         Assert.Multiple(() =>
         {
             Assert.That(short200, Is.LessThan(5.0).And.GreaterThan(4.0), "the corner's bend is measured");
             Assert.That(long1e7, Is.EqualTo(short200).Within(1e-6), "the same bend however long the straights");
+            Assert.That(tight200, Is.LessThan(3.0).And.GreaterThan(2.0), "a corner of 2.5 m reads about its radius");
+            Assert.That(tight1e7, Is.EqualTo(tight200).Within(1e-6), "and the same however long its straights");
+            Assert.That(tight1e7, Is.LessThan(long1e7 * 0.6), "half the radius, about half the bend");
             Assert.That(allocated, Is.LessThan(1 << 20), "bytes allocated");
         });
     }

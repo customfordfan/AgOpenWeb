@@ -68,7 +68,11 @@ public sealed class GoAroundPasses
     // The pins for any other pass: those of obstacles not passed yet, of which each pass takes
     // those it runs by on their side (PinsForOtherPass, kept per pass until the pins change).
     private IReadOnlyDictionary<int, int>? _otherPassPinSides;
-    private readonly Dictionary<double, (int Count, Vec3 Start, Vec3 End, IReadOnlyDictionary<int, int>? Pins)> _otherPassPins = new();
+    // Kept with the pass's points, so a pass made again with another shape is looked at afresh, and at
+    // most MaxOtherPasses of them (the passes beside the one driven: a nudge moves them all), Sourcery
+    // on fork #533.
+    private readonly Dictionary<double, (Vec3[] Pass, IReadOnlyDictionary<int, int>? Pins)> _otherPassPins = new();
+    private const int MaxOtherPasses = 8;
     // The field of the last bend asked for: a pin taken on that bend is of an obstacle of it.
     private Boundary? _field;
 
@@ -540,9 +544,7 @@ public sealed class GoAroundPasses
     {
         var all = _otherPassPinSides;
         if (all == null || pass.Count < 2) return all;
-        Vec3 start = pass[0], end = pass[^1];
-        if (_otherPassPins.TryGetValue(distAway, out var kept) && kept.Count == pass.Count
-            && SamePlace(kept.Start, start) && SamePlace(kept.End, end))
+        if (_otherPassPins.TryGetValue(distAway, out var kept) && SamePass(kept.Pass, pass))
             return kept.Pins;
         Dictionary<int, int>? on = null;
         bool same = true;
@@ -554,8 +556,18 @@ public sealed class GoAroundPasses
             (on ??= new Dictionary<int, int>())[inner] = side;
         }
         var pins = same ? all : on;
-        _otherPassPins[distAway] = (pass.Count, start, end, pins);
+        if (_otherPassPins.Count >= MaxOtherPasses && !_otherPassPins.ContainsKey(distAway)) _otherPassPins.Clear();
+        _otherPassPins[distAway] = (pass.ToArray(), pins);
         return pins;
+    }
+
+    // Every point in the same place: the same pass, whatever list holds it.
+    private static bool SamePass(Vec3[] kept, IReadOnlyList<Vec3> pass)
+    {
+        if (kept.Length != pass.Count) return false;
+        for (int i = 0; i < kept.Length; i++)
+            if (!SamePlace(kept[i], pass[i])) return false;
+        return true;
     }
 
 
