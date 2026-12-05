@@ -98,26 +98,14 @@ internal static class SteerTuneMath
     }
 
     /// <summary>
-    /// How many times as fast as the other the faster side still turns with <paramref name="balance"/>
-    /// set, from the right / left <paramref name="ratio"/> <see cref="Balance"/> measured: about 1
-    /// when the balance evens them, more when it is held to <see cref="Models.Configuration.AutoSteerConfig.SideLimit"/>.
-    /// </summary>
-    internal static double FasterAfterBalance(double ratio, int balance)
-    {
-        if (!(ratio > 0)) return 1;
-        double faster = ratio >= 1 ? ratio : 1 / ratio;
-        return faster * (100 - Math.Abs(balance)) / 100.0;
-    }
-
-    /// <summary>
     /// How many times as fast as the other the faster side still turns at the Max Limit
     /// <paramref name="pwm"/> with the left / right values set (Sourcery on fork #464): each side's
     /// PWM there as the module drives it (its own Minimum To Move, its share of the drive above it),
     /// and each side's speed at that PWM read from the levels measured with neither value
     /// (<paramref name="rightMoves"/> and <paramref name="leftMoves"/> the PWM that starts each side).
     /// <see cref="Balance"/>'s ratio is a speed for each PWM above each side's own first movement,
-    /// so scaled by the balance (<see cref="FasterAfterBalance"/>) it is out when the sides start
-    /// moving at different PWMs. 0 when a side's speed can't be read there.
+    /// so scaled by the balance it is out when the sides start moving at different PWMs. 0 when a
+    /// side's speed can't be read there: the result then says so (Sourcery on fork #513).
     /// </summary>
     internal static double FasterAtPwm(IReadOnlyList<(int Pwm, double Right, double Left)> levels,
         int rightMoves, int leftMoves, int pwm, int min, int balance, int extra)

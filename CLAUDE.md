@@ -2308,13 +2308,18 @@ balance not taken also has the Max Limit judged again by the mean of the two sid
 (`MaxLimitWithoutBalance`, the levels measured and the run's rules, `MaxLimitFrom`): judged by the slower side, the module
 drove the faster one half as fast again as wanted (Sourcery on fork #407). A balance held to 50 says how much faster
 the faster side still turns at the Max Limit (`SteerTuneMath.FasterAtPwm`: each side at the PWM the module drives it at
-there, its speed read from the levels; Sourcery on fork #464), not that both answer alike. The gain search runs with
+there, its speed read from the levels; Sourcery on fork #464), not that both answer alike, and a side too slow there to
+read says so, with no estimate in its place (`BalanceNote`; Sourcery on fork #513). The gain search runs with
 them (`SideGain`, `SideMin`, `ModulePwm`). Leaving the step puts the operator's five values back at once
 (`PutOperatorValuesBack`): Cancel or a lost screen saves the profile before the run's own clean-up runs. A vehicle
 profile renamed takes its AutoSteer file with it (`ConfigurationService.MoveAutoSteerConfig`: left under the old name,
 the renamed profile loaded the defaults; the official app the same), deletes a deleted profile's left under the new name
 when it has none of its own, is put back when the file can't follow, and refuses a name that is not a file in the folder
-(Sourcery on fork #464). Tests:
+(Sourcery on fork #464). After Sourcery's review of fork #513 (5 Dec 2026): the new name is held to what a screen lets a
+profile be called (`ProfileNames.WhyNot`: not `Puma.AutoSteer`, not `a/../b`), a rename by letter case alone deletes a
+deleted profile's file under the new name too, the disk's refusal is thrown with what it said and the picker shows it
+(it read as a name taken), and a rename that can't be put back is followed (the active pointer and the calibration
+history to the new name, the message saying where the AutoSteer file stayed). Tests:
 `SteerWizardTuneTests` (`A_single_rod_cylinder...`, `A_side_that_starts_later...`, `An_older_firmware...`,
 `A_balance_the_module_does_not_take...`, `A_module_that_takes_the_balance_and_not...`,
 `Leaving_the_step_puts_the_operators_values_back_at_once`), `SteerSideBalanceTests` (Models),

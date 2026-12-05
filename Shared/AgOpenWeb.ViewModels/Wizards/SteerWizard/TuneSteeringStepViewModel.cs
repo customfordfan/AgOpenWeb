@@ -654,14 +654,10 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
                 // How much faster is read at the Max Limit from the speeds measured, each side at the
                 // PWM the module drives it at there (Sourcery on fork #464): the ratio is per PWM above
                 // each side's own first movement, out when the two start at different PWMs.
-                double still = SteerTuneMath.FasterAtPwm(_maxSides, right, left, max, min, balance, extra);
-                if (!(still > 0)) still = SteerTuneMath.FasterAfterBalance(ratio, balance);
-                bool capped = Math.Abs(balance) >= AutoSteerConfig.SideLimit;
-                notes.Add(string.Create(Inv,
-                    $"The {(balance > 0 ? "right" : "left")} side turns {(balance > 0 ? ratio : 1 / ratio):F2} times as fast as the other for each PWM above where it starts to move: it is driven at {100 - Math.Abs(balance)} % above its Minimum To Move") +
-                    (still > 1 + BalanceThreshold
-                        ? string.Create(Inv, $"{(capped ? ", the most the module takes," : "")} and at PWM {max} still turns about {still:F2} times as fast as the other.")
-                        : ", so both sides answer alike."));
+                // A side too slow there to read (under 0.5 deg/s) says so, not an estimate in its place
+                // (Sourcery on fork #513).
+                notes.Add(BalanceNote(ratio, balance, max,
+                    SteerTuneMath.FasterAtPwm(_maxSides, right, left, max, min, balance, extra)));
             }
 
             var (kp, check, gainNote) = await FindGainAsync(min, max, token);
@@ -1266,6 +1262,26 @@ public class TuneSteeringStepViewModel : SwitchGatedWizardStep
     }
 
     // ============================================================ the left / right check (fork)
+
+    /// <summary>
+    /// What the result says of the left / right balance: how much faster the faster side turns for
+    /// each PWM above where it starts (<paramref name="ratio"/>), how hard it is then driven, and how
+    /// much faster it still turns at the Max Limit <paramref name="max"/> (<paramref name="still"/>,
+    /// <see cref="SteerTuneMath.FasterAtPwm"/>; 0 when a side's speed there can't be read: then it
+    /// says so, and no estimate stands in for it, Sourcery on fork #513).
+    /// </summary>
+    internal static string BalanceNote(double ratio, int balance, int max, double still)
+    {
+        bool capped = Math.Abs(balance) >= AutoSteerConfig.SideLimit;
+        string head = string.Create(Inv,
+            $"The {(balance > 0 ? "right" : "left")} side turns {(balance > 0 ? ratio : 1 / ratio):F2} times as fast as the other for each PWM above where it starts to move: it is driven at {100 - Math.Abs(balance)} % above its Minimum To Move");
+        if (!(still > 0))
+            return head + string.Create(Inv,
+                $"{(capped ? ", the most the module takes" : "")}. How fast each side then turns at PWM {max} could not be read from the speeds measured.");
+        return head + (still > 1 + BalanceThreshold
+            ? string.Create(Inv, $"{(capped ? ", the most the module takes," : "")} and at PWM {max} still turns about {still:F2} times as fast as the other.")
+            : ", so both sides answer alike.");
+    }
 
     /// <summary>
     /// The extra Minimum To Move of the side that needs more to start (+ the right, - the left):

@@ -111,7 +111,9 @@ public interface IConfigurationService
     /// <summary>
     /// Renames the vehicle profile. Updates the active pointer if the
     /// renamed profile is the active one. Returns false on collision /
-    /// missing source.
+    /// missing source, or a new name a profile can't have. Throws an
+    /// <see cref="System.IO.IOException"/> saying what the disk refused (fork: its
+    /// AutoSteer file's move too, Sourcery on fork #513).
     /// </summary>
     bool RenameVehicleProfile(string oldName, string newName);
 

@@ -137,6 +137,22 @@ public class ProfilePickerTests
     }
 
     [Test]
+    public void A_rename_the_disk_refuses_says_what_the_disk_said()
+    {
+        // Sourcery on fork #513: a vehicle's AutoSteer file that could not follow its rename read
+        // "could not be renamed", as a name already taken does. A folder where the file should go
+        // makes the move fail.
+        Assume.That(File.Exists(Path.Combine(_vehicles, "Vineyard.AutoSteer.json")), Is.True);
+        Directory.CreateDirectory(Path.Combine(_vehicles, "Vineyard 80 hp.AutoSteer.json"));
+
+        string? said = Send("profile.rename", "vehicle\tVineyard\tVineyard 80 hp");
+
+        Assert.That(said, Does.StartWith("The vehicle profile 'Vineyard' could not be renamed: ")
+            .And.Contain("AutoSteer settings could not be renamed with it").And.Contain("keeps its name"));
+        Assert.That(File.Exists(Path.Combine(_vehicles, "Vineyard.json")), Is.True, "put back");
+    }
+
+    [Test]
     public void Delete_says_why_it_is_refused()
     {
         Assert.That(Send("profile.delete", "vehicle\tPuma"), Is.EqualTo("The vehicle profile in use can't be deleted: load another one first"));

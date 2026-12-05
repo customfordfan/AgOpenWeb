@@ -265,12 +265,82 @@ public class ProfileRenameDeleteTests
         _configService.SaveProfiles("Tractor", "Tool");
         Directory.CreateDirectory(Path.Combine(_vehiclesDir, "Puma.AutoSteer.json"));
 
-        Assert.That(_configService.RenameVehicleProfile("Tractor", "Puma"), Is.False);
+        // Sourcery on fork #513: what the disk said is thrown, not a false read as "name taken".
+        var ex = Assert.Throws<IOException>(() => _configService.RenameVehicleProfile("Tractor", "Puma"));
+        Assert.That(ex!.Message, Does.Contain("AutoSteer settings could not be renamed").And.Contain("keeps its name"));
 
         Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.json")), Is.True, "the rename put back");
         Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Puma.json")), Is.False);
         Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json")), Is.True);
         Assert.That(store.ActiveVehicleProfileName, Is.EqualTo("Tractor"));
+    }
+
+    [Test]
+    public void RenameVehicleProfile_ThatCantBePutBack_FollowsTheProfileToItsNewName()
+    {
+        // Sourcery on fork #513: the AutoSteer file's move failed and so did the rename back; the
+        // service said "not renamed" with the profile under the new name and the active pointer on
+        // the old one. The app follows the profile, and the message says where the AutoSteer file is.
+        File.WriteAllText(Path.Combine(_vehiclesDir, "Tractor.json"), "{\"formatVersion\":2}");
+        File.WriteAllText(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json"), "{\"ProportionalGain\":77}");
+        Directory.CreateDirectory(Path.Combine(_vehiclesDir, "Puma.AutoSteer.json"));
+        var profiles = Substitute.For<IVehicleProfileService>();
+        profiles.VehiclesDirectory.Returns(_vehiclesDir);
+        profiles.Rename("Tractor", "Puma").Returns(_ =>
+        {
+            File.Move(Path.Combine(_vehiclesDir, "Tractor.json"), Path.Combine(_vehiclesDir, "Puma.json"));
+            return true;
+        });
+        profiles.Rename("Puma", "Tractor").Returns(_ => throw new IOException("the disk refused it"));
+        var config = new ConfigurationService(profiles, _toolService, _settingsService, new ConfigurationStore());
+        config.Store.ActiveVehicleProfileName = "Tractor";
+        _settings.LastUsedVehicleProfile = "Tractor";
+        VehicleProfileRename? told = null;
+        config.VehicleProfileRenamed += (_, r) => told = r;
+
+        var ex = Assert.Throws<IOException>(() => config.RenameVehicleProfile("Tractor", "Puma"));
+
+        Assert.That(ex!.Message, Does.Contain("now 'Puma'").And.Contain("still in 'Tractor.AutoSteer.json'"));
+        Assert.That(config.Store.ActiveVehicleProfileName, Is.EqualTo("Puma"), "the pointer names the file there is");
+        Assert.That(_settings.LastUsedVehicleProfile, Is.EqualTo("Puma"));
+        Assert.That(told, Is.Not.Null, "the calibration history follows it too");
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json")), Is.True, "left where it was, not lost");
+    }
+
+    [TestCase("Puma.AutoSteer")]
+    [TestCase("Sub/../Puma")]
+    [TestCase("Puma ")]
+    public void RenameVehicleProfile_ToANameAProfileCantHave_IsRefused(string newName)
+    {
+        // Sourcery on fork #513: only the folder was looked at, so "Sub/../Puma" (its path ends in the
+        // folder) and "Puma.AutoSteer" (Puma's own AutoSteer file's name) were taken.
+        WriteVehicleFile("Tractor");
+        File.WriteAllText(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json"), "{\"ProportionalGain\":77}");
+
+        Assert.That(_configService.RenameVehicleProfile("Tractor", newName), Is.False);
+
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json")), Is.True);
+        Assert.That(Directory.GetFiles(_vehiclesDir), Has.Length.EqualTo(2), "nothing else written");
+    }
+
+    [Test]
+    public void RenameVehicleProfile_ByLetterCaseAlone_WithNoAutoSteerFile_DoesNotTakeADeletedProfilesOne()
+    {
+        // Sourcery on fork #513: on a disk that tells case apart, "PUMA.AutoSteer.json" left by a
+        // deleted profile PUMA is another file than puma's, and a case-only rename kept it.
+        string probe = Path.Combine(_vehiclesDir, "case-probe");
+        File.WriteAllText(probe, "");
+        bool tellsCaseApart = !File.Exists(Path.Combine(_vehiclesDir, "CASE-PROBE"));
+        File.Delete(probe);
+        Assume.That(tellsCaseApart, "only a disk that tells case apart can hold both files");
+        WriteVehicleFile("puma");
+        File.WriteAllText(Path.Combine(_vehiclesDir, "PUMA.AutoSteer.json"), "{\"ProportionalGain\":99}");
+
+        Assert.That(_configService.RenameVehicleProfile("puma", "PUMA"), Is.True);
+
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "PUMA.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "PUMA.AutoSteer.json")), Is.False, "the deleted profile's settings are not the renamed one's");
     }
 
     [Test]
