@@ -62,6 +62,26 @@ public class ImplementLineShiftTests
         Assert.That(s.ShiftM, Is.EqualTo(0.15).Within(1e-9), "reached, and no further");
     }
 
+    // A gap in the fixes shorter than a jump (some lost, the host held up): the way driven meanwhile is one step, and
+    // the line is not moved by all of it at once (Sourcery on fork #524).
+    [Test]
+    public void One_fix_moves_the_line_two_centimetres_at_most_however_far_the_tractor_came()
+    {
+        var s = new ImplementLineShift();
+        Drive(s, 0.5, PassA, -0.15, enabled: true);
+        Assume.That(s.ShiftM, Is.EqualTo(0.01).Within(1e-9));
+
+        s.Step(4.5, PassA, -0.15, enabled: true);   // 4.5 m in one fix: under the 5 m of a jump
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.ShiftM, Is.EqualTo(0.03).Within(1e-9), "2 cm more, not the 9 cm that 4.5 m would allow");
+            Assert.That(s.WouldM, Is.EqualTo(0.03).Within(1e-9));
+        });
+
+        s.Step(4.5, PassA, double.NaN, enabled: false);   // and easing back the same
+        Assert.That(s.ShiftM, Is.EqualTo(0.01).Within(1e-9));
+    }
+
     [Test]
     public void The_line_is_never_moved_more_than_twenty_centimetres()
     {
@@ -244,6 +264,28 @@ public class ImplementLineShiftTests
         Drive(s, 3, PassA, -0.12, enabled: false);
         Assert.That(s.ShiftM, Is.EqualTo(0.06).Within(1e-9), "switched off: back the same way");
         Assert.That(s.WouldM, Is.EqualTo(0.12).Within(1e-9), "still worked out");
+    }
+
+    // Whoever steers by the shift moves the line of this pass only (Sourcery on fork #524).
+    [Test]
+    public void The_shift_names_the_pass_it_is_for()
+    {
+        var s = new ImplementLineShift();
+        Assert.That(s.Pass, Is.Null, "on no pass yet");
+
+        Drive(s, 20, PassA, -0.10, enabled: true);
+        Assert.That(s.Pass, Is.SameAs(PassA));
+
+        Drive(s, 1, null, double.NaN, enabled: true);   // a U-turn: eased, and still the last pass's
+        Assert.That(s.ShiftM, Is.EqualTo(0.08).Within(1e-9));
+        Assert.That(s.Pass, Is.SameAs(PassA));
+
+        s.Step(Step, PassB, double.NaN, enabled: true);
+        Assert.That(s.ShiftM, Is.EqualTo(0));
+        Assert.That(s.Pass, Is.SameAs(PassB));
+
+        s.Reset();
+        Assert.That(s.Pass, Is.Null);
     }
 
     [Test]

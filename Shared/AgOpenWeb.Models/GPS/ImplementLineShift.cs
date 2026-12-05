@@ -22,14 +22,17 @@ namespace AgOpenWeb.Models.GPS;
 /// back, a few per cent of a change that is itself slow.</para>
 ///
 /// <para><b>Limits.</b> At most <see cref="MaxShiftM"/> either way, changed by at most <see cref="RatePerM"/> for each
-/// metre driven, so the wheels are never jerked and nothing changes while the tractor stands. A slip is taken only on
+/// metre driven and by no more than <see cref="RateStepM"/> metres' worth in one fix, so the wheels are never jerked
+/// and nothing changes while the tractor stands. A slip is taken only on
 /// a pass (not in a U-turn, not on a way onto the line, not backing), and only from a measure the caller trusts (both
 /// receivers RTK fixed, the same instant, the implement in work, moving, nearly behind the tractor). With none in the
 /// last <see cref="HoldM"/> metres the shift goes back to 0 at the same rate. The shift is + right of the way driven,
 /// so it belongs to its pass: on another pass (a U-turn, a lateral move, another line, the same line the other way)
 /// it is 0 at once and is made again from that pass's own measures. Driven the other way, a slope's slip is on the
 /// other side, and the last pass's shift kept would move the line the wrong way; the line steered changes then
-/// anyway (by a pass, or onto a turn), so dropping 20 cm at most with it jerks nothing.</para>
+/// anyway (by a pass, or onto a turn), so dropping 20 cm at most with it jerks nothing. The shift is given to the
+/// steering with the pass it is for (<see cref="Pass"/>), so the fix that first steers another pass, which is stepped
+/// here only afterwards, is not steered by it either.</para>
 ///
 /// <para>Two shifts are kept: <see cref="WouldM"/>, what the line would be moved by (always worked out, for the file,
 /// so a day's work with the option off shows what it would have done), and <see cref="ShiftM"/>, what it is moved by:
@@ -60,6 +63,11 @@ public sealed class ImplementLineShift
 
     /// <summary>The line moves by at most this much for each metre driven (2 cm a metre: 4 cm a second at 7 km/h).</summary>
     public const double RatePerM = 0.02;
+
+    /// <summary>One fix moves the line by no more than this many metres driven allow (2 cm), however far the tractor
+    /// came since the fix before: after a gap in the fixes (some lost, the host held up) the way driven meanwhile is
+    /// not made up for in one step. At 10 fixes a second a fix is this far apart only above 36 km/h.</summary>
+    public const double RateStepM = 1.0;
 
     /// <summary>With no measure for this far, the shift is let go (eased back to 0).</summary>
     public const double HoldM = 10.0;
@@ -100,6 +108,12 @@ public sealed class ImplementLineShift
     /// <summary>What the line is moved by now, + right of the way driven (metres): <see cref="WouldM"/> with the option
     /// on, 0 with it off, reached at <see cref="RatePerM"/>.</summary>
     public double ShiftM { get; private set; }
+
+    /// <summary>The pass <see cref="ShiftM"/> and <see cref="WouldM"/> are for: the last one the tractor was on (kept
+    /// while it is on none, as the shift eases meanwhile); null before any. Whoever steers by the shift is given it
+    /// with this pass and moves the line of no other: this is stepped after the fix that first steered a new pass, so
+    /// its 0 for that pass comes a fix late, and the last pass's shift is + right of the way that pass was driven.</summary>
+    public object? Pass => _lastPass;
 
     /// <summary>A slip is being taken now (on a pass, measured within the last <see cref="HoldM"/> metres).</summary>
     public bool Measuring => _onPass && SinceMeasureM <= HoldM && MeasuredM > 0;
@@ -160,7 +174,7 @@ public sealed class ImplementLineShift
         }
 
         double target = Measuring ? Math.Clamp(-SlipM, -MaxShiftM, MaxShiftM) : 0;
-        double most = RatePerM * stepM;
+        double most = RatePerM * Math.Min(stepM, RateStepM);
         WouldM = Toward(WouldM, target, most);
         ShiftM = Toward(ShiftM, enabled ? WouldM : 0, most);
     }

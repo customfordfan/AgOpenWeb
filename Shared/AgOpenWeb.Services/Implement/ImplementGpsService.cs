@@ -125,6 +125,8 @@ public sealed class ImplementGpsService : IDisposable
     private object? _slipPass;
     private double _lastPivotE = double.NaN, _lastPivotN = double.NaN;
     private double _pushedShift;
+    private LinePass? _pushedPass;               // the pass the shift pushed is for (null with no shift)
+    private string? _shiftTool;                  // the tool profile the shift and its measures are of (null: not looked at yet)
 
     /// <summary>A trusted slip needs the implement nearly behind the model's (degrees off its heading): further, the
     /// rig is turning and the model's own lag in the turn is in the measure.</summary>
@@ -153,10 +155,12 @@ public sealed class ImplementGpsService : IDisposable
     /// <summary>Something the operator must be told (a toast), on the host loop. The view model shows it.</summary>
     public event Action<string>? FailureReported;
 
-    /// <summary>The line steered on a pass is to be moved this far right of the way driven (metres; 0 none), on the host
-    /// loop, after a tractor fix, when it changed. <c>WebBackend.WireCrossServices</c> gives it to the GPS cycle
-    /// (<c>IGpsPipelineService.SetImplementLineShift</c>).</summary>
-    public event Action<double>? LineShiftChanged;
+    /// <summary>The line steered on one pass is to be moved this far right of the way driven (metres; 0 none), on the
+    /// host loop, after a tractor fix, when it changed: the shift, then the pass it is for (the line, its pass, the way
+    /// along it; no line with no shift). <c>WebBackend.WireCrossServices</c> gives it to the GPS cycle
+    /// (<c>IGpsPipelineService.SetImplementLineShift</c>), which moves the line of that pass and of no other: it
+    /// steers another pass before this service has heard of it.</summary>
+    public event Action<double, Models.Track.Track?, int, bool>? LineShiftChanged;
 
     /// <summary>Starts the 5 Hz look at the setting and at what was heard. Called once, on the host loop, by the
     /// backend (<c>WebBackend.StartServices</c>); the port is only opened with the setting on.</summary>
@@ -234,12 +238,19 @@ public sealed class ImplementGpsService : IDisposable
         _view = ImplementGpsView.Off;
     }
 
+    /// <summary>The shift told to the GPS cycle, with the pass it is for (<see cref="ImplementLineShift.Pass"/>), when
+    /// either changed. The cycle steers a new pass before this service gets that cycle's result and puts the shift
+    /// to 0 for it; told with its pass, the last pass's shift (+ right of the way that pass was driven) moves no other
+    /// pass's line meanwhile (Sourcery on fork #524).</summary>
     private void PushLineShift()
     {
         double shift = _lineShift.ShiftM;
-        if (shift == _pushedShift) return;
+        LinePass? pass = shift != 0 && _lineShift.Pass is LinePass on ? on : null;
+        if (pass == null) shift = 0;   // a shift is some pass's
+        if (shift == _pushedShift && Nullable.Equals(pass, _pushedPass)) return;
         _pushedShift = shift;
-        LineShiftChanged?.Invoke(shift);
+        _pushedPass = pass;
+        LineShiftChanged?.Invoke(shift, pass?.Track, pass?.Pass ?? 0, pass?.SameWay ?? false);
     }
 
     /// <summary>The board's WORK input now: what its last sentence said, with a position or without one (a board whose
@@ -306,8 +317,13 @@ public sealed class ImplementGpsService : IDisposable
         var pass = PassOf(result);
         if (_receiver == null)
         {
-            // switched off with the line moved: it eases back to its pass as the tractor drives, nothing measured
-            if (_lineShift.ShiftM != 0 || _lineShift.WouldM != 0) StepLineShift(result, pass);
+            // Switched off: nothing is heard or measured, and the shift is still stepped with every fix. A line moved
+            // eases back to its pass as the tractor drives, the measures kept leave their window as they get 10 m
+            // back, and the place the next step is measured from follows the tractor. Stepped only while the line was
+            // moved, that place stayed where the listener stopped: switched on again within 5 m, the first fix was one
+            // step of all the way driven meanwhile, with the old measures still in the window, and a slip heard with it
+            // moved the line by up to 10 cm in that one fix (Sourcery on fork #524).
+            StepLineShift(result, pass);
             return;
         }
         if ((result.GpsValid || result.FixQuality > 0) && result.IsToolPositionReady)
@@ -367,23 +383,36 @@ public sealed class ImplementGpsService : IDisposable
         _lastPivotE = result.Easting; _lastPivotN = result.Northing;
         double slip = _slipCount > 0 && pass != null && Equals(_slipPass, pass) ? _slipSum / _slipCount : double.NaN;
         _slipSum = 0; _slipCount = 0; _slipPass = null;
-        if (ForgetShiftUnlessTrailing()) return;
+        if (ForgetShiftOfAnotherTool()) return;
         var c = _configStore.Connections;
         bool enabled = c.ImplementGpsEnabled && c.ImplementGpsSteer;
         _lineShift.Step(step, pass, slip, enabled);
         PushLineShift();
     }
 
-    /// <summary>Not a trailing tool (another tool profile, or the tool's type changed): what was measured and the shift
-    /// were the trailed implement's, and are forgotten. The guidance moves no line for such a tool (GuidanceStep), so
-    /// this changes nothing steered, and a trailing tool chosen again starts from 0, never from a shift kept while the
-    /// tractor stood. Looked at with each tractor fix and on the 5 Hz look too, so a change with no fixes coming (the
-    /// receiver silent) is seen as well.</summary>
-    /// <returns>The tool is not a trailing one.</returns>
-    private bool ForgetShiftUnlessTrailing()
+    /// <summary>The shift and what it was measured from are one implement's. Not a trailing tool (the tool's type
+    /// changed, or another tool profile): they were the trailed implement's, and are forgotten; the guidance moves no
+    /// line for such a tool (GuidanceStep), so that changes nothing steered, and a trailing tool chosen again starts
+    /// from 0, never from a shift kept while the tractor stood. Another tool profile in use
+    /// (<see cref="ConfigurationStore.ActiveToolProfileName"/>: loaded, renamed or saved under another name, as each
+    /// implement keeps its own headland), trailing too: forgotten as well, the line back on its pass at once. Two
+    /// trailed implements slide differently, and the second one started from the first one's shift and from its slips
+    /// in the window (Sourcery on fork #524). The tractor's fixes kept for pairing go with it: the model's implement
+    /// in them is the last profile's. A measure of the profile in use changed in place is not another implement: the
+    /// slips measured against the changed model take over in the window, and the line follows at its 2 cm a metre.
+    /// Looked at with each tractor fix and on the 5 Hz look too, so a change with no fixes coming (the receiver silent)
+    /// is seen as well.</summary>
+    /// <returns>Nothing is stepped with this fix: the tool is not a trailing one, or it is another implement than at
+    /// the last look.</returns>
+    private bool ForgetShiftOfAnotherTool()
     {
-        if (RigGeometry.Mount(_configStore.Tool) == ToolMount.Trailing) return false;
+        string tool = _configStore.ActiveToolProfileName ?? "";
+        bool another = _shiftTool != null && !string.Equals(tool, _shiftTool, StringComparison.Ordinal);
+        _shiftTool = tool;
+        if (!another && RigGeometry.Mount(_configStore.Tool) == ToolMount.Trailing) return false;
         if (_lineShift.ShiftM != 0 || _lineShift.WouldM != 0 || _lineShift.MeasuredM != 0) _lineShift.Reset();
+        _slipSum = 0; _slipCount = 0; _slipPass = null;
+        if (another) _tracker.ClearTractor();
         PushLineShift();
         return true;
     }
@@ -463,7 +492,7 @@ public sealed class ImplementGpsService : IDisposable
         // the input not looked at as the work switch (the option or the listener off, Tool › Switches › Work switch off):
         // when it is again, it starts afresh, and a board not heard yet then is not told as one lost in work
         if (!OwnsWorkSwitch || !_configStore.Tool.IsWorkSwitchEnabled) _workWasInWork = false;
-        ForgetShiftUnlessTrailing();
+        ForgetShiftOfAnotherTool();
         var r = _receiver;
         if (r == null) return;
         Drain();

@@ -107,15 +107,16 @@ public class ImplementLineShiftGuidanceTests
         return pts;
     }
 
-    // Cross-track error of a tractor at the origin, heading north or south, on pass 0.
-    private double Xte(List<Vec3> pts, double headingDeg)
+    private static Models.Track.Track Line(List<Vec3> pts) => new()
     {
-        var track = new Models.Track.Track
-        {
-            Name = "T", Points = pts,
-            Type = pts.Count == 2 ? Models.Track.TrackType.ABLine : Models.Track.TrackType.Curve,
-        };
-        _pipeline.SetActiveTrack(track, passNumber: 0, nudgeOffset: 0);
+        Name = "T", Points = pts,
+        Type = pts.Count == 2 ? Models.Track.TrackType.ABLine : Models.Track.TrackType.Curve,
+    };
+
+    // Cross-track error of a tractor at the origin, heading north or south, on a pass of the line.
+    private double Xte(Models.Track.Track track, double headingDeg, int pass = 0)
+    {
+        _pipeline.SetActiveTrack(track, passNumber: pass, nudgeOffset: 0);
         _pipeline.SetAutoSteerEngaged(true);
         for (int i = 0; i < 3; i++) // the first cycle learns the direction of travel
             _gpsService.UpdateGpsData(new GpsData
@@ -130,21 +131,22 @@ public class ImplementLineShiftGuidanceTests
     // Pass 0's centre is 3 m right of the line (east going north, as the tool offset's test lays it). The drill slides
     // 10 cm left, so the line is moved 10 cm right: the tractor runs 10 cm right of the pass. Going north that is east,
     // a pass at -0.10 under the tractor at the origin (the line at -3.10); going south it is west, a pass at +0.10 (the
-    // line at -2.90).
+    // line at -2.90). The shift is told with its pass: the line, pass 0 and the way along it (north is A to B).
     [TestCase(false, 0.0, -3.10, TestName = "AB_North_TheTractorRunsRightOfThePass")]
     [TestCase(false, 180.0, -2.90, TestName = "AB_South_TheTractorRunsRightOfThePass")]
     [TestCase(true, 0.0, -3.10, TestName = "Curve_North_TheTractorRunsRightOfThePass")]
     [TestCase(true, 180.0, -2.90, TestName = "Curve_South_TheTractorRunsRightOfThePass")]
     public void The_line_moved_for_the_implement_is_the_line_steered(bool curve, double headingDeg, double lineX)
     {
-        _pipeline.SetImplementLineShift(0.10);
-        Assert.That(Xte(NorthLine(lineX, curve), headingDeg), Is.EqualTo(0).Within(0.02));
+        var track = Line(NorthLine(lineX, curve));
+        _pipeline.SetImplementLineShift(0.10, track, 0, sameWay: headingDeg == 0);
+        Assert.That(Xte(track, headingDeg), Is.EqualTo(0).Within(0.02));
     }
 
     [Test]
     public void Without_a_shift_the_same_tractor_is_ten_centimetres_off_that_pass()
     {
-        Assert.That(Math.Abs(Xte(NorthLine(-3.10, curve: false), 0)), Is.EqualTo(0.10).Within(0.02));
+        Assert.That(Math.Abs(Xte(Line(NorthLine(-3.10, curve: false)), 0)), Is.EqualTo(0.10).Within(0.02));
     }
 
     [Test]
@@ -153,17 +155,76 @@ public class ImplementLineShiftGuidanceTests
         var tool = ConfigurationStore.Instance.Tool;
         tool.IsToolTrailing = false;
         tool.IsToolRearFixed = true;
-        _pipeline.SetImplementLineShift(0.10);
-        Assert.That(Math.Abs(Xte(NorthLine(-3.10, curve: false), 0)), Is.EqualTo(0.10).Within(0.02),
+        var track = Line(NorthLine(-3.10, curve: false));
+        _pipeline.SetImplementLineShift(0.10, track, 0, sameWay: true);
+        Assert.That(Math.Abs(Xte(track, 0)), Is.EqualTo(0.10).Within(0.02),
             "a fixed tool does not slide behind the tractor: a shift from the implement's GPS is not for it");
     }
 
     [Test]
     public void The_shift_is_never_more_than_twenty_centimetres()
     {
-        _pipeline.SetImplementLineShift(1.5);
-        Assert.That(Xte(NorthLine(-3.20, curve: false), 0), Is.EqualTo(0).Within(0.02));
-        _pipeline.SetImplementLineShift(double.NaN);
-        Assert.That(Math.Abs(Xte(NorthLine(-3.20, curve: false), 0)), Is.EqualTo(0.20).Within(0.02), "not a number: no shift");
+        var track = Line(NorthLine(-3.20, curve: false));
+        _pipeline.SetImplementLineShift(1.5, track, 0, sameWay: true);
+        Assert.That(Xte(track, 0), Is.EqualTo(0).Within(0.02));
+        _pipeline.SetImplementLineShift(double.NaN, track, 0, sameWay: true);
+        Assert.That(Math.Abs(Xte(track, 0)), Is.EqualTo(0.20).Within(0.02), "not a number: no shift");
+    }
+
+    // The host loop puts the shift to 0 for another pass only once it has the result of the cycle that first steered
+    // it, a cycle or more late: the cycle itself moves the line of the pass the shift was measured on and of no other
+    // (Sourcery on fork #524). The shift is + right of the way its pass was driven, so on the next pass, driven the
+    // other way, it moved the line up to 20 cm the wrong way until the host loop caught up.
+    [Test]
+    public void A_pass_moved_onto_is_not_steered_by_the_last_passs_shift()
+    {
+        var track = Line(NorthLine(-3.10, curve: false));
+        double plain = Xte(track, 0, pass: 1);
+
+        _pipeline.SetImplementLineShift(0.10, track, 0, sameWay: true);   // measured on pass 0, where the tractor was
+        Assert.That(Xte(track, 0, pass: 1), Is.EqualTo(plain).Within(1e-6),
+            "the pass beside is steered where it is, before the host loop has heard of it");
+
+        _pipeline.SetImplementLineShift(0.10, track, 1, sameWay: true);   // and once measured on pass 1 itself
+        Assert.That(Math.Abs(Xte(track, 0, pass: 1) - plain), Is.EqualTo(0.10).Within(0.02), "its own shift moves it");
+    }
+
+    // The host loop names the pass from the cycle's own result (ImplementGpsService.PassOf: the guidance snapshot's
+    // line, pass and way). Told back with those, the cycle takes it for the pass it steers.
+    [TestCase(0.0, 0, TestName = "ThePassACyclesResultNames_IsThePassItMoves_North")]
+    [TestCase(180.0, 0, TestName = "ThePassACyclesResultNames_IsThePassItMoves_South")]
+    [TestCase(0.0, 2, TestName = "ThePassACyclesResultNames_IsThePassItMoves_NorthTwoOver")]
+    [TestCase(180.0, -1, TestName = "ThePassACyclesResultNames_IsThePassItMoves_SouthOneLeft")]
+    public void The_pass_a_cycles_result_names_is_the_pass_the_cycle_moves(double headingDeg, int pass)
+    {
+        var track = Line(NorthLine(-3.10, curve: false));
+        double plain = Xte(track, headingDeg, pass);
+        var named = _results[^1].Guidance!;
+        Assume.That(named.ActiveTrack, Is.Not.Null);
+
+        _pipeline.SetImplementLineShift(0.10, named.ActiveTrack, named.HowManyPathsAway, named.IsHeadingSameWay);
+        Assert.That(Math.Abs(Xte(track, headingDeg, pass) - plain), Is.EqualTo(0.10).Within(0.02));
+    }
+
+    [Test]
+    public void The_same_pass_driven_the_other_way_is_not_steered_by_the_shift_of_the_way_before()
+    {
+        var track = Line(NorthLine(-3.10, curve: false));
+        double plain = Xte(track, 180);
+
+        _pipeline.SetImplementLineShift(0.10, track, 0, sameWay: true);   // measured going north
+        Assert.That(Xte(track, 180), Is.EqualTo(plain).Within(1e-6),
+            "going south the slope's slip is on the other side: right of the way driven is the other side of the pass");
+    }
+
+    [Test]
+    public void Another_line_is_not_steered_by_the_shift_of_the_line_before()
+    {
+        var before = Line(NorthLine(-3.10, curve: false));
+        var track = Line(NorthLine(-3.10, curve: false));
+        double plain = Xte(track, 0);
+
+        _pipeline.SetImplementLineShift(0.10, before, 0, sameWay: true);
+        Assert.That(Xte(track, 0), Is.EqualTo(plain).Within(1e-6));
     }
 }

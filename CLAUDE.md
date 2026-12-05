@@ -467,13 +467,15 @@ on (`TractorEpoch.LineKey`, the pass of the tractor fix it was paired with: an i
 so one drained after a U-turn was the last pass's). A way only offered (Ask, the dead end's way from 80 m before the
 end of the pass) leaves the tractor on its pass (`PassOf`). Switching Implement GPS off eases the line back as the
 tractor drives (`OnCycle` steps it on with nothing measured), and a tool that is not trailing forgets the shift and its
-measures (`ForgetShiftUnlessTrailing`, each fix and on the 5 Hz look), so a trailing tool chosen again starts from 0. The
+measures, as does another tool profile in use, trailing too (`ForgetShiftOfAnotherTool`, each fix and on the 5 Hz look),
+so a trailing tool chosen again starts from 0. The
 service steps it once per tractor
-fix in `OnCycle` (host loop), raises `LineShiftChanged` when the shift changes, and `WebBackend.WireCrossServices` joins
-that to `IGpsPipelineService.SetImplementLineShift` (a volatile double the cycle's thread reads, held to ±20 cm). The
+fix in `OnCycle` (host loop), raises `LineShiftChanged` when the shift or its pass changes, and
+`WebBackend.WireCrossServices` joins that to `IGpsPipelineService.SetImplementLineShift` (the shift held to ±20 cm, with
+the pass it is for: the line, the pass and the way along it, one object replaced whole that the cycle's thread reads). The
 cycle's `GuidanceStep.CalculateTrackGuidance` gives the guidance a tractor moved by minus the shift across its heading
-(a trailing tool only, never in reverse): the pass, its Go around bends, the guards, the U-turn and the map are as
-before, nothing allocated per fix. The shift is also worked out with the option off (`WouldM`): the Status frame's
+(a trailing tool only, never in reverse, and only on the pass the shift is for, `ImplementLineShiftOn`): the pass, its Go
+around bends, the guards, the U-turn and the map are as before, nothing allocated per fix. The shift is also worked out with the option off (`WouldM`): the Status frame's
 `ImplementGps` ends with `SteerOn`, `LineShiftM`, `LineWouldM`, `LineMeasuring` (`implGpsShiftLine` in `js/network.js`
 says it; `transport.js` reads them, and the WORK input's two before them, only when the frame has them: a page newer than
 its host found the frame ending there and every Status frame failed), and the day's file ends with `line_would_cm` and `line_shift_cm`, so a day with the option off shows what it
@@ -481,10 +483,21 @@ would have done. The option can be switched with AutoSteer on: the line eases ac
 sections still follow the model (phase 2). Measured on a tester's Eucaliptal sowing (3 Dec 2026, 72 minutes of straight
 passes, both receivers RTK fixed): the drill 5.1 cm left of the model on average, more than 10 cm off 15.5 % of the time;
 replayed with this shift, 0.5 cm and 3.8 % (0.8 cm and 3.9 % with the first average, which let an old slip fade
-instead of dropping it; Sourcery on fork #484). Tests: `ImplementLineShiftTests` (Models), `ImplementLinePassTests`,
-`ImplementLineShiftGuidanceTests` (Services: the line steered, a fixed tool not moved), `ImplementGpsServiceTests`
+instead of dropping it; Sourcery on fork #484). After Sourcery's review of fork #524 (5 Dec 2026): the shift is told
+to the cycle with its pass (`ImplementLineShift.Pass`), and the cycle moves the line of that pass only: the host loop
+puts the shift to 0 for another pass once it has the result of the cycle that first steered it, so that cycle, and any
+before the host loop caught up, steered the new pass by the last one's shift, the wrong way after a U-turn; the shift is
+stepped with every tractor fix while Implement GPS is off too (stepped only while the line was moved, the place the
+next step is measured from stayed where the listener stopped, and switched on again within 5 m the first fix was one
+step of all the way driven meanwhile: up to 10 cm at once), and one fix moves the line by no more than a metre driven
+allows, 2 cm, whatever gap came before it (`ImplementLineShift.RateStepM`); another tool profile in use
+(`ConfigurationStore.ActiveToolProfileName`: loaded, renamed, saved under another name) forgets the shift, its measures
+and the tractor fixes kept for pairing, as two trailed implements slide differently and the second started from the
+first one's shift. Tests: `ImplementLineShiftTests` (Models), `ImplementLinePassTests`,
+`ImplementLineShiftGuidanceTests` (Services: the line steered, a fixed tool not moved, another pass, way or line not
+moved by the last one's shift, the pass a cycle's result names), `ImplementGpsServiceTests`
 (ViewModels: the drill heard on a pass, the option off, a drill lifted, switched off, the last pass's slip, a tool
-not trailing).
+not trailing, the shift told with its pass, switched off and on again, another trailed implement).
 
 ### The ground left to paint and the time left
 The status bar's Stats page ("Done ... Left ...%") and the field data card's Remaining and Time left come from the
