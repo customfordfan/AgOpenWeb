@@ -574,23 +574,24 @@ public class HeadlandWayPipelineTests
     /// to turn round onto the pass itself, going south; at its south end the fence makes room again
     /// (E 67.5-100, N 0-25) for the U-turn onto 1L, a loop out east first. Renato's idea at Casa, 14 Nov
     /// 2026: "podia ser 2R", back along a pass done.</summary>
-    private void OpenFieldBackAlongThePassDone(DeadEndWayMode mode, bool painted = true)
+    private void OpenFieldBackAlongThePassDone(DeadEndWayMode mode, bool painted = true, double paintedFrom = 31,
+        double fenceBesidePass = 67.5)
     {
         OpenField(mode,
             fence: new List<BoundaryPoint>
             {
-                new(0, 0, 0), new(100, 0, 0), new(100, 25, 0), new(67.5, 25, 0), new(67.5, 188, 0), new(100, 188, 0),
+                new(0, 0, 0), new(100, 0, 0), new(100, 25, 0), new(fenceBesidePass, 25, 0), new(fenceBesidePass, 188, 0), new(100, 188, 0),
                 new(100, 230, 0), new(55, 230, 0), new(55, 200, 0), new(0, 200, 0),
             },
             headland: new List<Vec3> { new(10, 30, 0), new(66, 30, 0), new(66, CropEnd, 0), new(10, CropEnd, 0) });
         _coverage.SetFieldBounds(0, 100, 0, 230);
         if (!painted) return;
         // Pass 1R (pass 0), E 63-66, north, over the crop: as the drill painted it on the way up.
-        _coverage.StartMapping(0, new Vec2(63, 30), new Vec2(66, 30));
-        for (double n = 31; n <= CropEnd; n += 1)
+        _coverage.StartMapping(0, new Vec2(63, paintedFrom - 1), new Vec2(66, paintedFrom - 1));
+        for (double n = paintedFrom; n <= CropEnd; n += 1)
             _coverage.AddCoveragePoint(0, new Vec2(63, n), new Vec2(66, n));
         _coverage.StopMapping(0);
-        Assert.That(_coverage.IsPointCovered(64.6, 100.3), Is.True, "painted");
+        Assert.That(_coverage.IsPointCovered(64.6, 150.3), Is.True, "painted");
     }
 
     [Test]
@@ -610,10 +611,19 @@ public class HeadlandWayPipelineTests
             Has.Some.Contains("AutoSteer drives through the headland and back along pass 1R, already worked, to turn onto pass 1L at its far end"));
 
         // Round in the bay, back down its own pass going south, on its line, then the U-turn at the
-        // south end onto 1L: never on the crop still to do (1L, E 60-63) before that turn.
+        // south end onto 1L: never on the crop still to do (1L, E 60-63) before that turn, the implement
+        // too (3 m, rear-fixed: E 63-66 on its pass), and the implement inside the fence (E 67.5 there).
+        // The implement is allowed 0.5 m over the crop as driven: coming onto the pass the steering is
+        // up to 0.3 m off it, and the implement's corner went 0.38 m over the corner of 1L's crop, 0.2 m
+        // before its end (the way as planned keeps it off within 0.1 m, HeadlandWayFits).
         bool inBay = false, backDown = false, turned = false;
+        var implement = new ToolPositionService(_config); // rear-fixed: placed by the pose alone
         foreach (var (p, r) in run)
         {
+            implement.Update(p, p.Heading);
+            var tool = implement.ToolPosition;
+            var ends = new[] { -1.5, 1.5 }.Select(x => new Vec2(tool.Easting + Math.Cos(tool.Heading) * x,
+                tool.Northing - Math.Sin(tool.Heading) * x)).ToArray();
             Assert.That(GeometryMath.IsPointInPolygon(_boundary.OuterBoundary!.Points.Select(q => new Vec3(q.Easting, q.Northing, 0)).ToList(),
                 p.Easting, p.Northing), Is.True, $"inside the fence at {p.Easting:F1},{p.Northing:F1}");
             if (p.Northing > CropEnd + 6) inBay = true;
@@ -626,6 +636,15 @@ public class HeadlandWayPipelineTests
             if (backDown && p.Northing < 30) turned = true;
             if (!turned && inBay && p.Northing < CropEnd && p.Northing > 30)
                 Assert.That(p.Easting, Is.GreaterThan(63.5), $"off the crop still to do at {p.Easting:F1},{p.Northing:F1}");
+            foreach (var end in ends)
+            {
+                if (!turned && inBay && end.Northing < CropEnd - 0.2 && end.Northing > 30)
+                    Assert.That(end.Easting, Is.GreaterThan(62.5),
+                        $"the implement off the crop still to do, its end at {end.Easting:F2},{end.Northing:F2} with the tractor at {p.Easting:F1},{p.Northing:F1}");
+                if (end.Northing > 25 && end.Northing < 188)
+                    Assert.That(end.Easting, Is.LessThan(67.5),
+                        $"the implement inside the fence, its end at {end.Easting:F2},{end.Northing:F2} with the tractor at {p.Easting:F1},{p.Northing:F1}");
+            }
         }
         Assert.That(inBay, Is.True, "round in the bay above the end of the pass");
         Assert.That(backDown, Is.True, "back down its own pass");
@@ -667,5 +686,69 @@ public class HeadlandWayPipelineTests
         Assert.That(run.Select(x => x.Result.LineEntryNotice), Has.Some.EqualTo(HeadlandWayStep.NoWayNotice));
         Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.False);
         Assert.That(_log, Has.None.Contains("back along"));
+    }
+    /// <summary>A pass along the fence: its implement 1 m from it, the U-turn distance 1 m (the search keeps
+    /// 0.3 m more for its grid). The way back
+    /// along it keeps no less than the implement has on it, as it was worked (Sourcery on fork #463): held
+    /// to the whole distance, the pass itself was too near and there was no way.</summary>
+    [Test]
+    public void A_pass_done_nearer_the_fence_than_the_U_turn_distance_is_driven_back_along()
+    {
+        OpenFieldBackAlongThePassDone(DeadEndWayMode.Drive, fenceBesidePass: 67.0);
+        var run = Drive();
+
+        var last = run[^1];
+        Assert.That(OnPassWestInCrop(last.Pose, last.Result), Is.True,
+            $"on pass 1L in the crop at the end, not at {last.Pose.Easting:F1},{last.Pose.Northing:F1} " +
+            $"(pass {last.Result.Guidance?.HowManyPathsAway}, AutoSteer {last.Result.IsAutoSteerEngaged}: {last.Result.DisengageReason})");
+        Assert.That(_log, Has.Some.Contains("[YouTurn] Driving back along pass 0, already worked"));
+        var implement = new ToolPositionService(_config);
+        foreach (var (p, _) in run)
+        {
+            implement.Update(p, p.Heading);
+            var tool = implement.ToolPosition;
+            foreach (double x in new[] { -1.5, 1.5 })
+            {
+                double e = tool.Easting + Math.Cos(tool.Heading) * x, n = tool.Northing - Math.Sin(tool.Heading) * x;
+                if (n > 25 && n < 188)
+                    Assert.That(e, Is.LessThan(67.0 - 0.1),
+                        $"the implement inside the fence, its end at {e:F2},{n:F2} with the tractor at {p.Easting:F1},{p.Northing:F1}");
+            }
+        }
+    }
+
+    /// <summary>The pass done is driven back along only when it is worked nearly all the way (Sourcery on
+    /// fork #463): painted only from N 100 to its end, half of it is crop still to do on the way back.</summary>
+    [Test]
+    public void A_pass_done_only_at_this_end_is_not_driven_back_along()
+    {
+        OpenFieldBackAlongThePassDone(DeadEndWayMode.Ask, paintedFrom: 100);
+        var run = Drive(answer: true);
+
+        Assert.That(run.Select(x => x.Result.LineEntryNotice), Has.Some.EqualTo(HeadlandWayStep.NoWayNotice));
+        Assert.That(run.Any(x => IsDeadEndOffer(x.Result)), Is.False);
+        Assert.That(_log, Has.None.Contains("back along"));
+    }
+
+    /// <summary>The pass the way chose to turn onto at the far end, worked meanwhile (by hand, from another
+    /// screen), is not turned onto: it is asked again of the job's map before the turn is built (Sourcery
+    /// on fork #463), and the skip mode's turn is looked for.</summary>
+    [Test]
+    public void The_pass_to_turn_onto_worked_meanwhile_is_not_turned_onto()
+    {
+        OpenFieldBackAlongThePassDone(DeadEndWayMode.Drive);
+        bool paintedThen = false;
+        var run = Drive(each: r =>
+        {
+            if (paintedThen || r.PassNotice?.Contains("back along pass 1R", StringComparison.Ordinal) != true) return;
+            paintedThen = true;
+            _coverage.StartMapping(0, new Vec2(60, 30), new Vec2(63, 30));
+            for (double n = 31; n <= CropEnd; n += 1)
+                _coverage.AddCoveragePoint(0, new Vec2(60, n), new Vec2(63, n));
+            _coverage.StopMapping(0);
+        }, done: (p, r) => p.Northing < 20);
+
+        Assert.That(paintedThen, Is.True, "the way back along was taken");
+        Assert.That(_log, Has.Some.Contains("[YouTurn] Pass -1 is no longer to do at the far end of pass 0, driven back along"));
     }
 }

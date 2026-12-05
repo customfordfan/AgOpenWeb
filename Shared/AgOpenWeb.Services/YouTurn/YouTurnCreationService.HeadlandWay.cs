@@ -40,6 +40,9 @@ public sealed record HeadlandWayGoal(int Pass, bool SameWay, HybridAStar.Goal Go
 /// <param name="BackAlong">Passes already worked to drive back along to their far end, each with the pass
 /// still to do the U-turn there goes onto (phase 2b, <see cref="HeadlandWayGoal.Then"/>): searched for only
 /// when no way to a pass still to do (<paramref name="Goals"/>) was found. Null or empty: none.</param>
+/// <param name="BackAlongAfterTimeOut">The search made once more after one that ran out of time
+/// (<see cref="Pipeline.HeadlandWayStep"/>): back along a pass already worked is searched for even when the search for a
+/// pass still to do runs out of its time again. False: only when that search found no way.</param>
 public sealed record HeadlandWayInput(
     int FromPass, bool FromSameWay,
     List<Vec3> Prefix, Vec3 Start, double ExitToStart, IReadOnlyList<Vec3> Beyond,
@@ -48,7 +51,7 @@ public sealed record HeadlandWayInput(
     double MinE, double MinN, double MaxE, double MaxN, double Cell,
     ToolGeometry Tool, double TrackWidth, double Wheelbase, double Radius,
     bool FenceIsHard, double FenceMargin, double HardMargin, double MaxLength, double BudgetMs,
-    CoverageBits? Worked = null, IReadOnlyList<HeadlandWayGoal>? BackAlong = null);
+    CoverageBits? Worked = null, IReadOnlyList<HeadlandWayGoal>? BackAlong = null, bool BackAlongAfterTimeOut = false);
 
 /// <summary>A way found (fork only): the whole path from the tractor, the prefix along its pass first.</summary>
 /// <param name="PrefixCount">How many of <paramref name="Path"/>'s points are the tractor's own pass.</param>
@@ -167,33 +170,50 @@ public static class HeadlandWaySearch
         // (the pass driven back along and the U-turn at its end are a long way round), and searched for in
         // one search the two ran together out of time: with no way to a pass still to do, the search went
         // round every corner of the headland before it got to the pass done (the pipeline tests' bay).
-        // Said out of time when either ran out of it, so the step searches once more.
-        if (result == null && input.BackAlong is { Count: > 0 } back && searchWhy != "cancelled")
+        // Said out of time when either ran out of it, so the step searches once more. Not after a search for a
+        // pass still to do that ran out of its time: it did not find there is no way to one, and the step makes
+        // it once more; that second search goes on back along a pass done when it runs out of time again
+        // (BackAlongAfterTimeOut). Taken at once, the way back along a pass done was offered or driven with a
+        // way to a pass still to do not looked for to the end (Sourcery on fork #463).
+        bool searchOnceMore = HeadlandWaySearch.TimedOut(searchWhy) && !input.BackAlongAfterTimeOut;
+        if (result == null && input.BackAlong is { Count: > 0 } back && searchWhy != "cancelled" && !searchOnceMore)
         {
             // A pass done keeps no less from a hard fence than its implement has on it: it was worked so
-            // (a pass along the fence, as the tractor's own at the start).
-            double backMargin = fenceMargin;
-            if (input.FenceIsHard)
+            // (a pass along the fence, as the tractor's own at the start). Each pass's own clearance holds its
+            // own way, no other: the passes nearer the fence are searched apart, the others together first,
+            // all in the time of one search. Searched together at the lowest, the way to a pass away from
+            // the fence could come as near it (Sourcery on fork #463).
+            var groups = back.GroupBy(g => BackMargin(g, fenceMargin, input, grid, rig)).OrderByDescending(m => m.Key).ToList();
+            var backClock = System.Diagnostics.Stopwatch.StartNew();
+            var whys = new List<string>(groups.Count);
+            bool backOutOfTime = false;
+            HybridAStar.Result? backResult = null;
+            List<HeadlandWayGoal>? backGoals = null;
+            foreach (var group in groups)
             {
-                var pts = new Vec2[rig.MaxImplementPoints];
-                foreach (var g in back)
-                    for (int t = -1; t < g.Goal.Tail.Count; t++)
-                    {
-                        var at = t < 0 ? g.Goal.Pose : g.Goal.Tail[t];
-                        int k = rig.ImplementPoints(rig.Seed(at), at, pts);
-                        for (int i = 0; i < k; i++)
-                        {
-                            double c = grid.FenceClear(pts[i].Easting, pts[i].Northing);
-                            if (c < backMargin) backMargin = Math.Max(input.Cell, c - 0.05);
-                        }
-                    }
+                double left = request.BudgetMs - backClock.ElapsedMilliseconds;
+                if (left <= 0)
+                {
+                    backOutOfTime = true;
+                    whys.Add($"{HybridAStar.OutOfTime} before the passes nearer the fence");
+                    break;
+                }
+                var these = group.ToList();
+                backResult = HybridAStar.Search(request with
+                {
+                    Goals = these.Select(g => g.Goal).ToList(), FenceMargin = group.Key, BudgetMs = left,
+                }, ct, out string w);
+                whys.Add(groups.Count > 1 ? FormattableString.Invariant($"{w} ({group.Key:0.00} m off the fence)") : w);
+                if (backResult != null) { backGoals = these; break; }
+                if (w == "cancelled") break;
+                if (HeadlandWaySearch.TimedOut(w)) { backOutOfTime = true; break; }
             }
-            var backResult = HybridAStar.Search(request with { Goals = back.Select(g => g.Goal).ToList(), FenceMargin = backMargin },
-                ct, out string backWhy);
-            if (backResult != null)
+            string backWhy = string.Join("; ", whys);
+            if (backOutOfTime && !HeadlandWaySearch.TimedOut(backWhy)) backWhy = $"{HybridAStar.OutOfTime}: {backWhy}";
+            if (backResult != null && backGoals != null)
             {
                 result = backResult;
-                goals = back;
+                goals = backGoals;
                 searchWhy = $"{backWhy} (to a pass still to do: {searchWhy})";
             }
             else
@@ -225,6 +245,29 @@ public static class HeadlandWaySearch
         var goal = goals[result.GoalIndex];
         return new HeadlandWayFound(path, prefixCount, prefixCount + result.OnGoalAt, goal.Pass, goal.SameWay,
             result.Length, input.ExitToStart + walkedM, why, clock.ElapsedMilliseconds, result.Worked, goal.Then);
+    }
+
+    /// <summary>
+    /// How far a way back along pass done <paramref name="g"/> keeps the implement from a hard fence (phase 2b):
+    /// <paramref name="fenceMargin"/>, or less where the implement on that pass is nearer (where the way
+    /// reaches it and on the run into the crop), as it was worked.
+    /// </summary>
+    private static double BackMargin(HeadlandWayGoal g, double fenceMargin, HeadlandWayInput input, FreeSpaceGrid grid, RigFootprint rig)
+    {
+        if (!input.FenceIsHard) return fenceMargin;
+        double margin = fenceMargin;
+        var pts = new Vec2[rig.MaxImplementPoints];
+        for (int t = -1; t < g.Goal.Tail.Count; t++)
+        {
+            var at = t < 0 ? g.Goal.Pose : g.Goal.Tail[t];
+            int k = rig.ImplementPoints(rig.Seed(at), at, pts);
+            for (int i = 0; i < k; i++)
+            {
+                double c = grid.FenceClear(pts[i].Easting, pts[i].Northing);
+                if (c < margin) margin = Math.Max(input.Cell, c - 0.05);
+            }
+        }
+        return margin;
     }
 }
 
@@ -333,7 +376,7 @@ public partial class YouTurnCreationService
                 }
         var back = backAlong && worked != null
             ? BackAlongGoals(passNumber, sameWayNow, start, lead, passFor, stillToDo, headlandLine,
-                config.ActualToolWidth - config.Tool.Overlap)
+                config.ActualToolWidth - config.Tool.Overlap, worked)
             : null;
         if (goals.Count == 0 && back is not { Count: > 0 }) { why = "no pass still to do near"; return null; }
 
@@ -380,6 +423,28 @@ public partial class YouTurnCreationService
         return tail;
     }
 
+    /// <summary>Of a pass driven back along, at least this share of its metres in the crop are worked (phase 2b):
+    /// a pass worked has its middle painted all along but where its sections were off (round a tree).</summary>
+    private const double BackAlongWorkedShare = 0.9;
+
+    /// <summary>
+    /// A pass is worked from <paramref name="fromS"/> to <paramref name="toS"/> along it (phase 2b): the ground
+    /// under the tractor's middle worked as the way over passes worked takes it (<see cref="WorkedGround.UnderThePivot"/>
+    /// of the points round it painted) at <see cref="BackAlongWorkedShare"/> of its metres or more.
+    /// </summary>
+    private static bool WorkedAlong(EntryLine line, double fromS, double toS, CoverageBits worked)
+    {
+        int metres = 0, painted = 0;
+        for (double s = fromS; s <= toS; s += 1.0)
+        {
+            var p = line.PointAt(s);
+            metres++;
+            if (WorkedGround.Painted(worked.IsCovered, p.Easting, p.Northing, WorkedGround.PivotPatch) >= WorkedGround.UnderThePivot)
+                painted++;
+        }
+        return metres > 0 && painted >= BackAlongWorkedShare * metres;
+    }
+
     /// <summary>
     /// The passes already worked a way may lead onto to drive back along (phase 2b; fork only): the
     /// tractor's own pass and those up to <see cref="HeadlandWayPassReach"/> either side, driven the
@@ -393,7 +458,7 @@ public partial class YouTurnCreationService
     /// </summary>
     private static List<HeadlandWayGoal> BackAlongGoals(int passNumber, bool sameWayNow, Vec3 start, double lead,
         Func<int, bool, IReadOnlyList<Vec3>?> passFor, Func<int, Vec3, bool> stillToDo,
-        IReadOnlyList<Vec3> headlandLine, double spacing)
+        IReadOnlyList<Vec3> headlandLine, double spacing, CoverageBits worked)
     {
         var goals = new List<HeadlandWayGoal>();
         bool backWay = !sameWayNow;
@@ -410,6 +475,10 @@ public partial class YouTurnCreationService
                     continue;
                 if (stillToDo(pass, goalPose)) continue; // a way onto it is a way to a pass still to do
                 if (line.FindExit(headlandLine, entryS + 1.0) is not { } farS) continue;
+                // Worked from end to end: not still to do at this end is also a pass worked on the whole (half
+                // painted) or only its piece here, and driven back along it the rest of its crop still to do
+                // was crossed, the operator told it was worked (Sourcery on fork #463).
+                if (!WorkedAlong(line, entryS, farS, worked)) continue;
                 var fe = line.PointAt(farS);
                 if (FarEndTarget(passNumber, sameWayNow, pass, new Vec3(fe.Easting, fe.Northing, line.HeadingAt(farS)),
                         passFor, stillToDo, headlandLine, spacing) is not { } then) continue;
@@ -523,6 +592,44 @@ public partial class YouTurnCreationService
         }
     }
 
+    /// <summary>What a way onto a pass done may come nearer a hard fence than the implement is on that pass (m): the
+    /// search measures both on its grid, one distance for every point of a cell, and keeps the way 0.05 m off
+    /// what it measured on the pass (<see cref="HeadlandWaySearch"/>). A way it found that this refuses is no
+    /// way, as any refused here.</summary>
+    private const double BackAlongFenceSlack = 0.35;
+
+    /// <summary>
+    /// How far the implement is from a hard outer fence on the pass a way leads onto (phase 2b): set straight
+    /// on it, as the search seeds it, from where the way reaches it to the end of its run into the crop. Null
+    /// with no hard fence.
+    /// </summary>
+    private double? OnPassFenceClear(HeadlandWayFound way, Boundary boundary)
+    {
+        var outer = boundary.OuterBoundary;
+        if (outer == null || !outer.IsValid || !outer.IsHard || way.OnPassFrom >= way.Path.Count) return null;
+        var config = _configStore;
+        var rig = new RigFootprint(BuildToolGeometry(config), config.Vehicle.TrackWidth, config.Vehicle.Wheelbase);
+        var pts = new Vec2[rig.MaxImplementPoints];
+        var ring = outer.Points;
+        double clear = double.PositiveInfinity;
+        for (int i = way.OnPassFrom; i < way.Path.Count; i++)
+        {
+            var at = way.Path[i];
+            int k = rig.ImplementPoints(rig.Seed(at), at, pts);
+            for (int j = 0; j < k; j++)
+            {
+                var p = pts[j];
+                double d = double.PositiveInfinity;
+                for (int a = 0, b = ring.Count - 1; a < ring.Count; b = a++)
+                    d = Math.Min(d, GeometryMath.PointToSegmentDistance(p.Easting, p.Northing,
+                        ring[b].Easting, ring[b].Northing, ring[a].Easting, ring[a].Northing));
+                if (!outer.IsPointInside(p.Easting, p.Northing)) d = 0.0;
+                clear = Math.Min(clear, d);
+            }
+        }
+        return double.IsFinite(clear) ? clear : null;
+    }
+
     /// <summary>
     /// A way found checked again on the real outlines, on the GPS cycle's thread (fork only): from where
     /// it leaves the pass to where it is on the next one, through the headland, or over the crop only
@@ -550,7 +657,13 @@ public partial class YouTurnCreationService
         }
         if (RigOverCrop(way, headlandLine, isPointCovered) is { } over) { why = over; return false; }
         if (LeavesField(path, boundary)) { why = "it leaves the field or enters an obstacle"; return false; }
-        if (!ManualTurnClearsHardBoundary(path, boundary, _configStore, out double intrusion))
+        // A pass done driven back along keeps no less from a hard fence than its implement has on it, and the
+        // way onto it as much, as the search keeps it (HeadlandWaySearch.BackMargin): held to the U-turn
+        // distance here, a way found onto a pass along the fence was always refused (Sourcery on fork #463).
+        double fenceMargin = Math.Max(0.0, _configStore.Guidance.UTurnDistanceFromBoundary);
+        if (way.Then != null && OnPassFenceClear(way, boundary) is { } onPass && onPass < fenceMargin)
+            fenceMargin = Math.Max(0.0, onPass - BackAlongFenceSlack);
+        if (!ManualTurnClearsHardBoundary(path, boundary, _configStore, out double intrusion, keep: fenceMargin))
         { why = $"the implement comes {intrusion:F2} m within the hard boundary's distance"; return false; }
         if (!ClearsTurnObstacles(path, boundary, _configStore, out int inner, promoted: _goAround.CurrentBlocked, arcFrom: way.PrefixCount))
         { why = $"it comes too near Inner {inner + 1}"; return false; }

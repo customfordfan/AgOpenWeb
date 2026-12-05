@@ -32,6 +32,7 @@ namespace AgOpenWeb.Services.Tests.Pipeline;
 public class HeadlandWayStepTests
 {
     private readonly List<string> _log = new();
+    private readonly List<HeadlandWayInput> _inputs = new();
     private int _searches;
     private Func<int, (HeadlandWayFound? Way, string Why)> _answer = null!;
     private HeadlandWayStep _step = null!;
@@ -51,6 +52,7 @@ public class HeadlandWayStepTests
     public void SetUp()
     {
         _log.Clear();
+        _inputs.Clear();
         _searches = 0;
         _answer = _ => (null, "no way through (86 poses)");
         ConfigurationStore.SetInstance(new ConfigurationStore());
@@ -59,7 +61,7 @@ public class HeadlandWayStepTests
             new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, new Geometry.PolygonOffsetService(), config),
             new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, config),
             NullLogger<YouTurnStateMachine>.Instance, config);
-        _step = new HeadlandWayStep(youTurn, new ListLogger(_log), (_, _) => _answer(++_searches));
+        _step = new HeadlandWayStep(youTurn, new ListLogger(_log), (input, _) => { _inputs.Add(input); return _answer(++_searches); });
         _track = Models.Track.Track.FromABLine("AB", new Vec3(63, 0, 0), new Vec3(63, 200, 0));
         _boundary = new Boundary
         {
@@ -141,6 +143,18 @@ public class HeadlandWayStepTests
         Assert.That(_searches, Is.EqualTo(2), "once more, and no more");
         Assert.That(notices, Is.EqualTo(new[] { HeadlandWayStep.NoWayNotice }), "told once, after the second");
         Assert.That(_log, Has.One.Contains("looking once more"));
+    }
+
+    [Test]
+    public void The_search_once_more_also_looks_back_along_a_pass_done_if_it_runs_out_of_time_again()
+    {
+        // The first search leaves the passes done out when its search for a pass still to do runs out of
+        // time: made once more, that search may find one. The one made once more looks back along them
+        // even when it runs out of time again (Sourcery on fork #463).
+        _answer = _ => (null, OutOfTime);
+        Drive();
+
+        Assert.That(_inputs.Select(i => i.BackAlongAfterTimeOut), Is.EqualTo(new[] { false, true }));
     }
 
     [Test]
