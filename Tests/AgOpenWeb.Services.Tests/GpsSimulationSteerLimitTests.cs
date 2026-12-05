@@ -51,6 +51,7 @@ public class GpsSimulationSteerLimitTests
     {
         var config = new ConfigurationStore();
         config.Vehicle.MaxSteerAngle = 40;
+        config.AutoSteer.WheelSpeedDegS = 30; // the wheels get to 40 within the two seconds below
         var sim = new GpsSimulationService(config);
         sim.Initialize(new Wgs84(40.7128, -74.006));
         sim.StepDistance = 5.0 / 40.0;

@@ -72,6 +72,7 @@ left behind: vm.State.Guidance.CurrentLineLabel
 left behind: vm.State.Guidance.IsContourMode
 left behind: vm.State.Guidance.IsHeadingSameWay
 left behind: vm.State.Guidance.ToolPass
+left behind: vm.State.Simulator.WheelAngle
 left behind: vm.State.UI.BusyMessage
 left behind: vm.State.Vehicle.Easting
 left behind: vm.State.Vehicle.FixQuality

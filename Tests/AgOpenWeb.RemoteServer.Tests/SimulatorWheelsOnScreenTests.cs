@@ -56,6 +56,26 @@ public class SimulatorWheelsOnScreenTests
     }
 
     [Test]
+    public void The_wheels_drawn_are_the_simulated_wheels_as_turned_and_the_sim_bar_the_angle_asked()
+    {
+        // The simulated wheels turn at the tractor's wheel speed (GpsSimulationService), so they lag the angle asked:
+        // the front wheels drawn and the steer bar show them, as a real tractor's wheel angle sensor does.
+        var (projector, state, config) = Make();
+        state.Simulator.IsEnabled = true;
+        config.Vehicle.MaxSteerAngle = 35;
+        state.Simulator.SteerAngle = 20;             // asked
+        state.Simulator.WheelAngle = 5;              // turned so far
+        state.Guidance.SteerAngle = 20;
+
+        var tick = projector.BuildTick(1);
+        Assert.That(tick.VehicleSteerAngle, Is.EqualTo(5), "the front wheels drawn");
+        Assert.That(tick.SteerAngleError, Is.EqualTo(-15), "the steer bar: the wheels minus the angle asked");
+
+        state.Simulator.WheelAngle = double.NaN;     // no step made yet
+        Assert.That(projector.BuildTick(1).VehicleSteerAngle, Is.EqualTo(20));
+    }
+
+    [Test]
     public void Without_the_simulator_the_wheels_drawn_are_the_modules_sensor()
     {
         var (projector, state, config) = Make();

@@ -19,6 +19,11 @@ public sealed class SimulatorState
     /// <summary>Steering angle in degrees (slider value, −40..40, 0.5° steps).</summary>
     public double SteerAngle { get; set; }
 
+    /// <summary>The simulated wheels' angle as driven (degrees; fork only): they turn towards <see cref="SteerAngle"/>
+    /// no faster than the tractor's wheel speed (<c>GpsSimulationService</c>). NaN until the simulator has made a
+    /// step. Written by the host loop, read by the projector: a double, so never read half written.</summary>
+    public double WheelAngle { get; set; } = double.NaN;
+
     /// <summary>RAW speed in kph (the slider value, BEFORE the 10× multiplier).
     /// The client applies the multiplier + unit formatting for display.</summary>
     public double SpeedKph { get; set; }
