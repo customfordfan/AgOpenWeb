@@ -1292,12 +1292,29 @@ public class SteerWizardTuneTests
     [Test]
     public void A_balance_held_to_50_says_how_much_faster_the_faster_side_still_is()
     {
-        // 1.5 times as fast, balance 33: evened. 4 times as fast, held to 50: still twice as fast
-        // (Sourcery on fork #407: the note said the sides answer alike).
-        Assert.That(SteerTuneMath.FasterAfterBalance(1.5, 33), Is.EqualTo(1.0).Within(0.01));
-        Assert.That(SteerTuneMath.FasterAfterBalance(1 / 1.4, -29), Is.EqualTo(1.0).Within(0.01));
+        // 4 times as fast, held to 50: still faster at the Max Limit, and the note says so (Sourcery
+        // on fork #407: it said the sides answer alike). Evened: they answer alike.
         var (balance, ratio) = SteerTuneMath.Balance(new List<(int, double, double)> { (100, 40, 10) }, 40, 40, 0.10);
-        Assert.That(SteerTuneMath.FasterAfterBalance(ratio, balance), Is.EqualTo(2.0).Within(0.01));
+        Assert.That(balance, Is.EqualTo(50));
+        string held = TuneSteeringStepViewModel.BalanceNote(ratio, balance, 125, 2.0);
+        Assert.That(held, Does.Contain("the most the module takes").And.Contain("at PWM 125 still turns about 2.00 times as fast"));
+        string evened = TuneSteeringStepViewModel.BalanceNote(1.5, 33, 125, 1.02);
+        Assert.That(evened, Does.EndWith("so both sides answer alike."));
+    }
+
+    [Test]
+    public void A_balance_whose_speeds_at_the_max_limit_cannot_be_read_says_so()
+    {
+        // Sourcery on fork #513: a side under 0.5 deg/s at the Max Limit gives FasterAtPwm 0, and the
+        // note gave the balance's own estimate as the speed there. It says it could not be read.
+        var levels = new List<(int Pwm, double Right, double Left)>
+            { (80, 0.8 * 40, 0.2 * 22), (100, 0.8 * 60, 0.2 * 42), (125, 0.8 * 85, 0.2 * 67) };
+        var (balance, ratio) = SteerTuneMath.Balance(levels, 40, 58, 0.10);
+        double still = SteerTuneMath.FasterAtPwm(levels, 40, 130, 125, 36, balance, 0);
+        Assert.That(still, Is.EqualTo(0), "the left does not move at PWM 125: nothing read");
+        string note = TuneSteeringStepViewModel.BalanceNote(ratio, balance, 125, still);
+        Assert.That(note, Does.Contain("could not be read"));
+        Assert.That(note, Does.Not.Contain("still turns about").And.Not.Contain("answer alike"));
     }
 
     [Test]
@@ -1312,7 +1329,6 @@ public class SteerWizardTuneTests
         var (balance, ratio) = SteerTuneMath.Balance(levels, 40, 58, 0.10);
         Assert.That(balance, Is.EqualTo(50));
         Assert.That(ratio, Is.EqualTo(4.0).Within(0.01));
-        Assert.That(SteerTuneMath.FasterAfterBalance(ratio, balance), Is.EqualTo(2.0).Within(0.01));
         int extra = TuneSteeringStepViewModel.SideExtraFor(40, 58);
         Assert.That(SteerTuneMath.FasterAtPwm(levels, 40, 58, 125, 36, balance, extra), Is.EqualTo(32 / 13.4).Within(0.01));
         // Even sides, evened by the balance: about 1. A side that does not move there: 0, nothing read.

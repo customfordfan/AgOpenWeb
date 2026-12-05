@@ -257,20 +257,44 @@ public class ConfigurationService(
     /// collision / missing source. Throws on I/O failure.
     /// Fork: a name that is not a file in the profiles folder (a folder separator in it) is
     /// refused, and a rename whose AutoSteer file can't follow it is put back (Sourcery on fork
-    /// #464): renamed without it, the profile loaded the defaults.
+    /// #464): renamed without it, the profile loaded the defaults. The new name is held to what a
+    /// screen lets a profile be called (<see cref="ProfileNames.WhyNot"/>: no <c>.AutoSteer</c> at
+    /// its end, no <c>a/../b</c>), and the AutoSteer file's failure is thrown with what the disk
+    /// said, the rename put back; when it can't be put back, the app follows the profile to its new
+    /// name, so the active pointer and the disk agree, and the message says where the AutoSteer
+    /// file stayed (Sourcery on fork #513).
     /// </summary>
     public bool RenameVehicleProfile(string oldName, string newName)
     {
-        if (!InProfilesFolder(oldName) || !InProfilesFolder(newName))
+        if (!InProfilesFolder(oldName) || ProfileNames.WhyNot(newName) != null || !InProfilesFolder(newName))
             return false;
         if (!profileService.Rename(oldName, newName))
             return false;
-        if (!MoveAutoSteerConfig(oldName, newName))
+        try
         {
-            profileService.Rename(newName, oldName);
-            return false;
+            MoveAutoSteerConfig(oldName, newName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            bool putBack;
+            try { putBack = profileService.Rename(newName, oldName); }
+            catch (Exception back) when (back is IOException or UnauthorizedAccessException) { putBack = false; }
+            if (putBack)
+                throw new IOException(
+                    $"its AutoSteer settings could not be renamed with it ({ex.Message}), so it keeps its name", ex);
+            FollowVehicleRename(oldName, newName);
+            throw new IOException(
+                $"it is now '{newName}', but its AutoSteer settings could not follow ({ex.Message}) and the rename " +
+                $"could not be put back: they are still in '{oldName}.AutoSteer.json'", ex);
         }
 
+        FollowVehicleRename(oldName, newName);
+        return true;
+    }
+
+    /// <summary>The active pointer and the listeners follow a vehicle profile to its new name.</summary>
+    private void FollowVehicleRename(string oldName, string newName)
+    {
         if (string.Equals(Store.ActiveVehicleProfileName, oldName, StringComparison.OrdinalIgnoreCase))
         {
             Store.ActiveVehicleProfileName = newName;
@@ -279,7 +303,6 @@ public class ConfigurationService(
             settingsService.Save();
         }
         VehicleProfileRenamed?.Invoke(this, new VehicleProfileRename(oldName, newName));
-        return true;
     }
 
     /// <summary>
@@ -712,40 +735,35 @@ public class ConfigurationService(
     /// loaded again. A file under the new name is an older profile's that was deleted (a profile's
     /// delete leaves its AutoSteer file, and the rename has made sure no profile has that name): the
     /// renamed profile's own takes its place, and with none of its own the old file is deleted, or
-    /// the renamed profile would load that deleted profile's settings (Sourcery on fork #464). Not
-    /// for a rename by letter case alone: on a disk that tells case apart the file under the new
-    /// name is another one, and on one that does not it is the profile's own. False when the disk
-    /// refused: the caller puts the rename back.
+    /// the renamed profile would load that deleted profile's settings (Sourcery on fork #464). A
+    /// rename by letter case alone too (Sourcery on fork #513): with no file under the old name, a
+    /// file under the new one is another file, a deleted profile's on a disk that tells case apart
+    /// (on one that does not, there is none, as it would be the old name's). Throws what the disk
+    /// said when it refused: the caller puts the rename back.
     /// </summary>
-    private bool MoveAutoSteerConfig(string oldName, string newName)
+    private void MoveAutoSteerConfig(string oldName, string newName)
     {
-        try
-        {
-            var from = GetAutoSteerConfigPath(oldName);
-            var to = GetAutoSteerConfigPath(newName);
-            if (string.Equals(from, to, StringComparison.Ordinal))
-                return true;
-            if (File.Exists(from))
-                File.Move(from, to, overwrite: true);
-            else if (File.Exists(to) && !string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
-                File.Delete(to);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Failed to move AutoSteer config: {ex.Message}");
-            return false;
-        }
+        var from = GetAutoSteerConfigPath(oldName);
+        var to = GetAutoSteerConfigPath(newName);
+        if (string.Equals(from, to, StringComparison.Ordinal))
+            return;
+        if (File.Exists(from))
+            File.Move(from, to, overwrite: true);
+        else if (File.Exists(to))
+            File.Delete(to);
     }
 
     /// <summary>
     /// Is <paramref name="name"/> a profile in the profiles folder, not a path out of it (fork;
     /// Sourcery on fork #464)? The screens refuse such a name (<see cref="ProfileNames.WhyNot"/>);
-    /// the service does not take one either, as a rename moves and overwrites files by it.
+    /// the service does not take one either, as a rename moves and overwrites files by it: a name
+    /// with a folder separator in it is refused, <c>a/../b</c> too, whose path ends in the folder
+    /// (Sourcery on fork #513).
     /// </summary>
     private bool InProfilesFolder(string name)
     {
-        if (string.IsNullOrEmpty(name))
+        if (string.IsNullOrEmpty(name) || name is "." or ".."
+            || name.IndexOfAny(new[] { '/', '\\', Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }) >= 0)
             return false;
         try
         {

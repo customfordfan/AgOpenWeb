@@ -86,8 +86,17 @@ public static class ProfilePicker
                 // A case-only rename of the same profile is fine; another profile's name is not.
                 if (ProfileNames.Twin(Existing(kind).Where(n => n != a[1]), name) is { } twin)
                     return $"There is already a {kind} profile named '{twin}'";
-                bool renamed = kind == "vehicle" ? cfg.RenameVehicleProfile(a[1], name) : cfg.RenameToolProfile(a[1], name);
-                return renamed ? null : $"The {kind} profile '{a[1]}' could not be renamed";
+                // What the disk refused is said (Sourcery on fork #513): a vehicle's AutoSteer file
+                // that could not follow it read as a name already taken.
+                try
+                {
+                    bool renamed = kind == "vehicle" ? cfg.RenameVehicleProfile(a[1], name) : cfg.RenameToolProfile(a[1], name);
+                    return renamed ? null : $"The {kind} profile '{a[1]}' could not be renamed";
+                }
+                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+                {
+                    return $"The {kind} profile '{a[1]}' could not be renamed: {ex.Message}";
+                }
             }
             case "profile.reset": // <kind> — reset only that column's Default profile (#111)
                 cfg.CreateProfile("Default", vehicle: a[0] != "tool", tool: a[0] != "vehicle");
