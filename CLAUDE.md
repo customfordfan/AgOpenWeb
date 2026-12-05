@@ -135,7 +135,9 @@ them); a line the page draws or edits uses `strokePtsSk`. Lines in one style sha
 **Frame rate on a slow tablet** (fork only; a tester's Surface, 7 to 10 fps, 3 Dec 2026): the painted area's crisp edge
 (`drawCoverageEdgeSk`) is one triangle mesh in screen pixels (`drawVertices`: the 0.6 m band laid on the ground each side
 of its line, mitred at a gentle bend and rounded at a sharp one, taken to the screen by perspM, its sides faded over a device
-pixel), drawn in one call with no mask. Stroked, each line was a mask the size of its box on the screen; in pieces of 8
+pixel, its square ends too, as the stroke's anti-aliased butt end), drawn in one call with no mask; a line is left out
+only when every vertex of its band is off the screen (the band is wider near the camera), and cut a side's reach in
+front of the near plane, so neither side is behind it (Sourcery on fork #499). Stroked, each line was a mask the size of its box on the screen; in pieces of 8
 points (3 Dec) it was a mask per piece, and the edge of a job painted live grows with the job: in an olive grove (sections
 off round the trees, 4 Dec 2026, a tester's sprayer on an Intel HD 520) the map fell to 3 or 4 fps in the turns with much
 of the field painted; in SwiftShader 1,000 edges of 18 m took a 3D frame to 233 ms in pieces, 1.4 ms as the mesh. A frame over 16.7 ms is followed by a third of its time without drawing
@@ -302,7 +304,9 @@ only warns when positions come a second time or late, and nothing is stopped. Th
 25 Nov 2026) and runs #944's sensors beside it: a module on two links is held by `TwoLinkDetector` first, so the
 sensors see only the datagrams that are used. It replaced the fork's `LinkCopyFilter` (#296, #316), which dropped
 the copies and kept working. Fork status frame: the two-link fields come after `LineTune`, #944's `DataQuality`
-after them, and the implement's GPS (`ImplementGps`, below) last; at a sync keep the fork's stop, its detector and this order.
+after them, the implement's GPS (`ImplementGps`, below) after that, and the frame's tail last (one field after another,
+always written, a new one last; the page reads each only when the frame has it: `LineTuneFrameTests`); at a sync keep the
+fork's stop, its detector and this order.
 
 ### The simulator's wheels stop at the lock
 The simulated tractor steers no further than AutoSteer › *Max Steer Angle* (`VehicleConfig.MaxSteerAngle`; fork only).
@@ -390,8 +394,8 @@ model's: across (+ right), along, heading difference. A trailing tool only (not 
 heard and written with no pose. **It changes nothing the model does**: sections, coverage and turns still use the
 model; it steers only by moving the line, with its own option (*The line moved so the implement stays on it*, below). It is drawn beside the model (the Tick ends with `ImplementPose`, relative to the model's implement
 so it moves with it: `implementGpsSk` in `js/map-layers.js`, a dashed magenta line where it really works, its centre
-line to the pin and the antenna; paler when not paired, gone when 2 s old), shown in Network IO (the Status frame ends
-with `ImplementGps`, after `DataQuality`; `renderImplementGps` in `js/network.js`) and written, one row per fix, to
+line to the pin and the antenna; paler when not paired, gone when 2 s old), shown in Network IO (the Status frame's
+`ImplementGps`, after `DataQuality` and before the frame's tail; `renderImplementGps` in `js/network.js`) and written, one row per fix, to
 `<data folder>/ImplementGps/ImplementGps_yyyy-MM-dd.csv` (`ImplementGpsLog`: on a worker of its own, numbers with a
 point; the columns in `ImplementGpsLog.Header`, raw and solved, so it can be solved again with other measures; a row
 counts as written once flushed, one that is not is counted and shown; a day's file stops at 512 MB; switching the
@@ -958,12 +962,12 @@ overlap): a pass wide (two for rolled) and 4 m along, its furrows, rows, tramlin
 meet without a seam. `drawCoverageWorkSk` (`js/map-layers.js`) draws the coverage image through an SkSL RuntimeEffect
 with two children, the coverage (its alpha; its colour for the pattern) and the tile (Repeat, mipmapped: zoomed out the
 field fades to the work's mean colour), laid along the passes of the line in use (`scene.toolPass`; on a curve from its
-first point to its furthest, so the pattern keeps one direction), its edge on a pass edge. The crisp edge stroked along
+first point to its furthest, so the pattern keeps one direction), its edge on a pass edge. The crisp edge along
 each side of a pass (`drawCoverageEdgeSk`, 0.6 m) carries the same tile, taken to the screen by the ground's projection
 (perspM's x, y and w rows): in a plain colour it hid the texture on more than half of a 2 m pass. Tilted, the band is
-0.6 m on the ground everywhere, each side laid on the ground and then projected: drawn 0.6 m times pxPerM in pixels, far
-from the camera it covered metres past the painted area and the field's edge (a tester's Android tablet, the fps test's
-3D views, 25 Nov 2026). A screen that draws the
+0.6 m on the ground everywhere, each side laid on the ground and then projected. The stroke it was before had 0.6 m
+times pxPerM in pixels at every depth, and far from the camera it covered metres past the painted area and the field's
+edge (a tester's Android tablet, the fps test's 3D views, 25 Nov 2026). A screen that draws the
 map on the CPU (`drawnByCpu` in `js/alerts.js`: no WebGL context, or llvmpipe, SwiftShader...) keeps the plain colour:
 on SwiftShader the texture cost a fifth of the frame rate with the painted area filling the screen (20 to 16 fps on
 Tapada da Casa, the whole field the same), on a GPU it is two lookups a pixel. The texture is the tool's now, for the
@@ -2545,9 +2549,25 @@ the one less past the line by more than 2 cm, then fewer swings; between two tha
 first; otherwise the operator's way stays (`Tie`). Stopped while the other way is measured, the first way's value is
 offered, said as its only. *Use these values* sets the way too (`GuidanceConfig.IsPurePursuit`) with its values; the
 other way's settings are left as they were. Each way's run keeps its record, and the comparison one more (the best of
-each way, `bestOfEachMode`, and why). The Status frame's way byte: bit 0 Stanley, bit 1 both ways. Tests:
+each way, `bestOfEachMode`, and why). The Status frame's way byte is a flag (1 Stanley), as before the comparison;
+"both ways" is the first byte of the frame's tail. Tests:
 `LineTuneBothModesTests`, `LineTuneViewModelTests` (`Both_modes_...`), `LineEntryPipelineTests`
 (`A_tuning_runs_way_of_steering_steers_the_line`, `..._does_not_steer_the_way_onto_the_pass`).
+After Sourcery's review of fork #541 (5 Dec 2026): the cycle takes the run's override once (`GuidanceStep._cycleGains`):
+read at each use, a value swapped by the host loop part way through a cycle steered the line by one way's gains and the
+other's formula. Between the two ways a nudge that is not the first run's own is a hand at once, and ends the comparison
+with the first way's value (only the first run's last move back, still on its way and the line where it was before that
+move, is waited for; `LineTuneRun.NudgeBeforeLastMove`): waited for, a hand nudge was taken into the second run's line. A
+steering setting changed or another vehicle profile loaded while the other way is measured offers nothing
+(`ILineTuneSession.Invalidate`; `Stop` then `DropResult` ended the comparison with the first way's value, found for other
+settings, and the drop then found nothing to drop). A comparison that ended with no value says the operator's own way
+(`LineTuneBothModes.Stanley`; it said the other way's, and the panel and the record with it). The comparison's record is
+kept when a way has a value begun and not finished (stopped part way through its first value, it was left out beside the
+run's own record). "Both ways" had been put in bit 1 of the way byte, which the page of an older build reads as a whole
+byte (`!!u8()`: Stanley whatever the way); it is now the tail's byte, and a page of the builds in between reads no
+comparison, as with one way. Tests: `LineTuneBothModesTests` (the wait between the two ways, reached with the wheels held
+straight on the first way's last value), `LineTuneViewModelTests`, `LineTuneFrameTests` (RemoteServer), `LineEntryPipelineTests`
+(`A_tuning_run_that_swaps_its_gains_part_way_through_a_cycle_...`).
 
 ## Every value a calibration measures is kept
 Renato's rule (30 Nov 2026; fork only): a calibration keeps every value it measures, with the date, on the vehicle

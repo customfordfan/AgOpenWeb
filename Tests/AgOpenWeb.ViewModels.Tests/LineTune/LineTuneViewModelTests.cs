@@ -293,7 +293,7 @@ public class LineTuneViewModelTests
         _store.ActiveVehicleProfileName = "Maxxum";
         _vm.StartCommand.Execute(null);
         Run(900);
-        Assume.That(_vm.Stage, Is.EqualTo(LineTuneStage.Result), _vm.ResultText);
+        Assert.That(_vm.Stage, Is.EqualTo(LineTuneStage.Result), _vm.ResultText);
 
         var found = _store.Calibrations.Latest(CalibrationKinds.LineTune)!;
         Assert.Multiple(() =>
@@ -323,7 +323,7 @@ public class LineTuneViewModelTests
         _store.Calibrations.Recorded += heard.Add;
         _vm.StartCommand.Execute(null);
         Run(60);
-        Assume.That(_vm.Stage, Is.EqualTo(LineTuneStage.Measuring));
+        Assert.That(_vm.Stage, Is.EqualTo(LineTuneStage.Measuring));
 
         _store.ActiveVehicleProfileName = "Puma";
 
@@ -341,7 +341,7 @@ public class LineTuneViewModelTests
         double mult = _store.Guidance.GoalPointLookAheadMult;
         _vm.StartCommand.Execute(null);
         Run(60);
-        Assume.That(_vm.Stage, Is.EqualTo(LineTuneStage.Measuring));
+        Assert.That(_vm.Stage, Is.EqualTo(LineTuneStage.Measuring));
 
         _store.Guidance.GoalPointLookAheadMult = mult + 0.5; // the next profile's, as it is loaded
 
@@ -412,19 +412,66 @@ public class LineTuneViewModelTests
     [Test]
     public void Both_modes_a_setting_changed_while_the_other_way_is_measured_stops_and_drops_everything()
     {
+        var heard = new List<CalibrationRecord>();
+        _store.Calibrations.Recorded += heard.Add;
         _vm.StartBothCommand.Execute(null);
         for (int i = 0; i < 18000 && _vm.Active; i++)
         {
             _vm.OnCycle(Cycle(), _track);
             if (_vm.Stanley) break;   // Stanley, the other way, is measured now
         }
-        Assume.That(_vm.Active && _vm.Stanley, Is.True, _vm.ResultText);
+        // Asserted, not assumed: a run that never got to the other way skipped the test, and the suite stayed
+        // green with the setting change never tried (Sourcery on fork #541).
+        Assert.That(_vm.Active && _vm.Stanley, Is.True, _vm.ResultText);
         _store.Guidance.GoalPointLookAheadHold = 3.3;
         Assert.That(_vm.Stage, Is.EqualTo(LineTuneStage.Stopped));
         Assert.That(_vm.ResultText, Does.Contain("A steering setting was changed"));
+        Assert.That(_vm.Stanley, Is.False, "nothing was chosen: the way shown is his own again");
         _vm.AcceptCommand.Execute(null);
         Assert.That(_store.Guidance.IsPurePursuit, Is.True);
         Assert.That(_sim.Override, Is.Null);
+
+        // The history says the same as the screen: Pure Pursuit's run found its value, the comparison was stopped
+        // and chose nothing. It was kept as a value found, then dropped on the screen only (Sourcery on fork #541).
+        var compare = heard.Single(r => r.Tables.ContainsKey("bestOfEachMode"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(heard.IndexOf(compare), Is.EqualTo(heard.Count - 1), "the comparison is kept last, once");
+            Assert.That(compare.Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+            Assert.That(compare.Get("stanley"), Is.EqualTo(0), "no way chosen: the operator's own, not the one measured last");
+            Assert.That(compare.Get("stanleyBefore"), Is.EqualTo(0));
+            Assert.That(compare.Get("lookAheadHold"), Is.Null, "no value found is kept with it");
+            Assert.That(heard.Where(r => r.Get("bothModes") == 1).Select(r => r.Outcome),
+                Has.None.EqualTo(CalibrationOutcomes.Taken).And.None.EqualTo(CalibrationOutcomes.KeptOld));
+        });
+    }
+
+    [Test]
+    public void Both_modes_stopped_part_way_through_the_first_value_keeps_the_comparison_beside_its_run()
+    {
+        // Sourcery on fork #541: the first value had moved the line out and measured that move, so its run was kept
+        // (the value unfinished), but the comparison counted only values finished and kept nothing beside it.
+        var heard = new List<CalibrationRecord>();
+        _store.Calibrations.Recorded += heard.Add;
+        _vm.StartBothCommand.Execute(null);
+        for (int i = 0; i < 6000 && _vm.Active && !_vm.Description.Contains("line moved back"); i++)
+            _vm.OnCycle(Cycle(), _track);
+        Assert.That(_vm.Active && _vm.LevelsTried == 0 && _vm.Description.Contains("line moved back"), Is.True,
+            "the first value is on its move back: " + _vm.Description + " " + _vm.ResultText);
+
+        _vm.StopCommand.Execute(null);
+
+        Assert.That(heard, Has.Count.EqualTo(2), "the run, and the comparison it was part of");
+        Assert.Multiple(() =>
+        {
+            Assert.That(heard[0].Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+            Assert.That(heard[0].Tables["levels"].Rows, Has.Count.EqualTo(1));
+            Assert.That(heard[0].Tables["levels"].Rows[0][2], Is.EqualTo(0), "the value was not finished");
+            Assert.That(heard[1].Outcome, Is.EqualTo(CalibrationOutcomes.Stopped));
+            Assert.That(heard[1].Get("bothModes"), Is.EqualTo(1));
+            Assert.That(heard[1].Tables["bestOfEachMode"].Rows, Has.Count.EqualTo(1), "only his own way was started");
+            Assert.That(heard[1].Get("stanley"), Is.EqualTo(0));
+        });
     }
 
     [Test]
