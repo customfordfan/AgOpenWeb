@@ -210,4 +210,49 @@ public class TrackPassWidthTests
         Assert.That(pass, Is.EqualTo(-13));
         Assert.That(nudge, Is.EqualTo(-0.4).Within(1e-9));
     }
+
+    [Test]
+    public async Task A_line_saved_before_the_width_was_kept_opens_with_the_drill_without_the_sprayers_nudge()
+    {
+        // A tester's A+300, saved on pass 12 of the 8 m sprayer with no width kept (96 m), opened with the 2.956 m drill
+        // nudged +1.408 m (Couto da Ribeira, 5 Dec 2026). The 8 m is his sprayer's tool profile.
+        string root = Path.Combine(Path.GetTempPath(), "aow-oldline-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(root, "F"), tools = Path.Combine(root, "ToolProfiles");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var sprayer = new ConfigurationStore { NumSections = 1 };
+            sprayer.Tool.SetSectionWidth(0, 800);
+            sprayer.Tool.Overlap = 0;
+            AgOpenWeb.Services.Profile.ToolProfileJsonService.Save(tools, "Sprayer", sprayer);
+            var outer = new AgOpenWeb.Models.BoundaryPolygon();
+            foreach (var (e, n) in new[] { (-200.0, -200.0), (200.0, -200.0), (200.0, 200.0), (-200.0, 200.0) })
+                outer.Points.Add(new AgOpenWeb.Models.BoundaryPoint(e, n, 0));
+            outer.UpdateBounds();
+            AgOpenWeb.Services.GeoJson.GeoJsonFieldService.Save(new AgOpenWeb.Models.Field
+            {
+                Name = "F", DirectoryPath = dir, Origin = new AgOpenWeb.Models.Position { Latitude = 39.42, Longitude = -7.53 },
+                Boundary = new AgOpenWeb.Models.Boundary { OuterBoundary = outer },
+            }, tracks: null);
+            AgOpenWeb.Services.GeoJson.GeoJsonFieldService.SaveTracks(dir, new[] { AB(nudgeDistance: 96, name: "A+300") });
+
+            UseImplement(2.956);
+            var builder = new MainViewModelBuilder { FieldService = new AgOpenWeb.Services.FieldService() };
+            builder.SettingsService.Settings.Returns(new AgOpenWeb.Models.AppSettings { FieldsDirectory = root });
+            builder.ConfigurationService.ToolsDirectory.Returns(tools);
+            var vm = builder.Build();
+            await vm.OpenFieldAsync(dir, "F");
+            var track = vm.SavedTracks.Single(t => t.Name == "A+300");
+            builder.GpsPipelineService.ClearReceivedCalls();
+
+            vm.SelectedTrack = track;
+
+            Assert.That(track.PassWidth, Is.EqualTo(8).Within(1e-9));
+            var (pushed, pass, nudge) = LastPush(builder);
+            Assert.That(pushed, Is.SameAs(track));
+            Assert.That(nudge, Is.EqualTo(0).Within(1e-9), "read in 2.956 m it was +1.408 m");
+            Assert.That(pass, Is.EqualTo(33), "pass 12 of 8 m runs 100 m right; the drill's pass nearest it");
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
 }

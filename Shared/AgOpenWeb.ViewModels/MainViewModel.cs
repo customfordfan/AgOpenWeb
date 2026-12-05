@@ -4266,12 +4266,12 @@ public partial class MainViewModel : ObservableObject
         {
             int loadedCount = 0;
 
-            foreach (var track in Services.Track.TrackFile.Load(field.DirectoryPath, PassWidth))
+            foreach (var track in Services.Track.TrackFile.Load(field.DirectoryPath, PassWidth, Services.Profile.ToolProfilePassWidths.Read(_configurationService.ToolsDirectory)))
             {
                 AddSavedTrack(track); // mirrors into State.Field.Tracks
 
                 // Debug: log track details
-                _logger.LogDebug("[TrackFiles] Track: '{TrackName}', Points: {PointCount}, Type: {TrackType}, IsCurve: {IsCurve}", track.Name, track.Points.Count, track.Type, track.IsCurve);
+                _logger.LogDebug("[TrackFiles] Track: '{TrackName}', Points: {PointCount}, Type: {TrackType}, IsCurve: {IsCurve}, NudgeDistance {Nudge:F3} m in passes of {PassWidth:F3} m", track.Name, track.Points.Count, track.Type, track.IsCurve, track.NudgeDistance, track.PassWidth);
                 loadedCount++;
             }
 

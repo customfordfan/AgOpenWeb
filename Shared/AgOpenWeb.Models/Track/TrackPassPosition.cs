@@ -32,4 +32,33 @@ public static class TrackPassPosition
         double ran = PassGeometry.Offset(track, pass, counted);
         return (PassGeometry.Nearest(track, ran, widthMinusOverlap), nudge);
     }
+
+    /// <summary>How near a whole number of passes the number must be to be taken as one (m).</summary>
+    public const double WholePassesWithin = 0.001;
+
+    /// <summary>
+    /// The width a track saved with no width kept was counted in, told from its number: the width in use when the number
+    /// is a whole number of its passes (one or more), else the widest of the other implements' pass widths
+    /// (<paramref name="implementWidths"/>, each tool profile's width less its overlap) it is a whole number of; 0 when
+    /// none (a nudge made, or nothing to tell). The track's own width when it has one. A tester's lines saved with an
+    /// 8 m sprayer before the width was kept (Couto da Ribeira: 224, 96 and -104 m, 28, 12 and -13 passes) opened with a
+    /// 2.956 m drill nudged -0.656, +1.408 and -0.540 m, nudges nobody made (5 Dec 2026). A number that is whole passes of
+    /// two widths is the same pass with no nudge in either: the widest is taken so the answer is one. Fork only.
+    /// </summary>
+    public static double CountedWidth(Track track, double widthInUse, IEnumerable<double> implementWidths)
+    {
+        if (track.PassWidth > MinWidth) return track.PassWidth;
+        if (WholePasses(track.NudgeDistance, widthInUse)) return widthInUse;
+        double found = 0;
+        foreach (double width in implementWidths)
+            if (width > found && WholePasses(track.NudgeDistance, width)) found = width;
+        return found;
+    }
+
+    private static bool WholePasses(double nudgeDistance, double width)
+    {
+        if (!(width > MinWidth)) return false;
+        double passes = Math.Round(nudgeDistance / width);
+        return passes != 0 && Math.Abs(nudgeDistance - passes * width) < WholePassesWithin;
+    }
 }
