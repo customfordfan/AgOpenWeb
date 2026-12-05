@@ -2,7 +2,9 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
@@ -38,6 +40,21 @@ public class ModuleSteeringStopTests
 {
     private static AutoSteerConfig Config(int externalEnable, bool pressure = false)
         => new() { ExternalEnable = externalEnable, PressureSensorEnabled = pressure, PressureTripPoint = 65 };
+
+    // What the module is told: the status byte of the last PGN 254 of a few control ticks (a status
+    // just sent is held for three ticks, AutoSteerService.SteerStatusHoldTicks). 1 steer, 0 don't.
+    private static byte SteerStatusSent(IUdpCommunicationService udp, AutoSteerService svc)
+    {
+        udp.ClearReceivedCalls();
+        for (int i = 0; i <= AutoSteerService.SteerStatusHoldTicks + 1; i++) svc.SendPgnsForControlTick();
+        var frames = udp.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IUdpCommunicationService.SendToModules))
+            .Select(c => (byte[])c.GetArguments()[0]!)
+            .Where(f => f.Length > 7 && f[3] == 254)
+            .ToList();
+        Assert.That(frames, Is.Not.Empty, "a PGN 254 goes out on the control tick");
+        return frames[^1][7];
+    }
 
     [Test]
     public void Reversing_with_a_button_is_named_as_the_app_s_pause()
@@ -77,6 +94,45 @@ public class ModuleSteeringStopTests
         Assert.That(reason, Is.EqualTo("steer module stopped steering (switch, button or kickout)"));
     }
 
+    // The kickout sensor at its trip point in the second after the app paused: the module's own
+    // kickout, told and sounded, with a button and with no switch (Sourcery on fork #504). Named
+    // as the pause, a module with no switch said nothing at all.
+    [TestCase(2)]
+    [TestCase(0)]
+    public void A_sensor_at_its_trip_point_is_the_module_s_kickout_whatever_the_app_paused(int externalEnable)
+    {
+        var (reason, notice) = ModuleSteeringStop.Why(Config(externalEnable, pressure: true), 65, SteerPause.Reverse);
+
+        Assert.That(notice, Is.EqualTo(ModuleSteeringStop.ModuleStoppedNotice));
+        Assert.That(reason, Is.EqualTo(
+            "steer module stopped steering (switch, button or kickout), pressure sensor 65% (trip point 65%)"));
+    }
+
+    [Test]
+    public void A_current_sensor_at_its_trip_point_is_the_module_s_kickout_too()
+    {
+        var current = new AutoSteerConfig { ExternalEnable = 0, CurrentSensorEnabled = true, CurrentTripPoint = 40 };
+
+        Assert.That(ModuleSteeringStop.Why(current, 40.2, SteerPause.DirectionUnsettled).Notice,
+            Is.EqualTo(ModuleSteeringStop.ModuleStoppedNotice));
+        Assert.That(ModuleSteeringStop.Why(current, 39.9, SteerPause.DirectionUnsettled).Notice, Is.Null,
+            "under the trip point it is the app's pause");
+    }
+
+    // A trip point of 0 is no kickout (the app's own kickout goes by the same rule), and a sensor
+    // not in use is never tripped whatever the module's reading says.
+    [Test]
+    public void A_sensor_with_no_trip_point_or_not_in_use_is_never_tripped()
+    {
+        var noTripPoint = new AutoSteerConfig { ExternalEnable = 2, PressureSensorEnabled = true, PressureTripPoint = 0 };
+        var notInUse = new AutoSteerConfig { ExternalEnable = 2, PressureTripPoint = 65, CurrentTripPoint = 40 };
+
+        Assert.That(ModuleSteeringStop.Why(noTripPoint, 12, SteerPause.Reverse).Notice,
+            Is.EqualTo("AutoSteer off: reversing (Steer in reverse is off)"));
+        Assert.That(ModuleSteeringStop.Why(notInUse, 99, SteerPause.Reverse).Notice,
+            Is.EqualTo("AutoSteer off: reversing (Steer in reverse is off)"));
+    }
+
     [Test]
     public void With_no_pause_it_is_the_module_s_stop_as_before()
     {
@@ -95,21 +151,51 @@ public class ModuleSteeringStopTests
         try
         {
             var config = new ConfigurationStore();
-            var svc = new AutoSteerService(new TrackGuidanceService(),
-                Substitute.For<IUdpCommunicationService>(), new GpsService(), config);
-            Assert.That(svc.RecentSteerPause, Is.EqualTo(SteerPause.None));
+            var udp = Substitute.For<IUdpCommunicationService>();
+            var svc = new AutoSteerService(new TrackGuidanceService(), udp, new GpsService(), config);
+            svc.Start();
+            try
+            {
+                svc.Engage();
+                Assert.That(svc.RecentSteerPause, Is.EqualTo(SteerPause.None));
+                Assert.That(SteerStatusSent(udp, svc), Is.EqualTo(1), "engaged and not paused: the module is asked to steer");
 
-            svc.SetSteerPaused(SteerPause.Reverse);
-            clock.AdvanceMs(400);
-            svc.SetSteerPaused(SteerPause.None);   // forward again, or AutoSteer off
-            clock.AdvanceMs(500);
-            Assert.That(svc.RecentSteerPause, Is.EqualTo(SteerPause.Reverse),
-                "the module answers on its next PGN 253, after the pause has ended");
+                svc.SetSteerPaused(SteerPause.Reverse);
+                Assert.That(SteerStatusSent(udp, svc), Is.EqualTo(0), "the pause itself: the module is asked not to steer");
+                clock.AdvanceMs(400);
+                svc.SetSteerPaused(SteerPause.None);   // forward again, or AutoSteer off
+                Assert.That(SteerStatusSent(udp, svc), Is.EqualTo(1), "the pause over: asked to steer again");
+                clock.AdvanceMs(500);
+                Assert.That(svc.RecentSteerPause, Is.EqualTo(SteerPause.Reverse),
+                    "the module answers on its next PGN 253, after the pause has ended");
 
-            clock.AdvanceMs(600);
-            Assert.That(svc.RecentSteerPause, Is.EqualTo(SteerPause.None), "1.1 s on, a stop is the module's own");
+                // 1.1 s after the pause was last asked for and 0.7 s after it ended: the second is
+                // counted from the pause, not from its end.
+                clock.AdvanceMs(200);
+                Assert.That(svc.RecentSteerPause, Is.EqualTo(SteerPause.None), "1.1 s on, a stop is the module's own");
+            }
+            finally { svc.Stop(); }
         }
         finally { Clock.Reset(); }
+    }
+
+    // The cause and the time it was last asked for are one word: read together, as written.
+    [Test]
+    public void A_pause_s_cause_and_its_time_are_kept_as_one()
+    {
+        long second = Stopwatch.Frequency;
+        foreach (long at in new[] { 0L, 1L, 37 * second, 400L * 24 * 3600 * second })
+        {
+            foreach (var why in new[] { SteerPause.Reverse, SteerPause.DirectionUnsettled })
+            {
+                long stamp = AutoSteerService.PauseStamp(why, at);
+                Assert.That(AutoSteerService.PauseIn(stamp, at), Is.EqualTo(why), $"{why} at {at}");
+                Assert.That(AutoSteerService.PauseIn(stamp, at + second), Is.EqualTo(why), "a second on, still");
+                Assert.That(AutoSteerService.PauseIn(stamp, at + second + second / 10), Is.EqualTo(SteerPause.None),
+                    "1.1 s on, no more");
+            }
+        }
+        Assert.That(AutoSteerService.PauseIn(0, 0), Is.EqualTo(SteerPause.None), "no pause yet");
     }
 
     // The real GPS cycle and AutoSteer service, a dual antenna (the tester's): forward 10 m
@@ -135,8 +221,9 @@ public class ModuleSteeringStopTests
         gps.Start();
         var toolPosition = new ToolPositionService(config);
         var coverage = new CoverageMapService(config);
-        var autoSteer = new AutoSteerService(new TrackGuidanceService(),
-            Substitute.For<IUdpCommunicationService>(), gps, config);
+        var udp = Substitute.For<IUdpCommunicationService>();
+        var autoSteer = new AutoSteerService(new TrackGuidanceService(), udp, gps, config);
+        autoSteer.Start();
         var pipeline = new GpsPipelineService(
             gps, toolPosition, new TrackGuidanceService(),
             new SectionControlService(toolPosition, coverage, config), coverage, autoSteer,
@@ -160,6 +247,7 @@ public class ModuleSteeringStopTests
         try
         {
             pipeline.SetAutoSteerEngaged(true);
+            autoSteer.Engage();
             void Fix(double north) => gps.UpdateGpsData(new GpsData
             {
                 CurrentPosition = new Position
@@ -172,16 +260,21 @@ public class ModuleSteeringStopTests
             });
             for (double n = 0; n <= 10; n += 0.25) Fix(n);
             Assert.That(autoSteer.RecentSteerPause, Is.EqualTo(SteerPause.None), "forward: steering");
+            Assert.That(SteerStatusSent(udp, autoSteer), Is.EqualTo(1), "forward: the module is asked to steer");
 
             for (double n = 9.75; n >= 7; n -= 0.25) Fix(n);
 
             Assert.That(results[^1].IsReverse, Is.True);
             Assert.That(results[^1].AutoSteerDisengagedThisCycle, Is.False);
             Assert.That(autoSteer.RecentSteerPause, Is.EqualTo(expected));
+            // The pause is what the module is told, not only what the app remembers.
+            Assert.That(SteerStatusSent(udp, autoSteer), Is.EqualTo(steerInReverse ? 1 : 0),
+                "PGN 254's status while reversing");
         }
         finally
         {
             pipeline.Stop();
+            autoSteer.Stop();
             gps.Stop();
         }
     }

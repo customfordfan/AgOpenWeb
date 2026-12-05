@@ -30,6 +30,9 @@ public enum SteerPause : byte
 /// switch or button)", it sent a tester looking at his hands and his button, with the pressure at
 /// 12 % and the AiO's own log putting both stops down to the program (an olive grove, 4 Dec 2026).
 /// With the switch type Switch the module reads its switch, not the status, so a stop is its own.
+/// With the kickout sensor at its trip point the stop is the module's own too, whatever the app
+/// asked a moment before: the kickout is a cause known, the pause only a likely one, and named as
+/// the pause it was said with no sound on a module with no switch (Sourcery on fork #504).
 /// Pure: the caller gives the settings, the sensor reading and the pause. Fork only.
 /// </summary>
 public static class ModuleSteeringStop
@@ -48,8 +51,9 @@ public static class ModuleSteeringStop
     /// </summary>
     public static (string Reason, string? Notice) Why(AutoSteerConfig a, double sensorPercent, SteerPause pause)
     {
-        // Switch type Switch: the module follows its own switch, never the app's status.
-        if (a.ExternalEnable == 1) pause = SteerPause.None;
+        // Switch type Switch: the module follows its own switch, never the app's status. A kickout
+        // sensor at its trip point: the module's own kickout, pause or no pause.
+        if (a.ExternalEnable == 1 || SensorTripped(a, sensorPercent)) pause = SteerPause.None;
 
         string reason = pause switch
         {
@@ -73,4 +77,12 @@ public static class ModuleSteeringStop
         };
         return (reason, notice);
     }
+
+    /// <summary>
+    /// Whether the kickout sensor in use reads at or over its trip point: the rule the app's own
+    /// kickout goes by (<c>AutoSteerService.ProcessSensorData</c>; a trip point of 0 is no kickout).
+    /// </summary>
+    public static bool SensorTripped(AutoSteerConfig a, double sensorPercent) =>
+        a.PressureSensorEnabled && a.PressureTripPoint > 0 ? sensorPercent >= a.PressureTripPoint
+        : a.CurrentSensorEnabled && a.CurrentTripPoint > 0 && sensorPercent >= a.CurrentTripPoint;
 }

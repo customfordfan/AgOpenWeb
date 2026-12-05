@@ -714,27 +714,31 @@ public class AutoSteerService : IAutoSteerService
     {
         _state.IsSteerPaused = why != SteerPause.None;
         if (why == SteerPause.None) return;
-        // The GPS cycle's thread writes, the host loop reads (RecentSteerPause): the time first,
-        // so a reader that sees the cause sees the time it was last asked for.
-        Volatile.Write(ref _steerPausedAt, Clock.Current.GetTimestamp());
-        Volatile.Write(ref _steerPause, (int)why);
+        // The GPS cycle's thread writes, the host loop reads (RecentSteerPause).
+        Volatile.Write(ref _steerPauseStamp, PauseStamp(why, Clock.Current.GetTimestamp()));
     }
 
-    private long _steerPausedAt;
-    private int _steerPause;
+    // The cause of the last pause and when it was last asked for, in one word: the time two bits
+    // up, the cause in the two below. Two fields were written one after the other and read one
+    // after the other, so a reader between the two writes had one pause's cause with the next
+    // one's time (Sourcery on fork #504). 0: no pause yet.
+    private long _steerPauseStamp;
+
+    internal static long PauseStamp(SteerPause why, long at) => (at << 2) | (long)why;
+
+    /// <summary>The cause in <paramref name="stamp"/> when it was asked for no more than
+    /// <see cref="ModuleSteeringStop.PauseAnswerSeconds"/> before <paramref name="now"/>.</summary>
+    internal static SteerPause PauseIn(long stamp, long now)
+    {
+        var why = (SteerPause)(stamp & 3);
+        if (why == SteerPause.None) return SteerPause.None;
+        return Clock.Current.ElapsedSeconds(stamp >> 2, now) <= ModuleSteeringStop.PauseAnswerSeconds
+            ? why : SteerPause.None;
+    }
 
     /// <inheritdoc/>
-    public SteerPause RecentSteerPause
-    {
-        get
-        {
-            var why = (SteerPause)Volatile.Read(ref _steerPause);
-            if (why == SteerPause.None) return SteerPause.None;
-            long at = Volatile.Read(ref _steerPausedAt);
-            return Clock.Current.ElapsedSeconds(at, Clock.Current.GetTimestamp()) <= ModuleSteeringStop.PauseAnswerSeconds
-                ? why : SteerPause.None;
-        }
-    }
+    public SteerPause RecentSteerPause =>
+        PauseIn(Volatile.Read(ref _steerPauseStamp), Clock.Current.GetTimestamp());
 
     public void SetSimulatorHoldsSteering(bool hold) => _state.SimulatorHoldsSteering = hold;
 

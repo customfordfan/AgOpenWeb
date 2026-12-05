@@ -128,16 +128,17 @@ public class UTurnArrowKeptPipelineTests
         _gpsService.Stop();
     }
 
-    private GpsCycleResult Cycle(double e, double n)
+    private GpsCycleResult Cycle(double e, double n, double headingDeg = 0)
     {
-        _toolPosition.Update(new Vec3(e, n, 0), 0);
+        double heading = headingDeg * Math.PI / 180;
+        _toolPosition.Update(new Vec3(e, n, heading), heading);
         var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(n, e));
         _gpsService.UpdateGpsData(new GpsData
         {
             CurrentPosition = new Position
             {
                 Latitude = w.Latitude, Longitude = w.Longitude,
-                Heading = 0, Speed = SpeedKmh / 3.6,
+                Heading = headingDeg, Speed = SpeedKmh / 3.6,
             },
             FixQuality = 4,
             IsValid = true,
@@ -156,6 +157,19 @@ public class UTurnArrowKeptPipelineTests
         }
         Assert.Fail("no turn planned at the far end");
         return default;
+    }
+
+    // Drives south on the pass at x = e from y until a turn is planned at the near end, at most to y -120.
+    private GpsCycleResult DriveSouthUntilPlanned(double e, double n)
+    {
+        for (; n > -120; n -= SpeedKmh / 3.6 * 0.1)
+        {
+            var r = Cycle(e, n, 180);
+            Assert.That(r.AutoSteerDisengagedThisCycle, Is.False, r.DisengageReason);
+            if (r.YouTurn?.TurnPath != null) return r;
+        }
+        Assert.Fail("no turn planned at the near end");
+        return default!;
     }
 
     // From pass 0 the turn goes left by itself; the arrow sends it right. AutoSteer goes off and
@@ -204,6 +218,31 @@ public class UTurnArrowKeptPipelineTests
         {
             Assert.That(again.YouTurn!.IsTurnLeft, Is.True, "left by itself, the arrow forgotten");
             Assert.That(again.YouTurn.NextTrack!.Points[0].Easting, Is.EqualTo(PassX(-2)).Within(0.01), "onto pass -2");
+        });
+    }
+
+    // Turned round on the same pass with AutoSteer off, the arrow's left is the other side of the
+    // field. The way along the pass is found again in every cycle, AutoSteer on or off
+    // (GuidanceStep), so the first cycle with AutoSteer on again already has the new way and the
+    // arrow is forgotten: heading south from pass 0 the turn goes right by itself, onto pass -1,
+    // where a kept "left" would send it onto pass 1 (Sourcery on fork #497).
+    [Test]
+    public void The_arrow_is_forgotten_when_the_tractor_is_turned_round_with_AutoSteer_off()
+    {
+        _pipeline.SetAutoSteerEngaged(true);
+        var (_, n) = DriveUntilPlanned(PassX(0), 0);
+        _pipeline.SetNextUTurnDirectionLeftOverride(true);
+        Assert.That(Cycle(PassX(0), n += 0.2).YouTurn!.IsTurnLeft, Is.True, "the arrow asks for the side it had: left");
+
+        _pipeline.SetAutoSteerEngaged(false);
+        for (int i = 0; i < 20; i++) Cycle(PassX(0), n -= 0.2, 180);
+
+        _pipeline.SetAutoSteerEngaged(true);
+        var again = DriveSouthUntilPlanned(PassX(0), n - 0.2);
+        Assert.Multiple(() =>
+        {
+            Assert.That(again.YouTurn!.IsTurnLeft, Is.False, "right by itself, the arrow forgotten");
+            Assert.That(again.YouTurn.NextTrack!.Points[0].Easting, Is.EqualTo(PassX(-1)).Within(0.01), "onto pass -1");
         });
     }
 }
