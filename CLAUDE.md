@@ -511,10 +511,13 @@ tractor moving faster than 1 km/h within 30 m of the field, turns included, stop
 kept in `job.json` (`workSeconds`, `workPaintedSqM`), so a job opened again goes on at its own pace. Its first 2
 minutes the speed times the implement stands in, as AgOpenGPS. The instant speed times the width swung by 13 minutes
 at 8 km/h ± 1 with 10 ha to do; the job's pace by seconds (`JobPaceTests`). A step of more than 5 s between two
-samples is a gap (the host held up, a tablet asleep), in real seconds: in the simulator's time-lapse a sample a second
-is ten seconds of work (`JobPace.Sample`'s `timeScale`, the motion clock's rate, the faster of now and the last tick's
-so the tick a change falls in counts). Held to 5 s on the motion clock, a job driven at 10x never got its pace (5 Dec
-2026). Tests: `CoverageAreaCountTests`, `JobPaceTests`, `FieldProgressTests`.
+samples is a gap (the host held up, a tablet asleep), judged on the real clock, while the work is the motion clock's
+step (`JobPace.Sample`'s `realSeconds`): in the simulator's time-lapse a real second is ten seconds of work. Held to 5 s
+on the motion clock, a job driven at 10x never got its pace (5 Dec 2026); held to the faster of the motion clock's rates
+at the two samples (the first fix), a real pause just after the 10x went off was work (Sourcery on fork #561). The
+service's timer gives a sample for each second of the motion clock (a tenth of a real second at 10x,
+`FieldProgressService.IntervalFor`), so a stop or a trip off the field is judged second by second at 10x as at 1x; the
+count stays every 3 real seconds. Tests: `CoverageAreaCountTests`, `JobPaceTests`, `FieldProgressTests`.
 
 **Unpainted in an area** (the field card's button; fork only): the operator taps the corners of an area on the map
 (`startAreaDraw` in `js/overlays.js`, as an obstacle drawn on the map: a double tap or Finish closes it), and from
@@ -530,8 +533,16 @@ counted again every 3 s as the work goes on, until Close (`area.clear`) or the f
 and the three parts of the application's state it reads, not the whole (`FieldState`, `VehicleState`, `FieldToolsState`:
 a service takes no `ApplicationState`, `ThreadingModelTests`; `BackendServices.FieldProgress` gives them, and each
 scenario rig registers it through that). Its class comment states its thread: the host loop owns its state (`Open`,
-`Close`, `SetAreaSelection`, its 1 s timer), the count runs on a worker and writes five numbers the web server's threads
-read. The view model keeps one field and two lines: its field session's open step calls `Open` once the coverage is
+`Close`, `SetAreaSelection`, its timer, and the two hooks the tests drive, `SampleJobPace` and `CountNow`), the count
+runs on a worker and writes five numbers the web server's threads read. After Sourcery's review of fork #559 and #561
+(5 Dec 2026): the service reads the application's state on the host loop only, so the web server's threads get the speed
+times the width as the last sample took it (`_instantSqMPerSecond`), not a read of the tractor's speed and the
+implement's sections of their own; a count's result is checked and written in one step with what puts it out of date
+(`_publishGate`: `Forget`, `SetAreaSelection`), where a count that ended as the field closed could show as the next
+field's; `Stop` waits for a tick already at work, and after it nothing is sampled, counted or started (`_stopped`,
+`_tickGate`: a field opened as the backend stopped started a timer after the stop); and one timer serves every field
+(`HostLoopDispatcher` keeps each timer it makes until the backend goes, so a new one for each field opened was one more
+left behind). The view model keeps one field and two lines: its field session's open step calls `Open` once the coverage is
 loaded, its close step `Close` (`MainViewModel.FieldProgress.cs`). `RemoteServerWiring` takes the service from the
 container for the field card's numbers and for `area.select` / `area.clear`; `WebBackend.StopServices` stops its timer.
 A new part of this feature goes in the service, not in the view model. It is what official issue #542 asks for (the
