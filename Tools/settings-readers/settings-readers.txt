@@ -294,7 +294,6 @@ autosteer.maxSteerAngle
   app      YouTurnStateMachine.RadiusTighterThanSteered
   app      YouTurnStateMachine.RadiusTighterThanSteered  (via VehicleConfig.MinTurningRadius)
   app      YouTurnStateMachine.SteeringNow
-  app      YouTurnStateMachine.TickCycle
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   page     SceneProjector.SimulatorWheels
@@ -2784,7 +2783,6 @@ vehicle.wheelbase
   app      YouTurnStateMachine.RadiusTighterThanSteered
   app      YouTurnStateMachine.RadiusTighterThanSteered  (via VehicleConfig.MinTurningRadius)
   app      YouTurnStateMachine.SteeringNow
-  app      YouTurnStateMachine.TickCycle
   page     SceneProjector.BuildConfig -> Wheelbase
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot

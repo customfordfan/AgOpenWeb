@@ -162,6 +162,29 @@ public sealed class YouTurnStateMachine
     private SteeringStamp? _plannedSteering;
     private SteeringStamp SteeringNow() =>
         new(_configStore.Guidance.UTurnRadius, _configStore.Vehicle.Wheelbase, _configStore.Vehicle.MaxSteerAngle);
+    // The steering as this cycle (or this press of the U-turn button) first read it, before its check of the
+    // radius and before anything is built: the stamp of a turn taken in it. The settings are changed from another
+    // thread, and a build takes up to a quarter of a second: stamped with the settings as they were once the turn
+    // was built, a turn built while one changed was kept as made for the new ones. Stamped with what was read
+    // first, it is behind the settings then, and is dropped at the next look (Sourcery on fork #574). Fork only.
+    private SteeringStamp _cycleSteering;
+
+    /// <summary>
+    /// The turn planned was made for another steering than the settings give now: it is dropped, to be planned
+    /// again or refused (<see cref="RadiusTighterThanSteered"/>). True when dropped. Fork only.
+    /// </summary>
+    private bool DropTurnOfAnotherSteering(YouTurnWorkingState turn, YouTurnEffects effects)
+    {
+        if (_plannedSteering is not { } planned) return false;
+        var now = SteeringNow();
+        if (planned == now) return false;
+        _logger.LogInformation("[YouTurn] The U-turn radius or the steering changed since the turn was planned (radius {WasR:0.0#} -> {R:0.0#} m, wheelbase {WasW:0.0#} -> {W:0.0#} m, Max Steer Angle {WasA:0.#} -> {A:0.#}°) - planning it again",
+            planned.UTurnRadius, now.UTurnRadius, planned.Wheelbase, now.Wheelbase, planned.MaxSteerAngle, now.MaxSteerAngle);
+        DiscardPlannedTurn(turn);
+        effects.SyncTurnPathToMap = true;
+        effects.SyncNextTrackToMap = true;
+        return true;
+    }
 
     public YouTurnStateMachine(
         YouTurnCreationService creation,
@@ -249,6 +272,7 @@ public sealed class YouTurnStateMachine
     private YouTurnEffects TickCycle(in TickContext ctx, GuidanceWorkingState guidance, YouTurnWorkingState turn)
     {
         _ticks++;
+        _cycleSteering = SteeringNow(); // before anything else reads the steering
         _searchBudget = null; // set by StartSearch for this cycle's search only
         var effects = new YouTurnEffects();
         var track = ctx.SelectedTrack;
@@ -282,8 +306,12 @@ public sealed class YouTurnStateMachine
                 _logger.LogInformation("[YouTurn] Near the crop: the turn was measured at {Kmh:F0} km/h and the tractor goes {Now:F1} km/h, too near it to plan it again: the turn as planned at the turn line",
                     nearCrop.NearCropKmh, Math.Abs(currentPosition.Speed) * 3.6);
                 bool alarmed = _approachAlarmed;
+                // Built with the turn it takes the place of, for the steering then: it keeps that stamp, so a
+                // setting changed since drops it too (STEERING CHANGED, below).
+                var builtFor = _plannedSteering;
                 TakeTurnPath(in ctx, asPlanned, headingRadians, guidance, turn, effects);
                 _approachAlarmed = alarmed;
+                _plannedSteering = builtFor;
             }
             else
             {
@@ -464,17 +492,8 @@ public sealed class YouTurnStateMachine
         // it is planned again this cycle, where a radius now tighter than AutoSteer steers is refused
         // (RadiusTighterThanSteered). Kept, a turn planned at 42° was driven with Max Steer Angle set
         // down to 23°, wide of its path. Not mid-turn. Fork only (Sourcery on fork #572).
-        if (turn.TurnPath != null && !turn.IsExecuting && !turn.IsTriggered
-            && _plannedSteering is { } plannedSteering && plannedSteering != SteeringNow())
-        {
-            _logger.LogInformation("[YouTurn] The U-turn radius or the steering changed since the turn was planned (radius {WasR:0.0#} -> {R:0.0#} m, wheelbase {WasW:0.0#} -> {W:0.0#} m, Max Steer Angle {WasA:0.#} -> {A:0.#}°) - planning it again",
-                plannedSteering.UTurnRadius, _configStore.Guidance.UTurnRadius,
-                plannedSteering.Wheelbase, _configStore.Vehicle.Wheelbase,
-                plannedSteering.MaxSteerAngle, _configStore.Vehicle.MaxSteerAngle);
-            DiscardPlannedTurn(turn);
-            effects.SyncTurnPathToMap = true;
-            effects.SyncNextTrackToMap = true;
-        }
+        if (turn.TurnPath != null && !turn.IsExecuting && !turn.IsTriggered)
+            DropTurnOfAnotherSteering(turn, effects);
 
         if (!ctx.IsAlternateSkipMode) turn.AltSign = 0; // pattern restarts when re-entered
 
@@ -632,13 +651,20 @@ public sealed class YouTurnStateMachine
 
             if (IsOnPath(turn.TurnPath, currentPosition, headingRadians))
             {
-                turn.IsTriggered = true;
-                turn.IsExecuting = true;
-                _missedSounded = false;
-                TurnStartsOnArrowSide(turn);
-                ForgetDirectionChoice(turn);
-                effects.StatusMessage = "YouTurn triggered!";
-                _logger.LogDebug("[YouTurn] Triggered on the path, {Dist:F1}m from the arc", distToArcStart);
+                // Looked at once more as the turn starts: a turn built in this very cycle can start in it, and a
+                // setting changed since this cycle's look above (while it was built, from another thread) would
+                // be driven, as a turn being driven is left alone. Dropped, it is planned again or refused in
+                // the next cycle (Sourcery on fork #574). Fork only.
+                if (!DropTurnOfAnotherSteering(turn, effects))
+                {
+                    turn.IsTriggered = true;
+                    turn.IsExecuting = true;
+                    _missedSounded = false;
+                    TurnStartsOnArrowSide(turn);
+                    ForgetDirectionChoice(turn);
+                    effects.StatusMessage = "YouTurn triggered!";
+                    _logger.LogDebug("[YouTurn] Triggered on the path, {Dist:F1}m from the arc", distToArcStart);
+                }
             }
             else if (isAlignedWithABLine && IsHeadingAlong(turn.TurnPath, headingRadians)
                      && IsBehind(arcStart, currentPosition, headingRadians)
@@ -655,11 +681,16 @@ public sealed class YouTurnStateMachine
                 // where the turn ends; started by the app itself, a turn must keep inside the
                 // boundary and out of obstacles, or the operator takes over (#698's rule for the
                 // fallback turn).
-                if (fromHere.Count > 2 && !YouTurnCreationService.LeavesField(fromHere, ctx.Boundary))
+                if (DropTurnOfAnotherSteering(turn, effects))
+                {
+                    // A setting changed while the turn from here was made: none is started for another
+                    // steering than the planned turn was checked for (Sourcery on fork #574). Fork only.
+                }
+                else if (fromHere.Count > 2 && !YouTurnCreationService.LeavesField(fromHere, ctx.Boundary))
                 {
                     turn.TurnPath = fromHere;
                     _plannedObstacleStamp = YouTurnCreationService.ObstacleStamp(ctx.Boundary);
-                    _plannedSteering = SteeringNow();
+                    _plannedSteering = _cycleSteering;
                     turn.ArcStart = null;
                     turn.YouTurnCounter = 0;
                     turn.IsTriggered = true;
@@ -1243,6 +1274,7 @@ public sealed class YouTurnStateMachine
         }
 
         // A turn tighter than AutoSteer steers this tractor is not made by hand either (fork only).
+        _cycleSteering = SteeringNow(); // before the check and the build read the steering
         if (RadiusTighterThanSteered(_configStore.Vehicle, _configStore.Guidance.UTurnRadius) is string tooTight)
         {
             _logger.LogWarning("[ManualYouTurn] {Why}", tooTight);
@@ -1325,11 +1357,18 @@ public sealed class YouTurnStateMachine
             ctx.CurrentPosition, abHeading, turnLeft,
             ctx.Boundary, guidance, ctx.UTurnSkipRows, turn.NextTrack, out bool obstacleInTheWay);
 
-        if (path.Count > 2)
+        if (path.Count > 2 && _cycleSteering != SteeringNow())
+        {
+            // A setting changed (from another thread) between the check of the radius and the turn made: it is
+            // not started for a steering it was not checked for (Sourcery on fork #574). Fork only.
+            _logger.LogWarning("[ManualYouTurn] The U-turn radius or the steering changed while the turn was made - not started");
+            effects.StatusMessage = "The U-turn settings changed as the turn was made - press the U-turn button again";
+        }
+        else if (path.Count > 2)
         {
             turn.TurnPath = path;
             _plannedObstacleStamp = YouTurnCreationService.ObstacleStamp(ctx.Boundary);
-            _plannedSteering = SteeringNow();
+            _plannedSteering = _cycleSteering;
             turn.YouTurnCounter = 0;
             effects.SyncTurnPathToMap = true;
             // Manual turns trigger immediately — no proximity check against the turn start.
@@ -3481,7 +3520,7 @@ public sealed class YouTurnStateMachine
         _nearCropPlanned = result.NearCropGain > 0 ? result : null;
         turn.TurnAtObstacleIndex = result.AtObstacleIndex;
         _plannedObstacleStamp = YouTurnCreationService.ObstacleStamp(ctx.Boundary);
-        _plannedSteering = SteeringNow();
+        _plannedSteering = _cycleSteering; // as read before it was built, not as the settings are now
         turn.YouTurnCounter = 0;
         // Where the work leaves the pass: the pivot's turn-off, or a front implement's when the
         // turn is planned for it (a reach further on).
