@@ -87,39 +87,17 @@ public class CalibrationLogTests
     }
 
     [Test]
-    public void A_record_waits_in_unwritten_until_the_history_service_has_it_on_the_disk()
+    public void Another_vehicles_history_put_back_takes_the_place_of_the_records_kept()
     {
-        // Sourcery on fork #422: a record the disk refused, or added while no service followed (after a stop), was
-        // kept in memory only and lost at the next vehicle profile or start.
-        string vehicle = "Puma";
-        var log = new CalibrationLog(() => vehicle);
-        var first = log.Add(new CalibrationRecord(CalibrationKinds.RollZero, CalibrationOutcomes.Set, "first"));
-        var second = log.Add(new CalibrationRecord(CalibrationKinds.WasZero, CalibrationOutcomes.Set, "second"));
-        Assert.That(log.Unwritten, Is.EqualTo(new[] { first, second }));
-
-        log.Written(first);
-        Assert.That(log.Unwritten, Is.EqualTo(new[] { second }));
-
-        // Another vehicle's history put back, then this one's again: the record not written yet is still there.
-        vehicle = "Maxxum";
-        log.Replace(Array.Empty<CalibrationRecord>());
-        Assert.That(log.Records, Is.Empty, "not the Maxxum's");
-        vehicle = "Puma";
-        log.Replace(new[] { first });
-        Assert.That(log.Records, Is.EqualTo(new[] { first, second }), "after the file's, in the order measured");
-    }
-
-    [Test]
-    public void A_rename_takes_the_records_not_written_yet_with_it()
-    {
+        // What is not on the disk yet is the history service's (Sourcery on fork #492: the model holds data only).
         var log = new CalibrationLog(() => "Puma");
-        var r = log.Add(new CalibrationRecord(CalibrationKinds.RollZero, CalibrationOutcomes.Set, ""));
-        var other = log.Add(new CalibrationRecord(CalibrationKinds.RollZero, CalibrationOutcomes.Set, "") { Vehicle = "Maxxum" });
+        var first = log.Add(new CalibrationRecord(CalibrationKinds.RollZero, CalibrationOutcomes.Set, "first"));
+        var other = new CalibrationRecord(CalibrationKinds.WasZero, CalibrationOutcomes.Set, "other") { Vehicle = "Maxxum" };
 
-        log.Renamed("Puma", "Puma 2");
+        log.Replace(new[] { other });
 
-        Assert.That(r.Vehicle, Is.EqualTo("Puma 2"));
-        Assert.That(other.Vehicle, Is.EqualTo("Maxxum"));
+        Assert.That(log.Records, Is.EqualTo(new[] { other }));
+        Assert.That(first.Vehicle, Is.EqualTo("Puma"));
     }
 
     [Test]

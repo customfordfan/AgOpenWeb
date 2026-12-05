@@ -264,10 +264,11 @@ public class AckermannTestStepViewModel : WizardStepViewModel
     }
 
     /// <summary>A circle stopped or left before its end: what it had driven and held by then, in the history (fork
-    /// only), before the old Ackermann is put back. Nothing when no reading was taken.</summary>
+    /// only), before the old Ackermann is put back. Nothing when no reading was taken, and nothing while Ackermann 100
+    /// settles before the circle starts: what <c>_run</c> holds then is the circle before.</summary>
     private void KeepStopped(string why)
     {
-        if (IsRecording && _run.PathM > 0)
+        if (IsRecording && !_isSettling && _run.PathM > 0)
             Keep(CalibrationOutcomes.Stopped, why, null, null);
     }
 

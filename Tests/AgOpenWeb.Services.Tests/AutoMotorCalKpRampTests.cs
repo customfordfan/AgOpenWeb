@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AgOpenWeb.Models;
@@ -102,10 +103,13 @@ public class AutoMotorCalKpRampTests
         {
             Assert.That(r.Get("minPwmFound"), Is.EqualTo(25));
             Assert.That(ramp.Columns, Is.EqualTo(new[] { "pass", "kp", "movedDeg", "modulePwm" }));
-            Assert.That(ramp.Rows, Has.Count.GreaterThan(1), "a reading at each gain");
-            Assert.That(ramp.Rows[^1][1], Is.EqualTo(40), "up to the gain the wheels moved at");
-            Assert.That(ramp.Rows[^1][2], Is.EqualTo(2.0));
-            Assert.That(ramp.Rows[0][3], Is.EqualTo((int)ramp.Rows[0][1] / 2), "the module's PWM at the first gain");
+            // Sourcery on fork #492: one row at each gain tried, in order, not only the first and the last.
+            Assert.That(ramp.Rows.Select(row => row[1]), Is.EqualTo(new double[] { 5, 10, 15, 20, 25, 30, 35, 40 }),
+                "a reading at every gain from 5 up to the gain the wheels moved at, in steps of 5");
+            Assert.That(ramp.Rows.Select(row => row[0]), Has.All.EqualTo(0), "one pass, Invert Motor not flipped");
+            Assert.That(ramp.Rows.Select(row => row[2]), Is.EqualTo(new double[] { 0, 0, 0, 0, 0, 0, 0, 2.0 }), "the wheels' move");
+            Assert.That(ramp.Rows.Select(row => row[3]), Is.EqualTo(new double[] { 2, 5, 7, 10, 12, 15, 17, 25 }),
+                "the module's PWM at each gain");
         });
     }
 

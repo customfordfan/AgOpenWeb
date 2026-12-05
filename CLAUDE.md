@@ -2415,23 +2415,33 @@ has its result; `CalibrationLog.Latest(kind)` is how a later feature reads one. 
 `SteerWizardTuneTests`, `LineTuneViewModelTests`, `AutoMotorCalKpRampTests`, `WasCalibrationStepViewModelTests`,
 `RollCalibrationStepViewModelTests`).
 
-**Nothing measured is lost on the way to the disk** (Sourcery on fork #422, 4 Dec 2026). A record waits in
-`CalibrationLog.Unwritten` until the service has it on the disk (`Written`): one the disk refused is written before the
-next record and at the next start (`Flush`, the warning says how many wait), and a record kept after `Stop` (a run that
-ends as the backend stops) stays there for the next backend's start: the store outlives the backend on Android and iOS.
-A vehicle's file name is its name with `%XX` for each character a file name cannot hold or a leading or trailing space
-or dot, `%` itself too (`SafeName`, `NameOf`; "" is `%`), so two names never share a file (`A:B` and `A_B` did). A
+**Nothing measured is lost on the way to the disk** (Sourcery on fork #422, 4 Dec 2026; #492, 5 Dec). A record waits
+in the service's `Unwritten` until it is on the disk (every one, however many: they are made by hand), not in the
+model: `CalibrationLog` holds data only. One the disk refused is written before the next record and at the next start
+(`Flush`, the warning says how many wait). Each backend has a store of its own (`BackendStateLease`), so at `Stop` what
+waits, and a record added to that store after it (a run that ends as the backend stops), is handed on to the next
+service started on the same folder (`HandOn`, `TakeHandedOn`, a static list by folder): on Android and iOS the process
+outlives the backend. A record is appended in one write as a line of its own (`Append`): after the start of one whose
+write failed part way, it goes on a new line, the part left as a line reading leaves out. A vehicle's file name is its
+name with `%XX` for each character a file name cannot hold or a leading or trailing space or dot, `%` itself too
+(`SafeName`, `NameOf`; "" is `%`), so two names never share a file (`A:B` and `A_B` did). A history kept under the
+name the first build (1 Dec) gave the file is read and moved to it where it is certainly that vehicle's: the first build
+kept the name as it was and no name leads there now (`FirstSafeName`, `FirstNameFile`: "50%" was `50%.jsonl`). A
 rename moves the history through `<new>.jsonl.moving` (the old file and any move half done merged in, then onto the new
 name), so a rename by letter case alone keeps it on a disk that ignores case; a history already under the new name is
 merged in time order (`Merge`, by `When`, the same line once); a move the disk refuses is read from both files and tried
-again with the next record (`_moves`), and a `.moving` file left by a stop is finished at the next start
-(`FinishMoves`). A record not written yet goes with the rename (`CalibrationLog.Renamed`). Only the newest 500 records
-of a file are read (`ReadNewest`), and `calibrations.txt` counts every line of it. A run stopped part way keeps what it
-had: the circles ("Stopped before the circle was complete", or the step left), Maximum Steering Angle (the push made,
-or a push the wrong way as not set), Tune the Wheel Response's `reactionS` whatever its outcome. The motor test's ramp
-keeps a row per gain tried (`ramp`: pass, kp, movedDeg, modulePwm) and `minPwmFound`; Tune on Line keeps the look-ahead
-settings it ran with (`LineTuneRun.SpeedFactor`, `AcquireFactor`, `MinLookAhead`), not those of a profile loaded while
-it ran. A circle's refusal is written with a point in any language (`CircleRun`, `MeasurementError`).
+again with the next record (`_moves`, kept in `renames-not-made.json` for the next start), and a `.moving` file left by a
+stop is finished at the next start (`FinishMoves`). A record not written yet goes with the rename. Only the newest 500
+records of a file are read (`ReadNewest`), a line in two files once (a merge whose source could not be deleted; two
+spellings of one file on a disk that ignores case are read once, `ThereByExactName`), in time order, and
+`calibrations.txt` counts every line. A run stopped part way keeps what it had: the circles ("Stopped before the circle
+was complete", or the step left; not while Ackermann 100 settles before a circle, when what the run holds is the circle
+before), Maximum Steering Angle (the push made, a push stopped part way with its last reading, `rightPartWay`, a push
+the wrong way with the reading that stopped it, `rightWrongWay`), Tune the Wheel Response's `reactionS` whatever its
+outcome. The motor test's ramp keeps a row per gain tried (`ramp`: pass, kp, movedDeg, modulePwm) and `minPwmFound`;
+Tune on Line keeps the look-ahead settings it ran with (`LineTuneRun.SpeedFactor`, `AcquireFactor`, `MinLookAhead`),
+not those of a profile loaded while it ran. A circle's refusal is written with a point in any language (`CircleRun`,
+`MeasurementError`).
 
 ## Guided hand tests
 App menu › Simulator › *Hand Tests* (fork only; `Docs/HAND_TESTS.md`): the tester's list of tests still to do by hand,

@@ -482,6 +482,31 @@ public class CircleTestFeedbackTests
     }
 
     [Test]
+    public void Ackermann_stopped_while_100_settles_keeps_nothing_of_the_circle_before()
+    {
+        // Sourcery on fork #492: Record with Ackermann not 100 waits for the module to take 100 before the circle
+        // starts, and a stop then kept the circle before it a second time.
+        _store.AutoSteer.Ackermann = 80;
+        SetSensorAngle(-18.0);
+        _autoSteer.LatestSnapshot.Returns(new VehicleStateSnapshot { FixQuality = 4, Speed = 1.5 });
+        var step = new AckermannTestStepViewModel(_configService, _autoSteer) { NeutralSettleMs = 60_000 };
+        SetActive(step, true);
+        Publish(fixQuality: 4, speedMs: 1.5);
+
+        step.StartRecordingAt(100, 200, startAngle: -18.0);
+        DriveCircle(step.ProcessGpsUpdate, turns: 0.25);
+        step.StopRecordingCommand.Execute(null);
+        Assert.That(_store.Calibrations.Records, Has.Count.EqualTo(1), "the circle stopped part way");
+
+        step.StartRecordingCommand.Execute(null);
+        Assert.That(_store.AutoSteer.Ackermann, Is.EqualTo(100), "settling");
+        step.StopRecordingCommand.Execute(null);
+
+        Assert.That(_store.Calibrations.Records, Has.Count.EqualTo(1), "nothing new was measured");
+        Assert.That(_store.AutoSteer.Ackermann, Is.EqualTo(80), "put back");
+    }
+
+    [Test]
     public void A_circle_refused_is_written_with_a_point_whatever_the_language()
     {
         // The text goes to the calibration history on the disk (Sourcery on fork #422).
