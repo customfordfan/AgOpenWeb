@@ -94,9 +94,9 @@ public class SnakeTeardropBesideTests
         return (said, turn);
     }
 
-    private YouTurnStateMachine.TickContext Ctx(double north = 0)
+    private YouTurnStateMachine.TickContext Ctx(double north = 0, bool map = true)
     {
-        Func<double, double, bool> covered = (e, n) => e > PassX(0) + ToolWidth / 2;
+        Func<double, double, bool>? covered = map ? (e, n) => e > PassX(0) + ToolWidth / 2 : null;
         return new YouTurnStateMachine.TickContext(
             new Position { Easting = PassX(0), Northing = north, Heading = 0, Speed = 2.78 },
             _track, _boundary, _turnLine,
@@ -105,9 +105,9 @@ public class SnakeTeardropBesideTests
             IsPointCovered: covered, WorkHeadlandLine: _crop, PassEndLine: _crop);
     }
 
-    private (string? Said, YouTurnWorkingState Turn, GuidanceWorkingState Guidance) TickWithGuidance(double north = 0)
+    private (string? Said, YouTurnWorkingState Turn, GuidanceWorkingState Guidance) TickWithGuidance(double north = 0, bool map = true)
     {
-        var ctx = Ctx(north);
+        var ctx = Ctx(north, map);
         var guidance = new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true };
         var turn = new YouTurnWorkingState { IsEnabled = true };
         var effects = _sm.Tick(ctx, guidance, turn);
@@ -202,6 +202,38 @@ public class SnakeTeardropBesideTests
         Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
         Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-3), "the order's pass, not the pass beside again");
         Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake: turning onto pass") && l.Contains("beside")), Is.False);
+    }
+
+    [Test]
+    public void With_no_map_a_landing_made_before_the_field_changed_does_not_count()
+    {
+        // The case above with no job's map: the turn onto the pass beside lands, then the field changes
+        // (a corner of the outer boundary moved, far from these passes). What a turn reached in the field
+        // before is not what it reaches now, so that landing is forgotten (Sourcery on fork #547: with a
+        // map the forgetting is done by TurnRepeatsLanding first, which with no map returns before it)
+        // and the pass beside is weighed again as on the first turn.
+        ConfigurationStore.Instance.Guidance.UTurnTeardrop = false;
+        _boundary.InnerBoundaries.Add(Obstacle((-19, 0), (-11, 8)));
+        _track.MarkPathWorked(1);
+        _track.MarkPathWorked(2);
+        const double North = -30;
+        var (said, turn, guidance) = TickWithGuidance(North, map: false);
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-1).Or.EqualTo(-2), $"the scenario: the pass beside, not \"{said}\"");
+        int beside = turn.ReturnPassTargetPath!.Value;
+        turn.IsExecuting = true;
+        _sm.CompleteFromGuidance(Ctx(North, map: false), guidance, turn);
+        Assert.That(guidance.HowManyPathsAway, Is.EqualTo(beside), "the scenario: the turn landed on the pass beside");
+
+        var corner = _boundary.OuterBoundary!.Points[0];
+        _boundary.OuterBoundary.Points[0] = new BoundaryPoint(corner.Easting, corner.Northing - 1, 0);
+        _boundary.OuterBoundary.UpdateBounds();
+        _log.Lines.Clear();
+
+        (said, turn, _) = TickWithGuidance(North, map: false);
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(beside), "the pass beside again: the landing was in another field");
     }
 
     [Test]
