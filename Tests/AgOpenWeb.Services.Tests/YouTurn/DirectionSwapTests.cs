@@ -377,7 +377,45 @@ public class DirectionSwapTests
             Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(planned), "the arrow refused: the planned turn");
             Assert.That(turn.TurnOnArrowSide, Is.False, "not the arrow's turn");
         });
+
+        // Driven to its end it lands on the order's pass: the order goes on, no way of its own set
+        // (Sourcery on fork #519: the flag before the turn ended was all the test looked at).
+        Assert.That(bench.CompleteAndStand(guidance, turn), Is.EqualTo(planned));
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.SnakeOrderWay, Is.Zero, "a refused arrow sets no way for the next order");
+            Assert.That(turn.TurnOnArrowSide, Is.False);
+        });
+        bench.Track.MarkPathWorked(14);
+        Assert.That(bench.TurnAndComplete(guidance, turn), Is.EqualTo(planned - 5), "on along the order planned before the arrow");
     }
+
+    [Test]
+    public void Snake_AnArrowRefused_ThatLandsOffTheOrder_SetsNoWayForTheNextOrder()
+    {
+        // The same refused arrow on 14, the turn landing off the order (as a turn onto the nearest
+        // pass still to do lands when the order's pass has no room at this end; this square field
+        // gives every pass room, so its landing is moved to pass 12 before the turn ends). Off the
+        // order the snake is planned again from where the turn landed, the way with the shorter moves:
+        // only the arrow's turn sets that way (Sourcery on fork #519). With the arrow's side not
+        // checked at the landing, the order went on to lower passes, as this turn went.
+        var bench = new Bench(skipRows: 4, skipWorked: true, halfWidth: 120);
+        var (guidance, turn) = bench.OnPass(14);
+
+        bench.Tick(guidance, turn);
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(9), "the scenario: the order's next pass");
+        bench.PlanAndTrigger(guidance, turn, swap: true);
+        Assert.That(turn.TurnOnArrowSide, Is.False, "the scenario: the arrow refused");
+
+        turn.ReturnPassTargetPath = 12;
+        Assert.That(bench.CompleteAndStand(guidance, turn), Is.EqualTo(12));
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.SnakeSequence, Is.Null, "off the order: planned again from here");
+            Assert.That(turn.SnakeOrderWay, Is.Zero, "a refused arrow sets no way for the next order");
+        });
+    }
+
 
     [Test]
     public void Snake_ATurnTheArrowLeftAsPlanned_KeepsTheOrder()
