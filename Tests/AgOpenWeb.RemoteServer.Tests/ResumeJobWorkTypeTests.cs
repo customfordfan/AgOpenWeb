@@ -117,8 +117,7 @@ public class ResumeJobWorkTypeTests
     [Test]
     public void The_operators_words_on_a_job_row_are_never_translated()
     {
-        var i18n = File.ReadAllText(Path.Combine(WwwRoot(), "i18n.js"));
-        Assert.That(i18n, Does.Contain("el.closest('[translate=\"no\"]') !== null"), "i18n.js leaves translate=\"no\" alone");
+        AssertI18nLeavesTranslateNoAlone();
 
         var resume = ResumeJobRender();
         Assert.Multiple(() =>
@@ -139,12 +138,73 @@ public class ResumeJobWorkTypeTests
         });
     }
 
+    /// <summary>
+    /// A field's name is the operator's words wherever the page shows it (Sourcery on fork #516): Fields and Jobs showed it
+    /// without <c>translate="no"</c>, so a field named as a word the app also uses showed in the screen's language there and
+    /// as typed in Resume Job. Every place that puts a field's name in as text marks it: the Drive In pick, Fields and Jobs,
+    /// the From Existing list (and the KML and ISO file lists, which use the same fill), the AgShare upload and download
+    /// lists and the field card.
+    /// </summary>
+    [Test]
+    public void A_fields_name_is_never_translated_wherever_it_is_shown()
+    {
+        AssertI18nLeavesTranslateNoAlone();
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fields.js"));
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Render("renderFieldsAndJobs", js), Does.Contain(@"<span class=""fj-fname"" translate=""no""></span>"), "Fields and Jobs");
+            Assert.That(Render("showDrivePick", js, "fields"), Does.Contain(@"<span class=""dp-name"" translate=""no""></span>"), "Drive In");
+            Assert.That(Render("fillSelect", js, "sel, items"), Does.Contain("o.translate = false;"), "From Existing, KML and ISO lists");
+            Assert.That(Render("renderAgUpload", js), Does.Contain("nm.translate = false;"), "AgShare upload");
+            Assert.That(Render("renderAgDownload", js), Does.Contain(@"<span class=""fj-jname"" translate=""no""></span>"), "AgShare download");
+            Assert.That(html, Does.Contain(@"id=""fc-name"" translate=""no"""), "the field card's field and job");
+        });
+        // Every name put in as text in fields.js is marked in its row before it (a new list of names is marked too).
+        foreach (Match m in Regex.Matches(js, @"textContent = (f\.name|j\.fieldName|j\.taskName)\b"))
+        {
+            var before = js[..m.Index];
+            var row = before[(before.LastIndexOf("\n  for (", StringComparison.Ordinal) + 1)..];
+            Assert.That(row, Does.Match(@"translate=""no""|\.translate = false"), "marked before " + m.Value);
+        }
+    }
+
+    /// <summary>
+    /// <c>i18n.js</c> leaves an element marked <c>translate="no"</c> and all inside it alone (Sourcery on fork #516: the
+    /// test only looked for the check, not that the walk asks it): <c>skipped</c> is true inside such an element, and
+    /// the two functions that change the page's words, <c>applyText</c> and <c>applyAttrs</c>, return on it before
+    /// they change anything; nothing else in <c>i18n.js</c> changes a text or a translated attribute.
+    /// </summary>
+    private static void AssertI18nLeavesTranslateNoAlone()
+    {
+        var i18n = File.ReadAllText(Path.Combine(WwwRoot(), "i18n.js"));
+        Assert.That(Body(i18n, "skipped", "el"), Does.Contain("el.closest('[translate=\"no\"]') !== null"), "i18n.js leaves translate=\"no\" alone");
+        var text = Body(i18n, "applyText", "node");
+        Assert.That(text, Does.Match(@"^\s*const parent = node\.parentElement;\s*if \(skipped\(parent\)\) return;"),
+            "applyText returns for a text inside translate=\"no\" before anything else");
+        var attrs = Body(i18n, "applyAttrs", "el, only");
+        Assert.That(attrs, Does.Match(@"^\s*if \(skipped\(el\)\) return;"), "applyAttrs returns for an element inside translate=\"no\" first");
+        // the page's words are changed in those two only
+        var rest = i18n.Replace(text, "").Replace(attrs, "");
+        Assert.That(rest, Does.Not.Contain(".nodeValue ="), "a text is changed by applyText only");
+        Assert.That(rest, Does.Not.Contain("setAttribute(a, st.out)"), "an attribute is changed by applyAttrs only");
+    }
+
+    /// <summary>The body of <c>function name(args) {</c> ... <c>}</c> at two spaces in <c>i18n.js</c>.</summary>
+    private static string Body(string js, string name, string args)
+    {
+        var m = Regex.Match(js, @"\n  function " + name + @"\(" + Regex.Escape(args) + @"\) \{(.*?)\n  \}", RegexOptions.Singleline);
+        Assert.That(m.Success, name + " is in i18n.js");
+        return m.Groups[1].Value;
+    }
+
     private static string ResumeJobRender() => Render("renderResumeJob");
 
-    private static string Render(string name)
+    private static string Render(string name) => Render(name, File.ReadAllText(Path.Combine(WwwRoot(), "js", "fields.js")));
+
+    private static string Render(string name, string js, string args = "")
     {
-        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "fields.js"));
-        var m = Regex.Match(js, @"function " + name + @"\(\) \{(.*?)\n\}", RegexOptions.Singleline);
+        var m = Regex.Match(js, @"function " + name + @"\(" + Regex.Escape(args) + @"\) \{(.*?)\n\}", RegexOptions.Singleline);
         Assert.That(m.Success, name + " is in js/fields.js");
         return m.Groups[1].Value;
     }
