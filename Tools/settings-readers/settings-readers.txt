@@ -65,6 +65,7 @@ autosteer.countsPerDegree
 autosteer.currentSensorEnabled
   writes   AutoSteerConfig.CurrentSensorEnabled
   app      AutoSteerService.ProcessSensorData
+  app      ModuleSteeringStop.SensorTripped
   app      ModuleSteeringStop.Why
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting1Byte)
   app      PgnBuilder.SensorTripByte
@@ -80,6 +81,7 @@ autosteer.currentSensorEnabled
 autosteer.currentTripPoint
   writes   AutoSteerConfig.CurrentTripPoint
   app      AutoSteerService.ProcessSensorData
+  app      ModuleSteeringStop.SensorTripped
   app      ModuleSteeringStop.Why
   app      PgnBuilder.SensorTripByte
   app      SteerSettingsLog.AutoSteerSettings
@@ -411,6 +413,7 @@ autosteer.nudgeDistance
 autosteer.pressureSensorEnabled
   writes   AutoSteerConfig.PressureSensorEnabled
   app      AutoSteerService.ProcessSensorData
+  app      ModuleSteeringStop.SensorTripped
   app      ModuleSteeringStop.Why
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting1Byte)
   app      PgnBuilder.SensorTripByte
@@ -426,6 +429,7 @@ autosteer.pressureSensorEnabled
 autosteer.pressureTripPoint
   writes   AutoSteerConfig.PressureTripPoint
   app      AutoSteerService.ProcessSensorData
+  app      ModuleSteeringStop.SensorTripped
   app      ModuleSteeringStop.Why
   app      PgnBuilder.SensorTripByte
   app      SteerSettingsLog.AutoSteerSettings
