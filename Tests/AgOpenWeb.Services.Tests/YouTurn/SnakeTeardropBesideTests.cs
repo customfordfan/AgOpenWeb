@@ -215,6 +215,60 @@ public class SnakeTeardropBesideTests
         Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake (the pass beside): path 0 -> -1 ")), Is.False, "pass -1 passed over");
     }
 
+    [Test]
+    public void A_pass_beside_whose_turn_is_dropped_gives_way_to_the_next_one_in_reach()
+    {
+        // Sourcery on fork #468: the first pass beside with room was the only one looked at. Its turn not
+        // built, or dropped by the snake's rules, the turn onto the order's pass was kept, and a pass
+        // further over within the teardrop's reach was never looked at. Here a U-turn obstacle runs along
+        // pass -1 up to 18 m north: the teardrop onto it lands on a piece with no crop to drive to, and the
+        // teardrop onto pass -2, within reach at this radius, leaves less to do than the turn onto pass -3.
+        ConfigurationStore.Instance.Guidance.UTurnRadius = 6.5;
+        _boundary.InnerBoundaries.Add(Obstacle((-4, -125), (-2, 18)));
+        var (said, turn) = Tick();
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake"))));
+
+        Assert.That(turn.TurnPath, Is.Not.Null, $"a turn, not \"{said}\"");
+        Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake pass -1: the turn there lands on a piece of it with no crop")),
+            Is.True, "the turn onto pass -1 dropped");
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-2), "the next pass in reach");
+        Assert.That(_log.Lines.Any(l => l.StartsWith("[YouTurn] Snake: turning onto pass -2 beside") && l.Contains("rather than pass -3")),
+            Is.True);
+    }
+
+    [Test]
+    public void Over_cycles_the_look_for_the_pass_beside_stops_when_the_time_is_up_and_makes_the_same_turn()
+    {
+        // Sourcery on fork #468: the look tested every pass in reach for room in one GPS cycle. With no time
+        // in a cycle the search stops after each build and goes on in the next, the passes found with no room
+        // or whose turn was dropped kept: the same turn as in one cycle, onto pass -2.
+        ConfigurationStore.Instance.Guidance.UTurnRadius = 6.5;
+        _boundary.InnerBoundaries.Add(Obstacle((-4, -125), (-2, 18)));
+        Func<double, double, bool> covered = (e, n) => e > PassX(0) + ToolWidth / 2;
+        var ctx = new YouTurnStateMachine.TickContext(
+            new Position { Easting = PassX(0), Northing = 0, Heading = 0, Speed = 2.78 },
+            _track, _boundary, _turnLine,
+            UTurnSkipRows: 2, IsSkipWorkedMode: true,
+            HeadlandCalculatedWidth: 20, HeadlandDistance: 20,
+            IsPointCovered: covered, WorkHeadlandLine: _crop, PassEndLine: _crop, PlanningBudget: TimeSpan.Zero);
+        var guidance = new GuidanceWorkingState { HowManyPathsAway = 0, IsHeadingSameWay = true };
+        var turn = new YouTurnWorkingState { IsEnabled = true };
+        int cycles = 0;
+        while (turn.TurnPath == null && cycles < 300)
+        {
+            _sm.Tick(ctx, guidance, turn);
+            cycles++;
+        }
+        TestContext.Out.WriteLine($"{cycles} cycles");
+        TestContext.Out.WriteLine(string.Join(Environment.NewLine, _log.Lines.Where(l => l.Contains("Snake"))));
+
+        Assert.That(cycles, Is.GreaterThan(3), "the search went on over the cycles");
+        Assert.That(turn.TurnPath, Is.Not.Null);
+        Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-2), "the turn made in one cycle");
+        Assert.That(_log.Lines.Count(l => l.StartsWith("[YouTurn] Snake pass -1: the turn there lands on a piece of it with no crop")),
+            Is.EqualTo(1), "the turn onto pass -1 dropped once, and not built again in the cycles after");
+    }
+
     private static BoundaryPolygon Obstacle((double E, double N) southWest, (double E, double N) northEast)
     {
         var o = Ring(new List<Vec2>
