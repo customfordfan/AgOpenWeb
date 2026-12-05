@@ -241,13 +241,15 @@ public class YouTurnState : ObservableObject
 
     /// <summary>
     /// The way the next snake order goes from the pass it is planned from.
-    /// Mirror of <see cref="Pipeline.YouTurnWorkingState.SnakeOrderWay"/>.
+    /// Mirror of <see cref="Pipeline.YouTurnWorkingState.SnakeOrderWay"/> for the shape the two classes
+    /// share (YouTurnWorkingStateTests); the cycle's own state, not copied here. Fork only.
     /// </summary>
     public int SnakeOrderWay { get; set; }
 
     /// <summary>
     /// The turn being driven started on the side picked with the U-turn arrow.
-    /// Mirror of <see cref="Pipeline.YouTurnWorkingState.TurnOnArrowSide"/>.
+    /// Mirror of <see cref="Pipeline.YouTurnWorkingState.TurnOnArrowSide"/> for the shape the two classes
+    /// share (YouTurnWorkingStateTests); the cycle's own state, not copied here. Fork only.
     /// </summary>
     public bool TurnOnArrowSide { get; set; }
 

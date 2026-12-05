@@ -341,7 +341,13 @@ public class DirectionSwapTests
 
         bench.Tick(guidance, turn);
         Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(-12), "the scenario: the order goes on to lower passes");
-        Assert.That(bench.TurnAndComplete(guidance, turn, swap: true), Is.EqualTo(-2), "swapped: five passes the other way");
+        bench.PlanAndTrigger(guidance, turn, swap: true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.TurnOnArrowSide, Is.True, "the turn started is the arrow's");
+            Assert.That(turn.HeldDirectionLeft, Is.Null, "the arrow's side is forgotten once the turn starts");
+        });
+        Assert.That(bench.CompleteAndStand(guidance, turn), Is.EqualTo(-2), "swapped: five passes the other way");
         bench.Track.MarkPathWorked(-7);
 
         Assert.Multiple(() =>
@@ -349,6 +355,27 @@ public class DirectionSwapTests
             Assert.That(bench.TurnAndComplete(guidance, turn), Is.EqualTo(3), "on the way the arrow sent it, not back to -12");
             Assert.That(turn.SnakeOrderWay, Is.Zero, "used by the order planned from -2, and no more");
             Assert.That(bench.TurnAndComplete(guidance, turn), Is.EqualTo(8), "and on along that order");
+        });
+    }
+
+    [Test]
+    public void Snake_AnArrowRefused_LeavesATurnThatIsNotTheArrows()
+    {
+        // On 14, near the high edge: the arrow asks for the side with no pass in the field, is
+        // refused, and the turn goes the planned way. It is not the arrow's turn, so landed off the
+        // order it would not set the next order's way (Sourcery on fork #474).
+        var bench = new Bench(skipRows: 4, skipWorked: true, halfWidth: 120);
+        var (guidance, turn) = bench.OnPass(14);
+
+        bench.Tick(guidance, turn);
+        int planned = turn.ReturnPassTargetPath!.Value;
+        Assert.That(planned, Is.LessThan(14), "the scenario: the planned turn goes to lower passes");
+        bench.PlanAndTrigger(guidance, turn, swap: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(turn.ReturnPassTargetPath, Is.EqualTo(planned), "the arrow refused: the planned turn");
+            Assert.That(turn.TurnOnArrowSide, Is.False, "not the arrow's turn");
         });
     }
 
@@ -658,8 +685,11 @@ public class DirectionSwapTests
             return (new GuidanceWorkingState { HowManyPathsAway = pass }, new YouTurnWorkingState { IsEnabled = true });
         }
 
+        // Where the tractor is when it is not standing on its pass 64 m before the turn line (Trigger).
+        private Position? _at;
+
         private YouTurnStateMachine.TickContext Ctx() => new(
-            new Position { Easting = _x, Northing = -20, Heading = Heading, Speed = 2.78 },
+            _at ?? new Position { Easting = _x, Northing = -20, Heading = Heading, Speed = 2.78 },
             Track, _boundary, _turnLine,
             UTurnSkipRows: SkipRows, IsSkipWorkedMode: _skipWorked,
             HeadlandCalculatedWidth: 16.0, HeadlandDistance: 16.0,
@@ -684,13 +714,34 @@ public class DirectionSwapTests
         /// pass it lands on, 64 m before the turn line again.</summary>
         public int TurnAndComplete(GuidanceWorkingState guidance, YouTurnWorkingState turn, bool swap = false)
         {
+            PlanAndTrigger(guidance, turn, swap);
+            return CompleteAndStand(guidance, turn);
+        }
+
+        /// <summary>Plan a turn (swapped to the other side if asked) and drive onto its path: the
+        /// state machine starts it, as on the field (Sourcery on fork #474: set by hand, the turn
+        /// skipped what its start does).</summary>
+        public void PlanAndTrigger(GuidanceWorkingState guidance, YouTurnWorkingState turn, bool swap = false)
+        {
             Tick(guidance, turn);
             if (swap)
             {
                 turn.NextUTurnDirectionLeftOverride = !turn.IsTurnLeft;
                 Tick(guidance, turn);
             }
-            turn.IsTriggered = turn.IsExecuting = true;
+            var path = turn.TurnPath!;
+            var a = path[0];
+            var b = path[1];
+            double heading = Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing) * 180 / Math.PI;
+            _at = new Position { Easting = a.Easting, Northing = a.Northing, Heading = heading < 0 ? heading + 360 : heading, Speed = 2.78 };
+            try { _sm.Tick(Ctx(), guidance, turn); }
+            finally { _at = null; }
+            Assert.That(turn.IsExecuting, Is.True, "the turn starts as the tractor drives onto its path");
+        }
+
+        /// <summary>The turn driven to its end: stand on the pass it landed on, 64 m before the turn line.</summary>
+        public int CompleteAndStand(GuidanceWorkingState guidance, YouTurnWorkingState turn)
+        {
             Complete(guidance, turn);
             _x = PassX(guidance.HowManyPathsAway);
             return guidance.HowManyPathsAway;

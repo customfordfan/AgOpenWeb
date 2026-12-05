@@ -77,8 +77,10 @@ public class YouTurnWorkingState
     public int SnakeOrderWay { get; set; }
 
     /// <summary>
-    /// The turn being driven started with the operator's side from the U-turn arrow held for it
-    /// (<see cref="HeldDirectionLeft"/>, which is forgotten when a turn starts). Fork only.
+    /// The turn being driven started on the operator's side from the U-turn arrow held for it
+    /// (<see cref="HeldDirectionLeft"/>, which is forgotten when a turn starts): not when the arrow was
+    /// refused and the turn went the planned way. The cycle's own state: the view model's copy of the
+    /// turn (YouTurnState) has the property for the shared shape and is not given its value. Fork only.
     /// </summary>
     public bool TurnOnArrowSide { get; set; }
 
