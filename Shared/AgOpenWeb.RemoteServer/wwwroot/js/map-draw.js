@@ -1122,8 +1122,41 @@ function vehicleBodySk(canvas, p, veh, type) {
     artHalfSk(canvas, rearImg, 0, -wb / 2, tw, 0.65 * wb, steer / 2, duals, roll, 'articulatedRear', 'ar');
     artHalfSk(canvas, frontImg, 0, wb / 2, tw, 0.65 * wb, -steer / 2, duals, roll, 'articulatedFront', 'af');
   }
+  gpsAntennasSk(canvas, veh);
   canvas.restore();
   return true;
+}
+// The vehicle's GPS antennas (fork only; the tester asked for them as on his seed drill, 5 Dec 2026), drawn in the
+// vehicle frame where Vehicle › Antenna puts them: *Pivot distance* ahead of the pivot (the map's pose is the pivot: the
+// antenna's place is taken out of each fix, AntennaToPivotTransform) and *Offset* right of the centre line. With Dual GPS
+// on, the second antenna is drawn as far left as the first is right: side by side, the usual mount and the tester's
+// (0.75 m each side); the app has no setting for where the second one is, so with the first on the centre line only it
+// is drawn. The look is the seed drill's (DrillBody.png): a black antenna on a grey 15 cm plate. The height is not drawn:
+// the map is the ground seen from above. Over everything of the vehicle, so a roof picture never hides it.
+const GPS_ANTENNA = { plate: 0.15, plateR: 0.012, w: 0.06, l: 0.082, r: 0.016, dualMin: 0.05 };
+function gpsAntennaPlaces(veh, gps) {
+  if (!veh || !extraOn(FX.MAP_DRAWINGS)) return [];
+  const y = Number(veh.antennaPivot) || 0, x = Number(veh.antennaOffset) || 0;
+  return gps && gps.isDualGps && Math.abs(x) >= GPS_ANTENNA.dualMin ? [[x, y], [-x, y]] : [[x, y]];
+}
+function gpsAntennasSk(canvas, veh) {
+  const at = gpsAntennaPlaces(veh, config && config.gps);
+  if (!at.length) return;
+  if (!SKP.gpsPlate) {
+    const fill = (rgb, a) => { const q = new CK.Paint(); q.setAntiAlias(true); q.setColor(ckColor(rgb)); if (a < 1) q.setAlphaf(a); return q; };
+    const edge = (rgb, w) => { const q = fill(rgb, 1); q.setStyle(CK.PaintStyle.Stroke); q.setStrokeWidth(w); return q; };
+    SKP.gpsPlate = fill('#b4bac0', 1); SKP.gpsPlateEdge = edge('#4d5258', 0.008);
+    SKP.gpsAntenna = fill('#17181a', 1); SKP.gpsAntennaEdge = edge('#000000', 0.005);
+    SKP.gpsShine = fill('#5a5f66', 0.8);
+  }
+  const A = GPS_ANTENNA, rr = (l, b, r, t, k) => CK.RRectXY(CK.LTRBRect(l, b, r, t), k, k);
+  for (const [x, y] of at) {
+    const plate = rr(x - A.plate / 2, y - A.plate / 2, x + A.plate / 2, y + A.plate / 2, A.plateR);
+    canvas.drawRRect(plate, SKP.gpsPlate); canvas.drawRRect(plate, SKP.gpsPlateEdge);
+    const ant = rr(x - A.w / 2, y - A.l / 2, x + A.w / 2, y + A.l / 2, A.r);
+    canvas.drawRRect(ant, SKP.gpsAntenna); canvas.drawRRect(ant, SKP.gpsAntennaEdge);
+    canvas.drawRRect(rr(x - 0.018, y + 0.006, x + 0.002, y + 0.03, 0.008), SKP.gpsShine); // its front left catches the light
+  }
 }
 function beginVehicleFrame(canvas, p) {
   canvas.save();
@@ -1223,6 +1256,7 @@ function vehicleSk(canvas, p) {
           canvas.restore();
         }
       }
+      gpsAntennasSk(canvas, veh);
       canvas.restore();
       return;
     }

@@ -881,6 +881,13 @@ the frame before only, a jump of 5 m or 0.5 rad not rolled, as the tractor's; `r
 `skFrame`, the map drawn or not, so the way driven under the card drawer is not rolled in one step), and
 they turn only while no section is on (`implSectionOn`: the Tick's codes 1 to 3): sowing, the drill is carried on its
 coulters with the wheels off the ground; lifted, it runs on them, and the tester asked for that as the sign of which it is.
+**The vehicle's GPS antennas** (fork only; the tester asked for them as on his drill, 5 Dec 2026): drawn over every
+vehicle picture where Vehicle › Antenna puts them (`gpsAntennasSk` in `js/map-draw.js`, in the vehicle frame: *Pivot
+distance* ahead of the pivot, *Offset* right of the centre line; the map's pose is the pivot, so that is where the antenna
+is), with the drill's look (a black antenna on a grey 15 cm plate). With Dual GPS on the second is drawn as far left as
+the first is right (`gpsAntennaPlaces`: side by side, the usual mount and the tester's, 0.75 m each side); the app has no
+setting for where it is, so with the first on the centre line only one is drawn. The height is not drawn (the map is
+seen from above). Drawing only.
 
 **The implement's colour on the map** (Tool › Type › *Colour on the map*, shown with a picture chosen; `ToolConfig.PictureColor`
 0xRRGGBB, red by default (`ToolConfig.DefaultPictureColor`), `tool.pictureColor` as hex, saved with the tool profile, the
@@ -1183,7 +1190,7 @@ wiring's `extras.set`). Tests: `SteerTestsExtraTests` (ViewModels).
 *Map drawings: implement pictures, colours, texture, wheels and lights* (`mapDrawings`, the page only): off, the map is
 drawn as official's: `implementPictureSk` draws no picture (the section bars and the hitch line, no links of its own),
 `vehicleTinted` gives the picture as it is (no colour, the tractor's own tail lights and links, so `tailLightsSk` draws
-no brake lights), `vehRolling` and `vehDualWheels` say none, an articulated half is drawn whole (`artHalfSk`) and the
+no brake lights), `vehRolling` and `vehDualWheels` say none, `gpsAntennaPlaces` gives no antenna, an articulated half is drawn whole (`artHalfSk`) and the
 painted area has the plain colour (`coverageWork` in `js/map-layers.js`). Their settings are hidden and kept.
 *Bug report: screenshot, field image, send to Renato* (`bugReport`, the page only): off, the bug report panel is
 official's: no Take Screenshot, the field's background image always in (`app.bugReport`'s third field 1), and Send Report
