@@ -69,6 +69,14 @@ namespace AgOpenWeb.Models.YouTurn
         /// <summary>The spacing of the points looked at along the implement's working width, m.</summary>
         public const double WidthStep = 0.5;
 
+        /// <summary>
+        /// The most the implement turns between two of the widths whose sweep is looked at, rad (2°: an end 30 m from
+        /// the turning centre 5 mm outside the straight line between two of them). Where it turns more between two
+        /// positions of the path, the sweep is looked at a step at a time on the arcs its ends draw
+        /// (<see cref="SweepBetween"/>).
+        /// </summary>
+        public const double MaxSweepTurn = 2.0 * Math.PI / 180.0;
+
         /// <summary>What was measured. <see cref="Room"/> is the smaller of the two.</summary>
         /// <param name="TurnRoom">Room for the implement wherever it is not straight on a pass, m.</param>
         /// <param name="EnterRoom">Room for the implement straight on the next pass, less the straight asked, m.</param>
@@ -139,8 +147,7 @@ namespace AgOpenWeb.Models.YouTurn
             {
                 if (i >= firstOff)
                     turnRoom = Math.Min(turnRoom, WidthRoom(swept.LeftEdge[i], swept.RightEdge[i], edges, crop, ue, un));
-                turnRoom = Math.Min(turnRoom, SweepRoom(swept.LeftEdge[i], swept.RightEdge[i],
-                    swept.LeftEdge[i + 1], swept.RightEdge[i + 1], edges, ue, un, quad));
+                turnRoom = Math.Min(turnRoom, SweepBetween(swept, i, edges, ue, un, quad));
             }
             double enterRoom = WidthRoom(swept.LeftEdge[settled], swept.RightEdge[settled], edges, crop, ue, un) - straight;
             return new Result(Math.Min(turnRoom, Reach), Math.Min(enterRoom, Reach), true);
@@ -246,6 +253,59 @@ namespace AgOpenWeb.Models.YouTurn
                 room = Math.Min(room, Math.Min(ToWidth(b, ue, un, l0, le, ln), ToWidth(b, ue, un, r0, se, sn)));
             }
             return room;
+        }
+
+        /// <summary>
+        /// The room for the ground the working width sweeps from position <paramref name="i"/> of the path to the next
+        /// (<see cref="SweepRoom"/>). Its ends do not move on the straight lines between the two positions: where the
+        /// implement turns, they move on arcs, and the ground between a line and its arc, on the outside of the turn,
+        /// was not looked at (Sourcery on fork #514: an end 10 m from the turning centre, turned 45° between two
+        /// points of the path, is 0.76 m outside the line half way). The implement is a rigid body, so one turning
+        /// centre takes it from one position to the next; turned about it <see cref="MaxSweepTurn"/> at a time, every
+        /// point of it draws its arc, and each step's sweep is looked at.
+        /// </summary>
+        internal static double SweepBetween(ImplementSweptPathResult swept, int i, List<(Vec2 A, Vec2 B)> edges,
+            double ue, double un, Vec3[] quad)
+        {
+            Vec3 l0 = swept.LeftEdge[i], r0 = swept.RightEdge[i], l1 = swept.LeftEdge[i + 1], r1 = swept.RightEdge[i + 1];
+            Vec3 c0 = swept.ToolCenter[i], c1 = swept.ToolCenter[i + 1];
+            double turn = Math.IEEERemainder(c1.Heading - c0.Heading, 2.0 * Math.PI);   // + clockwise, as the heading
+            int steps = (int)Math.Ceiling(Math.Abs(turn) / MaxSweepTurn);
+            if (steps <= 1)
+                return SweepRoom(l0, r0, l1, r1, edges, ue, un, quad);
+
+            // The turning centre O: c1 = O + M (c0 - O), M the turn clockwise, so (I - M) O = c1 - M c0.
+            double cs = Math.Cos(turn), sn = Math.Sin(turn);
+            double be = c1.Easting - (c0.Easting * cs + c0.Northing * sn);
+            double bn = c1.Northing - (-c0.Easting * sn + c0.Northing * cs);
+            double det = 2.0 * (1.0 - cs);
+            double oe = ((1.0 - cs) * be + sn * bn) / det, on = (-sn * be + (1.0 - cs) * bn) / det;
+
+            double room = double.PositiveInfinity;
+            Vec3 pl = l0, pr = r0;
+            for (int k = 1; k <= steps; k++)
+            {
+                Vec3 nl = l1, nr = r1;
+                if (k < steps)
+                {
+                    double a = turn * k / steps, ca = Math.Cos(a), sa = Math.Sin(a);
+                    nl = TurnedAbout(l0, oe, on, ca, sa);
+                    nr = TurnedAbout(r0, oe, on, ca, sa);
+                }
+                room = Math.Min(room, SweepRoom(pl, pr, nl, nr, edges, ue, un, quad));
+                if (room < 0) return room;
+                pl = nl;
+                pr = nr;
+            }
+            return room;
+        }
+
+        /// <summary><paramref name="p"/> turned clockwise about (<paramref name="oe"/>, <paramref name="on"/>) by the
+        /// angle whose cosine and sine are <paramref name="ca"/> and <paramref name="sa"/>.</summary>
+        private static Vec3 TurnedAbout(Vec3 p, double oe, double on, double ca, double sa)
+        {
+            double de = p.Easting - oe, dn = p.Northing - on;
+            return new Vec3(oe + de * ca + dn * sa, on - de * sa + dn * ca, p.Heading);
         }
 
         /// <summary>How far from the crop's corner <paramref name="c"/> forward along the pass (<paramref name="ue"/>,

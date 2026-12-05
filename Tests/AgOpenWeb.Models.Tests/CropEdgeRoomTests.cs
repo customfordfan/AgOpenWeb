@@ -126,4 +126,36 @@ public class CropEdgeRoomTests
         Assert.That(result.Settled, Is.True);
         Assert.That(result.Room, Is.GreaterThan(10));
     }
+
+    [Test]
+    public void The_ground_the_width_sweeps_on_the_outside_of_a_turn_between_two_points_is_looked_at()
+    {
+        // Sourcery on fork #514: the sweep from one position of the implement to the next was the four sided
+        // figure of its two widths, its ends taken to move on straight lines. Turning, they move on arcs: an 8 m
+        // implement turned 45° about a centre 6 m from its middle has its outer end 0.76 m outside that line half
+        // way, and a tongue of crop there, swept by the implement, was not seen.
+        var swept = new ImplementSweptPathResult();
+        void At(double degreesRound)
+        {
+            double a = degreesRound * Math.PI / 180.0, h = -a;   // turning left about (-6, 0) from heading north
+            double ce = -6 + 6 * Math.Cos(a), cn = 6 * Math.Sin(a);
+            swept.ToolCenter.Add(new Vec3(ce, cn, h));
+            swept.LeftEdge.Add(new Vec3(ce - 4 * Math.Cos(h), cn + 4 * Math.Sin(h), h));
+            swept.RightEdge.Add(new Vec3(ce + 4 * Math.Cos(h), cn - 4 * Math.Sin(h), h));
+        }
+        At(0);
+        At(45);
+        // The crop behind, with a tongue reaching in from the east to x = 3 at y = 3.5 to 3.7: between the straight
+        // line of the outer end, at x = 2.5 there, and its arc, at x = 3.3 to 3.4.
+        var crop = new List<Vec2>
+        {
+            new(-30, -60), new(30, -60), new(30, 3.7), new(3.0, 3.7), new(3.0, 3.5), new(25, 3.5), new(25, -5), new(-30, -5),
+        };
+        var edges = new List<(Vec2 A, Vec2 B)>();
+        for (int i = 0; i < crop.Count; i++) edges.Add((crop[i], crop[(i + 1) % crop.Count]));
+
+        double room = CropEdgeRoom.SweepBetween(swept, 0, edges, ue: 0, un: 1, quad: new Vec3[4]);
+
+        Assert.That(room, Is.LessThan(0), "the outer end sweeps over the tongue");
+    }
 }

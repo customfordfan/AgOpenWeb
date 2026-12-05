@@ -253,14 +253,36 @@ public sealed class YouTurnStateMachine
         // A turn moved towards the crop was measured as the app steers it at a speed: faster, Pure Pursuit starts
         // the turn earlier and the implement could reach the crop, so a turn planned and not yet started is planned
         // again once the tractor goes faster than it was driven at (Sourcery on fork #466). Planned again, it is
-        // moved no nearer than that speed lets it, so it is never behind the one dropped. Fork only.
+        // moved no nearer than that speed lets it, so it is never behind the one dropped. Too near the turn for
+        // that, the turn as planned at the turn line takes its place at once: dropped there, no turn could be
+        // planned again within the last 10 m (MinDistanceToCreate) and the turn was missed (Sourcery on fork #514).
+        // Fork only.
         if (_nearCropPlanned is { } nearCrop && ReferenceEquals(turn.TurnPath, nearCrop.Path)
-            && !turn.IsExecuting && !turn.IsTriggered && Math.Abs(currentPosition.Speed) * 3.6 > nearCrop.Kmh)
+            && !turn.IsExecuting && !turn.IsTriggered && NearCropTooSlow(nearCrop, currentPosition))
         {
-            _logger.LogInformation("[YouTurn] Near the crop: the turn was measured at {Kmh:F0} km/h and the tractor goes {Now:F1} km/h: planned again",
-                nearCrop.Kmh, Math.Abs(currentPosition.Speed) * 3.6);
             _nearCropPlanned = null;
-            DiscardPlannedTurn(turn);
+            if (FarEnoughToPlanAgain(nearCrop.Path!, currentPosition, turn.DistanceToHeadland))
+            {
+                _logger.LogInformation("[YouTurn] Near the crop: the turn was measured at {Kmh:F0} km/h and the tractor goes {Now:F1} km/h: planned again",
+                    nearCrop.NearCropKmh, Math.Abs(currentPosition.Speed) * 3.6);
+                DiscardPlannedTurn(turn);
+                effects.SyncTurnPathToMap = true;
+            }
+            else if (nearCrop.NearCropAsPlanned is { Turn: var asPlanned } && TurnFits(in ctx, track, guidance, turn, asPlanned))
+            {
+                _logger.LogInformation("[YouTurn] Near the crop: the turn was measured at {Kmh:F0} km/h and the tractor goes {Now:F1} km/h, too near it to plan it again: the turn as planned at the turn line",
+                    nearCrop.NearCropKmh, Math.Abs(currentPosition.Speed) * 3.6);
+                bool alarmed = _approachAlarmed;
+                TakeTurnPath(in ctx, asPlanned, headingRadians, guidance, turn, effects);
+                _approachAlarmed = alarmed;
+            }
+            else
+            {
+                _logger.LogInformation("[YouTurn] Near the crop: the turn was measured at {Kmh:F0} km/h and the tractor goes {Now:F1} km/h, and the turn as planned does not fit: dropped",
+                    nearCrop.NearCropKmh, Math.Abs(currentPosition.Speed) * 3.6);
+                DiscardPlannedTurn(turn);
+                effects.SyncTurnPathToMap = true;
+            }
         }
 
         // Local AB heading. For curves, use the heading at the nearest point;
@@ -2014,9 +2036,10 @@ public sealed class YouTurnStateMachine
     // search's end, the pass aimed at, the side, the offset) and the Tick it stopped in: gone on with in
     // the very next cycle when the search comes to the same turn, else dropped.
     private YouTurnCreationService.TurnBuild? _pendingBuild;
-    // The turn taken as planned when it was moved towards the crop, and the speed it was driven at in the model
-    // (YouTurnCreationService.NearCropKmh): planned again once the tractor goes faster. Fork only.
-    private (List<Vec3> Path, double Kmh)? _nearCropPlanned;
+    // The turn taken when it was moved towards the crop (its path, the speed it was driven at in the model,
+    // YouTurnCreationService.NearCropKmh, and the turn as planned at the turn line): planned again once the
+    // tractor goes faster, or the turn as planned put in its place too near the turn for that. Fork only.
+    private YouTurnCreationService.TurnPathResult? _nearCropPlanned;
     private (EndTried End, int? Pass, bool Left, double Offset) _pendingBuildFor;
     private int _pendingBuildTick;
 
@@ -3260,6 +3283,18 @@ public sealed class YouTurnStateMachine
                     turn.ReturnPassTargetPath, build.Stops + 1, build.RunMs);
         }
         if (result.Path == null) return result;
+        // A build that went on over cycles was made from where the tractor was when it started, and a turn it moved
+        // towards the crop was driven in the model at the speed then. Faster now and too near the turn to plan it
+        // again, the turn as planned at the turn line is taken: taken as built, it could be started in this very
+        // cycle, before the next one plans it again (Sourcery on fork #514). Fork only.
+        if (NearCropTooSlow(result, ctx.CurrentPosition) && result.NearCropAsPlanned is { Turn: var asBuilt }
+            && !FarEnoughToPlanAgain(result.Path, ctx.CurrentPosition, turn.DistanceToHeadland))
+        {
+            _logger.LogInformation("[YouTurn] Near the crop: the turn was measured at {Kmh:F0} km/h and the tractor now goes {Now:F1} km/h, too near it to plan it again: the turn as planned at the turn line",
+                result.NearCropKmh, Math.Abs(ctx.CurrentPosition.Speed) * 3.6);
+            result = asBuilt;
+            if (result.Path == null) return result;
+        }
         if (TurnLanding.PastLineEnd(result.Path, turn.NextTrack))
         {
             // The turn would hand over past the end of the line it is for: no turn (#694).
@@ -3323,6 +3358,39 @@ public sealed class YouTurnStateMachine
         return run >= 0 ? run : double.MaxValue;
     }
 
+    /// <summary>How far ahead of the tractor a turn moved towards the crop must still start to be planned again
+    /// when the tractor goes faster than it was measured at, m: a build goes over a few GPS cycles, and the turn
+    /// planned again starts no earlier (it is moved no nearer the crop). Fork only.</summary>
+    private const double NearCropReplanRoom = 20.0;
+
+    /// <summary>A turn moved towards the crop (<see cref="YouTurnCreationService.TurnPathResult.NearCropGain"/>) that
+    /// was driven in the model slower than the tractor goes now. Fork only.</summary>
+    private static bool NearCropTooSlow(in YouTurnCreationService.TurnPathResult result, Position at) =>
+        result.NearCropGain > 0 && Math.Abs(at.Speed) * 3.6 > result.NearCropKmh;
+
+    /// <summary>
+    /// The turn <paramref name="path"/> starts far enough ahead of the tractor, and the end of the pass is far
+    /// enough, for a turn to be planned again before the tractor gets to it (<see cref="NearCropReplanRoom"/>
+    /// beyond <see cref="MinDistanceToCreate"/>). Fork only.
+    /// </summary>
+    private static bool FarEnoughToPlanAgain(List<Vec3> path, Position at, double distanceToEnd)
+    {
+        if (path.Count == 0 || !(distanceToEnd > MinDistanceToCreate + NearCropReplanRoom)) return false;
+        double h = at.Heading * Math.PI / 180.0;
+        double ahead = (path[0].Easting - at.Easting) * Math.Sin(h) + (path[0].Northing - at.Northing) * Math.Cos(h);
+        return ahead > NearCropReplanRoom;
+    }
+
+    /// <summary>
+    /// The checks a turn built is held to before it is taken (<see cref="BuildTurnPath"/>), for one taken in the
+    /// place of another: it hands over within the next pass's line, and that pass does not end again just after it.
+    /// </summary>
+    private bool TurnFits(in TickContext ctx, Models.Track.Track track, GuidanceWorkingState guidance,
+        YouTurnWorkingState turn, YouTurnCreationService.TurnPathResult result) =>
+        result.Path is { Count: > 2 } path && !result.UsedFallback
+        && !TurnLanding.PastLineEnd(path, turn.NextTrack)
+        && RunAfterLanding(in ctx, track, guidance, turn, path) >= YouTurnPathingService.MinLandingLength;
+
     /// <summary>
     /// Take a turn built onto the pass the turn is aimed at as the planned turn, and tell the
     /// operator what it leaves to do (<see cref="BuildTurnPath"/>; the snake also takes again a turn
@@ -3343,7 +3411,7 @@ public sealed class YouTurnStateMachine
         turn.TurnPath = result.Path;
         turn.ArcStart = result.ArcStart;
         turn.TurnAtObstacle = result.AtObstacle;
-        _nearCropPlanned = result.NearCropGain > 0 ? (result.Path, result.NearCropKmh) : null;
+        _nearCropPlanned = result.NearCropGain > 0 ? result : null;
         turn.TurnAtObstacleIndex = result.AtObstacleIndex;
         _plannedObstacleStamp = YouTurnCreationService.ObstacleStamp(ctx.Boundary);
         turn.YouTurnCounter = 0;

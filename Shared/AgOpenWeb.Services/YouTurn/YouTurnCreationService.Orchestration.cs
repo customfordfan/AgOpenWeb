@@ -162,7 +162,17 @@ public partial class YouTurnCreationService
         /// plans it again when the tractor goes faster (Sourcery on fork #466). Fork only.
         /// </summary>
         public double NearCropKmh { get; init; }
+
+        /// <summary>
+        /// With <see cref="NearCropGain"/>: the turn as it was planned before it was moved towards the crop, at the
+        /// turn line. The state machine takes it in the moved turn's place when the tractor goes faster than
+        /// <see cref="NearCropKmh"/> too near the turn to plan it again (Sourcery on fork #514). Fork only.
+        /// </summary>
+        public TurnAsPlanned? NearCropAsPlanned { get; init; }
     }
+
+    /// <summary>A turn as planned, kept with the turn moved towards the crop (<see cref="TurnPathResult.NearCropAsPlanned"/>).</summary>
+    public sealed record TurnAsPlanned(TurnPathResult Turn);
 
     /// <summary>
     /// Maps the persisted <see cref="GuidanceConfig.UTurnStyle"/> integer onto the
