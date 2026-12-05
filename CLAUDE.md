@@ -792,7 +792,7 @@ headers, sized from the tool's width and hitch lengths, in metres with y backwar
 tractor, from the rear axle; `implTrailFrame`: a trailing tool from its pin). The part that works (bodies, discs, cutter
 bar, beaters, openers, seed tubes) is always on the line the map paints, frames, arms and wheels fitting round it: clamped to look right, the
 plough and the mower conditioner were drawn 0.5 m behind the strip at a tester's settings. Colours from the tester's own machines where
-he sent photos, else generic; never a maker's name (the mower conditioner's above all). The rear side mower is drawn where
+he sent photos, else generic; never a maker's name (the mower conditioner's above all). A tool wider than 60 m (`IMPL_SHAPES_MAX_W`: a width typed wrong made thousands of shapes a frame and stalled the map) gets the section bars instead, and Tool › Type says so where the picture's note would be (Sourcery on fork #333, #498). The rear side mower is drawn where
 the tool offset puts it (`implSectionsMiddle`), as are the rakes' rotors and wheels. A plough has as many bodies as its width takes at about 40 cm each (a disc
 plough a disc every 30 cm), within what is made: 2 to 7 bodies mounted, 5 to 12 semi-mounted, 2 to 6 discs; the front one
 behind the rear tyre in the open furrow (`iPloughBodyPlaces`), so the work is 15 to 20 cm off the tractor's middle towards
