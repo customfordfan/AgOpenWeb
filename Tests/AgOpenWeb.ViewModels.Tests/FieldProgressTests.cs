@@ -33,6 +33,7 @@ public class FieldProgressTests
     {
         ConfigurationStore.SetInstance(new ConfigurationStore());
         _b = new MainViewModelBuilder();
+        _painted = 0; // one fixture for every test
         _job = new Job { TaskName = "Spray", WorkSeconds = 0, WorkPaintedSqM = 0 };
         _b.JobService.ActiveJob.Returns(_job);
         _b.CoverageMapService.ActualAreaCovered.Returns(_ => _painted);
@@ -257,5 +258,61 @@ public class FieldProgressTests
             Assert.That(_job.WorkSeconds, Is.Zero);
             _b.CoverageMapService.DidNotReceive().MeasureCoverage(Arg.Any<IReadOnlyList<IReadOnlyList<Vec2>>>(), Arg.Any<IReadOnlyList<IReadOnlyList<Vec2>>?>());
         });
+    }
+
+    [Test]
+    public void At_the_simulators_ten_x_the_job_gets_its_pace()
+    {
+        // The time-lapse: the motion clock runs ten times faster and the service's timer still ticks each real second,
+        // so a tick is ten seconds of work. Taken for a gap (over JobPace.MaxStepSeconds), the pace never came at 10x.
+        var clock = new AgOpenWeb.Models.Timing.TestClock();
+        clock.AdvanceSeconds(100);
+        AgOpenWeb.Models.Timing.Clock.Set(clock);
+        AgOpenWeb.Models.Timing.MotionClock.Reset();
+        try
+        {
+            ConfigurationStore.Instance.NumSections = 1;
+            ConfigurationStore.Instance.Tool.SetSectionWidth(0, 1200); // a 12 m boom
+            _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+            _vm.State.Vehicle.Speed = 7 / 3.6;
+            _p.Open();
+            var timer = _b.Timers[^1];
+            AgOpenWeb.Models.Timing.MotionClock.SetScale(10);
+
+            timer.Fire(); // the first sample
+            for (int s = 1; s <= 13; s++)
+            {
+                clock.AdvanceSeconds(1);
+                _painted += 233; // 12 m at 7 km/h for ten seconds
+                timer.Fire();
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(_job.WorkSeconds, Is.EqualTo(130).Within(1e-6), "13 ticks of ten seconds each");
+                Assert.That(_job.WorkPaintedSqM, Is.EqualTo(13 * 233).Within(1e-6));
+                Assert.That(_p.JobPaceHaPerHour, Is.EqualTo(23.3 * 0.36).Within(1e-6), "8.4 ha/hr, as at 1x");
+            });
+
+            // Back to 1x between two ticks: that tick is part at 10x, and is work too.
+            clock.AdvanceSeconds(0.5);
+            AgOpenWeb.Models.Timing.MotionClock.SetScale(1);
+            clock.AdvanceSeconds(0.5);
+            timer.Fire();
+            Assert.That(_job.WorkSeconds, Is.EqualTo(135.5).Within(1e-6), "5 s at 10x and half a second at 1x");
+
+            // At 1x again a real gap is a gap: the tablet asleep for ten seconds.
+            clock.AdvanceSeconds(1);
+            timer.Fire();
+            clock.AdvanceSeconds(10);
+            timer.Fire();
+            Assert.That(_job.WorkSeconds, Is.EqualTo(136.5).Within(1e-6));
+        }
+        finally
+        {
+            _p.Close();
+            AgOpenWeb.Models.Timing.MotionClock.Reset();
+            AgOpenWeb.Models.Timing.Clock.Reset();
+        }
     }
 }

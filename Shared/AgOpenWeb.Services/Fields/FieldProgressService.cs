@@ -91,6 +91,7 @@ public sealed class FieldProgressService
     private double _selectionInsideSqM = double.NaN;
     private double _selectionPaintedSqM = double.NaN;
     private double _paceSqMPerSecond = double.NaN; // the job's pace after its last sample, for the other threads
+    private double _lastTimeScale = 1;  // the motion clock's rate at the last tick (the simulator's time-lapse)
 
     public FieldProgressService(
         ICoverageMapService coverage,
@@ -162,6 +163,7 @@ public sealed class FieldProgressService
         _jobPace.Start(job?.WorkSeconds ?? 0, job?.WorkPaintedSqM ?? 0);
         Volatile.Write(ref _paceSqMPerSecond, _jobPace.PaceSqMPerSecond);
         _ticks = 0;
+        _lastTimeScale = 1;
         _open = true;
         Forget();
         if (_timer != null) return;
@@ -239,15 +241,20 @@ public sealed class FieldProgressService
     {
         OwnerThread.Assert(_dispatcher, "Field progress");
         if (!_open || Volatile.Read(ref _timer) == null) return; // no field, or a tick on its way when the backend stopped
-        SampleJobPace(MotionClock.GetTimestamp() / (double)Clock.Current.Frequency);
+        // The motion clock runs ten times faster in the simulator's time-lapse: a tick is then ten seconds of work,
+        // not a gap. The faster of its rate now and at the last tick, so the tick a change falls in counts too.
+        double scale = MotionClock.Scale;
+        SampleJobPace(MotionClock.GetTimestamp() / (double)Clock.Current.Frequency, Math.Max(scale, _lastTimeScale));
+        _lastTimeScale = scale;
         bool due = _ticks++ % CountEverySeconds == 0;
         if (due || _countPending) StartCount();
     }
 
-    /// <summary>The pace's sample at <paramref name="seconds"/>, the job keeping what it has.</summary>
-    public void SampleJobPace(double seconds)
+    /// <summary>The pace's sample at <paramref name="seconds"/> on the motion clock, which ran
+    /// <paramref name="timeScale"/> times faster than real time since the last one; the job keeps what it has.</summary>
+    public void SampleJobPace(double seconds, double timeScale = 1)
     {
-        _jobPace.Sample(seconds, _coverage.ActualAreaCovered, IsWorking());
+        _jobPace.Sample(seconds, _coverage.ActualAreaCovered, IsWorking(), timeScale);
         Volatile.Write(ref _paceSqMPerSecond, _jobPace.PaceSqMPerSecond);
         if (_jobs.ActiveJob is { } job)
         {

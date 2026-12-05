@@ -60,6 +60,37 @@ public class JobPaceTests
     }
 
     [Test]
+    public void In_the_simulators_time_lapse_a_sample_a_second_is_ten_seconds_of_work()
+    {
+        // The simulator's 10x: the clock the samples are stamped with runs ten times faster, and a sample still
+        // comes each real second. Taken for a gap, the pace of a job driven at 10x never came (a 12 m boom at
+        // 7 km/h, the cloud, 5 Dec 2026: 3379 m² painted in 180 s and no pace).
+        var pace = new JobPace();
+        pace.Start(0, 0);
+        pace.Sample(0, 0, true, timeScale: 10);
+        for (int i = 1; i <= 13; i++) pace.Sample(i * 10, i * 233, true, timeScale: 10);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(pace.WorkSeconds, Is.EqualTo(130));
+            Assert.That(pace.PaintedSqM, Is.EqualTo(13 * 233));
+            Assert.That(pace.PaceSqMPerSecond, Is.EqualTo(23.3).Within(1e-9), "8.4 ha/hr, as at 1x");
+        });
+
+        pace.Sample(130 + 70, 13 * 233 + 500, true, timeScale: 10); // 7 real seconds with no sample: a gap at 10x too
+        Assert.That(pace.WorkSeconds, Is.EqualTo(130));
+
+        // At real time ten seconds with no sample are a gap, as before; a scale that is no number is real time.
+        var real = new JobPace();
+        real.Start(0, 0);
+        real.Sample(0, 0, true);
+        real.Sample(10, 233, true);
+        real.Sample(20, 466, true, timeScale: double.NaN);
+        real.Sample(30, 699, true, timeScale: double.PositiveInfinity);
+        Assert.That(real.WorkSeconds, Is.Zero);
+    }
+
+    [Test]
     public void A_job_opened_again_goes_on_from_its_own_numbers_and_its_coverage_is_not_work()
     {
         var pace = new JobPace();
