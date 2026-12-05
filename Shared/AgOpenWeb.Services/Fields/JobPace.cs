@@ -22,8 +22,8 @@ public sealed class JobPace
     public const double MovingMps = 0.3;
 
     /// <summary>A longer step between samples is a gap (the host held up, a tablet asleep): not counted. Real
-    /// seconds: in the simulator's time-lapse a sample a second is ten seconds of work (<see cref="Sample"/>'s
-    /// <c>timeScale</c>).</summary>
+    /// seconds: in the simulator's time-lapse a real second is ten seconds of work (<see cref="Sample"/>'s
+    /// <c>realSeconds</c>).</summary>
     public const double MaxStepSeconds = 5;
 
     /// <summary>More ground than this per second between two samples is a job's coverage loading or
@@ -35,6 +35,7 @@ public sealed class JobPace
     public const double MinWorkSeconds = 120, MinPaintedSqM = 1000;
 
     private double _lastSeconds = double.NaN;
+    private double _lastReal = double.NaN;
     private double _lastPainted = double.NaN;
 
     /// <summary>Seconds of work in the job.</summary>
@@ -55,6 +56,7 @@ public sealed class JobPace
         PaintedSqM = PositiveOrZero(paintedSqM);
         SectionsOnSeconds = PositiveOrZero(sectionsOnSeconds);
         _lastSeconds = double.NaN;
+        _lastReal = double.NaN;
         _lastPainted = double.NaN;
     }
 
@@ -71,18 +73,22 @@ public sealed class JobPace
 
     private static double PositiveOrZero(double v) => double.IsFinite(v) && v > 0 ? v : 0;
 
-    /// <summary>One sample: the clock (s), the ground painted on the map at least once (m²), and whether the
-    /// tractor is working (moving on or near the field). <paramref name="timeScale"/> is how many times faster
-    /// than real time that clock ran since the last sample (the simulator's time-lapse, 10; else 1): the samples
-    /// come a real second apart, so a step is a gap only past <see cref="MaxStepSeconds"/> times it. Held to the
-    /// one second a sample at 10x took for a gap, the pace of a job driven at 10x never came.
-    /// <paramref name="sectionsOn"/> is whether at least one section is on: its time is counted moving or not,
-    /// on the field or off it (<see cref="SectionsOnSeconds"/>).</summary>
-    public void Sample(double seconds, double paintedSqM, bool working, double timeScale = 1, bool sectionsOn = false)
+    /// <summary>One sample: the clock the work is timed on (s; the motion clock, which the simulator's time-lapse
+    /// runs ten times faster), the ground painted on the map at least once (m²), and whether the tractor is working
+    /// (moving on or near the field). <paramref name="realSeconds"/> is the real clock at the sample (left out or no
+    /// number: the same clock): the work is the first clock's step, a gap is a step of the real one past
+    /// <see cref="MaxStepSeconds"/>, whatever the first clock's rate was meanwhile. Held to the work's own clock, a
+    /// sample at 10x was ten seconds, a gap, and the pace of a job driven at 10x never came; held to the faster of
+    /// the rates at the two samples (the first fix), a real pause just after the 10x went off counted as work.
+    /// <paramref name="sectionsOn"/> is whether at least one section is on: its time is counted moving or not, on
+    /// the field or off it (<see cref="SectionsOnSeconds"/>), the same gaps left out.</summary>
+    public void Sample(double seconds, double paintedSqM, bool working, double realSeconds = double.NaN, bool sectionsOn = false)
     {
         double dt = seconds - _lastSeconds, dA = paintedSqM - _lastPainted;
+        double realDt = double.IsFinite(realSeconds) && double.IsFinite(_lastReal) ? realSeconds - _lastReal : dt;
         bool first = double.IsNaN(_lastSeconds);
         _lastSeconds = seconds;
+        _lastReal = realSeconds;
         _lastPainted = paintedSqM;
         if (first) return;
         if (paintedSqM <= 0 && dA < 0)
@@ -93,8 +99,7 @@ public sealed class JobPace
             SectionsOnSeconds = 0;
             return;
         }
-        double maxStep = MaxStepSeconds * (double.IsFinite(timeScale) && timeScale > 1 ? timeScale : 1);
-        if (!(dt > 0) || dt > maxStep) return;
+        if (!(dt > 0) || !(realDt <= MaxStepSeconds)) return;
         if (sectionsOn) SectionsOnSeconds += dt;
         if (!working) return;
         WorkSeconds += dt;

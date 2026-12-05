@@ -299,7 +299,9 @@ only warns when positions come a second time or late, and nothing is stopped. Th
 25 Nov 2026) and runs #944's sensors beside it: a module on two links is held by `TwoLinkDetector` first, so the
 sensors see only the datagrams that are used. It replaced the fork's `LinkCopyFilter` (#296, #316), which dropped
 the copies and kept working. Fork status frame: the two-link fields come after `LineTune`, #944's `DataQuality`
-after them, and the implement's GPS (`ImplementGps`, below) last; at a sync keep the fork's stop, its detector and this order.
+after them, the implement's GPS (`ImplementGps`, below) after that, and the frame's tail last (one field after another,
+always written, a new one last; the page reads each only when the frame has it: `LineTuneFrameTests`); at a sync keep the
+fork's stop, its detector and this order.
 
 ### The simulator's wheels stop at the lock
 The simulated tractor steers no further than AutoSteer › *Max Steer Angle* (`VehicleConfig.MaxSteerAngle`; fork only).
@@ -387,8 +389,8 @@ model's: across (+ right), along, heading difference. A trailing tool only (not 
 heard and written with no pose. **It changes nothing the model does**: sections, coverage and turns still use the
 model; it steers only by moving the line, with its own option (*The line moved so the implement stays on it*, below). It is drawn beside the model (the Tick ends with `ImplementPose`, relative to the model's implement
 so it moves with it: `implementGpsSk` in `js/map-layers.js`, a dashed magenta line where it really works, its centre
-line to the pin and the antenna; paler when not paired, gone when 2 s old), shown in Network IO (the Status frame ends
-with `ImplementGps`, after `DataQuality`; `renderImplementGps` in `js/network.js`) and written, one row per fix, to
+line to the pin and the antenna; paler when not paired, gone when 2 s old), shown in Network IO (the Status frame's
+`ImplementGps`, after `DataQuality` and before the frame's tail; `renderImplementGps` in `js/network.js`) and written, one row per fix, to
 `<data folder>/ImplementGps/ImplementGps_yyyy-MM-dd.csv` (`ImplementGpsLog`: on a worker of its own, numbers with a
 point; the columns in `ImplementGpsLog.Header`, raw and solved, so it can be solved again with other measures; a row
 counts as written once flushed, one that is not is counted and shown; a day's file stops at 512 MB; switching the
@@ -513,10 +515,13 @@ tractor moving faster than 1 km/h within 30 m of the field, turns included, stop
 kept in `job.json` (`workSeconds`, `workPaintedSqM`), so a job opened again goes on at its own pace. Its first 2
 minutes the speed times the implement stands in, as AgOpenGPS. The instant speed times the width swung by 13 minutes
 at 8 km/h ± 1 with 10 ha to do; the job's pace by seconds (`JobPaceTests`). A step of more than 5 s between two
-samples is a gap (the host held up, a tablet asleep), in real seconds: in the simulator's time-lapse a sample a second
-is ten seconds of work (`JobPace.Sample`'s `timeScale`, the motion clock's rate, the faster of now and the last tick's
-so the tick a change falls in counts). Held to 5 s on the motion clock, a job driven at 10x never got its pace (5 Dec
-2026). Tests: `CoverageAreaCountTests`, `JobPaceTests`, `FieldProgressTests`.
+samples is a gap (the host held up, a tablet asleep), judged on the real clock, while the work is the motion clock's
+step (`JobPace.Sample`'s `realSeconds`): in the simulator's time-lapse a real second is ten seconds of work. Held to 5 s
+on the motion clock, a job driven at 10x never got its pace (5 Dec 2026); held to the faster of the motion clock's rates
+at the two samples (the first fix), a real pause just after the 10x went off was work (Sourcery on fork #561). The
+service's timer gives a sample for each second of the motion clock (a tenth of a real second at 10x,
+`FieldProgressService.IntervalFor`), so a stop or a trip off the field is judged second by second at 10x as at 1x; the
+count stays every 3 real seconds. Tests: `CoverageAreaCountTests`, `JobPaceTests`, `FieldProgressTests`.
 
 **Unpainted in an area** (the field card's button; fork only): the operator taps the corners of an area on the map
 (`startAreaDraw` in `js/overlays.js`, as an obstacle drawn on the map: a double tap or Finish closes it), and from
@@ -532,8 +537,16 @@ counted again every 3 s as the work goes on, until Close (`area.clear`) or the f
 and the three parts of the application's state it reads, not the whole (`FieldState`, `VehicleState`, `FieldToolsState`:
 a service takes no `ApplicationState`, `ThreadingModelTests`; `BackendServices.FieldProgress` gives them, and each
 scenario rig registers it through that). Its class comment states its thread: the host loop owns its state (`Open`,
-`Close`, `SetAreaSelection`, its 1 s timer), the count runs on a worker and writes five numbers the web server's threads
-read. The view model keeps one field and two lines: its field session's open step calls `Open` once the coverage is
+`Close`, `SetAreaSelection`, its timer, and the two hooks the tests drive, `SampleJobPace` and `CountNow`), the count
+runs on a worker and writes five numbers the web server's threads read. After Sourcery's review of fork #559 and #561
+(5 Dec 2026): the service reads the application's state on the host loop only, so the web server's threads get the speed
+times the width as the last sample took it (`_instantSqMPerSecond`), not a read of the tractor's speed and the
+implement's sections of their own; a count's result is checked and written in one step with what puts it out of date
+(`_publishGate`: `Forget`, `SetAreaSelection`), where a count that ended as the field closed could show as the next
+field's; `Stop` waits for a tick already at work, and after it nothing is sampled, counted or started (`_stopped`,
+`_tickGate`: a field opened as the backend stopped started a timer after the stop); and one timer serves every field
+(`HostLoopDispatcher` keeps each timer it makes until the backend goes, so a new one for each field opened was one more
+left behind). The view model keeps one field and two lines: its field session's open step calls `Open` once the coverage is
 loaded, its close step `Close` (`MainViewModel.FieldProgress.cs`). `RemoteServerWiring` takes the service from the
 container for the field card's numbers and for `area.select` / `area.clear`; `WebBackend.StopServices` stops its timer.
 A new part of this feature goes in the service, not in the view model. It is what official issue #542 asks for (the
@@ -547,7 +560,8 @@ is and moving or not, the same gaps over 5 s left out), as h:mm. Both are kept i
 deleted. The card reads them from the service (`FieldProgressService.JobWorkSeconds`, `JobSectionsOnSeconds`, written
 by the host loop after each sample as its pace is; the view model gets no member): the field data block of the Status
 frame ends with them. Hidden with Fork Extras › *Ground left, time left and work time* off. In the simulator's 10x both
-count ten seconds a sample, as the pace does (`JobPace.Sample`'s `timeScale`). Tests: `JobPaceTests`, `FieldProgressTests`.
+count the motion clock's time, ten seconds for each real one, with a gap judged on the real clock, as the pace does
+(`JobPace.Sample`'s `realSeconds`). Tests: `JobPaceTests`, `FieldProgressTests`.
 
 **The field card see-through and compact** (fork only; the same tester, whose card covered much of the map at UI size
 115 % and 150 %): Screen & Alerts › *Field Card Background* (`DisplayConfig.FieldCardOpacity`, `display.fieldCardOpacity`,
@@ -2570,9 +2584,25 @@ the one less past the line by more than 2 cm, then fewer swings; between two tha
 first; otherwise the operator's way stays (`Tie`). Stopped while the other way is measured, the first way's value is
 offered, said as its only. *Use these values* sets the way too (`GuidanceConfig.IsPurePursuit`) with its values; the
 other way's settings are left as they were. Each way's run keeps its record, and the comparison one more (the best of
-each way, `bestOfEachMode`, and why). The Status frame's way byte: bit 0 Stanley, bit 1 both ways. Tests:
+each way, `bestOfEachMode`, and why). The Status frame's way byte is a flag (1 Stanley), as before the comparison;
+"both ways" is the first byte of the frame's tail. Tests:
 `LineTuneBothModesTests`, `LineTuneViewModelTests` (`Both_modes_...`), `LineEntryPipelineTests`
 (`A_tuning_runs_way_of_steering_steers_the_line`, `..._does_not_steer_the_way_onto_the_pass`).
+After Sourcery's review of fork #541 (5 Dec 2026): the cycle takes the run's override once (`GuidanceStep._cycleGains`):
+read at each use, a value swapped by the host loop part way through a cycle steered the line by one way's gains and the
+other's formula. Between the two ways a nudge that is not the first run's own is a hand at once, and ends the comparison
+with the first way's value (only the first run's last move back, still on its way and the line where it was before that
+move, is waited for; `LineTuneRun.NudgeBeforeLastMove`): waited for, a hand nudge was taken into the second run's line. A
+steering setting changed or another vehicle profile loaded while the other way is measured offers nothing
+(`ILineTuneSession.Invalidate`; `Stop` then `DropResult` ended the comparison with the first way's value, found for other
+settings, and the drop then found nothing to drop). A comparison that ended with no value says the operator's own way
+(`LineTuneBothModes.Stanley`; it said the other way's, and the panel and the record with it). The comparison's record is
+kept when a way has a value begun and not finished (stopped part way through its first value, it was left out beside the
+run's own record). "Both ways" had been put in bit 1 of the way byte, which the page of an older build reads as a whole
+byte (`!!u8()`: Stanley whatever the way); it is now the tail's byte, and a page of the builds in between reads no
+comparison, as with one way. Tests: `LineTuneBothModesTests` (the wait between the two ways, reached with the wheels held
+straight on the first way's last value), `LineTuneViewModelTests`, `LineTuneFrameTests` (RemoteServer), `LineEntryPipelineTests`
+(`A_tuning_run_that_swaps_its_gains_part_way_through_a_cycle_...`).
 
 ## Every value a calibration measures is kept
 Renato's rule (30 Nov 2026; fork only): a calibration keeps every value it measures, with the date, on the vehicle

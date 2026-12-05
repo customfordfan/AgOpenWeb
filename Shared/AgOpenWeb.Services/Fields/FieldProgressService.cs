@@ -49,13 +49,16 @@ namespace AgOpenWeb.Services.Fields;
 /// for <c>area.select</c> / <c>area.clear</c>; <c>WebBackend.StopServices</c> calls <see cref="Stop"/>.</para>
 ///
 /// <para><b>Thread.</b> The host loop owns its state: <see cref="Open"/>, <see cref="Close"/>,
-/// <see cref="SetAreaSelection"/> and its 1 s timer (<see cref="Tick"/>) run there, and debug and test builds fail a
-/// call from another thread (<see cref="OwnerThread"/>). The count itself runs on a worker task, one at a time; it
-/// writes the five numbers below with <see cref="Volatile"/> and drops its result when the field was opened or closed
-/// meanwhile (a generation number) or the selection changed. The numbers (<see cref="FieldInsideSqM"/> and the rest)
-/// are read by the web server's threads for the Status frame: each is one double, read whole, the job's pace and its
-/// two times too (the host loop writes them after each sample; <see cref="JobPace"/> itself is the host loop's alone).
-/// <see cref="Stop"/> may come from any thread: it only stops the timer.</para>
+/// <see cref="SetAreaSelection"/>, its timer (<see cref="Tick"/>) and the two test hooks
+/// (<see cref="SampleJobPace"/>, <see cref="CountNow"/>) run there, and debug and test builds fail a call from another
+/// thread (<see cref="OwnerThread"/>). Everything it reads of the application's state (the tractor's speed and place,
+/// the boundary, the implement's width) is read there too. The count itself runs on a worker task, one at a time, on
+/// rings and a selection copied for it; it writes its numbers and the host loop takes them back (another field, another
+/// selection) under one lock, so a count that ends as the field closes never shows as the next field's. The numbers
+/// (<see cref="FieldInsideSqM"/> and the rest) are read by the web server's threads for the Status frame: each is one
+/// double, read whole, the job's pace, its two times and the speed times the width too (the host loop writes them after each sample;
+/// <see cref="JobPace"/> itself is the host loop's alone). <see cref="Stop"/> may come from any thread: it waits for a
+/// tick already at work, and after it nothing is sampled, counted or started again by this backend.</para>
 /// </summary>
 public sealed class FieldProgressService
 {
@@ -84,12 +87,23 @@ public sealed class FieldProgressService
     private readonly IUiTimerFactory _timers;
     private readonly ILogger<FieldProgressService> _logger;
 
+    /// <summary>The most samples a second, whatever the motion clock's rate (the simulator's time-lapse is 10).</summary>
+    private const double MaxSamplesPerSecond = 20;
+
     private readonly JobPace _jobPace = new();
-    private IUiTimer? _timer;
+    // A tick's work against Stop: Stop waits for a tick already at work, and no tick works after it.
+    private readonly object _tickGate = new();
+    // A count's result against what puts it out of date (another field, another selection, the backend stopped):
+    // the check and the write are one step, and so are the change and the numbers taken back.
+    private readonly object _publishGate = new();
+    private IUiTimer? _timer;           // made at the first Open and kept: the dispatcher keeps every timer it makes
+    private volatile bool _stopped;     // the backend stopped: nothing is started again
     private bool _open;                 // a field is open with its coverage loaded
-    private int _ticks;
+    private double _timerScale = 1;     // the motion clock's rate the timer's interval was set for
+    private double _lastCountAt = double.NaN; // when the last count was due, real seconds; NaN before the first
     private int _countInFlight;         // 1 while a count runs (Interlocked)
-    private int _generation;            // a count started before the last Open/Close is dropped
+    private int _generation;            // a count started before the last Open/Close is dropped (_publishGate)
+    private Vec2[]? _selection;         // the area selected, as the count takes it (_publishGate)
     private bool _countPending;
     private double _fieldInsideSqM = double.NaN;
     private double _fieldPaintedSqM = double.NaN;
@@ -98,7 +112,7 @@ public sealed class FieldProgressService
     private double _paceSqMPerSecond = double.NaN; // the job's pace after its last sample, for the other threads
     private double _workSeconds = double.NaN;       // and its work time and time with a section on
     private double _sectionsOnSeconds = double.NaN;
-    private double _lastTimeScale = 1;  // the motion clock's rate at the last tick (the simulator's time-lapse)
+    private double _instantSqMPerSecond;           // the speed times the width at the last sample, for the other threads
 
     public FieldProgressService(
         ICoverageMapService coverage,
@@ -154,16 +168,18 @@ public sealed class FieldProgressService
     /// <summary>The time to paint what is left of the field, seconds: at the job's pace, or before it has one at the
     /// speed times the whole implement; NaN with no boundary or nothing to go on.</summary>
     public double FieldTimeLeftSeconds =>
-        JobPace.TimeLeftSeconds(FieldUnpaintedSqM, Volatile.Read(ref _paceSqMPerSecond), InstantSqMPerSecond());
+        JobPace.TimeLeftSeconds(FieldUnpaintedSqM, Volatile.Read(ref _paceSqMPerSecond), Volatile.Read(ref _instantSqMPerSecond));
 
     /// <summary>The time to paint what is left of the selection, seconds, as <see cref="FieldTimeLeftSeconds"/>.</summary>
     public double SelectionTimeLeftSeconds =>
-        JobPace.TimeLeftSeconds(SelectionUnpaintedSqM, Volatile.Read(ref _paceSqMPerSecond), InstantSqMPerSecond());
+        JobPace.TimeLeftSeconds(SelectionUnpaintedSqM, Volatile.Read(ref _paceSqMPerSecond), Volatile.Read(ref _instantSqMPerSecond));
 
     private static double Unpainted(double inside, double painted) =>
         double.IsFinite(inside) && double.IsFinite(painted) ? Math.Max(0, inside - painted) : double.NaN;
 
-    /// <summary>The speed times the whole implement, m²/s, above walking pace; else 0.</summary>
+    /// <summary>The speed times the whole implement, m²/s, above walking pace; else 0. The host loop's: the tractor's
+    /// speed and the implement's sections are its own, so the other threads get the number of the last sample
+    /// (<see cref="_instantSqMPerSecond"/>), not a read of their own.</summary>
     private double InstantSqMPerSecond()
     {
         double speed = Math.Abs(_vehicle.Speed);
@@ -177,15 +193,23 @@ public sealed class FieldProgressService
         OwnerThread.Assert(_dispatcher, "Field progress");
         _jobPace.Start(_jobs.ActiveJob);
         PublishPace();
-        _ticks = 0;
-        _lastTimeScale = 1;
-        _open = true;
+        _lastCountAt = double.NaN;
         Forget();
-        if (_timer != null) return;
-        _timer = _timers.Create();
-        _timer.Interval = TimeSpan.FromSeconds(1);
-        _timer.Tick += OnTimerTick;
-        _timer.Start();
+        lock (_tickGate)
+        {
+            if (_stopped) return; // the backend stopped as the field opened: no timer is started after it
+            _open = true;
+            // One timer for every field: the dispatcher keeps each timer it makes until the backend goes, so a new
+            // one per field was one more left behind at every field opened.
+            if (_timer == null)
+            {
+                _timer = _timers.Create();
+                _timer.Tick += OnTimerTick;
+            }
+            _timerScale = MotionClock.Scale;
+            _timer.Interval = IntervalFor(_timerScale);
+            _timer.Start();
+        }
     }
 
     /// <summary>The field closes: the timer stops and the numbers go back to unknown. Called where the coverage
@@ -193,46 +217,67 @@ public sealed class FieldProgressService
     public void Close()
     {
         OwnerThread.Assert(_dispatcher, "Field progress");
-        _open = false;
-        StopTimer();
+        lock (_tickGate)
+        {
+            _open = false;
+            _timer?.Stop(); // kept for the next field
+        }
         Forget();
         _jobPace.Start(0, 0);
         Volatile.Write(ref _paceSqMPerSecond, double.NaN);
         Volatile.Write(ref _workSeconds, double.NaN);
         Volatile.Write(ref _sectionsOnSeconds, double.NaN);
+        Volatile.Write(ref _instantSqMPerSecond, 0);
     }
 
-    /// <summary>The pace and the job's two times as the last sample left them, for the other threads.</summary>
+    /// <summary>The pace, the job's two times and the speed times the width as the last sample left them, for the
+    /// other threads.</summary>
     private void PublishPace()
     {
         Volatile.Write(ref _paceSqMPerSecond, _jobPace.PaceSqMPerSecond);
         Volatile.Write(ref _workSeconds, _jobPace.WorkSeconds);
         Volatile.Write(ref _sectionsOnSeconds, _jobPace.SectionsOnSeconds);
+        Volatile.Write(ref _instantSqMPerSecond, InstantSqMPerSecond());
     }
 
-    /// <summary>The backend stops (<c>WebBackend.StopServices</c>): the timer goes, and a tick already on its way
-    /// does nothing. Any thread.</summary>
-    public void Stop() => StopTimer();
-
-    private void StopTimer()
+    /// <summary>The backend stops (<c>WebBackend.StopServices</c>). Any thread: it waits for a tick already at work
+    /// (a sample of the pace, a count started), and once it returns no tick samples or counts, no field opened starts
+    /// the timer again, and a count still running is dropped.</summary>
+    public void Stop()
     {
-        var timer = Interlocked.Exchange(ref _timer, null);
-        if (timer == null) return;
-        timer.Stop();
-        timer.Tick -= OnTimerTick;
+        _stopped = true;
+        lock (_tickGate)
+        {
+            if (_timer != null)
+            {
+                _timer.Stop();
+                _timer.Tick -= OnTimerTick;
+            }
+        }
+        lock (_publishGate) _generation++;
     }
+
+    /// <summary>The timer's interval for the motion clock's rate: a sample for each second of that clock, so in the
+    /// simulator's time-lapse the tractor's stops and its trips off the field are judged second by second, as at
+    /// real time (a sample a real second was ten seconds judged by where it ended).</summary>
+    private static TimeSpan IntervalFor(double scale) =>
+        TimeSpan.FromSeconds(1 / Math.Clamp(double.IsFinite(scale) ? scale : 1, 1, MaxSamplesPerSecond));
 
     /// <summary>The counts back to unknown and the selection cleared (another field, or none): a count still running
     /// is dropped.</summary>
     private void Forget()
     {
-        Interlocked.Increment(ref _generation);
         _countPending = false;
         _tools.AreaSelection = null;
-        Volatile.Write(ref _fieldInsideSqM, double.NaN);
-        Volatile.Write(ref _fieldPaintedSqM, double.NaN);
-        Volatile.Write(ref _selectionInsideSqM, double.NaN);
-        Volatile.Write(ref _selectionPaintedSqM, double.NaN);
+        lock (_publishGate)
+        {
+            _generation++;
+            _selection = null;
+            Volatile.Write(ref _fieldInsideSqM, double.NaN);
+            Volatile.Write(ref _fieldPaintedSqM, double.NaN);
+            Volatile.Write(ref _selectionInsideSqM, double.NaN);
+            Volatile.Write(ref _selectionPaintedSqM, double.NaN);
+        }
     }
 
     /// <summary>Select an area on the map (its corners, field metres, three to <see cref="MaxSelectionCorners"/>), or
@@ -253,33 +298,53 @@ public sealed class FieldProgressService
             }
         }
         _tools.AreaSelection = selection;
-        Volatile.Write(ref _selectionInsideSqM, double.NaN);
-        Volatile.Write(ref _selectionPaintedSqM, double.NaN);
+        lock (_publishGate)
+        {
+            _selection = selection;
+            Volatile.Write(ref _selectionInsideSqM, double.NaN);
+            Volatile.Write(ref _selectionPaintedSqM, double.NaN);
+        }
         if (selection != null && _open) StartCount();
     }
 
     private void OnTimerTick(object? sender, EventArgs e) => Tick();
 
-    /// <summary>One second: a sample of the job's pace, and every <see cref="CountEverySeconds"/> a count of the
-    /// field. Public so tests can drive it without the timer.</summary>
+    /// <summary>One second of the motion clock: a sample of the job's pace, and every <see cref="CountEverySeconds"/>
+    /// real seconds a count of the field. Public so tests can drive it without the timer.</summary>
     public void Tick()
     {
         OwnerThread.Assert(_dispatcher, "Field progress");
-        if (!_open || Volatile.Read(ref _timer) == null) return; // no field, or a tick on its way when the backend stopped
-        // The motion clock runs ten times faster in the simulator's time-lapse: a tick is then ten seconds of work,
-        // not a gap. The faster of its rate now and at the last tick, so the tick a change falls in counts too.
-        double scale = MotionClock.Scale;
-        SampleJobPace(MotionClock.GetTimestamp() / (double)Clock.Current.Frequency, Math.Max(scale, _lastTimeScale));
-        _lastTimeScale = scale;
-        bool due = _ticks++ % CountEverySeconds == 0;
-        if (due || _countPending) StartCount();
+        lock (_tickGate)
+        {
+            if (!_open || _stopped) return; // no field, or a tick on its way when the backend stopped
+            // The motion clock runs ten times faster in the simulator's time-lapse. The work is that clock's time; a
+            // gap (the host held up, a tablet asleep) is judged on the real clock, whatever the rate was meanwhile.
+            long real = Clock.Current.GetTimestamp();
+            double frequency = Clock.Current.Frequency;
+            double now = real / frequency;
+            SampleJobPace(MotionClock.FromReal(real) / frequency, now);
+            double scale = MotionClock.Scale;
+            if (scale != _timerScale && _timer != null)
+            {
+                _timerScale = scale;
+                _timer.Interval = IntervalFor(scale);
+            }
+            // The first tick of a field, then every CountEverySeconds (a tick may come a little early).
+            bool due = !(now - _lastCountAt < CountEverySeconds - 0.25);
+            if (due) _lastCountAt = now;
+            if (due || _countPending) StartCount();
+        }
     }
 
-    /// <summary>The pace's sample at <paramref name="seconds"/> on the motion clock, which ran
-    /// <paramref name="timeScale"/> times faster than real time since the last one; the job keeps what it has.</summary>
-    public void SampleJobPace(double seconds, double timeScale = 1)
+    /// <summary>The pace's sample at <paramref name="seconds"/> on the motion clock and
+    /// <paramref name="realSeconds"/> on the real one (left out: the same clock); the job keeps what it has. It also
+    /// takes the speed times the width for the other threads. The host loop's; public for the tests, which drive it
+    /// without a field open.</summary>
+    public void SampleJobPace(double seconds, double realSeconds = double.NaN)
     {
-        _jobPace.Sample(seconds, _coverage.ActualAreaCovered, IsWorking(), timeScale, _sections.IsAnySectionOn);
+        OwnerThread.Assert(_dispatcher, "Field progress");
+        if (_stopped) return;
+        _jobPace.Sample(seconds, _coverage.ActualAreaCovered, IsWorking(), realSeconds, _sections.IsAnySectionOn);
         PublishPace();
         if (_jobs.ActiveJob is { } job) _jobPace.CopyTo(job);
     }
@@ -311,7 +376,7 @@ public sealed class FieldProgressService
 
     /// <summary>The field's rings as the count takes them: the outer boundary and every obstacle (each a hole:
     /// nothing is applied in one, drive-through or not); null with no boundary.</summary>
-    public IReadOnlyList<IReadOnlyList<Vec2>>? FieldRings()
+    private IReadOnlyList<IReadOnlyList<Vec2>>? FieldRings()
     {
         var b = _field.CurrentBoundary;
         if (b?.OuterBoundary == null || !b.OuterBoundary.IsValid) return null;
@@ -334,16 +399,21 @@ public sealed class FieldProgressService
     private void StartCount()
     {
         var rings = FieldRings();
-        var selection = _tools.AreaSelection;
-        if (rings == null)
+        Vec2[]? selection;
+        int generation;
+        lock (_publishGate)
         {
-            Volatile.Write(ref _fieldInsideSqM, double.NaN);
-            Volatile.Write(ref _fieldPaintedSqM, double.NaN);
-            if (selection == null) return;
+            if (rings == null)
+            {
+                Volatile.Write(ref _fieldInsideSqM, double.NaN);
+                Volatile.Write(ref _fieldPaintedSqM, double.NaN);
+            }
+            selection = _selection;
+            generation = _generation;
         }
+        if (rings == null && selection == null) return;
         if (Interlocked.CompareExchange(ref _countInFlight, 1, 0) != 0) { _countPending = true; return; }
         _countPending = false;
-        int generation = Volatile.Read(ref _generation);
         _ = Task.Run(() =>
         {
             try { Count(rings, selection, generation); }
@@ -358,24 +428,44 @@ public sealed class FieldProgressService
         });
     }
 
-    /// <summary>The count itself: the field (when it has a boundary), then the selection kept to it.</summary>
-    private void Count(IReadOnlyList<IReadOnlyList<Vec2>>? rings, IReadOnlyList<Vec2>? selection, int generation)
+    /// <summary>The count itself: the field (when it has a boundary), then the selection kept to it. Each result is
+    /// written only if the field and the selection are still the ones counted, checked and written in one step with
+    /// <see cref="Forget"/> and <see cref="SetAreaSelection"/>: checked first and written after, a count that ended
+    /// as the field closed showed as the next field's.</summary>
+    private void Count(IReadOnlyList<IReadOnlyList<Vec2>>? rings, Vec2[]? selection, int generation)
     {
         if (rings != null)
         {
             var (inside, painted) = _coverage.MeasureCoverage(rings);
-            if (generation != Volatile.Read(ref _generation)) return;
-            Volatile.Write(ref _fieldInsideSqM, inside);
-            Volatile.Write(ref _fieldPaintedSqM, painted);
+            lock (_publishGate)
+            {
+                if (generation != _generation) return;
+                Volatile.Write(ref _fieldInsideSqM, inside);
+                Volatile.Write(ref _fieldPaintedSqM, painted);
+            }
         }
         if (selection == null) return;
         var (selInside, selPainted) = _coverage.MeasureCoverage(new[] { selection }, rings);
-        if (generation != Volatile.Read(ref _generation)
-            || !ReferenceEquals(selection, _tools.AreaSelection)) return;
-        Volatile.Write(ref _selectionInsideSqM, selInside);
-        Volatile.Write(ref _selectionPaintedSqM, selPainted);
+        lock (_publishGate)
+        {
+            if (generation != _generation || !ReferenceEquals(selection, _selection)) return;
+            Volatile.Write(ref _selectionInsideSqM, selInside);
+            Volatile.Write(ref _selectionPaintedSqM, selPainted);
+        }
     }
 
-    /// <summary>Count the field and the selection now, on this thread (tests).</summary>
-    public void CountNow() => Count(FieldRings(), _tools.AreaSelection, Volatile.Read(ref _generation));
+    /// <summary>Count the field and the selection now, on this thread: the host loop's, as it reads the boundary
+    /// (tests).</summary>
+    public void CountNow()
+    {
+        OwnerThread.Assert(_dispatcher, "Field progress");
+        Vec2[]? selection;
+        int generation;
+        lock (_publishGate)
+        {
+            selection = _selection;
+            generation = _generation;
+        }
+        Count(FieldRings(), selection, generation);
+    }
 }

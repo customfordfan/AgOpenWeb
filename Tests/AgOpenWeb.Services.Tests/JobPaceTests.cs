@@ -63,13 +63,13 @@ public class JobPaceTests
     [Test]
     public void In_the_simulators_time_lapse_a_sample_a_second_is_ten_seconds_of_work()
     {
-        // The simulator's 10x: the clock the samples are stamped with runs ten times faster, and a sample still
-        // comes each real second. Taken for a gap, the pace of a job driven at 10x never came (a 12 m boom at
-        // 7 km/h, the cloud, 5 Dec 2026: 3379 m² painted in 180 s and no pace).
+        // The simulator's 10x: the clock the work is timed on runs ten times faster, and a sample came each real
+        // second. Taken for a gap, the pace of a job driven at 10x never came (a 12 m boom at 7 km/h, the cloud,
+        // 5 Dec 2026: 3379 m² painted in 180 s and no pace).
         var pace = new JobPace();
         pace.Start(0, 0);
-        pace.Sample(0, 0, true, timeScale: 10);
-        for (int i = 1; i <= 13; i++) pace.Sample(i * 10, i * 233, true, timeScale: 10);
+        pace.Sample(0, 0, true, realSeconds: 0);
+        for (int i = 1; i <= 13; i++) pace.Sample(i * 10, i * 233, true, realSeconds: i);
 
         Assert.Multiple(() =>
         {
@@ -78,17 +78,42 @@ public class JobPaceTests
             Assert.That(pace.PaceSqMPerSecond, Is.EqualTo(23.3).Within(1e-9), "8.4 ha/hr, as at 1x");
         });
 
-        pace.Sample(130 + 70, 13 * 233 + 500, true, timeScale: 10); // 7 real seconds with no sample: a gap at 10x too
+        pace.Sample(130 + 70, 13 * 233 + 500, true, realSeconds: 13 + 7); // 7 real seconds with no sample: a gap at 10x too
         Assert.That(pace.WorkSeconds, Is.EqualTo(130));
 
-        // At real time ten seconds with no sample are a gap, as before; a scale that is no number is real time.
+        // At real time ten seconds with no sample are a gap, as before; a real time that is no number is the
+        // work's own clock.
         var real = new JobPace();
         real.Start(0, 0);
         real.Sample(0, 0, true);
         real.Sample(10, 233, true);
-        real.Sample(20, 466, true, timeScale: double.NaN);
-        real.Sample(30, 699, true, timeScale: double.PositiveInfinity);
+        real.Sample(20, 466, true, realSeconds: double.NaN);
+        real.Sample(30, 699, true, realSeconds: double.PositiveInfinity);
         Assert.That(real.WorkSeconds, Is.Zero);
+    }
+
+    [Test]
+    public void A_gap_is_judged_on_the_real_clock_whatever_the_rate_was_meanwhile()
+    {
+        // A sample at 10x, the 10x switched off, then the host held up for 8 real seconds: 8 s on both clocks.
+        // Judged by the faster of the rates at the two samples (10, so up to 50 s was no gap), the pause was work.
+        var pace = new JobPace();
+        pace.Start(0, 0);
+        pace.Sample(0, 0, true, realSeconds: 0);
+        pace.Sample(10, 233, true, realSeconds: 1);     // a real second at 10x
+        pace.Sample(18, 233, true, realSeconds: 9);     // 8 real seconds at 1x: a gap
+        Assert.That(pace.WorkSeconds, Is.EqualTo(10), "the pause is not work");
+
+        // The 10x switched on between two samples: the second is 0.5 s at 1x and 0.5 s at 10x, 5.5 s of work in
+        // one real second, and a sample every tenth of a second at 10x is a second of work each.
+        pace.Sample(19, 233, true, realSeconds: 10);
+        pace.Sample(24.5, 361, true, realSeconds: 11);
+        for (int i = 1; i <= 10; i++) pace.Sample(24.5 + i, 361 + i * 23.3, true, realSeconds: 11 + i * 0.1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(pace.WorkSeconds, Is.EqualTo(10 + 1 + 5.5 + 10).Within(1e-9));
+            Assert.That(pace.PaintedSqM, Is.EqualTo(361 + 233).Within(1e-9));
+        });
     }
 
     [Test]
@@ -127,8 +152,8 @@ public class JobPaceTests
         // In the simulator's time-lapse a sample a second is ten seconds with a section on, as it is of work.
         var lapse = new JobPace();
         lapse.Start(0, 0);
-        for (int s = 0; s <= 300; s += 10) lapse.Sample(s, s * Boom * Speed, true, timeScale: 10, sectionsOn: true);
-        lapse.Sample(400, 300 * Boom * Speed, true, timeScale: 10, sectionsOn: true); // 10 real seconds: a gap
+        for (int s = 0; s <= 300; s += 10) lapse.Sample(s, s * Boom * Speed, true, realSeconds: s / 10.0, sectionsOn: true);
+        lapse.Sample(400, 300 * Boom * Speed, true, realSeconds: 40, sectionsOn: true); // 10 real seconds: a gap
         Assert.That(lapse.SectionsOnSeconds, Is.EqualTo(300));
     }
 

@@ -167,6 +167,7 @@ public class FieldProgressTests
 
         _p.SetAreaSelection(new[] { new Vec2(-50, 0), new Vec2(80, 0), new Vec2(80, 100), new Vec2(-50, 100) });
         _p.CountNow();
+        _p.SampleJobPace(0); // the second's sample takes the speed and the width
 
         Assert.Multiple(() =>
         {
@@ -291,6 +292,184 @@ public class FieldProgressTests
     }
 
     [Test]
+    public void One_timer_serves_every_field()
+    {
+        // The dispatcher keeps every timer it makes until the backend goes: a new one for each field opened was one
+        // more left behind each time.
+        int timersBefore = _b.Timers.Count;
+
+        _p.Open();
+        var timer = _b.Timers[^1];
+        _p.Close();
+        _p.Open();
+        _p.Close();
+        _p.Open();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_b.Timers, Has.Count.EqualTo(timersBefore + 1), "the first field's timer, started again");
+            Assert.That(timer.IsEnabled, Is.True);
+        });
+
+        // And it still ticks for the third field.
+        _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+        _vm.State.Vehicle.Speed = 10 / 3.6;
+        timer.Fire();
+        Thread.Sleep(5);
+        timer.Fire();
+        Assert.That(_job.WorkSeconds, Is.GreaterThan(0));
+        _p.Close();
+    }
+
+    [Test]
+    public void A_field_opened_after_the_backend_stopped_starts_nothing()
+    {
+        // The backend stops on another thread while the host loop opens a field: the timer made or started after the
+        // stop went on sampling the job.
+        _p.Open();
+        var timer = _b.Timers[^1];
+        _p.Close();
+        int timers = _b.Timers.Count;
+
+        _p.Stop();
+        _p.Open();
+        _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+        _vm.State.Vehicle.Speed = 10 / 3.6;
+        timer.Fire();
+        _p.Tick();
+        Thread.Sleep(5);
+        _p.Tick();
+        _p.SampleJobPace(1);
+        _p.SampleJobPace(2);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(timer.IsEnabled, Is.False);
+            Assert.That(_b.Timers, Has.Count.EqualTo(timers), "no new timer either");
+            Assert.That(_job.WorkSeconds, Is.Zero, "nothing sampled");
+            _b.CoverageMapService.DidNotReceive().MeasureCoverage(Arg.Any<IReadOnlyList<IReadOnlyList<Vec2>>>(), Arg.Any<IReadOnlyList<IReadOnlyList<Vec2>>?>());
+        });
+    }
+
+    [Test]
+    public void The_backend_stopping_waits_for_a_tick_already_at_work()
+    {
+        // A tick that has passed its checks goes on to sample the job: Stop returned while it did, and the job got
+        // a sample after the backend had stopped.
+        _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+        _vm.State.Vehicle.Speed = 10 / 3.6;
+        _p.Open();
+        _p.Tick();
+        Thread.Sleep(5);
+        using var inTheTick = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        bool hold = true;
+        _b.CoverageMapService.ActualAreaCovered.Returns(_ =>
+        {
+            if (hold) { hold = false; inTheTick.Set(); goOn.Wait(TimeSpan.FromSeconds(10)); }
+            return _painted;
+        });
+
+        var tick = Task.Run(() => _p.Tick());
+        Assert.That(inTheTick.Wait(TimeSpan.FromSeconds(10)), Is.True, "the tick is at work");
+        var stop = Task.Run(() => _p.Stop());
+        bool stoppedEarly = stop.Wait(TimeSpan.FromMilliseconds(300));
+        goOn.Set();
+        Assert.Multiple(() =>
+        {
+            Assert.That(stoppedEarly, Is.False, "Stop waits for the tick");
+            Assert.That(Task.WaitAll(new[] { tick, stop }, TimeSpan.FromSeconds(10)), Is.True);
+        });
+
+        double worked = _job.WorkSeconds;
+        Thread.Sleep(5);
+        _p.Tick();
+        Assert.That(_job.WorkSeconds, Is.EqualTo(worked), "and no tick samples after it");
+    }
+
+    [Test]
+    public void A_count_that_ends_as_the_field_closes_or_the_selection_changes_shows_nothing()
+    {
+        // The count runs on a worker while the host loop goes on: a field closed, or another area selected, while
+        // it counts must not get the old count's numbers.
+        _p.Open();
+        _p.SetAreaSelection(new[] { new Vec2(0, 0), new Vec2(80, 0), new Vec2(80, 100) });
+        var another = new[] { new Vec2(0, 0), new Vec2(50, 0), new Vec2(50, 50) };
+        bool closeInTheFieldCount = false, selectInTheSelectionCount = false;
+        _b.CoverageMapService.MeasureCoverage(Arg.Any<IReadOnlyList<IReadOnlyList<Vec2>>>(), null)
+            .Returns(_ => { if (closeInTheFieldCount) _p.Close(); return (99600.0, 30000.0); });
+        _b.CoverageMapService.MeasureCoverage(Arg.Is<IReadOnlyList<IReadOnlyList<Vec2>>>(r => r.Count == 1), Arg.Is<IReadOnlyList<IReadOnlyList<Vec2>>?>(c => c != null))
+            .Returns(_ => { if (selectInTheSelectionCount) _p.SetAreaSelection(another); return (4000.0, 1000.0); });
+
+        // Another area selected while the first is counted: the field's numbers are good, the selection's are not
+        // the new area's.
+        selectInTheSelectionCount = true;
+        _p.CountNow();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_p.FieldUnpaintedSqM, Is.EqualTo(69600));
+            Assert.That(_p.SelectionInsideSqM, Is.NaN, "the count was of the area before");
+        });
+
+        // Counted again it has its numbers; then the field closes while it is counted: nothing is the closed field's.
+        selectInTheSelectionCount = false;
+        _p.CountNow();
+        Assert.That(_p.SelectionUnpaintedSqM, Is.EqualTo(3000));
+        closeInTheFieldCount = true;
+        _p.CountNow();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_p.FieldInsideSqM, Is.NaN);
+            Assert.That(_p.FieldUnpaintedSqM, Is.NaN);
+            Assert.That(_p.SelectionInsideSqM, Is.NaN);
+        });
+    }
+
+    [Test]
+    public void The_time_left_before_the_job_has_a_pace_is_from_the_last_sample()
+    {
+        // The Status frame is built on the web server's threads: they get the speed times the width as the host loop
+        // took it at its last sample, not a read of the tractor's speed and the implement's sections of their own.
+        _b.CoverageMapService.MeasureCoverage(Arg.Any<IReadOnlyList<IReadOnlyList<Vec2>>>(), null).Returns((99600.0, 39600.0));
+        ConfigurationStore.Instance.NumSections = 1;
+        ConfigurationStore.Instance.Tool.SetSectionWidth(0, 1200); // a 12 m boom
+        _vm.State.Vehicle.Easting = 100; _vm.State.Vehicle.Northing = 100;
+        _vm.State.Vehicle.Speed = 10 / 3.6;
+        _p.CountNow();
+        _p.SampleJobPace(0);
+        double atTen = 60000 / (12 * 10 / 3.6);
+        Assert.That(_p.FieldTimeLeftSeconds, Is.EqualTo(atTen).Within(1e-6));
+
+        _vm.State.Vehicle.Speed = 5 / 3.6;
+        ConfigurationStore.Instance.Tool.SetSectionWidth(0, 600);
+        Assert.That(_p.FieldTimeLeftSeconds, Is.EqualTo(atTen).Within(1e-6), "until the next sample");
+
+        _p.SampleJobPace(1);
+        Assert.That(_p.FieldTimeLeftSeconds, Is.EqualTo(60000 / (6 * 5 / 3.6)).Within(1e-6));
+    }
+
+    [Test]
+    public void Its_test_hooks_are_the_host_loops_too()
+    {
+        // SampleJobPace and CountNow read the tractor, the boundary and the job as a tick does: from another thread
+        // they fail in a test build, as the tick does.
+        var offLoop = Substitute.For<AgOpenWeb.Services.Interfaces.IUiDispatcher>();
+        offLoop.CheckAccess().Returns(false);
+        var p = new AgOpenWeb.Services.Fields.FieldProgressService(_b.CoverageMapService, _b.JobService,
+            _b.SectionControlService, ConfigurationStore.Instance, _vm.State.Field, _vm.State.Vehicle,
+            _vm.State.FieldTools, offLoop,
+            new AgOpenWeb.Services.Threading.ManualUiTimerFactory(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AgOpenWeb.Services.Fields.FieldProgressService>.Instance);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => p.SampleJobPace(0), Throws.InvalidOperationException);
+            Assert.That(() => p.CountNow(), Throws.InvalidOperationException);
+            Assert.That(() => p.Tick(), Throws.InvalidOperationException);
+        });
+    }
+
+    [Test]
     public void At_the_simulators_ten_x_the_job_gets_its_pace()
     {
         // The time-lapse: the motion clock runs ten times faster and the service's timer still ticks each real second,
@@ -310,9 +489,11 @@ public class FieldProgressTests
             AgOpenWeb.Models.Timing.MotionClock.SetScale(10);
 
             timer.Fire(); // the first sample
+            Assert.That(timer.Interval, Is.EqualTo(TimeSpan.FromSeconds(0.1)),
+                "a sample for each second of the motion clock: stops and trips off the field judged second by second, as at 1x");
             for (int s = 1; s <= 13; s++)
             {
-                clock.AdvanceSeconds(1);
+                clock.AdvanceSeconds(1); // a timer held up to one tick a real second still counts all of it
                 _painted += 233; // 12 m at 7 km/h for ten seconds
                 timer.Fire();
             }
@@ -330,6 +511,7 @@ public class FieldProgressTests
             clock.AdvanceSeconds(0.5);
             timer.Fire();
             Assert.That(_job.WorkSeconds, Is.EqualTo(135.5).Within(1e-6), "5 s at 10x and half a second at 1x");
+            Assert.That(timer.Interval, Is.EqualTo(TimeSpan.FromSeconds(1)), "a sample a second again");
 
             // At 1x again a real gap is a gap: the tablet asleep for ten seconds.
             clock.AdvanceSeconds(1);
@@ -337,6 +519,17 @@ public class FieldProgressTests
             clock.AdvanceSeconds(10);
             timer.Fire();
             Assert.That(_job.WorkSeconds, Is.EqualTo(136.5).Within(1e-6));
+
+            // And a real pause just after the 10x went off is a gap too: the sample before it was at 10x, and
+            // judged by the faster of the two rates (up to 50 s no gap) the 8 s the host was held up were work.
+            AgOpenWeb.Models.Timing.MotionClock.SetScale(10);
+            clock.AdvanceSeconds(0.1);
+            timer.Fire();
+            Assert.That(_job.WorkSeconds, Is.EqualTo(137.5).Within(1e-6), "a tenth of a second at 10x");
+            AgOpenWeb.Models.Timing.MotionClock.SetScale(1);
+            clock.AdvanceSeconds(8);
+            timer.Fire();
+            Assert.That(_job.WorkSeconds, Is.EqualTo(137.5).Within(1e-6), "the pause is not work");
         }
         finally
         {
