@@ -43,6 +43,16 @@ namespace AgOpenWeb.Services.AutoSteer;
 /// to wheels that stand still closes nothing. The steering is forgotten when the steering is
 /// set up anew (<see cref="ForgetSteering"/>), the time across that change too.
 /// </para>
+/// <para>
+/// After Sourcery's review (fork #526): a steering set up anew also forgets the readings kept
+/// for the judging (the wheel angle reads otherwise with another profile's sensor zero, and a
+/// jump of the reading across the change was judged as wheels moving away). A gap left open
+/// when the steering stops steering (<see cref="NotSteering"/>: AutoSteer off or paused) is
+/// forgotten: what moves the wheels then is not the steering. With AutoSteer on and the motor
+/// at rest (<see cref="AddAtRest"/>: the module reports PWM 0) nothing is judged, but the motor
+/// comes to rest as the wheels reach the set point, so a reading near it closes the gap; one
+/// away from it is a module that is not steering, and the gap is forgotten.
+/// </para>
 /// </summary>
 public sealed class SteerRunawayDetector
 {
@@ -117,20 +127,47 @@ public sealed class SteerRunawayDetector
     /// <summary>The gaps to the set point the wheels have closed (for the log).</summary>
     public int GapsClosed => _gapsClosed;
 
-    /// <summary>Starts the judging again (AutoSteer off, paused, the motor not driving). What
-    /// the wheels did before still counts for <see cref="HasSteeredWell"/>.</summary>
+    /// <summary>Starts the judging again: the readings kept and the time between two of them.
+    /// What the wheels did before still counts for <see cref="HasSteeredWell"/>, and a gap left
+    /// open stays open (<see cref="NotSteering"/> forgets it).</summary>
     public void Reset() { _count = 0; _lastS = double.NaN; _lastNear = false; }
+
+    /// <summary>The steering is not steering (AutoSteer off or paused): the judging starts
+    /// again, and a gap left open is forgotten. What moves the wheels now is not the steering
+    /// (a hand, the tyres on the ground), so wheels found near the set point when it steers
+    /// again have not shown which way it turns them (Sourcery on fork #526). What the wheels
+    /// did before still counts for <see cref="HasSteeredWell"/>.</summary>
+    public void NotSteering() { Reset(); _gapSide = 0; }
+
+    /// <summary>
+    /// AutoSteer on and the motor at rest (the module reports PWM 0) at <paramref name="tS"/>:
+    /// no runaway to judge, so the judging starts again. The motor comes to rest as the wheels
+    /// reach the set point, so a reading near it closes a gap left open, by the rule of every
+    /// gap (within <see cref="CloseWithinS"/> of it last seen open, the wheels moved towards
+    /// the set point): left for the next reading with the motor driving, a gap the wheels closed
+    /// was lost when that reading came later than that (Sourcery on fork #526). A reading away
+    /// from the set point with the motor at rest is a module that is not steering (its switch
+    /// off, a kickout), and the gap is forgotten as in <see cref="NotSteering"/>.
+    /// </summary>
+    public void AddAtRest(double tS, double actualDeg, double setPointDeg)
+    {
+        Reset();
+        double err = actualDeg - setPointDeg;
+        if (Math.Abs(err) < WellErrorDeg) NoteGap(tS, actualDeg, err, near: true);
+        else _gapSide = 0;   // away from the set point, or a reading that is no number
+    }
 
     /// <summary>The steering is set up anew (Invert Motor or Invert WAS changed, another vehicle
     /// profile): what the wheels did before says nothing about it now, nor does the time from
-    /// the last reading before the change to the first after it.</summary>
+    /// the last reading before the change to the first after it, nor the readings kept for the
+    /// judging (another profile's sensor zero and counts move the angle read with the wheels
+    /// still, and across the change that jump was a movement away: Sourcery on fork #526).</summary>
     public void ForgetSteering()
     {
         _wellS = 0;
         _gapsClosed = 0;
         _gapSide = 0;
-        _lastS = double.NaN;
-        _lastNear = false;
+        Reset();
     }
 
     /// <summary>
@@ -188,7 +225,6 @@ public sealed class SteerRunawayDetector
                 // Its moments near the set point before each runaway must not add up: a motor
                 // the wrong way round would be told as pushed after enough engages.
                 ForgetSteering();
-                Reset();
                 return true;
             }
         }

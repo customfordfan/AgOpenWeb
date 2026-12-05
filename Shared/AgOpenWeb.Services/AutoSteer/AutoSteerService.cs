@@ -526,7 +526,10 @@ public class AutoSteerService : IAutoSteerService
         // The time the wheels followed the set point says the motor and the WAS are the right
         // way round only for the directions they had then, and only for that vehicle.
         // PGN 253 can come in on two receive threads at once (a listener each), so they take
-        // turns at the detector; the kickout itself runs after, outside the lock.
+        // turns at the detector. A runaway found takes AutoSteer off there and then, under the
+        // lock: the other thread's next reading finds AutoSteer off and judges nothing, so one
+        // runaway is one kickout, and nothing comes between the finding and the stop (Sourcery
+        // on fork #526). Telling it (the log, the event) runs after, outside the lock.
         RunawayFound? found = null;
         lock (_runawayLock)
         {
@@ -540,17 +543,24 @@ public class AutoSteerService : IAutoSteerService
                 _runawayInvertWas = steerSetup.InvertWas;
                 _runawayVehicle = vehicle;
             }
-            if (_isEngaged && !_state.IsSteerPaused && steerData.PwmDisplay > 0)
+            bool steering = _isEngaged && !_state.IsSteerPaused;
+            if (steering && steerData.PwmDisplay > 0)
             {
                 if (_runaway.Add(RunawayClockS(),
                         steerData.ActualSteerAngle, _state.SteerAngle, steerData.PwmDisplay))
+                {
                     found = new RunawayFound(_runaway.LastActualDeg, _runaway.LastSetPointDeg,
                         _runaway.LastTrace, _runaway.HadSteeredWell,
                         _runaway.HadSteeredWellSeconds, _runaway.HadGapsClosed);
+                    Disengage();
+                }
             }
-            else _runaway.Reset();
+            // The motor at rest with AutoSteer on: nothing to judge, but the wheels may have
+            // just reached the set point (a gap closed). Off or paused: not the steering's doing.
+            else if (steering) _runaway.AddAtRest(RunawayClockS(), steerData.ActualSteerAngle, _state.SteerAngle);
+            else _runaway.NotSteering();
         }
-        if (found is { } runaway) RunawayKickout(runaway);
+        if (found is { } runaway) TellRunaway(runaway);
 
         if (switchChanged)
         {
@@ -625,16 +635,15 @@ public class AutoSteerService : IAutoSteerService
         () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
     private readonly ILogger<AutoSteerService>? _logger;
 
-    /// <summary>The wheels ran away from the set point: off, and the reason through the same
+    /// <summary>The wheels ran away from the set point and AutoSteer was taken off for it (in
+    /// <see cref="ProcessSteerData"/>, as it was found): the reason through the same
     /// event as a sensor kickout (the app takes AutoSteer off and shows it). After the wheels
     /// have followed the set point for a while (<see cref="SteerRunawayDetector.HasSteeredWell"/>)
     /// the motor and the WAS are the right way round, so the message does not send the operator
     /// to Invert Motor or Invert WAS, which would make a real runaway of it (fork). The readings
     /// of the last 0.6 s go to the log.</summary>
-    private void RunawayKickout(RunawayFound runaway)
+    private void TellRunaway(RunawayFound runaway)
     {
-        bool wasEngaged = _isEngaged;
-        Disengage();
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         _logger?.LogInformation(
             "[AutoSteer] Runaway: the last {Seconds} s, seconds before, wheels/asked in degrees, PWM: {Trace}. "
@@ -643,7 +652,6 @@ public class AutoSteerService : IAutoSteerService
             SteerRunawayDetector.LookBackS.ToString("0.0", ci), runaway.Trace,
             runaway.SteeredWellS.ToString("0.0", ci), runaway.GapsClosed.ToString(ci),
             runaway.HadSteeredWell ? "yes" : "no");
-        if (!wasEngaged) return;
         string at = FormattableString.Invariant(
             $"at {runaway.ActualDeg:F1}°, asked for {runaway.SetPointDeg:F1}°");
         SensorKickout?.Invoke(this, runaway.HadSteeredWell
