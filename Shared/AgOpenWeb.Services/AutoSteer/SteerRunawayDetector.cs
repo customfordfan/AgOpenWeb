@@ -33,6 +33,16 @@ namespace AgOpenWeb.Services.AutoSteer;
 /// When it fires it keeps its last <see cref="LookBackS"/> of readings (<see cref="LastTrace"/>)
 /// for the log: a bug report had only the two angles of the last one.
 /// </para>
+/// <para>
+/// After Sourcery's review (fork #487): only the time between two readings both near the set
+/// point counts (a reading outside ends it), and time near a set point that never moves says
+/// nothing of the direction, so the wheels must also have closed a gap to the set point by
+/// moving towards it, <see cref="GapsClosedNeeded"/> times (<see cref="GapDeg"/> or more
+/// closed to under <see cref="WellErrorDeg"/>, the wheels <see cref="ClosedByDeg"/> or more
+/// nearer the set point's side than where they were when it opened): a set point coming back
+/// to wheels that stand still closes nothing. The steering is forgotten when the steering is
+/// set up anew (<see cref="ForgetSteering"/>), the time across that change too.
+/// </para>
 /// </summary>
 public sealed class SteerRunawayDetector
 {
@@ -52,6 +62,17 @@ public sealed class SteerRunawayDetector
     public const double SteeredWellS = 10.0;
     /// <summary>A longer wait between two readings is not counted as steering.</summary>
     public const double MaxGapS = 0.5;
+    /// <summary>A gap to the set point this wide or wider, closed by the wheels, shows the
+    /// steering turns them towards it.</summary>
+    public const double GapDeg = 3.0;
+    /// <summary>How far the wheels must have moved towards the set point for a gap closed to
+    /// count (a set point coming back to the wheels closes it with the wheels still).</summary>
+    public const double ClosedByDeg = 1.0;
+    /// <summary>How long after it was last seen open a gap may still be closed: the module
+    /// reports no PWM (and is not judged) as the wheels reach the set point.</summary>
+    public const double CloseWithinS = 2.0;
+    /// <summary>How many gaps the wheels must have closed for <see cref="HasSteeredWell"/>.</summary>
+    public const int GapsClosedNeeded = 3;
 
     private const int Capacity = 128;  // LookBackS at up to 200 Hz
     private readonly double[] _t = new double[Capacity];
@@ -60,7 +81,11 @@ public sealed class SteerRunawayDetector
     private readonly int[] _pwm = new int[Capacity];
     private int _head, _count;
     private double _lastS = double.NaN;
+    private bool _lastNear;
     private double _wellS;
+    private int _gapSide;                 // the side of the set point the wheels were on when a gap opened, 0 none
+    private double _gapFromDeg, _gapSeenS;
+    private int _gapsClosed;
 
     /// <summary>The angles when the runaway was found (for the message).</summary>
     public double LastActualDeg { get; private set; }
@@ -74,19 +99,39 @@ public sealed class SteerRunawayDetector
     /// when the runaway was found.</summary>
     public bool HadSteeredWell { get; private set; }
 
+    /// <summary>The time near the set point and the gaps closed when the runaway was found
+    /// (for the log).</summary>
+    public double HadSteeredWellSeconds { get; private set; }
+    public int HadGapsClosed { get; private set; }
+
     /// <summary>The wheels have been within <see cref="WellErrorDeg"/> of the set point for
-    /// <see cref="SteeredWellS"/> in all, since <see cref="ForgetSteering"/> or the last runaway.
-    /// A motor or WAS the wrong way round runs away within a second of every engage, so it
-    /// never gets here.</summary>
-    public bool HasSteeredWell => _wellS >= SteeredWellS;
+    /// <see cref="SteeredWellS"/> in all and have closed <see cref="GapsClosedNeeded"/> gaps to
+    /// it, since <see cref="ForgetSteering"/> or the last runaway. A motor or WAS the wrong way
+    /// round runs away within a second of every engage and drives the wheels away from every
+    /// gap, so it never gets here.</summary>
+    public bool HasSteeredWell => _wellS >= SteeredWellS && _gapsClosed >= GapsClosedNeeded;
+
+    /// <summary>The time, in seconds, the wheels have been near the set point (for the log).</summary>
+    public double SteeredWellSeconds => _wellS;
+
+    /// <summary>The gaps to the set point the wheels have closed (for the log).</summary>
+    public int GapsClosed => _gapsClosed;
 
     /// <summary>Starts the judging again (AutoSteer off, paused, the motor not driving). What
     /// the wheels did before still counts for <see cref="HasSteeredWell"/>.</summary>
-    public void Reset() { _count = 0; _lastS = double.NaN; }
+    public void Reset() { _count = 0; _lastS = double.NaN; _lastNear = false; }
 
-    /// <summary>The steering is set up anew (Invert Motor or Invert WAS changed): the time
-    /// steered well before it says nothing about it now.</summary>
-    public void ForgetSteering() => _wellS = 0;
+    /// <summary>The steering is set up anew (Invert Motor or Invert WAS changed, another vehicle
+    /// profile): what the wheels did before says nothing about it now, nor does the time from
+    /// the last reading before the change to the first after it.</summary>
+    public void ForgetSteering()
+    {
+        _wellS = 0;
+        _gapsClosed = 0;
+        _gapSide = 0;
+        _lastS = double.NaN;
+        _lastNear = false;
+    }
 
     /// <summary>
     /// Adds the module's reading at <paramref name="tS"/> seconds (any steady clock), with the
@@ -101,9 +146,12 @@ public sealed class SteerRunawayDetector
         if (_count < Capacity) _count++;
 
         double err = actualDeg - setPointDeg;
-        if (!double.IsNaN(_lastS) && tS > _lastS && tS - _lastS <= MaxGapS && Math.Abs(err) < WellErrorDeg)
+        bool near = Math.Abs(err) < WellErrorDeg;
+        if (near && _lastNear && !double.IsNaN(_lastS) && tS > _lastS && tS - _lastS <= MaxGapS)
             _wellS += tS - _lastS;
         _lastS = tS;
+        _lastNear = near;
+        NoteGap(tS, actualDeg, err, near);
         if (Math.Abs(err) < MinErrorDeg) return false;
         double side = Math.Sign(err);
 
@@ -135,14 +183,36 @@ public sealed class SteerRunawayDetector
                 LastActualDeg = actualDeg; LastSetPointDeg = setPointDeg;
                 LastTrace = Trace(tS);
                 HadSteeredWell = HasSteeredWell;
+                HadSteeredWellSeconds = _wellS;
+                HadGapsClosed = _gapsClosed;
                 // Its moments near the set point before each runaway must not add up: a motor
                 // the wrong way round would be told as pushed after enough engages.
-                _wellS = 0;
+                ForgetSteering();
                 Reset();
                 return true;
             }
         }
         return false;
+    }
+
+    /// <summary>A gap of <see cref="GapDeg"/> or more opens (or stays open on the same side),
+    /// and is closed when the wheels come within <see cref="WellErrorDeg"/> of the set point
+    /// within <see cref="CloseWithinS"/> of it last being seen open; it counts only when the
+    /// wheels moved <see cref="ClosedByDeg"/> or more towards the side the set point was on.</summary>
+    private void NoteGap(double tS, double actualDeg, double err, bool near)
+    {
+        if (Math.Abs(err) >= GapDeg)
+        {
+            int side = Math.Sign(err);
+            if (_gapSide != side) { _gapSide = side; _gapFromDeg = actualDeg; }
+            _gapSeenS = tS;
+            return;
+        }
+        if (_gapSide == 0 || !near) return;
+        double dt = tS - _gapSeenS;
+        if (dt >= 0 && dt <= CloseWithinS && (_gapFromDeg - actualDeg) * _gapSide >= ClosedByDeg)
+            _gapsClosed++;
+        _gapSide = 0;
     }
 
     /// <summary>The readings of the last <see cref="LookBackS"/> up to <paramref name="tS"/>,

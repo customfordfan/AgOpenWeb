@@ -1290,7 +1290,13 @@ and `untrack`). The map's area is set by `setMapArea(l, r)`; what that means for
    they are and look for a bump, a hand on the wheel or a loose wheel angle sensor. The detector is as strict as
    before. Each runaway writes the module's readings of its last 0.6 s to the log (`[AutoSteer] Runaway: ...`, the
    seconds before, wheels/asked, PWM): the dump had only the two angles of the last one, and the GPS log has no
-   wheel angle. Tests: `SteerRunawayTests`. Fork only
+   wheel angle. After Sourcery's review (fork #487, 5 Dec 2026): only the time between two readings both within 2°
+   counts, and the wheels must also have closed 3 gaps of 3° or more by moving 1° or more towards the set point
+   (`GapsClosedNeeded`: near a set point that never moves they show nothing of the direction, and a set point coming
+   back to still wheels closes nothing); another vehicle profile loaded forgets it too, the time across the change
+   with it; the PGN 253 receive threads (a listener each) take turns at the detector (`_runawayLock`, the kickout
+   outside it); the log line also says the time near the set point and the gaps closed. Tests: `SteerRunawayTests`.
+   Fork only
 
 ## Code Style
 
