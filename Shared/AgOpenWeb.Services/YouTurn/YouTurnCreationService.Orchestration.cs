@@ -149,6 +149,12 @@ public partial class YouTurnCreationService
         /// otherwise. Fork only.
         /// </summary>
         public double NearCropGain { get; init; }
+
+        /// <summary>
+        /// With <see cref="NearCropGain"/>: the speed the turn was driven at in the model, km/h. The state machine
+        /// plans it again when the tractor goes faster (Sourcery on fork #466). Fork only.
+        /// </summary>
+        public double NearCropKmh { get; init; }
     }
 
     /// <summary>

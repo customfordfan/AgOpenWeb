@@ -405,6 +405,47 @@ public class YouTurnTrackSwitchTests
     }
 
     [Test]
+    public void TurnsNearTheCrop_PlanTheTurnAgain_WhenTheSteeringTheTractorOrTheImplementChanges()
+    {
+        // U-turns near the crop: the turn is moved as near the crop as the implement keeps off it as the turn is
+        // steered, which is the steering's settings, the tractor's and where the implement is on it. A turn planned
+        // and not yet driven is planned again when any of them changes (Sourcery on fork #466); with the setting
+        // off they move no turn. Fork only.
+        var config = ConfigurationStore.Instance;
+        config.Tool.SetToolType("rear");
+        config.Tool.IsHeadlandSectionControl = true;
+        var turn = PlannedOnTrackA();
+        var planned = new List<Vec3> { new(3, 40, 0), new(0, 50, 0), new(-3, 40, Math.PI) };
+
+        config.Guidance.GoalPointLookAheadHold += 1;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.Not.Null, "the setting off: the steering moves no turn");
+
+        config.Guidance.UTurnNearCrop = true;
+        _gpsService.UpdateGpsData(ValidFix());
+        turn.TurnPath = planned;
+        _gpsService.UpdateGpsData(ValidFix());
+        Assert.That(turn.TurnPath, Is.SameAs(planned), "nothing changed: kept");
+
+        var changes = new (string What, Action Change)[]
+        {
+            ("the look-ahead", () => config.Guidance.GoalPointLookAheadHold += 1),
+            ("the U-turn compensation", () => config.Guidance.UTurnCompensation += 0.2),
+            ("the tractor's Max Steer Angle", () => config.Vehicle.MaxSteerAngle -= 5),
+            ("the wheel speed measured", () => config.AutoSteer.WheelSpeedDegS = 30),
+            ("the wheelbase", () => config.Vehicle.Wheelbase += 0.3),
+            ("the implement's place on the tractor", () => config.Vehicle.ThreePointHitchLength += 0.5),
+        };
+        foreach (var (what, change) in changes)
+        {
+            turn.TurnPath = planned;
+            change();
+            _gpsService.UpdateGpsData(ValidFix());
+            Assert.That(turn.TurnPath, Is.Null, $"{what} changed: planned again");
+        }
+    }
+
+    [Test]
     public void PlanningForTheFrontImplement_LeavesATurnBeingDrivenAlone()
     {
         var config = ConfigurationStore.Instance;

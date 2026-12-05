@@ -69,7 +69,7 @@ internal sealed class UTurnStep
     private double _youTurnFrontReach;       // what turns were planned for then: a front implement's reach, 0 the pivot (FrontToolPlanFor)
     private int _youTurnTrailedSwing;        // and whether their exit was swung wide for a trailed implement, and for which (TrailedSwingStamp)
     private bool _youTurnPassesOverLow;      // and whether the implement passed over low obstacles (ToolConfig.MayPassOverLowObstacles)
-    private double _youTurnNearCrop = -1;    // and whether turns were moved towards the crop, and for what straight (YouTurnCreationService.NearCropStamp)
+    private double _youTurnNearCrop = -1;    // and whether turns were moved towards the crop, and for what settings (YouTurnCreationService.NearCropStamp)
     private bool _youTurnTeardrop;           // and whether a teardrop could take a turn's place at an obstacle (YouTurnCreationService.TeardropOn)
     // Cycle-thread copy of the toggle from the previous cycle, to clear a turn
     // only on the on→off edge.
@@ -190,7 +190,8 @@ internal sealed class UTurnStep
             // low obstacles (a ditch) or no longer: the turn kept it off them, or did not. And when turns
             // are moved towards the crop or no longer (U-turns near the crop), or the implement is to be
             // straight on the next pass for another distance before the crop (the line entry's straight:
-            // the turn was moved as near as the old one let it). And when a teardrop may take a turn's place
+            // the turn was moved as near as the old one let it), or the turn is steered otherwise (the
+            // steering's settings, the tractor's, the implement's place: Sourcery on fork #466). And when a teardrop may take a turn's place
             // at an obstacle or no longer (Teardrop U-turn at obstacles, or Fork Extras' U-turn tab; Sourcery
             // on fork #413: a teardrop planned stayed after the setting went off). Fork only.
             _youTurnToolReach = toolReach;

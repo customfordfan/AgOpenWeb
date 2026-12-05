@@ -20,13 +20,13 @@ public class CropEdgeRoomTests
 {
     private const double R = 4.0, Leg = 10.0, NextOffset = 2 * R;
 
-    private static List<Vec3> UTurn(double r = R)
+    private static List<Vec3> UTurn(double r = R, int arcSteps = 40)
     {
         var path = new List<Vec3>();
         for (double y = 0; y < Leg; y += 0.5) path.Add(new Vec3(0, y, 0));
-        for (int k = 0; k <= 40; k++)
+        for (int k = 0; k <= arcSteps; k++)
         {
-            double a = Math.PI * k / 40;   // from east of the centre round by north to its west
+            double a = Math.PI * k / arcSteps;   // from east of the centre round by north to its west
             double h = -a;                 // turning left from north
             path.Add(new Vec3(-r + r * Math.Cos(a), Leg + r * Math.Sin(a), (h + 2 * Math.PI) % (2 * Math.PI)));
         }
@@ -83,6 +83,28 @@ public class CropEdgeRoomTests
         Assert.That(below.TurnRoom, Is.LessThan(3.5), "the tongue's top, 2.5 m below the boom where it starts to turn");
         Assert.That(below.TurnRoom, Is.GreaterThan(2.0));
         Assert.That(into.TurnRoom, Is.LessThan(0), "the boom turning over the tongue");
+    }
+
+    [Test]
+    public void Crop_the_width_sweeps_over_between_two_positions_of_the_path_is_seen()
+    {
+        // Sourcery on fork #466: only the widths at the path's own points were looked at, and a turn's points can be
+        // far apart. Here the arc has a point every 45° (3.1 m): the boom's right end goes from (4, 8.5) to (2.7, 14.6)
+        // between the first two, over a thin strip of crop at y = 11 from x = 2 east that neither width is over (the
+        // first is 2.5 m below it, the second crosses y = 11 at x = -0.9).
+        var strip = new List<Vec2>
+        {
+            new(-50, -100), new(50, -100), new(50, 11.05), new(2, 11.05), new(2, 10.95), new(49.9, 10.95),
+            new(49.9, -30), new(-50, -30),
+        };
+        foreach (int steps in new[] { 40, 4 })
+        {
+            var plain = CropEdgeRoom.Measure(UTurn(arcSteps: steps), RearBoom(), Crop(edge: -30), NextOffset, straight: 3);
+            var over = CropEdgeRoom.Measure(UTurn(arcSteps: steps), RearBoom(), strip, NextOffset, straight: 3);
+            TestContext.Out.WriteLine($"arc in {steps} steps: no strip {plain.TurnRoom:F2}, the strip {over.TurnRoom:F2}");
+            Assert.That(plain.TurnRoom, Is.GreaterThan(30), $"{steps} steps: the crop's edge far below");
+            Assert.That(over.TurnRoom, Is.LessThan(0), $"{steps} steps: the boom's end sweeps over the strip");
+        }
     }
 
     [Test]
