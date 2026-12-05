@@ -288,6 +288,47 @@ public class HeadlandWayStepTests
     }
 
     [Test]
+    public void A_way_driven_is_stopped_when_the_setting_is_switched_off_under_it()
+    {
+        // U-turn tab › Dead end set to Off while the way is driven: the way is the feature's, and it went on
+        // steering through the headland (Sourcery on fork #486). AutoSteer off, as for the obstacles.
+        var way = EastWay();
+        _answer = _ => (way, "found after 9 poses");
+        Assert.That(_step.Tick(WorkedView(120, EastWorked, 7), Input, answer: null).Action, Is.EqualTo(HeadlandWayStep.Action.Offered));
+        var start = _step.Tick(WorkedView(121, EastWorked, 7), Input, answer: true);
+        Assert.That(start.Action, Is.EqualTo(HeadlandWayStep.Action.Start));
+        var path = start.Way!.Path;
+        Assert.That(_step.Tick(WorkedView(122, EastWorked, 7, path), Input, answer: null).Action, Is.EqualTo(HeadlandWayStep.Action.None));
+
+        var stop = _step.Tick(WorkedView(123, EastWorked, 7, path) with { Mode = DeadEndWayMode.Off }, Input, answer: null);
+
+        Assert.That(stop.Action, Is.EqualTo(HeadlandWayStep.Action.Stop));
+        Assert.That(stop.Reason, Is.EqualTo(HeadlandWayStep.SwitchedOffReason));
+        Assert.That(_step.Drives(path), Is.False);
+    }
+
+    [Test]
+    public void The_field_s_stamp_tells_apart_edits_of_the_headland_line_that_a_sum_would_not()
+    {
+        // A sum of the points weighted by their place kept its value when two points moved by amounts that
+        // cancel in it, and a way found for the old line was driven on the new one (Sourcery on fork #486).
+        var line = new List<Vec3> { new(10, 30, 0), new(94, 30, 0), new(94, 188, 0), new(10, 188, 0) };
+        var edits = new List<List<Vec3>>
+        {
+            line,
+            new() { new(10, 30, 0), new(94.002, 30, 0), new(93.999, 188, 0), new(10, 188, 0) },
+            new() { new(10, 30, 0), new(93.998, 30, 0), new(94.001, 188, 0), new(10, 188, 0) },
+            new() { new(94, 30, 0), new(10, 30, 0), new(94, 188, 0), new(10, 188, 0) },
+            new() { new(10, 30, 0), new(94, 30, 0), new(94, 188, 0) },
+        };
+
+        var stamps = edits.Select(l => HeadlandWayStep.FieldStamp(_boundary, l)).ToList();
+
+        Assert.That(stamps, Is.Unique);
+        Assert.That(HeadlandWayStep.FieldStamp(_boundary, new List<Vec3>(line)), Is.EqualTo(stamps[0]), "the same line, the same stamp");
+    }
+
+    [Test]
     public void The_way_checked_again_may_cross_passes_worked_and_never_crop_still_to_do()
     {
         // Phase 2: the way found is checked again on the cycle's thread with the coverage map as it is

@@ -218,6 +218,18 @@ internal sealed class HeadlandWayStep
                 Reset();
                 return new Outcome(Action.Stop, Reason: ObstaclesChangedReason);
             }
+            // The setting switched Off under it (U-turn tab › Dead end): the way is the feature's, and one left
+            // steering went on through the headland after the operator turned the feature off (Sourcery on fork
+            // #486). Stopped, not dropped: dropped in the headland, the line steered would take the tractor back
+            // to its pass from wherever it is.
+            if (v.Mode == DeadEndWayMode.Off)
+            {
+                _logger.LogInformation("[HeadlandWay] The way through the headland was switched off under the way to pass {Pass}: AutoSteer off",
+                    GuidanceStep.PassName(driven.Pass));
+                _driven = null;
+                Reset();
+                return new Outcome(Action.Stop, Reason: SwitchedOffReason);
+            }
             // The fence, the headland line or the settings it was found for changed under it (another
             // outer boundary, the headland edited or switched off, another implement loaded): it was
             // found for what is no longer there, and could cross the crop or the moved fence (Sourcery on
@@ -542,15 +554,26 @@ internal sealed class HeadlandWayStep
     internal static double Along(Vec3 pivot, Vec3 start) =>
         (pivot.Easting - start.Easting) * Math.Sin(start.Heading) + (pivot.Northing - start.Northing) * Math.Cos(start.Heading);
 
-    /// <summary>The field as the way sees it: the fence, the obstacles and the headland line.</summary>
-    private static long FieldStamp(Boundary boundary, List<Vec3> headlandLine)
+    /// <summary>The field as the way sees it: the fence, the obstacles and the headland line, every point of the
+    /// line in its order to the millimetre. A sum of the points weighted by their place gave two lines the same
+    /// stamp when an edit moved two points by amounts that cancel in it, and a way checked on the old line was
+    /// driven on (Sourcery on fork #486); mixed value by value (an FNV-1a mix on 64 bits), two lines share a stamp
+    /// only by chance. Nothing allocated: the cycle asks for it on every fix.</summary>
+    internal static long FieldStamp(Boundary boundary, List<Vec3> headlandLine)
     {
-        long h = YouTurnCreationService.ObstacleStamp(boundary) * 31 + (boundary.OuterBoundary?.OutlineStamp ?? 0);
-        h = h * 31 + (boundary.OuterBoundary?.IsHard == true ? 1 : 0);
-        h = h * 31 + headlandLine.Count;
-        double sum = 0;
-        for (int i = 0; i < headlandLine.Count; i++) sum += headlandLine[i].Easting * (i % 7 + 1) + headlandLine[i].Northing * (i % 5 + 2);
-        return h * 31 + (long)Math.Round(sum * 100);
+        const ulong Prime = 1099511628211UL;
+        ulong h = 14695981039346656037UL;
+        static ulong Mix(ulong h, long v) => (h ^ (ulong)v) * Prime;
+        h = Mix(h, YouTurnCreationService.ObstacleStamp(boundary));
+        h = Mix(h, boundary.OuterBoundary?.OutlineStamp ?? 0);
+        h = Mix(h, boundary.OuterBoundary?.IsHard == true ? 1 : 0);
+        h = Mix(h, headlandLine.Count);
+        for (int i = 0; i < headlandLine.Count; i++)
+        {
+            h = Mix(h, (long)Math.Round(headlandLine[i].Easting * 1000));
+            h = Mix(h, (long)Math.Round(headlandLine[i].Northing * 1000));
+        }
+        return (long)h;
     }
 
     /// <summary>Told once when no way through the headland is found.</summary>
@@ -562,6 +585,10 @@ internal sealed class HeadlandWayStep
     /// <summary>AutoSteer goes off with this when the fence, the headland line or the settings the way was
     /// found for change while it is driven.</summary>
     public const string FieldChangedReason = "AutoSteer off: the boundary, the headland or the settings changed under the way through the headland. Steer by hand.";
+
+    /// <summary>AutoSteer goes off with this when the way through the headland is switched off (U-turn tab ›
+    /// Dead end) while it is driven.</summary>
+    public const string SwitchedOffReason = "AutoSteer off: the way through the headland was switched off under it. Steer by hand.";
 
     /// <summary>AutoSteer goes off with this when the job's worked area is cleared or replaced while the way is
     /// driven and the way no longer keeps to the headland and the ground worked.</summary>
