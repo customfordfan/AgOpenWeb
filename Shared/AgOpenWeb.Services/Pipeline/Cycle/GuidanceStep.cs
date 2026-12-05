@@ -191,8 +191,13 @@ internal sealed class GuidanceStep
 
     // ── A line tuning run's gains (fork only) ───────────────────────────
     // A tuning run's gains (Steer Response, Stanley); null = the settings'. One reference,
-    // swapped whole, read once per use: no lock on the cycle.
+    // swapped whole by the host loop: no lock on the cycle.
     private volatile Models.Pipeline.GuidanceGainsOverride? _gainsOverride;
+    // The one this cycle steers by: taken once where the cycle's guidance starts (Run), so the way of steering and
+    // every gain are one run's. Read one by one from the field above, a run swapping it part way through a cycle
+    // (another value, the other way, the run stopped) gave the way of one and the gains of another, and a goal
+    // marker for the way that did not steer (Sourcery on fork #541). The cycle's thread only.
+    private Models.Pipeline.GuidanceGainsOverride? _cycleGains;
 
     /// <summary>A line tuning run's gains in place of the settings' (null: the settings'), set by the host loop.</summary>
     public void SetGainsOverride(Models.Pipeline.GuidanceGainsOverride? gains) => _gainsOverride = gains;
@@ -216,12 +221,12 @@ internal sealed class GuidanceStep
 
     // Read by the line's guidance only. A turn, the way onto a pass and contour steer with the
     // operator's own values: the run ends when one starts, but it hears of it a cycle later.
-    private double LookAheadHold => _gainsOverride?.LookAheadHold ?? _configStore.Guidance.GoalPointLookAheadHold;
-    private double StanleyDistanceGain => _gainsOverride?.StanleyDistanceGain ?? _configStore.Guidance.StanleyDistanceErrorGain;
-    private double StanleyHeadingGain => _gainsOverride?.StanleyHeadingGain ?? _configStore.Guidance.StanleyHeadingErrorGain;
+    private double LookAheadHold => _cycleGains?.LookAheadHold ?? _configStore.Guidance.GoalPointLookAheadHold;
+    private double StanleyDistanceGain => _cycleGains?.StanleyDistanceGain ?? _configStore.Guidance.StanleyDistanceErrorGain;
+    private double StanleyHeadingGain => _cycleGains?.StanleyHeadingGain ?? _configStore.Guidance.StanleyHeadingErrorGain;
     /// <summary>The line is steered by Stanley (else Pure Pursuit): a tuning run's way while it tries the other
     /// one, else the operator's (fork only).</summary>
-    private bool LineStanley => _gainsOverride?.Stanley ?? _configStore.Guidance.IsStanley;
+    private bool LineStanley => _cycleGains?.Stanley ?? _configStore.Guidance.IsStanley;
     // The way the line was steered last cycle: the integral is one number for both, in each one's own units,
     // so it starts again from 0 when the way changes (a tuning run trying the other one, the setting changed).
     private bool _lastLineStanley;
@@ -404,6 +409,8 @@ internal sealed class GuidanceStep
         out int diagPathAnchorA, out int diagPathAnchorB, out int diagTurnPathCount, out bool diagAntiTangentGuardFired)
     {
         // ── (6) Guidance calculation ────────────────────────────────────
+        // A tuning run's gains for this cycle, taken once (see _cycleGains).
+        _cycleGains = _gainsOverride;
         steerAngle = 0;
         crossTrackError = 0;
         goalE = 0; goalN = 0;
@@ -1050,7 +1057,7 @@ internal sealed class GuidanceStep
             ? 0 : Volatile.Read(ref _implementLineShift);
         double shiftE = -lineShift * Math.Cos(headingRad), shiftN = lineShift * Math.Sin(headingRad);
 
-        // The way the line is steered this cycle, read once (a tuning run may swap it between two reads).
+        // The way the line is steered this cycle (the cycle's one copy of a tuning run's gains).
         bool lineStanley = LineStanley;
         if (lineStanley != _lastLineStanley && _trackGuidanceState != null)
             _trackGuidanceState.Integral = 0;

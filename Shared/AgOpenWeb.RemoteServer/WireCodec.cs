@@ -976,15 +976,16 @@ public static class WireCodec
             w.Write((float)sp.MinPressureBar);
             w.Write((float)sp.MaxPressureBar);
         }
-        // Tuning on the line (append-only, fork): [u8 present] then u8 stage, u8 way (bit 0 Stanley, bit 1 both
-        // ways compared: a page that reads the byte as a flag still reads Stanley), u8 values tried, str description,
-        // str result, str measurements.
+        // Tuning on the line (append-only, fork): [u8 present] then u8 stage, u8 Stanley (0 Pure Pursuit, 1 Stanley:
+        // a flag, as every page reads it), u8 values tried, str description, str result, str measurements. "Both ways
+        // compared" is in the frame's tail (below), not a bit of this byte: a page from before it read 2 here as
+        // Stanley while Pure Pursuit was measured (Sourcery on fork #541).
         var lt = s.LineTune;
         w.Write((byte)(lt != null ? 1 : 0));
         if (lt != null)
         {
             w.Write((byte)lt.Stage);
-            w.Write((byte)((lt.Stanley ? 1 : 0) | (lt.BothModes ? 2 : 0)));
+            w.Write((byte)(lt.Stanley ? 1 : 0));
             w.Write((byte)Math.Clamp(lt.Tried, 0, 255));
             WriteStr(w, lt.Description);
             WriteStr(w, lt.Result);
@@ -1025,9 +1026,11 @@ public static class WireCodec
             w.Write((float)dq[i].Amount);
         }
         // A GPS on a trailed implement (fork only, after the data quality): u8 present, then the fields in
-        // ImplementGpsDto's order (bools u8, ints i32, longs as i32, doubles f32, strings str). It ends the frame, so
-        // a field added later goes last, in a group the page reads only when the frame has it (transport.js): a page
-        // older than its host stops before it, one newer finds the frame ending before it.
+        // ImplementGpsDto's order (bools u8, ints i32, longs as i32, doubles f32, strings str). Its later fields are
+        // groups the page reads only when the frame has them (transport.js): a page older than its host stops before
+        // them, one newer finds the frame ending before them. Only the frame's tail follows it, so a field added
+        // later goes into the tail, never into a new group here (a page that knows the tail would read the group's
+        // first byte as the tail's).
         var ig = s.ImplementGps;
         w.Write((byte)(ig != null ? 1 : 0));
         if (ig != null)
@@ -1074,6 +1077,11 @@ public static class WireCodec
             w.Write((float)ig.LineWouldM);
             w.Write((byte)(ig.LineMeasuring ? 1 : 0));
         }
+        // The frame's tail (fork only): what was added to a part of the frame that older pages already read, where a
+        // new byte or a new meaning for an old one would be misread. Always written, in this order, a new field last;
+        // the page reads each only when the frame has it.
+        // u8: tuning on the line compares both ways (LineTuneDto.BothModes; 0 with no tuning).
+        w.Write((byte)(lt is { BothModes: true } ? 1 : 0));
         return ms.ToArray();
     }
 
