@@ -105,8 +105,16 @@ function wireCfgControls(panel) {
   // A data-unit input holds a DISPLAY value; readUnitInput converts it back to the
   // stored metric unit (and rounds whole-unit fields). Without data-unit it is the
   // old raw parseFloat, so untagged controls are unaffected.
-  for (const inp of panel.querySelectorAll('.cfg-num'))
-    inp.addEventListener('change', () => { const v = readUnitInput(inp); if (Number.isFinite(v)) cfgSend(inp.dataset.key, v); });
+  // A box sent with Enter keeps the focus: marked sent until typed in again, so the settings the host sends back show in
+  // it (populateCfgControls), the value kept when it refused the one typed (Sourcery on fork #542: a roof of 6 m stayed
+  // in the box, and after the box let go of the focus too, while the map drew the size kept).
+  for (const inp of panel.querySelectorAll('.cfg-num')) {
+    inp.addEventListener('input', () => { delete inp.dataset.sent; });
+    inp.addEventListener('change', () => {
+      const v = readUnitInput(inp);
+      if (Number.isFinite(v)) { inp.dataset.sent = '1'; cfgSend(inp.dataset.key, v); }
+    });
+  }
   for (const b of panel.querySelectorAll('.cfg-tgl'))
     b.addEventListener('pointerdown', e => { e.stopPropagation(); cfgSend(b.dataset.key, b.classList.contains('active') ? '0' : '1'); });
   for (const b of panel.querySelectorAll('.cfg-typebtn'))
@@ -230,7 +238,7 @@ function wireSliderNudge(s, ro) {
 }
 function populateCfgControls(panel, force) {
   for (const inp of panel.querySelectorAll('.cfg-num')) {
-    if (!force && document.activeElement === inp) continue;
+    if (!force && document.activeElement === inp && !inp.dataset.sent) continue; // not while it is being typed in
     const val = cfgGet(inp.dataset.key);
     if (typeof val === 'number') writeUnitInput(inp, val);
   }
