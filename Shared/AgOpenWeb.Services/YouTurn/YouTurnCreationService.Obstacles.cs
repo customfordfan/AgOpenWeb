@@ -281,7 +281,7 @@ public partial class YouTurnCreationService
     /// 10 m plus 2 s of travel ahead and no turn before it, 18 m at 15 km/h, so a turn whose
     /// exit lands closer than that to the next obstacle ends in that alarm with no room to stop.
     /// </summary>
-    private const double ExitReach = 20.0;
+    internal const double ExitReach = 20.0;
 
     /// <summary>
     /// Whether a turn path keeps out of every obstacle chosen as U-turn: the tractor outside its
@@ -398,7 +398,7 @@ public partial class YouTurnCreationService
     /// the end (the obstacles there were not looked at, and points on top of each other turned the
     /// implement's sweep to north: Sourcery on fork #472). Fork only.
     /// </summary>
-    private static IEnumerable<Vec3> OnAlong(List<Vec3> line, Vec3 from, double ue, double un, double reach)
+    internal static IEnumerable<Vec3> OnAlong(List<Vec3> line, Vec3 from, double ue, double un, double reach)
     {
         // The stretch of the line nearest `from`, and where `from` lies along it.
         int seg = 0;

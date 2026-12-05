@@ -264,6 +264,9 @@ public class TurnAtGoAroundBendTests
         TestContext.Out.WriteLine($"exit leg {exitLeg:F1} m");
         Assert.That(exitLeg, Is.GreaterThan(15.0), "the exit leg follows the bent pass (the 20 m extension, less the smoothing)");
         Assert.That(path.Skip(landing).All(p => DistanceToLine(next, p) < 0.3), "the exit leg runs along the bent pass");
+        // And heads along it, the exit looked at past the path's end too (Sourcery on fork #518: a heading
+        // to the north there sweeps the implement into the fence and passed the checks of places).
+        ExitLegHeadings.AssertFollow(path, landing, next);
         var turnPart = path.Skip(arc).Take(landing - arc + 1).ToList();
         Assert.That(NearestToTree(turnPart, 1.5, treeN), Is.GreaterThan(1.6 + room - OutlineSlack), "the turn runs into the tree's room");
         Assert.That(NearestToTree(path.Skip(landing), 1.5, treeN), Is.GreaterThan(1.6 + 4.0 + 1.0 - 0.3 - OutlineSlack),
