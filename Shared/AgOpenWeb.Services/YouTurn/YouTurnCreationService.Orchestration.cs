@@ -76,6 +76,13 @@ public partial class YouTurnCreationService
         public Vec3? ArcStart { get; init; }
 
         /// <summary>
+        /// For a turn that lands before a Go around bend of the next pass, its exit leg following the
+        /// bent pass (<c>LandsOnBend</c>): the point of <see cref="Path"/> where the arc lands. Up to it
+        /// the path keeps a turn's room from the obstacles, after it the bend's. Null otherwise. Fork only.
+        /// </summary>
+        public Vec3? ExitOnBendFrom { get; init; }
+
+        /// <summary>
         /// With a turn planned for a front implement's centre (<see cref="FrontToolPlan"/>): where the
         /// implement leaves the current pass, a reach ahead of <see cref="ArcStart"/>, where the pivot
         /// does. What is left of the pass before the turn is measured from here. Null otherwise.
@@ -712,8 +719,13 @@ public partial class YouTurnCreationService
                     while (netHeadingChange < -Math.PI) netHeadingChange += 2 * Math.PI;
 
                     // From the entry leg's last stretch into the arc on: dirs[arcFrom] is that last
-                    // stretch, so the bend's own turning before it is left out.
-                    for (int i = arcFrom > 0 ? arcFrom + 1 : 1; i < dirs.Count; i++)
+                    // stretch, so the bend's own turning before it is left out. Landed before a bend of
+                    // the next pass, up to where the arc lands: the exit leg after it is that pass as it is
+                    // steered round its Go around obstacle, whose turning is the pass's, not the turn's
+                    // (Sourcery on fork #472; the net turn takes the bend's angle at the end, endDeviation).
+                    int landIndex = exitOnBend && output.Landing is { } landing
+                        ? PassEnds.NearestIndex(path, landing.Easting, landing.Northing) : int.MaxValue;
+                    for (int i = arcFrom > 0 ? arcFrom + 1 : 1; i < dirs.Count && dirAt[i] <= landIndex; i++)
                     {
                         double delta = dirs[i] - dirs[i - 1];
                         while (delta > Math.PI) delta -= 2 * Math.PI;
@@ -823,6 +835,8 @@ public partial class YouTurnCreationService
                 // The path the work follows (the implement's when the turn is planned for it), for
                 // what the turn leaves to do (TurnPathResult.UnworkedAtEnds).
                 var workPath = path;
+                // Where the arc lands on the path kept, for the exit on a bend of the next pass (below).
+                Vec3? landedAt = output.Landing;
                 if (plan.On)
                 {
                     var pivotPath = PivotPathFor(path, plan);
@@ -842,6 +856,10 @@ public partial class YouTurnCreationService
                         toolLeavesPass = toolArc;
                         leavesPass = PivotWhenToolIsAt(path, pivotPath, toolArc);
                     }
+                    // The landing too is the implement's: the pivot's path is metres from it, and found
+                    // on it by the nearest point the split below took the wrong part of the path for the
+                    // turn's (Sourcery on fork #472).
+                    if (landedAt is { } toolLanding) landedAt = PivotWhenToolIsAt(path, pivotPath, toolLanding);
                     path = pivotPath;
                 }
 
@@ -939,13 +957,15 @@ public partial class YouTurnCreationService
                 // steered, round its Go around obstacle: from the landing on it is held to what the exit
                 // is held to, not to a turn's room (fork only).
                 var turnPart = path;
-                if (exitOnBend && output.Landing is { } landedAt)
+                Vec3? exitOnBendFrom = null;
+                if (exitOnBend && landedAt is { } landedOnPath)
                 {
-                    int landIndex = PassEnds.NearestIndex(path, landedAt.Easting, landedAt.Northing);
+                    int landIndex = PassEnds.NearestIndex(path, landedOnPath.Easting, landedOnPath.Northing);
                     if (landIndex > arcIndex && landIndex < path.Count - 1)
                     {
                         for (int i = landIndex; i < path.Count - 1; i++) exitReach += GeometryMath.Distance(path[i], path[i + 1]);
                         turnPart = path.GetRange(0, landIndex + 1);
+                        exitOnBendFrom = path[landIndex];
                     }
                 }
                 if (boundary != null && !ClearsTurnObstacles(turnPart, boundary, config, out int crossed, exitReach, obstacle?.InnerIndex ?? -1,
@@ -1003,7 +1023,7 @@ public partial class YouTurnCreationService
                 {
                     swing = ExitSwingFor(path, input, boundary, config, obstacles, obstacle, hardOuter ? outerPolygon : null,
                         clearanceMargin, arcIndex, turn.NextTrack, open.On ? open.Radius : 0);
-                    if (swing != null) path = swing.Path;
+                    if (swing != null) { path = swing.Path; exitOnBendFrom = null; }
                     else if (open.On) { yield return new TurnPathResult(null, UsedFallback: false); yield break; }
                 }
                 if (open.On && OpenTurnBendsTooTight(path, config.Guidance.UTurnRadius))
@@ -1022,7 +1042,7 @@ public partial class YouTurnCreationService
                 yield return new TurnPathResult(path, UsedFallback: false)
                 {
                     ExitSwing = swing, OpenRadius = open.On ? open.Radius : 0, OpenShape = open.Shape,
-                    ArcStart = leavesPass, ToolLeavesPassAt = toolLeavesPass,
+                    ArcStart = leavesPass, ToolLeavesPassAt = toolLeavesPass, ExitOnBendFrom = exitOnBendFrom,
                     AtObstacle = atObstacle, AtObstacleIndex = atObstacle ? obstacle!.InnerIndex : -1,
                     ObstacleSetback = obstacleSetback ? extraSetback : 0, SetbackObstacleIndex = obstacleSetback ? setbackObstacle : -1,
                     Teardrop = teardrop,
