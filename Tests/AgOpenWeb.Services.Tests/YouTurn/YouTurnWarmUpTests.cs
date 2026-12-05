@@ -32,16 +32,19 @@ public class YouTurnWarmUpTests
         app.Guidance.UTurnStyle = 1;
         ConfigurationStore.SetInstance(app);
         var log = new ListLogger();
+        var turns = new List<string>();
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        int made = YouTurnWarmUp.Run(rounds: 1, log, out int failed);
+        int made = YouTurnWarmUp.Run(rounds: 1, log, out int failed, madeTurn: (what, _) => turns.Add(what));
         TestContext.Out.WriteLine($"{made} turns made in {watch.ElapsedMilliseconds} ms; {string.Join(" | ", log.Lines)}");
 
         Assert.Multiple(() =>
         {
             Assert.That(failed, Is.Zero, "no turn threw");
-            // Four rigs (the Sagitta turn for the boom and for the pivot, the K-turn, the keyhole), four turns each.
-            Assert.That(made, Is.GreaterThanOrEqualTo(12), "its turns are made: the planner's ways were run");
+            // Four rigs (the Sagitta turn for the boom and for the pivot, the K-turn, the keyhole), four turns each,
+            // every one made: a turn that comes back with no path was not warmed up as a turn (Sourcery on fork #517).
+            Assert.That(turns, Is.EquivalentTo(AllTurns), "its turns are made: the planner's ways were run");
+            Assert.That(made, Is.EqualTo(AllTurns.Length));
             Assert.That(log.Lines, Has.Some.Matches<string>(l => l.StartsWith($"[YouTurn] Warm-up: {made} turns planned in ")),
                 "one line in the app's log when it ends");
             Assert.That(ConfigurationStore.Instance, Is.SameAs(app));
@@ -57,15 +60,16 @@ public class YouTurnWarmUpTests
     {
         ConfigurationStore.SetInstance(new ConfigurationStore());
         int all = YouTurnWarmUp.Run(rounds: 1, log: null, out int noneFailed);
-        Assert.That(noneFailed, Is.Zero, "the scenario: none throws");
+        Assert.That((noneFailed, all), Is.EqualTo((0, AllTurns.Length)), "the scenario: none throws, every turn is made");
 
         var log = new ListLogger();
         var asked = new List<string>();
+        var turns = new List<string>();
         int made = YouTurnWarmUp.Run(rounds: 1, log, out int failed, throwIn: what =>
         {
             asked.Add(what);
             return what.Contains("before an obstacle");
-        });
+        }, madeTurn: (what, _) => turns.Add(what));
         TestContext.Out.WriteLine($"{all} turns, {made} with the obstacle's throwing; {string.Join(" | ", log.Lines)}");
 
         Assert.Multiple(() =>
@@ -73,7 +77,9 @@ public class YouTurnWarmUpTests
             Assert.That(failed, Is.EqualTo(4), "the turn before the obstacle, of each of the four rigs");
             Assert.That(asked.Count(a => !a.EndsWith(": setting up")), Is.EqualTo(16),
                 "every turn of every rig was planned after the first that threw");
-            Assert.That(made, Is.GreaterThan(0).And.LessThan(all), "the others were made");
+            // Every other turn made, not only planned (Sourcery on fork #517).
+            Assert.That(turns, Is.EquivalentTo(AllTurns.Where(t => !t.EndsWith("before an obstacle"))), "the others were made");
+            Assert.That(made, Is.EqualTo(all - 4));
             Assert.That(log.Lines.Count(l => l.StartsWith("[YouTurn] Warm-up: the turn ") && l.Contains("before an obstacle threw")),
                 Is.EqualTo(4), "each said in the app's log");
             Assert.That(log.Lines.Last(), Does.Contain(", 4 threw in "), "and in its last line");
@@ -129,7 +135,21 @@ public class YouTurnWarmUpTests
             Assert.That(made, Is.GreaterThan(0), "the other rigs' turns are made");
             Assert.That(log.Asked, Is.GreaterThan(0), "the log was asked, and threw");
         });
-        Assert.DoesNotThrow(() => YouTurnWarmUp.RunGuarded(log, rounds: 1, throwIn: _ => true), "the thread's whole body");
+    }
+
+    // Sourcery on fork #517: every failure the test above makes is caught inside Run, so the guard round the thread's
+    // whole body was never reached. Here something leaves the body.
+    [Test]
+    public void Whatever_leaves_the_warm_up_s_body_stays_on_its_thread_and_is_said()
+    {
+        var said = new ListLogger();
+        Assert.DoesNotThrow(() => YouTurnWarmUp.RunGuarded(said, () => throw new InvalidOperationException("out of the body")));
+        Assert.That(said.Lines, Is.EqualTo(new[] { "[YouTurn] Warm-up stopped: out of the body" }), "said in the app's log");
+
+        var gone = new ThrowingLogger();
+        Assert.DoesNotThrow(() => YouTurnWarmUp.RunGuarded(gone, () => throw new InvalidOperationException("out of the body")),
+            "with a log that throws too");
+        Assert.That(gone.Asked, Is.EqualTo(1), "the log was asked, and threw");
     }
 
     // Sourcery on fork #470: a thread that could not be started left the warm-up marked started, and a backend started
@@ -154,6 +174,12 @@ public class YouTurnWarmUpTests
             Assert.That(log.Lines.Count(l => l == "[YouTurn] Warm-up not started: no thread"), Is.EqualTo(2));
         });
     }
+
+    // Every turn a round plans, by the name the warm-up gives it: four rigs, four turns each.
+    private static readonly string[] AllTurns =
+        (from rig in new[] { "SagittaStyle for the boom", "SagittaStyle", "KStyle", "KeyholeStyle for the boom" }
+         from turn in new[] { "the snake by a side fence", "the normal mode by a side fence", "onto the pass beside", "before an obstacle" }
+         select $"{rig}, {turn}").ToArray();
 
     private static double Turned(IReadOnlyList<Vec3> path)
     {

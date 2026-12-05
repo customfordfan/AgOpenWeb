@@ -56,7 +56,7 @@ public static class YouTurnWarmUp
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
         try
         {
-            var thread = newThread(() => RunGuarded(log, rounds: 2));
+            var thread = newThread(() => RunGuarded(log, () => Run(rounds: 2, log, out _)));
             thread.IsBackground = true;
             thread.Priority = ThreadPriority.BelowNormal;
             thread.Name = "U-turn warm-up";
@@ -71,13 +71,15 @@ public static class YouTurnWarmUp
         }
     }
 
-    /// <summary>The warm-up thread's whole body. Never throws: an exception left on a thread of its own ends
-    /// the process, and this is only a warm-up (Sourcery on fork #470).</summary>
-    internal static void RunGuarded(ILogger? log, int rounds, Func<string, bool>? throwIn = null)
+    /// <summary>The warm-up thread's whole body: <paramref name="body"/> (the warm-up, or a test's own). Never
+    /// throws: an exception left on a thread of its own ends the process, and this is only a warm-up (Sourcery
+    /// on fork #470). The body is given so a test can throw past <see cref="Run"/>, which catches every failure
+    /// it knows of itself (Sourcery on fork #517).</summary>
+    internal static void RunGuarded(ILogger? log, Action body)
     {
         try
         {
-            Run(rounds, log, out _, throwIn);
+            body();
         }
         catch (Exception ex)
         {
