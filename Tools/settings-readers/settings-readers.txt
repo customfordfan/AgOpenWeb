@@ -986,7 +986,7 @@ gps.isDualGps
   page     SceneProjector.BuildConfig -> IsDualGps
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
-  js       isDualGps: map-input.js; shown in index.html, settings-panels.js
+  js       isDualGps: map-draw.js, map-input.js; shown in index.html, settings-panels.js
   save     AgOpenGpsSettings, VehicleProfileJsonService
 
 gps.minGpsStep
@@ -2506,7 +2506,7 @@ vehicle.antennaOffset
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   routing  RemoteServerWiring.ApplyConfigSet
-  js       antennaOffset: used by no script; shown in cfg-controls.js, index.html
+  js       antennaOffset: map-draw.js; shown in cfg-controls.js, index.html
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
 vehicle.antennaPivot
@@ -2521,7 +2521,7 @@ vehicle.antennaPivot
   page     SceneProjector.BuildConfig -> AntennaPivot
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
-  js       antennaPivot: wizards.js; shown in index.html
+  js       antennaPivot: map-draw.js, wizards.js; shown in index.html
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
 vehicle.antennaSide
@@ -2536,7 +2536,7 @@ vehicle.antennaSide
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   routing  RemoteServerWiring.ApplyConfigSet
-  js       antennaOffset: used by no script; shown in cfg-controls.js, index.html
+  js       antennaOffset: map-draw.js; shown in cfg-controls.js, index.html
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
 vehicle.cabBack
