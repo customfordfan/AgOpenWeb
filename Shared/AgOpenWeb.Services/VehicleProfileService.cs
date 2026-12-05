@@ -200,6 +200,9 @@ public class VehicleProfileService : IVehicleProfileService
         store.Vehicle.DualWheels = 0;
         store.Vehicle.FrontTyre = "";
         store.Vehicle.RearTyre = "";
+        store.Vehicle.CabWidth = 0;
+        store.Vehicle.CabLength = 0;
+        store.Vehicle.CabBack = 0;
         store.Vehicle.AntennaHeight = 3.0;
         store.Vehicle.AntennaPivot = 0.0;
         store.Vehicle.AntennaOffset = 0.0;

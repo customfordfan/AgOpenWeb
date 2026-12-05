@@ -125,6 +125,9 @@ public static class VehicleProfileJsonService
             DualWheels = store.Vehicle.DualWheels,
             FrontTyre = store.Vehicle.FrontTyre,
             RearTyre = store.Vehicle.RearTyre,
+            CabWidth = store.Vehicle.CabWidth,
+            CabLength = store.Vehicle.CabLength,
+            CabBack = store.Vehicle.CabBack,
         },
         Guidance = new GuidanceDto
         {
@@ -199,6 +202,9 @@ public static class VehicleProfileJsonService
         store.Vehicle.DualWheels = dto.Vehicle?.DualWheels ?? 0; // missing or not a choice = single
         store.Vehicle.FrontTyre = dto.Vehicle?.FrontTyre ?? ""; // missing or not a size = the picture's tyres
         store.Vehicle.RearTyre = dto.Vehicle?.RearTyre ?? "";
+        store.Vehicle.CabWidth = dto.Vehicle?.CabWidth ?? 0; // missing = the picture's roof
+        store.Vehicle.CabLength = dto.Vehicle?.CabLength ?? 0;
+        store.Vehicle.CabBack = dto.Vehicle?.CabBack ?? 0;
 
         // Guidance
         store.Guidance.IsPurePursuit = dto.Guidance?.IsPurePursuit ?? true;
@@ -290,6 +296,10 @@ public static class VehicleProfileJsonService
         /// <summary>The tractor's front and rear tyres as written on them ("540/65R38"); missing = the picture's (fork only).</summary>
         public string? FrontTyre { get; set; }
         public string? RearTyre { get; set; }
+        /// <summary>The tractor's cab roof on the map: width, length, back edge ahead of the rear axle (m); missing = the picture's (fork only).</summary>
+        public double? CabWidth { get; set; }
+        public double? CabLength { get; set; }
+        public double? CabBack { get; set; }
     }
 
     internal class GuidanceDto

@@ -149,6 +149,10 @@ public static partial class RemoteServerWiring
             // A tractor's tyres as written on them, "" for the picture's (fork only; VehicleToolLimits refuses the rest).
             case "vehicle.frontTyre": veh.FrontTyre = val; return;
             case "vehicle.rearTyre": veh.RearTyre = val; return;
+            // A tractor's cab roof on the map, metres; 0 for the picture's (fork only).
+            case "vehicle.cabWidth": if (D(out var cw)) veh.CabWidth = cw; return;
+            case "vehicle.cabLength": if (D(out var cl)) veh.CabLength = cl; return;
+            case "vehicle.cabBack": if (D(out var cb)) veh.CabBack = cb; return;
             case "vehicle.hitchLength": if (D(out var d1)) veh.HitchLength = d1; return;
             case "vehicle.threePointHitchLength": if (D(out var d1b)) veh.ThreePointHitchLength = d1b; return;
             case "vehicle.frontHitchLength": if (D(out var d1c)) veh.FrontHitchLength = d1c; return;

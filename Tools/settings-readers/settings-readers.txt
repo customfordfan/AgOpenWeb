@@ -2541,6 +2541,27 @@ vehicle.antennaSide
   js       antennaOffset: map-draw.js; shown in cfg-controls.js, index.html
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
+vehicle.cabBack
+  writes   VehicleConfig.CabBack
+  page     SceneProjector.BuildConfig -> CabBack
+  page     SceneProjector.ConfigFingerprint
+  js       cabBack: map-draw.js; shown in index.html
+  save     VehicleProfileJsonService
+
+vehicle.cabLength
+  writes   VehicleConfig.CabLength
+  page     SceneProjector.BuildConfig -> CabLength
+  page     SceneProjector.ConfigFingerprint
+  js       cabLength: map-draw.js; shown in index.html
+  save     VehicleProfileJsonService
+
+vehicle.cabWidth
+  writes   VehicleConfig.CabWidth
+  page     SceneProjector.BuildConfig -> CabWidth
+  page     SceneProjector.ConfigFingerprint
+  js       cabWidth: map-draw.js; shown in index.html
+  save     VehicleProfileJsonService
+
 vehicle.color
   writes   VehicleConfig.Color
   page     SceneProjector.BuildConfig -> Color

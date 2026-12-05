@@ -673,7 +673,10 @@ public record VehicleConfigDto(
     int Color = 0xFFFFFF,          // the vehicle's colour on the map, 0xRRGGBB (fork only)
     int DualWheels = 0,            // dual wheels on the map: 0 single, 1 drive axle, 2 both (fork only)
     string FrontTyre = "",         // a tractor's tyres as written on them ("540/65R38"), "" the picture's (fork only)
-    string RearTyre = "");
+    string RearTyre = "",
+    double CabWidth = 0,           // a tractor's cab roof on the map: width, length, back edge ahead of the rear
+    double CabLength = 0,          // axle (m); width or length 0 = the picture's roof (fork only)
+    double CabBack = 0);
 
 /// <summary>Data Sources → GPS tab (ConfigStore.Connections).</summary>
 public record GpsConfigDto(
