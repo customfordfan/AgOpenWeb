@@ -307,11 +307,12 @@ tighter than the tractor can and a trailed implement folded onto it (a tester's 
 four doors: the simulator's own step (`Tick`, the store given by injection, its smoothed angle too, so a lock set lower
 under a turn holds from the next step; a simulator built without one, a test's own, is not limited), the view model's
 `SimulatorSteerAngle` (the slider, the keys, guidance, and the lock set lower, so raising it again does not swing the
-wheels back to the angle asked before: the number kept is the number driven), the screens' copy (`SceneProjector.SimulatorWheels`: the front wheels drawn and the sim bar's number, right
+wheels back to the angle asked before: the number kept is the number driven; the operator's own angle kept while guidance
+steers is held too, `_simManualSteerAngle`, so AutoSteer going off after the lock went down and up again does not bring it back), the screens' copy (`SceneProjector.SimulatorWheels`: the front wheels drawn and the sim bar's number, right
 also when the lock is set under an angle already steered) and the slider's range on the page (`applySimSteerLock` in
 `js/sim-bar.js`, from the Config frame). The turn itself is still AgOpenGPS's (`tan(angle) / 2` a metre: a tractor of
 2 m wheelbase whatever the profile's, so at one wheel angle it turns tighter than a longer tractor does). Tests:
-`GpsSimulationSteerLimitTests`, `GuidanceTests` (`SimulatorSteerAngle_IsHeldToTheTractorsLock`),
+`GpsSimulationSteerLimitTests`, `GuidanceTests` (`SimulatorSteerAngle_IsHeldToTheTractorsLock`, `Sim_LockSetLowerWhileGuidanceSteers_...`),
 `SimulatorWheelsOnScreenTests` (RemoteServer).
 
 ### The simulator's 10x is a time-lapse

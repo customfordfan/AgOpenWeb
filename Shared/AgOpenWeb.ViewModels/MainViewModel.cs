@@ -445,7 +445,7 @@ public partial class MainViewModel : ObservableObject
         WatchSettingsUnderAutoSteer();
         // Every change of a steering setting goes into the log, before and after; a lock set lower holds the simulator's angle (fork).
         LogSteerSettingChanges();
-        _configStore.Vehicle.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Models.Configuration.VehicleConfig.MaxSteerAngle)) SimulatorSteerAngle = _simulatorSteerAngle; };
+        _configStore.Vehicle.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Models.Configuration.VehicleConfig.MaxSteerAngle)) { _simManualSteerAngle = GpsSimulationService.LimitSteerAngle(_simManualSteerAngle, _configStore.Vehicle.MaxSteerAngle); SimulatorSteerAngle = _simulatorSteerAngle; } };
 
         // Subscribe to ConfigurationStore changes to update NumSections
         _numSections = _configStore.NumSections;
