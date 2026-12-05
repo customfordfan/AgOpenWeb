@@ -600,6 +600,84 @@ public class HeadlandWaySearchTests
         Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, Rect(1.95, 5, 4, 15), covered: null),
             Is.Null, "the implement's edge 5 cm over the crop's: within the slack, as the cycle's check");
     }
+    [Test]
+    public void Crop_the_body_s_side_swings_over_is_found()
+    {
+        // A 4 m implement with a body 2 m long behind the tractor (E -2 to 2, N -3.5 to -1.5), swung round to the
+        // left about the pivot, as in a tight turn: its right side comes over a patch of crop beside it. The front
+        // edge's points turn within 2.5 m of the pivot and the rear edge's from 3.5 m out, and the patch lies between:
+        // only the body's side comes over it, which was not followed (Sourcery on fork #525).
+        var rig = new RigFootprint(new ToolGeometry(ToolMount.RearFixed, 4, 0, -1.5, 0, 0, 0, 2.0), 2.0, 2.6);
+        var path = Enumerable.Range(0, 16).Select(i => new Vec3(0, 0, -0.01 * i)).ToList();
+        var patch = Rect(2.1, -2.45, 2.45, -1.95);
+        var pts = new Vec2[rig.MaxImplementPoints];
+        var index = PolygonSlabIndex.Build(patch)!;
+        bool edgesSeeIt = false;
+        foreach (var pose in path)
+        {
+            int k = rig.ImplementPoints(rig.Seed(pose), pose, pts);
+            for (int j = 0; j < k; j++)
+            {
+                double r = Math.Sqrt(pts[j].Easting * pts[j].Easting + pts[j].Northing * pts[j].Northing);
+                Assert.That(r, Is.LessThan(2.51).Or.GreaterThan(3.49), "an edge's point turns nearer the pivot or further out than the patch");
+                edgesSeeIt |= index.Contains(pts[j].Easting, pts[j].Northing);
+            }
+        }
+        Assert.That(edgesSeeIt, Is.False, "the edges' own points miss it");
+
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, patch, covered: null),
+            Does.StartWith("the implement over the crop at 2."));
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, Rect(2.6, -2.45, 2.95, -1.95), covered: null),
+            Is.Null, "crop the side does not reach");
+    }
+
+    [Test]
+    public void Crop_under_the_body_where_the_way_starts_is_found()
+    {
+        // The same implement driven 1 m straight on: a patch of crop under its body, between the front edge (N -1.5
+        // to -0.5 on the way) and the rear one (N -3.5 to -2.5), and between two of the points across it. Neither
+        // edge comes to it in that metre (Sourcery on fork #525: the ground between the edges was not looked at).
+        var rig = new RigFootprint(new ToolGeometry(ToolMount.RearFixed, 4, 0, -1.5, 0, 0, 0, 2.0), 2.0, 2.6);
+        var path = Enumerable.Range(0, 5).Select(i => new Vec3(0, i * 0.25, 0)).ToList();
+
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, Rect(0.35, -2.3, 0.65, -1.8), covered: null),
+            Does.StartWith("the implement over the crop at 0.5,"));
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, Rect(0.35, -4.4, 0.65, -3.9), covered: null),
+            Is.Null, "crop behind the body");
+        var line = new RigFootprint(new ToolGeometry(ToolMount.RearFixed, 4, 0, -1.5, 0, 0, 0, 0.0), 2.0, 2.6);
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, line, Rect(0.35, -2.3, 0.65, -1.8), covered: null),
+            Is.Null, "an implement with no length is its working line: nothing under a body");
+    }
+
+    [Test]
+    public void The_goal_s_pose_is_looked_at_and_the_run_into_the_crop_after_it_is_not()
+    {
+        // A way straight north, a point every 0.5 m, its goal's pose at N 10 (the 21st point) and 4 m of the pass it
+        // leads onto after it. The implement's front edge is 1.5 m behind the pivot: at N 8 one point before the goal
+        // and at N 8.5 at the goal. A tongue of crop from N 8.15 is touched at the goal's pose only, and the pose
+        // was left out (Sourcery on fork #525).
+        var rig = new RigFootprint(new ToolGeometry(ToolMount.RearFixed, 4, 0, -1.5, 0, 0, 0, 0.5), 2.0, 2.6);
+        var path = Enumerable.Range(0, 29).Select(i => new Vec3(0, i * 0.5, 0)).ToList();
+        const int goalAt = 20;
+
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, goalAt, rig, Rect(0.35, 8.15, 0.65, 9.2), covered: null),
+            Is.Null, "to the point before the goal's pose, the tongue is not touched");
+        Assert.That(HeadlandWaySearch.WayOverCrop(path, 0, goalAt, rig, Rect(0.35, 8.15, 0.65, 9.2), covered: null),
+            Does.StartWith("the implement over the crop at 0.5,"), "at the goal's pose it is");
+        Assert.That(HeadlandWaySearch.WayOverCrop(path, 0, goalAt, rig, Rect(0.35, 8.75, 0.65, 14), covered: null),
+            Is.Null, "the pass the way leads onto, after the goal's pose, is its own crop");
+    }
+
+    [Test]
+    public void The_close_look_at_the_implement_s_ground_stops_when_the_search_is_cancelled()
+    {
+        var rig = new RigFootprint(new ToolGeometry(ToolMount.RearFixed, 4, 0, -1.5, 0, 0, 0, 2.0), 2.0, 2.6);
+        var path = Enumerable.Range(0, 81).Select(i => new Vec3(0, i * 0.25, 0)).ToList();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.Throws<OperationCanceledException>(() =>
+            HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, Rect(30, 5, 34, 15), covered: null, cts.Token));
+    }
 }
 
 [TestFixture, Explicit("prints how the search does")]
