@@ -267,6 +267,17 @@ public class FenceCornersTests
         var walked = passes.BentAtFenceCorners(track, 0, toolLine, boundary, onToolLine: true);
         Assert.That(walked, Is.Not.SameAs(toolLine), "bent round the spike: the pass does not end there");
         Assert.That(walked.Where(p => p.Northing > 147 && p.Northing < 153).Max(p => p.Easting), Is.LessThan(PassEasting));
+        // The rig fits past the spike on every stretch of the line bent round it, not only somewhere west of
+        // the pass (Sourcery on fork #520: a bend too small to clear the wheels' track passed).
+        int looked = 0;
+        for (int i = 1; i < walked.Count; i++)
+        {
+            if (walked[i].Northing < 120 || walked[i - 1].Northing > 180) continue;
+            looked++;
+            Assert.That(fits(walked[i - 1], walked[i]), Is.True,
+                $"the rig does not fit past the spike from ({walked[i - 1].Easting:F2}, {walked[i - 1].Northing:F1}) to ({walked[i].Easting:F2}, {walked[i].Northing:F1})");
+        }
+        Assert.That(looked, Is.GreaterThan(20), "the bend round the spike was looked at");
 
         // The tractor's line 1 m right, as the pipeline steers it: bent round the spike too.
         var tractorLine = EveryTwoMetres(PassEasting + 1);
@@ -306,6 +317,49 @@ public class FenceCornersTests
         Assert.That(told.Value.LogLine, Does.StartWith("Bend round a corner of the fence "));
         if (told.Value.SafeKmh > 0)
             Assert.That(Approach(told.Value.SafeKmh), Is.Null, $"not at {told.Value.SafeKmh} km/h");
+    }
+
+    [Test]
+    public void A_corner_that_takes_the_number_of_one_told_about_is_told_too()
+    {
+        // A corner of the fence is numbered by its place in the pass's list, so when the corners change (the fence
+        // edited, the rig's reach) another corner can take the number of one already told about. It was never told:
+        // the warning kept the number as told until the tractor had passed the bend it no longer had (Sourcery on
+        // fork #520). The same corner on a new list of the same line stays told.
+        var (passes, track) = Setup();
+        var c = ConfigurationStore.Instance;
+        c.Guidance.GoAroundRadius = 5;
+        c.Guidance.GoAroundMargin = 0.3;
+        var follower = new GoAroundSpeed.Follower(Wheelbase: 3, MaxSteerDeg: 35, Hold: 4, Mult: 1.5, MinLookAhead: 2);
+        var warning = new GoAroundSpeedWarning();
+        const double kmh = 15;
+        double n = 30;
+        GoAroundSpeedWarning.Warning? Drive(ObstacleDetour.Bend bend, IReadOnlyList<Vec3> line, double to)
+        {
+            for (; n <= to; n += kmh / 3.6 * 0.1)
+            {
+                var p = line.MinBy(v => Math.Abs(v.Northing - n));
+                if (warning.Check(track, 0, bend, line, p.Easting, n, 0, kmh, follower, passes.SafetyMargin) is { } w)
+                    return w;
+            }
+            return null;
+        }
+
+        var first = passes.For(track, 0, track.Points, Field(Fence()))!;
+        var told = Drive(first, first.Points, 140);
+        Assert.That(told, Is.Not.Null, "the first corner is told");
+        Assert.That(told!.Value.FenceCorner, Is.True);
+        Assert.That(n, Is.LessThan(140), "told before its bend");
+
+        Assert.That(Drive(first, first.Points.ToList(), 140), Is.Null, "the same corner on a new list of the line is not told again");
+
+        var moved = passes.For(track, 0, track.Points, Field(Fence(east: Spike(195, 205))))!;
+        Assert.That(moved.FenceCornerRounds.Single().InnerIndex, Is.EqualTo(first.FenceCornerRounds.Single().InnerIndex),
+            "the corner now on the pass has the number of the one told about");
+        var again = Drive(moved, moved.Points, 260);
+        Assert.That(again, Is.Not.Null, "the corner that took its number is told");
+        Assert.That(again!.Value.Inner, Is.EqualTo(told.Value.Inner));
+        Assert.That(n, Is.LessThan(190), "told before its bend");
     }
 
     [Test]

@@ -50,7 +50,8 @@ public sealed class GoAroundSpeedWarning
     private readonly Dictionary<(int Inner, bool Forward, int Tenths), double> _cuts = new();
     private GoAroundSpeed.Follower _follower;
 
-    // Obstacles already told about on this pass, each way: told again only after the tractor has left it.
+    // Obstacles already told about on this pass, each way: told again only after the tractor has left it, or when the
+    // line no longer has that obstacle at that number (ForgetToldOfOtherZones).
     private readonly HashSet<(int Inner, bool Forward)> _told = new();
     private (object? Track, double DistAway) _pass;
 
@@ -155,11 +156,50 @@ public sealed class GoAroundSpeedWarning
     // obstacle grown by the keep-out, and of those, the ones beside it (within NearM, or in it).
     private void Analyse(IReadOnlyList<Vec3> line, ObstacleDetour.Bend bend)
     {
+        var before = _zones.ToArray();
         _line = line;
         _stations = GoAroundSpeed.Stations(line);
         _zones.Clear();
         _cuts.Clear();
         _seg = -1;
+        try
+        {
+            AddZones(line, bend);
+        }
+        finally
+        {
+            ForgetToldOfOtherZones(before);
+        }
+    }
+
+    // A bend told about stays told only while the line has the same obstacle at that index: a corner of the fence
+    // is numbered by its place in the pass's list, so another corner (the fence or the rig's reach changed) can
+    // take a corner's number, and it was never told (Sourcery on fork #520). The obstacle grown by the keep-out is
+    // compared point by point; the line itself is often a new list for the same bends (a nudge, the pipeline's own
+    // copy), which keeps them told.
+    private void ForgetToldOfOtherZones(IReadOnlyList<Zone> before)
+    {
+        if (_told.Count == 0) return;
+        _told.RemoveWhere(t =>
+        {
+            Zone? now = null, was = null;
+            foreach (var z in _zones) if (z.Inner == t.Inner) { now = z; break; }
+            foreach (var z in before) if (z.Inner == t.Inner) { was = z; break; }
+            return now == null || was == null || now.FenceCorner != was.FenceCorner || !SameRing(now.Fence, was.Fence);
+        });
+    }
+
+    private static bool SameRing(IReadOnlyList<Vec2> a, IReadOnlyList<Vec2> b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+            if (a[i].Easting != b[i].Easting || a[i].Northing != b[i].Northing) return false;
+        return true;
+    }
+
+    private void AddZones(IReadOnlyList<Vec3> line, ObstacleDetour.Bend bend)
+    {
         if (line.Count < 2) return;
         // The field's obstacles, then the corners of a hard fence the pass goes round (fork only).
         foreach (var (r, corner) in bend.Rounds.Select(r => (r, false)).Concat(bend.FenceCornerRounds.Select(r => (r, true))))

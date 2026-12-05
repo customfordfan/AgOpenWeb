@@ -2019,7 +2019,12 @@ spike over the wheels' track while the pipeline steered round it. A corner's rou
 (`Bend.FenceCornerRounds`) for the warning to slow down before its bend ("... for the bend round a corner of the fence",
 `GoAroundSpeedWarning`), which had none. A pass that leaves the field across a bay is a corner by its ground but has no
 bend inside the field, so it still ends there. Tests: `FenceCornersTests` (`From_the_implements_own_line_...`,
-`A_bend_round_a_corner_gets_the_warning_to_slow_down`, `A_pass_that_leaves_the_field_across_a_bay_still_ends_there`).
+`A_bend_round_a_corner_gets_the_warning_to_slow_down`, `A_pass_that_leaves_the_field_across_a_bay_still_ends_there`). After Sourcery's review of fork #520 (5 Dec 2026): a corner is numbered by its place in the pass's list, so a
+corner told about and then changed (the fence edited, the rig's reach) left its number told, and another corner that took
+it was never told; the warning now keeps a bend told only while the line has the same obstacle at that number
+(`GoAroundSpeedWarning.ForgetToldOfOtherZones`, its grown outline compared point by point), and the test of the tool's
+line holds every stretch of the bend past the spike to the rig's fit. Tests: `FenceCornersTests`
+(`A_corner_that_takes_the_number_of_one_told_about_is_told_too`, `From_the_implements_own_line_...`).
 
 ## Low obstacles (a ditch)
 An obstacle has a level (`BoundaryPolygon.Level`, `ObstacleLevel`; fork only): soft, low or hard, set in the boundary
