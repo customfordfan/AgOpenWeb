@@ -376,7 +376,7 @@ internal sealed class HandTestSetupRunner
 
     private string OpenFieldName() => _state.Field.ActiveField?.Name ?? "";
 
-    // The test ended: the profiles it loaded are put back, and the U-turn skip it set where it was not kept per field (it
+    // The test ended: the profiles it loaded are put back, and the U-turn skip it set where it is not kept per field then (it
     // would carry over to the next field, as the official app's); neither while AutoSteer is on or a real tractor moves
     // (the profiles change the steering and the sections, the skip the U-turns): the operator is told what to put back.
     private void PutBack(HandTestRun run)
@@ -427,12 +427,14 @@ internal sealed class HandTestSetupRunner
     {
         if (_restoreSkip is not { } was || was.Test != run.Id) return;
         _restoreSkip = null;
-        if (was.PerField) return; // each field kept its own when the test set it: the copy keeps the test's
         if (_vm.UTurnSkipMode == was.Mode && _vm.UTurnSkipRows == was.Rows) return;
-        // Kept per field now and not when the test set it (Fork Extras switched meanwhile): a tap would write the skip
-        // into the open field's own file, which may be another field than the test's copy (Sourcery on fork #488).
+        // Decided by the setting now, not when the test set the skip (Sourcery on fork #529): kept per field when the
+        // test set it and not now (Fork Extras switched meanwhile), the test's skip would carry over to the next field.
         if (_store.ForkExtras.IsOn(ForkExtra.UTurnSkipPerField))
         {
+            if (was.PerField) return; // each field keeps its own, as when the test set it: the copy keeps the test's
+            // Kept per field now and not when the test set it: a tap would write the skip into the open field's own
+            // file, which may be another field than the test's copy (Sourcery on fork #488).
             _toast($"U-turn skip not put back: it is kept per field now, so each field has its own; set it to {new HandTestSkip((HandTestSkipMode)was.Mode, was.Rows).Text} yourself where you want it");
             return;
         }
