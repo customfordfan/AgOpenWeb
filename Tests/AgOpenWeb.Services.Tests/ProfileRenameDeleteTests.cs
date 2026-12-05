@@ -206,6 +206,74 @@ public class ProfileRenameDeleteTests
     }
 
     [Test]
+    public void RenameVehicleProfile_WithNoAutoSteerFile_DoesNotTakeADeletedProfilesOne()
+    {
+        // Sourcery on fork #464: a profile's delete leaves its AutoSteer file, and a profile with
+        // none of its own renamed to that name loaded the deleted profile's gains and WAS zero.
+        WriteVehicleFile("Old");
+        File.WriteAllText(Path.Combine(_vehiclesDir, "Gone.AutoSteer.json"), "{\"ProportionalGain\":99}");
+
+        Assert.That(_configService.RenameVehicleProfile("Old", "Gone"), Is.True);
+
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Gone.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Gone.AutoSteer.json")), Is.False, "the deleted profile's settings are not the renamed one's");
+    }
+
+    [Test]
+    public void RenameVehicleProfile_ByLetterCaseAlone_KeepsItsAutoSteerFile()
+    {
+        var store = _configService.Store;
+        store.ActiveVehicleProfileName = "puma";
+        store.AutoSteer.ProportionalGain = 66;
+        _configService.SaveProfiles("puma", "Tool");
+
+        Assert.That(_configService.RenameVehicleProfile("puma", "Puma"), Is.True);
+        store.AutoSteer.ResetToDefaults();
+        Assert.That(_configService.LoadProfiles("Puma", "Tool"), Is.True);
+
+        Assert.That(store.AutoSteer.ProportionalGain, Is.EqualTo(66));
+    }
+
+    [TestCase("../Outside")]
+    [TestCase("Sub/Inside")]
+    public void RenameVehicleProfile_ToANameOutOfTheFolder_IsRefusedAndMovesNothing(string newName)
+    {
+        // Sourcery on fork #464: the rename moves and overwrites files by the name; the screens
+        // refuse such names, and so does the service.
+        WriteVehicleFile("Tractor");
+        File.WriteAllText(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json"), "{\"ProportionalGain\":77}");
+        Directory.CreateDirectory(Path.Combine(_vehiclesDir, "Sub"));
+        string outsideSidecar = Path.GetFullPath(Path.Combine(_vehiclesDir, newName + ".AutoSteer.json"));
+        File.WriteAllText(outsideSidecar, "{\"ProportionalGain\":5}");
+
+        Assert.That(_configService.RenameVehicleProfile("Tractor", newName), Is.False);
+
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json")), Is.True);
+        Assert.That(File.ReadAllText(outsideSidecar), Does.Contain(":5"), "the file there is left alone");
+        Assert.That(File.Exists(Path.GetFullPath(Path.Combine(_vehiclesDir, newName + ".json"))), Is.False);
+    }
+
+    [Test]
+    public void RenameVehicleProfile_WhoseAutoSteerFileCantFollow_IsPutBack()
+    {
+        // Sourcery on fork #464: the AutoSteer file's move failed in silence and the renamed
+        // profile loaded the defaults. A folder where the file should go makes the move fail.
+        var store = _configService.Store;
+        store.ActiveVehicleProfileName = "Tractor";
+        store.AutoSteer.ProportionalGain = 77;
+        _configService.SaveProfiles("Tractor", "Tool");
+        Directory.CreateDirectory(Path.Combine(_vehiclesDir, "Puma.AutoSteer.json"));
+
+        Assert.That(_configService.RenameVehicleProfile("Tractor", "Puma"), Is.False);
+
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.json")), Is.True, "the rename put back");
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Puma.json")), Is.False);
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json")), Is.True);
+        Assert.That(store.ActiveVehicleProfileName, Is.EqualTo("Tractor"));
+    }
+
+    [Test]
     public void RenameToolProfile_UpdatesActivePointerWhenActive()
     {
         WriteToolFile("OldTool");

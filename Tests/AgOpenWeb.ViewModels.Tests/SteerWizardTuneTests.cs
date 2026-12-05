@@ -394,6 +394,48 @@ public class SteerWizardTuneTests
     }
 
     [Test]
+    public async Task A_module_that_takes_a_sides_minimum_to_move_and_not_the_balance_gets_neither()
+    {
+        // The other way round (Sourcery on fork #464): the balance is checked on its own too.
+        _fake.BreakawayRight = 40;
+        _fake.BreakawayLeft = 58;
+        _fake.RightRateScale = 1.5;
+        _fake.TakesSideBalance = false;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+            Assert.That((step.FoundSideBalance, step.FoundSideMinExtra), Is.EqualTo((0, 0)), step.PhaseResult);
+            Assert.That(step.PhaseResult, Does.Contain(TuneSteeringStepViewModel.OldFirmwareText));
+            Assert.That(_log.Any(l => l.Contains("left / right check at PWM") && l.Contains("not taken")), Is.True, "the balance not taken");
+        });
+    }
+
+    [Test]
+    public async Task The_balance_and_a_sides_minimum_to_move_are_each_checked_with_the_other_at_0()
+    {
+        // With both found, the balance was driven with the side's Minimum To Move on too, so a module
+        // that takes only that one could show the change the balance makes (Sourcery on fork #464).
+        _fake.BreakawayRight = 40;
+        _fake.BreakawayLeft = 58;
+        _fake.RightRateScale = 1.5;
+        var step = CreateStep();
+
+        await RunAsync(step);
+
+        Assert.That(step.Stage, Is.EqualTo(TuneStage.Result), step.PhaseResult);
+        Assert.That(step.FoundSideBalance, Is.Not.EqualTo(0), step.PhaseResult);
+        Assert.That(step.FoundSideMinExtra, Is.Not.EqualTo(0), step.PhaseResult);
+        var sent = _fake.SidesSent;
+        Assert.That(sent, Is.Not.Empty);
+        Assert.That(sent.First(p => p.Balance != 0).Extra, Is.EqualTo(0), "the balance checked alone: " + string.Join(", ", sent));
+        Assert.That(sent.First(p => p.Extra != 0).Balance, Is.EqualTo(0), "the side's minimum checked alone: " + string.Join(", ", sent));
+    }
+
+    [Test]
     public async Task The_operators_left_right_values_are_back_until_use_these_values()
     {
         _fake.BreakawayRight = _fake.BreakawayLeft = 40;
@@ -1256,6 +1298,27 @@ public class SteerWizardTuneTests
         Assert.That(SteerTuneMath.FasterAfterBalance(1 / 1.4, -29), Is.EqualTo(1.0).Within(0.01));
         var (balance, ratio) = SteerTuneMath.Balance(new List<(int, double, double)> { (100, 40, 10) }, 40, 40, 0.10);
         Assert.That(SteerTuneMath.FasterAfterBalance(ratio, balance), Is.EqualTo(2.0).Within(0.01));
+    }
+
+    [Test]
+    public void What_is_left_after_the_balance_is_read_at_the_max_limit_from_the_speeds_measured()
+    {
+        // Sourcery on fork #464: the right 0.8 deg/s for each PWM above 40, the left 0.2 above 58.
+        // The balance is 4 times per PWM above each side's first movement, held to 50; scaled by the
+        // balance that read twice as fast, but at the Max Limit 125 the module drives the right at
+        // 36 + 50 % of 89 (80) and the left, its own Minimum To Move 54, at 125: 32 against 13.4.
+        var levels = new List<(int Pwm, double Right, double Left)>
+            { (80, 0.8 * 40, 0.2 * 22), (100, 0.8 * 60, 0.2 * 42), (125, 0.8 * 85, 0.2 * 67) };
+        var (balance, ratio) = SteerTuneMath.Balance(levels, 40, 58, 0.10);
+        Assert.That(balance, Is.EqualTo(50));
+        Assert.That(ratio, Is.EqualTo(4.0).Within(0.01));
+        Assert.That(SteerTuneMath.FasterAfterBalance(ratio, balance), Is.EqualTo(2.0).Within(0.01));
+        int extra = TuneSteeringStepViewModel.SideExtraFor(40, 58);
+        Assert.That(SteerTuneMath.FasterAtPwm(levels, 40, 58, 125, 36, balance, extra), Is.EqualTo(32 / 13.4).Within(0.01));
+        // Even sides, evened by the balance: about 1. A side that does not move there: 0, nothing read.
+        var even = new List<(int Pwm, double Right, double Left)> { (80, 15, 10), (100, 22.5, 15), (125, 31.9, 21.3) };
+        Assert.That(SteerTuneMath.FasterAtPwm(even, 40, 40, 125, 37, 33, 0), Is.EqualTo(1.0).Within(0.05));
+        Assert.That(SteerTuneMath.FasterAtPwm(levels, 40, 130, 125, 36, balance, 0), Is.EqualTo(0));
     }
 
     [Test]
