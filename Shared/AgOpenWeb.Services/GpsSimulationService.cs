@@ -1,5 +1,5 @@
 // AgOpenWeb
-// Copyright (C) 2024-2025 AgOpenWeb Contributors
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
@@ -18,6 +18,17 @@ namespace AgOpenWeb.Services
     /// fork only): the sim bar let them go to 40 degrees, and the L / R keys further, whatever the tractor's
     /// own lock, so the simulated tractor turned tighter than the real one can, and a trailed implement folded
     /// against it. Given no configuration (a test's own simulator) nothing is limited, as before.</para>
+    /// <para>It drives the tractor the profile describes (fork only; Renato, 5 Dec 2026: "the simulator must use
+    /// the values entered, not arbitrary ones"). AgOpenGPS's CSim turned every tractor as one of a 2 m wheelbase,
+    /// with its degrees 5 % short (0.0165 for pi/180), its wheels moving up to 6 degrees a step (180 degrees a
+    /// second), and the point it moved was the GPS fix itself, driven as if it were the rear axle. A Maxxum (2.7 m,
+    /// 23 degrees) turned on 5.0 m in the simulator and needs 6.4 m: a U-turn of 4.3 m looked right there, and
+    /// the tractor ran 2.8 m wide of it in the field. With the configuration, the point simulated is the rear
+    /// axle (the pivot) and it turns on Vehicle &gt; Wheelbase (<see cref="Wheelbase"/>) at the true angle, the
+    /// wheels turn no faster than AutoSteer &gt; wheel speed (<see cref="WheelSpeed"/>: measured by Tune steering,
+    /// else the 15 degrees a second the U-turn warning assumes), and the fix it sends is where Vehicle &gt; Antenna
+    /// puts the antenna on that tractor (<see cref="AntennaAt"/>), which the GPS cycle takes back to the pivot.
+    /// Without one, everything is CSim's, as before (the tests that compare the steering with AgOpenGPS's).</para>
     /// </summary>
     public class GpsSimulationService : IGpsSimulationService
     {
@@ -43,9 +54,36 @@ namespace AgOpenWeb.Services
             return Math.Clamp(degrees, -limit, limit);
         }
 
-        private readonly ConfigurationStore? _config; // null: a simulator of its own, nothing limited
+        private readonly ConfigurationStore? _config; // null: a simulator of its own, AgOpenGPS's CSim
 
         public GpsSimulationService(ConfigurationStore? config = null) => _config = config;
+
+        /// <summary>AgOpenGPS's CSim: the wheelbase every tractor turned as (metres), used with no configuration
+        /// or no usable Vehicle &gt; Wheelbase.</summary>
+        public const double CsimWheelbase = 2.0;
+
+        /// <summary>The wheelbase the simulated tractor turns on: Vehicle &gt; Wheelbase, or CSim's 2 m when it is
+        /// no length.</summary>
+        public static double Wheelbase(double wheelbase) =>
+            double.IsFinite(wheelbase) && wheelbase > 0 ? wheelbase : CsimWheelbase;
+
+        /// <summary>How fast the simulated wheels turn (degrees a second): AutoSteer &gt; wheel speed as Tune steering
+        /// measured it, else the speed the U-turn warning assumes for a steering not measured.</summary>
+        public static double WheelSpeed(double wheelSpeedDegS) =>
+            double.IsFinite(wheelSpeedDegS) && wheelSpeedDegS > 0 ? wheelSpeedDegS : YouTurn.UTurnSpeed.UnmeasuredWheelSpeedDegS;
+
+        /// <summary>Where the antenna is on a tractor whose rear axle centre is at <paramref name="pivot"/>, facing
+        /// <paramref name="headingRadians"/> (clockwise from north): Vehicle &gt; Antenna's pivot distance ahead (+)
+        /// and offset to the right (+), as <c>AntennaToPivotTransform</c> takes them back. The height plays no part:
+        /// the simulated tractor never rolls.</summary>
+        public static Wgs84 AntennaAt(Wgs84 pivot, double headingRadians, double ahead, double right)
+        {
+            if (!double.IsFinite(ahead)) ahead = 0;
+            if (!double.IsFinite(right)) right = 0;
+            double distance = Math.Sqrt(ahead * ahead + right * right);
+            if (distance < 1e-6) return pivot;
+            return pivot.CalculateNewPostionFromBearingDistance(headingRadians + Math.Atan2(right, ahead), distance);
+        }
 
         private Wgs84 _currentPosition;
         private double _headingRadians;
@@ -68,6 +106,8 @@ namespace AgOpenWeb.Services
 
         public event EventHandler<GpsSimulationEventArgs>? GpsDataUpdated;
 
+        /// <summary>The point simulated: the rear axle's centre with a configuration (the fix sent is the antenna),
+        /// the fix itself without one. <see cref="Initialize"/> places this point.</summary>
         public Wgs84 CurrentPosition => _currentPosition;
         public double HeadingRadians => _headingRadians;
 
@@ -158,18 +198,28 @@ namespace AgOpenWeb.Services
                 ? steerAngleDegrees
                 : LimitSteerAngle(steerAngleDegrees, _config.Vehicle.MaxSteerAngle);
 
-            // Smooth the steer angle (original algorithm from CSim.DoSimTick)
-            SmoothSteerAngle();
-            // The smoothed angle too: with the lock set lower under a turn it came down 6 degrees a step, and the
-            // simulator turned past the new lock for those steps (Sourcery on fork #434).
-            if (_config != null) _steerAngleAverage = LimitSteerAngle(_steerAngleAverage, _config.Vehicle.MaxSteerAngle);
+            if (_config == null)
+            {
+                // Smooth the steer angle (original algorithm from CSim.DoSimTick)
+                SmoothSteerAngle();
+            }
+            else
+            {
+                // The wheels turn towards the angle asked no faster than the tractor's own (fork only).
+                TurnWheelsTowards(_steerAngle, WheelSpeed(_config.AutoSteer.WheelSpeedDegS) * Math.Max(0, dtSeconds));
+                // The wheels too: with the lock set lower under a turn they came down step by step, and the
+                // simulator turned past the new lock for those steps (Sourcery on fork #434).
+                _steerAngleAverage = LimitSteerAngle(_steerAngleAverage, _config.Vehicle.MaxSteerAngle);
+            }
 
             double scale = dtSeconds / StepSeconds;
             double effectiveStep = _stepDistance * scale;
 
-            // Calculate heading change based on steering angle
-            // Using simplified bicycle model: heading_change = step_distance * tan(steer_angle) / 2
-            double headingChange = effectiveStep * Math.Tan(_steerAngleAverage * DegreesToRadians) / 2.0;
+            // Heading change of a bicycle model: step * tan(wheel angle) / wheelbase. CSim's: a 2 m wheelbase and its
+            // own degree (DegreesToRadians); with a configuration the tractor's wheelbase and the true degree.
+            double headingChange = _config == null
+                ? effectiveStep * Math.Tan(_steerAngleAverage * DegreesToRadians) / CsimWheelbase
+                : effectiveStep * Math.Tan(_steerAngleAverage * Math.PI / 180.0) / Wheelbase(_config.Vehicle.Wheelbase);
             _headingRadians += headingChange;
 
             // Normalize heading to [0, 2π)
@@ -195,9 +245,14 @@ namespace AgOpenWeb.Services
             // Build simulated GPS data package
             // NOTE: LocalPosition conversion is NOT done here - WinForms wrapper handles it
             // because LocalPlane initialization is a UI concern
+            // The fix is the antenna's: where Vehicle > Antenna puts it on the tractor (fork only).
+            Wgs84 fix = _config == null
+                ? _currentPosition
+                : AntennaAt(_currentPosition, _headingRadians, _config.Vehicle.AntennaPivot, _config.Vehicle.AntennaOffset);
+
             var data = new SimulatedGpsData
             {
-                Position = _currentPosition,
+                Position = fix,
                 LocalPosition = new GeoCoord(),  // Will be filled by WinForms wrapper
                 HeadingRadians = _headingRadians,
                 HeadingDegrees = ToDegrees(_headingRadians),
@@ -234,6 +289,13 @@ namespace AgOpenWeb.Services
                 _headingRadians -= TwoPI;
             while (_headingRadians < 0)
                 _headingRadians += TwoPI;
+        }
+
+        /// <summary>The wheels moved towards <paramref name="target"/> by at most <paramref name="maxDegrees"/>.</summary>
+        private void TurnWheelsTowards(double target, double maxDegrees)
+        {
+            double diff = target - _steerAngleAverage;
+            _steerAngleAverage = Math.Abs(diff) <= maxDegrees ? target : _steerAngleAverage + Math.Sign(diff) * maxDegrees;
         }
 
         /// <summary>

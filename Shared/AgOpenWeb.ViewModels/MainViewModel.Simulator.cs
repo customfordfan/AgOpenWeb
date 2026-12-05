@@ -108,8 +108,8 @@ public partial class MainViewModel
 
     private void OnSimulatorGpsDataUpdated(object? sender, GpsSimulationEventArgs e)
     {
-        // Ignore GPS data when simulator is disabled
-        if (!_isSimulatorEnabled) return;
+        if (!_isSimulatorEnabled) return; // ignore GPS data when simulator is disabled
+        State.Simulator.WheelAngle = e.Data.SteerAngleDegrees; // the wheels as driven, for the map (fork only)
         // A time-lapse step between two fixes moves the tractor only (fork only).
         if (_timeLapse?.IsStepBetweenFixes == true) return;
 

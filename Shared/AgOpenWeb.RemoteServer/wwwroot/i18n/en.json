@@ -621,7 +621,7 @@
   "Hotkeys": "Hotkeys",
   "How did the test go?": "How did the test go?",
   "How fast GPS corrects the IMU heading": "How fast GPS corrects the IMU heading",
-  "How fast the steering turns the wheels. Tune steering measures it; the warning to slow down before a U-turn uses it. 0 = not measured (a slow 15°/s is taken).": "How fast the steering turns the wheels. Tune steering measures it; the warning to slow down before a U-turn uses it. 0 = not measured (a slow 15°/s is taken).",
+  "How fast the steering turns the wheels. Tune steering measures it; the warning to slow down before a U-turn and the simulator use it. 0 = not measured (a slow 15°/s is taken).": "How fast the steering turns the wheels. Tune steering measures it; the warning to slow down before a U-turn and the simulator use it. 0 = not measured (a slow 15°/s is taken).",
   "How fast the wheels turn at the Max Limit: 15, 25 or 35°/s": "How fast the wheels turn at the Max Limit: 15, 25 or 35°/s",
   "https://agshare.agopengps.com": "https://agshare.agopengps.com",
   "Hydraulic": "Hydraulic",

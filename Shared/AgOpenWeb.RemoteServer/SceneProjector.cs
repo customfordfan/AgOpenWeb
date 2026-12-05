@@ -298,6 +298,14 @@ public sealed class SceneProjector : System.IDisposable
     private double SimulatorWheels() =>
         GpsSimulationService.LimitSteerAngle(_state.Simulator.SteerAngle, _config.Vehicle.MaxSteerAngle);
 
+    // The simulated wheels as they are turned (fork only): they follow the angle asked at the tractor's wheel speed,
+    // so the wheels drawn and the steer bar show them, as a real tractor's wheel angle sensor does. The sim bar
+    // keeps the angle asked (SimulatorWheels).
+    private double SimulatorWheelsTurned() =>
+        double.IsFinite(_state.Simulator.WheelAngle)
+            ? GpsSimulationService.LimitSteerAngle(_state.Simulator.WheelAngle, _config.Vehicle.MaxSteerAngle)
+            : SimulatorWheels();
+
     // A front implement's working centre from the pivot: ahead (+) and to the right (+, the
     // tool's offset). Null for any other implement.
     private (double Ahead, double Right)? FrontToolCentre() =>
@@ -448,7 +456,7 @@ public sealed class SceneProjector : System.IDisposable
             // simulator's (AgOpenGPS's CSim writes its angle as the actual one): the module is sent
             // status 0 and its WAS reads a wheel nobody steers. The bench test keeps the WAS.
             (_state.Simulator.IsEnabled && !_state.Simulator.SteersModule
-                ? SimulatorWheels()
+                ? SimulatorWheelsTurned()
                 : _autoSteer.LastSteerData.ActualSteerAngle) - _state.Guidance.SteerAngle,
             // Diagnostic-chart scalars (mirrors IChartDataService's series sources).
             _state.Guidance.SteerAngle,                  // ChartSetSteer (commanded)
@@ -459,7 +467,7 @@ public sealed class SceneProjector : System.IDisposable
             v.RenderHitchEasting,
             v.RenderHitchNorthing,
             // Front-wheel sprite angle: sim slider when the internal sim drives, else WAS.
-            _state.Simulator.IsEnabled ? SimulatorWheels() : _autoSteer.LastSteerData.ActualSteerAngle,
+            _state.Simulator.IsEnabled ? SimulatorWheelsTurned() : _autoSteer.LastSteerData.ActualSteerAngle,
             // Interpolation timeline: the pose's COMPUTE time (render-pull), so the client
             // interpolates each position at the instant it corresponds to. Falls back to
             // broadcast-now before the first render-pull (same Stopwatch basis, monotonic).

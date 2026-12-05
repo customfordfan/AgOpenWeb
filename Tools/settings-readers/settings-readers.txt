@@ -295,6 +295,7 @@ autosteer.maxSteerAngle
   page     SceneProjector.BuildAutoSteer
   page     SceneProjector.ConfigFingerprint
   page     SceneProjector.SimulatorWheels
+  page     SceneProjector.SimulatorWheelsTurned
   report   DebugDumpService.BuildConfigSnapshot
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
@@ -611,6 +612,7 @@ autosteer.wasOffset
 
 autosteer.wheelSpeed
   writes   AutoSteerConfig.WheelSpeedDegS
+  app      GpsSimulationService.Tick
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.Accept
   app      TuneSteeringStepViewModel.RunTuningAsync
@@ -2518,6 +2520,7 @@ vehicle.antennaOffset
   app      AntennaSetupStepViewModel.OnEntering
   app      AntennaSetupStepViewModel.ReloadFromStore
   app      AntennaToPivotTransform.Apply
+  app      GpsSimulationService.Tick
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
@@ -2534,6 +2537,7 @@ vehicle.antennaPivot
   app      AntennaSetupStepViewModel.ReloadFromStore
   app      AntennaToPivotTransform.Apply
   app      GpsPipelineService.SendPgns
+  app      GpsSimulationService.Tick
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
@@ -2548,6 +2552,7 @@ vehicle.antennaSide
   app      AntennaSetupStepViewModel.OnEntering
   app      AntennaSetupStepViewModel.ReloadFromStore
   app      AntennaToPivotTransform.Apply
+  app      GpsSimulationService.Tick
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
@@ -2753,6 +2758,7 @@ vehicle.wheelbase
   app      GpsPipelineService.RunCycle
   app      GpsPipelineService.UpdateHeadlandWay
   app      GpsPipelineService.UpdateHeadlandWay  (via VehicleConfig.MinTurningRadius)
+  app      GpsSimulationService.Tick
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
