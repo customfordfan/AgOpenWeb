@@ -331,13 +331,20 @@ window.RemoteTransport = {
               why: str(), refused: i32(), logFile: str(), logRows: i32(),
               antennaHeight: f32(), antennaRight: f32(), rollInvert: !!u8(), rollZero: f32(), behindPin: f32(), trailed: !!u8(),
               lost: i32(), repeated: i32(), otherSender: str(), fromOthers: i32(),
-              // the board's WORK input (0 not known, 1 open, 2 closed) and its use (0 off, 1 Tool's work switch off,
-              // 2 in work, 3 not in work, 4 not in work: not known)
-              workInput: u8(), workUse: u8(),
-              // the tractor's line moved for the implement's slip: the option, the shift now and what it would be
-              // (metres, + right of the way driven), and whether the slip is being measured on this pass
-              steerOn: !!u8(), lineShift: f32(), lineWould: f32(), lineMeasuring: !!u8(),
+              workInput: 0, workUse: 0, steerOn: false, lineShift: 0, lineWould: 0, lineMeasuring: false,
             };
+            // Each later group is read only when the frame has it: ImplementGps ends the Status frame, so a page newer
+            // than its host (the host updated back, a page kept open) finds the frame ending here, where reading on
+            // would run past its end and every Status frame after it would fail.
+            // The board's WORK input (0 not known, 1 open, 2 closed) and its use (0 off, 1 Tool's work switch off,
+            // 2 in work, 3 not in work, 4 not in work: not known).
+            if (o < dv.byteLength) { implementGps.workInput = u8(); implementGps.workUse = u8(); }
+            // The tractor's line moved for the implement's slip: the option, the shift now and what it would be
+            // (metres, + right of the way driven), and whether the slip is being measured on this pass.
+            if (o < dv.byteLength) {
+              implementGps.steerOn = !!u8(); implementGps.lineShift = f32(); implementGps.lineWould = f32();
+              implementGps.lineMeasuring = !!u8();
+            }
           }
           handlers.onStatusBar && handlers.onStatusBar({
             fixQuality, fixText, age, sats, isMetric,

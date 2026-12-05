@@ -11,7 +11,7 @@ namespace AgOpenWeb.Services.Tests;
 
 /// <summary>
 /// What the line moved for a trailed implement's slip counts as one pass (fork only; <see cref="ImplementGpsService"/>):
-/// a new one starts the measure again from nothing, and none (a turn, a way onto the line) lets the shift go.
+/// a new one starts the measure again from nothing, and none (a turn, a way driven onto the line) lets the shift go.
 /// </summary>
 [TestFixture]
 public class ImplementLinePassTests
@@ -41,7 +41,10 @@ public class ImplementLinePassTests
                 Guidance = on.Guidance! with { IsHeadingSameWay = false },
             })), "the same pass the other way");
             Assert.That(ImplementGpsService.PassOf(on with { YouTurn = new YouTurnSnapshot { IsTriggered = true } }), Is.Null);
-            Assert.That(ImplementGpsService.PassOf(on with { LineEntryPath = [new Vec3(0, 0, 0)] }), Is.Null);
+            Assert.That(ImplementGpsService.PassOf(on with { LineEntryPath = [new Vec3(0, 0, 0)] }), Is.Null, "a way driven");
+            Assert.That(ImplementGpsService.PassOf(on with { LineEntryPath = [new Vec3(0, 0, 0)], LineEntryOfferPass = "4R" }),
+                Is.EqualTo(ImplementGpsService.PassOf(on)),
+                "a way only offered (Ask, the dead end's from 80 m before the end): the tractor is still on its pass");
             Assert.That(ImplementGpsService.PassOf(on with { IsReverse = true }), Is.Null);
             Assert.That(ImplementGpsService.PassOf(on with { Guidance = on.Guidance! with { IsContourMode = true } }), Is.Null);
             Assert.That(ImplementGpsService.PassOf(new GpsCycleResult()), Is.Null);

@@ -118,10 +118,13 @@ public sealed class ImplementGpsService : IDisposable
     private bool _workWasInWork;                // the work switch was "in work" by it at the last look
 
     // The line moved for the implement's slip (ImplementLineShift): stepped once per tractor fix, from the slips the
-    // fixes drained since the last step measured (their mean), over the distance the tractor drove.
+    // fixes drained since the last step measured (their mean), over the distance the tractor drove. The slips summed
+    // are all of one pass (_slipPass, the pass of the tractor fixes they were paired with): those of another are not
+    // that pass's measure.
     private readonly ImplementLineShift _lineShift = new();
     private double _slipSum;
     private int _slipCount;
+    private object? _slipPass;
     private double _lastPivotE = double.NaN, _lastPivotN = double.NaN;
     private double _pushedShift;
 
@@ -226,18 +229,11 @@ public sealed class ImplementGpsService : IDisposable
         _last = null;
         _why = null;
         _lastFixMs = 0; _lastPoseMs = 0;
-        ResetLineShift();
+        // The line is not put back at once: with AutoSteer on that would move the line steered by up to 20 cm in one
+        // fix. With nothing more measured and the option off it eases back to its pass at 2 cm a metre as the tractor
+        // drives (OnCycle steps it on until it is there), as switching the option off does.
+        _slipSum = 0; _slipCount = 0; _slipPass = null;
         _view = ImplementGpsView.Off;
-    }
-
-    // no implement heard any more: the line back on its pass at once (the shift is never applied in a turn, and the
-    // listener goes off only with the setting, so this is the operator's own act)
-    private void ResetLineShift()
-    {
-        _lineShift.Reset();
-        _slipSum = 0; _slipCount = 0;
-        _lastPivotE = double.NaN; _lastPivotN = double.NaN;
-        PushLineShift();
     }
 
     private void PushLineShift()
@@ -309,7 +305,13 @@ public sealed class ImplementGpsService : IDisposable
     public void OnCycle(GpsCycleResult result)
     {
         OwnerThread.Assert(_dispatcher, "The implement GPS's tractor fixes");
-        if (_receiver == null) return;
+        var pass = PassOf(result);
+        if (_receiver == null)
+        {
+            // switched off with the line moved: it eases back to its pass as the tractor drives, nothing measured
+            if (_lineShift.ShiftM != 0 || _lineShift.WouldM != 0) StepLineShift(result, pass);
+            return;
+        }
         if ((result.GpsValid || result.FixQuality > 0) && result.IsToolPositionReady)
         {
             var g = result.Guidance;
@@ -323,11 +325,11 @@ public sealed class ImplementGpsService : IDisposable
                 // file's xte_cm and pass were empty all day (a tester's drill, 3 Dec 2026)
                 g is { HasGuidance: true } ? g.CrossTrackError : double.NaN,
                 result.IsAutoSteerEngaged, g is { HasGuidance: true } ? g.CurrentLineLabel : "",
-                result.DriftEasting, result.DriftNorthing, result.FixQuality, result.RtkHoldM),
+                result.DriftEasting, result.DriftNorthing, result.FixQuality, result.RtkHoldM, pass),
                 Environment.TickCount64);
         }
         Drain();
-        StepLineShift(result);
+        StepLineShift(result, pass);
     }
 
     /// <summary>What the tractor is on, for <see cref="ImplementLineShift.Step"/>: the same for the whole of one pass driven
@@ -338,7 +340,10 @@ public sealed class ImplementGpsService : IDisposable
         var g = result.Guidance;
         if (g is not { ActiveTrack: { } track, IsContourMode: false } || result.IsReverse) return null;
         if (result.YouTurn is { IsTriggered: true } or { IsExecuting: true }) return null;
-        if (result.LineEntryPath != null) return null;
+        // a way being driven onto a line; one only offered (Ask, the dead end's way through the headland, from 80 m
+        // before the end of the pass) leaves the tractor on its pass, and the end of the pass is where a slope's slip
+        // matters as much as anywhere
+        if (result.LineEntryPath != null && result.LineEntryOfferPass == null) return null;
         return new LinePass(track, g.HowManyPathsAway, g.IsHeadingSameWay);
     }
 
@@ -351,19 +356,38 @@ public sealed class ImplementGpsService : IDisposable
         && s.Tractor.SpeedKmh >= SlipMinSpeedKmh && Math.Abs(p.HeadingDiffDeg) <= SlipMaxHeadingDiffDeg
         && ImplementWorkSwitch.InWork(s.Fix.WorkInput, workActiveLow);
 
-    private void StepLineShift(GpsCycleResult result)
+    /// <param name="pass">What the tractor is on now (<see cref="PassOf"/>): the slips drained are taken only when
+    /// they were measured on it. An implement fix waits up to <see cref="ImplementGpsTracker.HoldMs"/> for its own
+    /// tractor fix, so one drained just after a U-turn or a lateral move can be the last pass's, and its slip is that
+    /// pass's, on the other side once driven the other way.</param>
+    private void StepLineShift(GpsCycleResult result, object? pass)
     {
         double step = 0;
         if (double.IsFinite(_lastPivotE) && double.IsFinite(result.Easting) && double.IsFinite(result.Northing))
             step = Math.Sqrt((result.Easting - _lastPivotE) * (result.Easting - _lastPivotE)
                 + (result.Northing - _lastPivotN) * (result.Northing - _lastPivotN));
         _lastPivotE = result.Easting; _lastPivotN = result.Northing;
-        double slip = _slipCount > 0 ? _slipSum / _slipCount : double.NaN;
-        _slipSum = 0; _slipCount = 0;
+        double slip = _slipCount > 0 && pass != null && Equals(_slipPass, pass) ? _slipSum / _slipCount : double.NaN;
+        _slipSum = 0; _slipCount = 0; _slipPass = null;
+        if (ForgetShiftUnlessTrailing()) return;
         var c = _configStore.Connections;
-        bool enabled = c.ImplementGpsEnabled && c.ImplementGpsSteer && RigGeometry.Mount(_configStore.Tool) == ToolMount.Trailing;
-        _lineShift.Step(step, PassOf(result), slip, enabled);
+        bool enabled = c.ImplementGpsEnabled && c.ImplementGpsSteer;
+        _lineShift.Step(step, pass, slip, enabled);
         PushLineShift();
+    }
+
+    /// <summary>Not a trailing tool (another tool profile, or the tool's type changed): what was measured and the shift
+    /// were the trailed implement's, and are forgotten. The guidance moves no line for such a tool (GuidanceStep), so
+    /// this changes nothing steered, and a trailing tool chosen again starts from 0, never from a shift kept while the
+    /// tractor stood. Looked at with each tractor fix and on the 5 Hz look too, so a change with no fixes coming (the
+    /// receiver silent) is seen as well.</summary>
+    /// <returns>The tool is not a trailing one.</returns>
+    private bool ForgetShiftUnlessTrailing()
+    {
+        if (RigGeometry.Mount(_configStore.Tool) == ToolMount.Trailing) return false;
+        if (_lineShift.ShiftM != 0 || _lineShift.WouldM != 0 || _lineShift.MeasuredM != 0) _lineShift.Reset();
+        PushLineShift();
+        return true;
     }
 
     /// <param name="flush">The listener is stopping: nothing waits for a tractor fix still to come.</param>
@@ -394,8 +418,10 @@ public sealed class ImplementGpsService : IDisposable
         bool activeLow = _configStore.Tool.IsWorkSwitchActiveLow;
         foreach (var s in _samples)
         {
-            if (SlipTrusted(s, activeLow))
+            if (s.Tractor.LineKey is { } on && SlipTrusted(s, activeLow))
             {
+                // the slips of one pass only, the newest pass's (the fixes come in the order they were made)
+                if (!Equals(on, _slipPass)) { _slipSum = 0; _slipCount = 0; _slipPass = on; }
                 _slipSum += s.Pose!.Value.AcrossM;
                 _slipCount++;
             }
@@ -446,6 +472,7 @@ public sealed class ImplementGpsService : IDisposable
         // the input not looked at as the work switch (the option or the listener off, Tool › Switches › Work switch off):
         // when it is again, it starts afresh, and a board not heard yet then is not told as one lost in work
         if (!OwnsWorkSwitch || !_configStore.Tool.IsWorkSwitchEnabled) _workWasInWork = false;
+        ForgetShiftUnlessTrailing();
         var r = _receiver;
         if (r == null) return;
         Drain();

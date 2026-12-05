@@ -100,11 +100,32 @@ public class ImplementLineShiftTests
     {
         var s = new ImplementLineShift();
         Drive(s, 30, PassA, -0.10, enabled: true);
-        Drive(s, 10, PassA, 0.0, enabled: true);
+        Drive(s, 5, PassA, 0.0, enabled: true);
+        Assert.That(s.SlipM, Is.EqualTo(-0.05).Within(0.003), "half the window each");
 
-        // each metre's measure weighs a tenth: after 10 m at 0, e^-1 of the old slip is left
-        Assert.That(s.SlipM, Is.EqualTo(-0.10 * Math.Pow(0.99, 100)).Within(1e-9));
-        Assert.That(s.SlipM, Is.EqualTo(-0.10 * Math.Exp(-1)).Within(0.002));
+        Drive(s, 5, PassA, 0.0, enabled: true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.SlipM, Is.EqualTo(0).Within(0.003), "the measures 10 m back are gone, not still weighing");
+            Assert.That(s.MeasuredM, Is.EqualTo(ImplementLineShift.AverageM).Within(ImplementLineShift.PieceM));
+        });
+    }
+
+    [Test]
+    public void A_slope_that_changes_leaves_nothing_of_the_old_slip_ten_metres_on()
+    {
+        var s = new ImplementLineShift();
+        Drive(s, 40, PassA, -0.15, enabled: true);
+        Assert.That(s.ShiftM, Is.EqualTo(0.15).Within(1e-9));
+
+        // the slope turns: the drill slides the other way
+        Drive(s, 30, PassA, 0.05, enabled: true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.SlipM, Is.EqualTo(0.05).Within(1e-9));
+            Assert.That(s.WouldM, Is.EqualTo(-0.05).Within(1e-9), "no stale part of the old correction left");
+            Assert.That(s.ShiftM, Is.EqualTo(-0.05).Within(1e-9));
+        });
     }
 
     [Test]
@@ -116,11 +137,43 @@ public class ImplementLineShiftTests
 
         // driven the other way after a U-turn, the slope's slip is on the other side
         s.Step(Step, PassB, 0.08, enabled: true);
-        Assert.That(s.SlipM, Is.EqualTo(0.08).Within(1e-9), "the first measure of the new pass, not mixed with the old");
-        Assert.That(s.ShiftM, Is.EqualTo(0.08 - 0.002).Within(1e-9), "and the line still eased across");
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.SlipM, Is.EqualTo(0.08).Within(1e-9), "the first measure of the new pass, not mixed with the old");
+            Assert.That(s.ShiftM, Is.EqualTo(-0.002).Within(1e-9),
+                "the last pass's shift dropped at once, never applied the wrong way; then 2 cm a metre from 0");
+            Assert.That(s.WouldM, Is.EqualTo(-0.002).Within(1e-9));
+        });
 
         Drive(s, 20, PassB, 0.08, enabled: true);
         Assert.That(s.ShiftM, Is.EqualTo(-0.08).Within(1e-9));
+    }
+
+    [Test]
+    public void A_turn_too_short_to_ease_the_shift_back_leaves_none_of_it_on_the_next_pass()
+    {
+        var s = new ImplementLineShift();
+        Drive(s, 40, PassA, -0.20, enabled: true);
+        Assert.That(s.ShiftM, Is.EqualTo(0.20).Within(1e-9));
+
+        Drive(s, 3, null, double.NaN, enabled: true);        // a 3 m turn: 6 cm eased, 14 left
+        Assert.That(s.ShiftM, Is.EqualTo(0.14).Within(1e-9));
+
+        // the next pass, driven the other way, nothing measured on it yet: what was left, + right of the old way,
+        // would move the line 14 cm the wrong way across the new one
+        s.Step(Step, PassB, double.NaN, enabled: true);
+        Assert.That(s.ShiftM, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void The_same_pass_again_after_a_moment_off_it_keeps_its_shift()
+    {
+        var s = new ImplementLineShift();
+        Drive(s, 40, PassA, -0.10, enabled: true);
+
+        Drive(s, 1, null, double.NaN, enabled: true);        // a way onto the line driven for a metre
+        s.Step(Step, PassA, -0.10, enabled: true);
+        Assert.That(s.ShiftM, Is.EqualTo(0.08 + 0.002).Within(1e-9), "eased, not dropped: the line steered is the same");
     }
 
     [Test]
