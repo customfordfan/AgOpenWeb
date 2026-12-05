@@ -54,6 +54,9 @@ public class MainViewModelBuilder
     /// <summary>The implement's GPS (fork only), the real service, made by <see cref="Build"/>: its port stays closed
     /// until a test turns its setting on and calls its <c>StatusTick</c>.</summary>
     public AgOpenWeb.Services.Implement.ImplementGpsService ImplementGps { get; private set; } = null!;
+    /// <summary>The ground left to paint and the job's pace (fork only), the real service, made by <see cref="Build"/>
+    /// over this builder's coverage map and job service: it counts and times only once a field is open.</summary>
+    public AgOpenWeb.Services.Fields.FieldProgressService FieldProgress { get; private set; } = null!;
 
     public MainViewModelBuilder()
     {
@@ -80,6 +83,9 @@ public class MainViewModelBuilder
             ConfigurationStore.Instance, dispatcher, timers, PositionEstimator);
         ImplementGps = new AgOpenWeb.Services.Implement.ImplementGpsService(ConfigurationStore.Instance,
             dispatcher, timers, NullLogger<AgOpenWeb.Services.Implement.ImplementGpsService>.Instance);
+        FieldProgress = new AgOpenWeb.Services.Fields.FieldProgressService(CoverageMapService, JobService,
+            ConfigurationStore.Instance, appState.Field, appState.Vehicle, appState.FieldTools,
+            dispatcher, timers, NullLogger<AgOpenWeb.Services.Fields.FieldProgressService>.Instance);
         var vm = new MainViewModel(
             udpService: UdpService,
             gpsService: GpsService,
@@ -125,7 +131,8 @@ public class MainViewModelBuilder
             batteryService: battery,
             uiDispatcher: dispatcher,
             uiTimerFactory: timers,
-            implementGps: ImplementGps);
+            implementGps: ImplementGps,
+            fieldProgress: FieldProgress);
 
         // The starts, as WebBackend.StartServices makes them after building the view model (no
         // control loop here).

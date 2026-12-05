@@ -78,12 +78,16 @@ public sealed class JobPace
     /// <summary>The time to paint <paramref name="leftSqM"/>, seconds: at the job's pace, or before the job
     /// has one at <paramref name="instantSqMPerSecond"/> (the speed times the width; 0 or less when standing);
     /// NaN when neither is known.</summary>
-    public double TimeLeftSeconds(double leftSqM, double instantSqMPerSecond)
+    public double TimeLeftSeconds(double leftSqM, double instantSqMPerSecond) =>
+        TimeLeftSeconds(leftSqM, PaceSqMPerSecond, instantSqMPerSecond);
+
+    /// <summary>The same for a pace already read (<paramref name="paceSqMPerSecond"/>, NaN for none yet): what a
+    /// thread that does not own the job's pace uses, with the one number it was given.</summary>
+    public static double TimeLeftSeconds(double leftSqM, double paceSqMPerSecond, double instantSqMPerSecond)
     {
         if (!double.IsFinite(leftSqM)) return double.NaN;
         if (leftSqM <= 0) return 0;
-        double pace = PaceSqMPerSecond;
-        if (pace > 0) return leftSqM / pace;
+        if (paceSqMPerSecond > 0) return leftSqM / paceSqMPerSecond;
         return instantSqMPerSecond > 0 ? leftSqM / instantSqMPerSecond : double.NaN;
     }
 }

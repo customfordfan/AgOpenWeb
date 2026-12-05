@@ -103,6 +103,8 @@ public static partial class RemoteServerWiring
                     var handTestSetup = WireHandTests(server, handTests, services, vm, operatorLog);
                     // The Fork Extras page's switches (fork only): their own service, not the view model.
                     var forkExtras = services.GetService<AgOpenWeb.Services.Extras.ForkExtrasService>();
+                    // The ground left to paint, the job's pace and the area looked at (fork only).
+                    var fieldProgress = services.GetRequiredService<AgOpenWeb.Services.Fields.FieldProgressService>();
                     server.CommandHandler = (cmd, arg) =>
                         dispatcher.Post(() =>
                         {
@@ -119,7 +121,7 @@ public static partial class RemoteServerWiring
                                     // What goes with an extra switched off, as official has none of it: an area being
                                     // looked at; a line tune running (its panel hidden, it would go on when AutoSteer is
                                     // on again) and the simulator moving the real steering.
-                                    if (forkExtras?.IsOn(AgOpenWeb.Models.ForkExtra.FieldTools) == false) vm.SetAreaSelection(null);
+                                    if (forkExtras?.IsOn(AgOpenWeb.Models.ForkExtra.FieldTools) == false) fieldProgress.SetAreaSelection(null);
                                     if (forkExtras?.IsOn(AgOpenWeb.Models.ForkExtra.SteerTests) == false)
                                     {
                                         if (vm.LineTuneViewModel is { Active: true } tuning) tuning.StopCommand.Execute(null);
@@ -402,10 +404,10 @@ public static partial class RemoteServerWiring
                                             && FiniteNumber(en[1], out var an))
                                             corners.Add(new AgOpenWeb.Models.Base.Vec2(ae, an));
                                     }
-                                    vm.SetAreaSelection(corners);
+                                    fieldProgress.SetAreaSelection(corners);
                                     return;
                                 }
-                                case "area.clear": vm.SetAreaSelection(null); return;
+                                case "area.clear": fieldProgress.SetAreaSelection(null); return;
                                 case "boundary.obstacle.fromMapPoints": // arg = "e,n;e,n;…": an obstacle drawn
                                 {                                       // on the map, its corners in order
                                     var bop = new System.Collections.Generic.List<(double, double)>();
@@ -1226,9 +1228,10 @@ public static partial class RemoteServerWiring
                     server.FieldDataProvider = () => vm.IsFieldOpen
                         ? new AgOpenWeb.RemoteServer.FieldDataDto(vm.FieldBoundaryAreaSqM,
                             fieldDataCoverage.ActualAreaCovered, fieldDataCoverage.TotalWorkedAreaUser, vm.TripDistanceMeters,
-                            vm.WorkRateHaPerHour, vm.FieldPaintedSqM, vm.FieldUnpaintedSqM, vm.JobPaceHaPerHour,
-                            vm.FieldTimeLeftSeconds, vm.SelectionInsideSqM, vm.SelectionUnpaintedSqM,
-                            vm.SelectionTimeLeftSeconds)
+                            vm.WorkRateHaPerHour, fieldProgress.FieldPaintedSqM, fieldProgress.FieldUnpaintedSqM,
+                            fieldProgress.JobPaceHaPerHour, fieldProgress.FieldTimeLeftSeconds,
+                            fieldProgress.SelectionInsideSqM, fieldProgress.SelectionUnpaintedSqM,
+                            fieldProgress.SelectionTimeLeftSeconds)
                         : null;
 
                     // ISOBUS task controller (#312): its heartbeat for the status frame.

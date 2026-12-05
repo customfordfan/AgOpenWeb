@@ -178,6 +178,7 @@ public sealed class WebBackend
         sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Stop();
         sp.GetService<Services.Extras.ForkExtrasService>()?.Stop(); // no longer follows the store's choice (fork only)
         sp.GetRequiredService<Services.Implement.ImplementGpsService>().Stop();
+        sp.GetService<Services.Fields.FieldProgressService>()?.Stop(); // its 1 s timer (fork only)
         if (sp.GetService<Services.Headland.PerImplementService>() is { } perImplement)
         {   // let go of this view model, which StartServices joined it to
             perImplement.Stop();
