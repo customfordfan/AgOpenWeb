@@ -83,6 +83,52 @@ public class JobJsonServiceTests
     }
 
     [Test]
+    public void JobJson_SavedWhileThePaceIsSampled_KeepsThreeNumbersOfOneSample()
+    {
+        // The coverage autosave saves the job from a worker thread while the host loop writes its work totals at
+        // every sample. Each sample here has the painted ground twice its work time and the section time three
+        // times: a save that read the three one by one kept numbers of two samples (Sourcery on fork #568).
+        var job = new Job { FieldName = "north40", TaskName = "2026-12-05_spraying" };
+        using var stop = new CancellationTokenSource();
+        var sampling = Task.Run(() =>
+        {
+            for (double k = 1; !stop.IsCancellationRequested; k++)
+                job.Work = new JobWorkTotals(k, 2 * k, 3 * k);
+        });
+
+        try
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                JobJsonService.Save(job, _tempDir);
+                var saved = JobJsonService.Load(_tempDir, job.TaskName)!;
+                Assert.That((saved.WorkPaintedSqM, saved.SectionsOnSeconds),
+                    Is.EqualTo((2 * saved.WorkSeconds, 3 * saved.WorkSeconds)), $"save {i}: numbers of two samples");
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            sampling.Wait();
+        }
+    }
+
+    [Test]
+    public void JobJson_TheWorkTotalsObjectIsNotAMemberOfTheFile()
+    {
+        var job = new Job { FieldName = "north40", TaskName = "2026-12-05_spraying", WorkSeconds = 60 };
+
+        JobJsonService.Save(job, _tempDir);
+        var json = File.ReadAllText(JobJsonService.JobFilePath(_tempDir, job.TaskName));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(json, Does.Contain("\"workSeconds\": 60"));
+            Assert.That(json, Does.Not.Contain("\"work\":"), "job.json keeps its three numbers, as before");
+        });
+    }
+
+    [Test]
     public void JobJson_StatusSerializesAsString()
     {
         var job = new Job

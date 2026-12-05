@@ -77,6 +77,12 @@ public class ForkExtrasPageTests
             // What a see-through card still covers (the gauge, the camera pad, the clock) is hidden until it is closed.
             Assert.That(setup, Does.Contain("coveredBySideCard(lr, clock);"));
             Assert.That(css, Does.Contain("body.fc-see .fc-covered { visibility: hidden; }"));
+            // It is marked again whenever the card or the area panel opens, closes or grows: placeCorner, which
+            // marks it, watches both (opened three seconds after the last placement, the gauge and the clock are
+            // marked at once; Sourcery on fork #568 asked).
+            Assert.That(setup, Does.Contain("const ro = new ResizeObserver(placeCorner);"));
+            Assert.That(setup, Does.Contain("ro.observe(document.getElementById('sb-fieldcard'));"));
+            Assert.That(setup, Does.Contain("ro.observe(document.getElementById('area-panel'));"));
             foreach (var id in new[] { "fc-worktime", "fc-sectionson" })
                 Assert.That(Regex.IsMatch(html, $@"<div class=""gc-row fx-fork-row""><span class=""gc-k"">[^<]+</span><span class=""gc-v"" id=""{id}"">"),
                     Is.True, id);
@@ -354,34 +360,15 @@ public class ForkExtrasPageTests
         var codec = File.ReadAllText(Path.Combine(WwwRoot(), "..", "WireCodec.cs"));
         var encode = codec[codec.IndexOf("public static byte[] EncodeConfig(", StringComparison.Ordinal)..];
         encode = encode[..encode.IndexOf("return ms.ToArray();", StringComparison.Ordinal)].TrimEnd();
-        Assert.That(encode.Replace("\r\n", "\n"), Does.EndWith("w.Write((int)c.ForkExtrasOff);\n        w.Write((int)c.BarButtonsHidden);"),
-            "the host writes the extras off, then the buttons hidden, last");
+        Assert.That(Regex.IsMatch(encode.Replace("\r\n", "\n"),
+                @"w\.Write\(\(int\)c\.ForkExtrasOff\);\n\s*w\.Write\(\(int\)c\.BarButtonsHidden\);\n\s*// The frame's tail"),
+            Is.True, "the host writes the extras off, then the buttons hidden, and only the frame's tail after them");
 
         var transport = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js"));
         var decode = transport[..transport.IndexOf("handlers.onConfig && handlers.onConfig(", StringComparison.Ordinal)].TrimEnd();
-        Assert.That(decode.Replace("\r\n", "\n"), Does.EndWith("const forkExtrasOff = i32() >>> 0;\n          const barButtonsHidden = i32() >>> 0;"),
-            "the page reads them last, in the same order");
-    }
-
-    [Test]
-    public void The_field_cards_background_and_work_times_are_read_where_the_host_writes_them()
-    {
-        // Both are appended to a block in the middle of a frame: read anywhere else, every field after them is wrong.
-        var codec = File.ReadAllText(Path.Combine(WwwRoot(), "..", "WireCodec.cs")).Replace("\r\n", "\n");
-        var transport = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js")).Replace("\r\n", "\n");
-        Assert.Multiple(() =>
-        {
-            // The Display part of the Config frame ends: ..., rolling wheels (u8), the field card's background (i32).
-            Assert.That(Regex.IsMatch(codec, @"DB\(d\.RollingWheels\);[^\n]*\n\s*w\.Write\(d\.FieldCardOpacity\);[^\n]*\n\s*\n\s*// AutoSteer config tab"),
-                Is.True, "the host: after RollingWheels, last of Display");
-            Assert.That(Regex.IsMatch(transport, @"rollingWheels: !!u8\(\),\n\s*fieldCardOpacity: i32\(\),[^\n]*\n\s*\};"),
-                Is.True, "the page: after rollingWheels, last of display");
-            // The Status frame's field data ends: ..., the selection's time left, the work time, the time with a section on.
-            Assert.That(Regex.IsMatch(codec, @"w\.Write\(fd\.SelectionTimeLeftSeconds\);\n\s*w\.Write\(fd\.WorkSeconds\);\n\s*w\.Write\(fd\.SectionsOnSeconds\);\n\s*\}"),
-                Is.True, "the host: the two times last");
-            Assert.That(Regex.IsMatch(transport, @"selTimeLeftS: f64\(\),\n\s*workS: f64\(\), sectionsOnS: f64\(\) \};"),
-                Is.True, "the page: the two times last");
-        });
+        Assert.That(Regex.IsMatch(decode.Replace("\r\n", "\n"),
+                @"const forkExtrasOff = i32\(\) >>> 0;\n\s*const barButtonsHidden = i32\(\) >>> 0;\n\s*// The frame's tail"),
+            Is.True, "the page reads them in the same order, and only the frame's tail after them");
     }
 
     private static string WwwRoot()

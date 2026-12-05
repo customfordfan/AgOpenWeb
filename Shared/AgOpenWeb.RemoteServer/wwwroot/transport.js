@@ -268,15 +268,15 @@ window.RemoteTransport = {
           // Field data card (append-only, #321); null with no field open. m² and m; the work
           // rate of the sections that are on in ha/hr; the ground inside the field painted and
           // still to paint (m²), the job's pace (ha/hr) and the time left (s); the area selected
-          // on the map: inside the field, still to paint (m²), its time left (s); the job's work
-          // time and its time with a section on (s); NaN when not known (fork).
+          // on the map: inside the field, still to paint (m²), its time left (s); NaN when not
+          // known (fork). The job's work time and its time with a section on come in the frame's
+          // tail (below).
           let fieldData = null;
           if (u8()) {
             const f64 = () => { const v = dv.getFloat64(o, true); o += 8; return v; };
             fieldData = { boundaryAreaSqM: f64(), actualAreaSqM: f64(), tripAreaSqM: f64(), tripDistanceM: f64(),
               workRateHaPerHour: f64(), paintedInsideSqM: f64(), unpaintedSqM: f64(), paceHaPerHour: f64(),
-              timeLeftS: f64(), selInsideSqM: f64(), selUnpaintedSqM: f64(), selTimeLeftS: f64(),
-              workS: f64(), sectionsOnS: f64() };
+              timeLeftS: f64(), selInsideSqM: f64(), selUnpaintedSqM: f64(), selTimeLeftS: f64() };
           }
           // Network IO: PGN 100 sent (append-only, #337).
           const sendCorrectedPosition = !!u8();
@@ -355,6 +355,11 @@ window.RemoteTransport = {
           // Tuning on the line compares both ways.
           const lineTuneBoth = o < dv.byteLength && !!u8();
           if (lineTune && lineTuneBoth) lineTune.both = true;
+          // The job's work time and its time with a section on, seconds (the field card's rows; NaN with no field).
+          if (o + 16 <= dv.byteLength) {
+            const workS = f64(), sectionsOnS = f64();
+            if (fieldData) { fieldData.workS = workS; fieldData.sectionsOnS = sectionsOnS; }
+          }
           handlers.onStatusBar && handlers.onStatusBar({
             fixQuality, fixText, age, sats, isMetric,
             gpsOk, imuOk, autoSteerOk, machineOk, imuIp, autoSteerIp, machineIp,
@@ -539,7 +544,8 @@ window.RemoteTransport = {
             autoSteerSound: !!u8(), uTurnSound: !!u8(), hydraulicSound: !!u8(), sectionsSound: !!u8(),
             keyboardEnabled: !!u8(), startFullscreen: !!u8(), elevationLogEnabled: !!u8(),
             resolutionMultiplier: f64(), isDayMode: !!u8(), uiScale: i32(), imageryVisible: !!u8(), rollingWheels: !!u8(),
-            fieldCardOpacity: i32(), // how solid the field card's background is, percent (fork only)
+            // fork: solid until the frame's tail says otherwise (below); a host from before the setting has no tail
+            fieldCardOpacity: 100,
           };
           // AutoSteer config — full 9-tab surface (positional, matches WireCodec).
           const autosteer = {
@@ -562,9 +568,13 @@ window.RemoteTransport = {
             wheelSpeed: f64(),
           };
           // fork: the extras switched off on the Fork Extras page (ForkExtra bits), then the buttons hidden on the Bar
-          // Buttons page (BarButton bits), the frame's last bytes
+          // Buttons page (BarButton bits), the last bytes before the frame's tail
           const forkExtrasOff = i32() >>> 0;
           const barButtonsHidden = i32() >>> 0;
+          // The frame's tail (fork only): settings added later, each read only when the frame has it (a host older
+          // than this page ends before it), in WireCodec's order.
+          // How solid the field card's background is, percent (Screen & Alerts > Field Card Background).
+          if (o + 4 <= dv.byteLength) display.fieldCardOpacity = i32();
           handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer, forkExtrasOff, barButtonsHidden });
           break;
         }

@@ -418,7 +418,8 @@ public record DataStreamDto(string Name, int Finding, bool Faulty, double RateHz
 /// (ha/hr) and the time to paint what is left (s): NaN when not known (<c>MainViewModel.FieldProgress</c>;
 /// fork only). The area selected on the map: its ground inside the field and still to paint, m², and the
 /// time to paint it, s; NaN with no selection (fork only). The job's work time (the tractor moving on or near
-/// the field) and its time with a section on, s; NaN with no job (<c>JobPace</c>; fork only).</summary>
+/// the field) and its time with a section on, s; NaN with no job (<c>JobPace</c>; fork only): on the wire these
+/// two end the Status frame's tail, not the field data block.</summary>
 public record FieldDataDto(double BoundaryAreaSqM, double ActualAreaSqM, double TripAreaSqM, double TripDistanceM,
     double WorkRateHaPerHour = 0, double PaintedInsideSqM = double.NaN, double UnpaintedSqM = double.NaN,
     double PaceHaPerHour = double.NaN, double TimeLeftSeconds = double.NaN,
@@ -564,7 +565,8 @@ public record DisplayConfigDto(
     bool ImageryVisible,
     // Rolling wheels on the map (fork only): the tyres' tread turns as the wheels roll.
     bool RollingWheels = true,
-    // How solid the field data card's background is, percent (fork only).
+    // How solid the field data card's background is, percent (fork only). On the wire it is the Config frame's
+    // tail, not this part: a page from before it reads this part to RollingWheels.
     int FieldCardOpacity = 100);
 
 /// <summary>Tool/Implement tab (ConfigStore.Tool + NumSections). Type: 0 front, 1 rear,

@@ -498,7 +498,6 @@ public static class WireCodec
         w.Write(d.UiScale); // i32 — UI size, percent
         DB(d.ImageryVisible); // the field's aerial imagery on the map (#500)
         DB(d.RollingWheels); // the tyres' tread turns as the wheels roll (fork only)
-        w.Write(d.FieldCardOpacity); // i32 — how solid the field card's background is, percent (fork only)
 
         // AutoSteer config tab (full 9-tab surface). Append-only; field order mirrors
         // AutoSteerConfigDto exactly so transport.js decodes it positionally.
@@ -531,9 +530,14 @@ public static class WireCodec
         // Fork: how fast the steering turns the wheels, °/s (f64; 0 = not measured).
         w.Write(a.WheelSpeedDegS);
         // Fork: the extras switched off on the Fork Extras page (ForkExtra bits, i32), then the buttons hidden on the
-        // Bar Buttons page (BarButton bits, i32); the frame's last bytes.
+        // Bar Buttons page (BarButton bits, i32).
         w.Write((int)c.ForkExtrasOff);
         w.Write((int)c.BarButtonsHidden);
+        // The frame's tail (fork only), as the Status frame's: a setting added from 5 Dec 2026 on goes here, last,
+        // whatever part it belongs to, and the page reads each only when the frame has it. In its own part, every
+        // field after it was misread by a page from before it (Sourcery on fork #568).
+        // i32: how solid the field card's background is, percent (DisplayConfigDto.FieldCardOpacity).
+        w.Write(d.FieldCardOpacity);
         return ms.ToArray();
     }
 
@@ -911,8 +915,9 @@ public static class WireCodec
         // actual area, trip area (m²), trip distance (m), work rate of the sections on (ha/hr, fork),
         // ground inside the field painted and still to paint (m²), the job's pace (ha/hr) and the
         // time left (s), the area selected on the map: inside the field, still to paint (m²) and
-        // its time left (s), the job's work time and its time with a section on (s); NaN when not
-        // known (fork).
+        // its time left (s); NaN when not known (fork). The job's work time and its time with a
+        // section on are in the frame's tail (below), not here: older pages read this block, and two
+        // more doubles in it were read as the fields after it (Sourcery on fork #568).
         var fd = s.FieldData;
         w.Write((byte)(fd != null ? 1 : 0));
         if (fd != null)
@@ -929,8 +934,6 @@ public static class WireCodec
             w.Write(fd.SelectionInsideSqM);
             w.Write(fd.SelectionUnpaintedSqM);
             w.Write(fd.SelectionTimeLeftSeconds);
-            w.Write(fd.WorkSeconds);
-            w.Write(fd.SectionsOnSeconds);
         }
         // Network IO: PGN 100 sent (append-only, #337).
         w.Write((byte)(s.SendCorrectedPosition ? 1 : 0));
@@ -1086,6 +1089,10 @@ public static class WireCodec
         // the page reads each only when the frame has it.
         // u8: tuning on the line compares both ways (LineTuneDto.BothModes; 0 with no tuning).
         w.Write((byte)(lt is { BothModes: true } ? 1 : 0));
+        // f64, f64: the job's work time and its time with a section on, seconds (the field data card's rows;
+        // NaN with no field open).
+        w.Write(fd?.WorkSeconds ?? double.NaN);
+        w.Write(fd?.SectionsOnSeconds ?? double.NaN);
         return ms.ToArray();
     }
 

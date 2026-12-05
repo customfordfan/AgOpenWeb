@@ -328,8 +328,14 @@ public static partial class RemoteServerWiring
                                     services.GetRequiredService<AgOpenWeb.Services.Interfaces.IGpsHeadingFusionService>().ResetDirection();
                                     return;
                                 case "field.deleteApplied": // Tier-1; browser already confirmed
+                                {
+                                    bool deletes = vm.IsFieldOpen; // with no field open nothing is deleted
                                     vm.DeleteAppliedAreaConfirmed();
+                                    // Fork: the job's work time and its time with a section on start again with
+                                    // its applied area, also when nothing was painted yet (Sourcery on fork #568).
+                                    if (deletes) fieldProgress.AppliedAreaDeleted();
                                     return;
+                                }
                                 case "field.importTracks": // arg = source field name (Tier-1)
                                     if (vm.ImportTracksFromFieldCommand?.CanExecute(arg) == true)
                                         vm.ImportTracksFromFieldCommand.Execute(arg);

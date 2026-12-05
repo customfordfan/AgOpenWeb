@@ -306,7 +306,11 @@ sensors see only the datagrams that are used. It replaced the fork's `LinkCopyFi
 the copies and kept working. Fork status frame: the two-link fields come after `LineTune`, #944's `DataQuality`
 after them, the implement's GPS (`ImplementGps`, below) after that, and the frame's tail last (one field after another,
 always written, a new one last; the page reads each only when the frame has it: `LineTuneFrameTests`); at a sync keep the
-fork's stop, its detector and this order.
+fork's stop, its detector and this order. The tail so far: "both ways compared" (u8), then the job's work time and its time
+with a section on (f64 each). **The Config frame has a tail too** (5 Dec 2026, after the buttons hidden; so far the field
+card's background, i32): a setting added from then on goes there, last, whatever part of the frame it belongs to. Fork #568
+first wrote those inside the field data block and the Display part, and a page from before it (a tab left open over an
+update of the host) read every field after them from the wrong place (Sourcery on fork #568; `FieldCardFrameTests`).
 
 ### The simulator's wheels stop at the lock
 The simulated tractor steers no further than AutoSteer › *Max Steer Angle* (`VehicleConfig.MaxSteerAngle`; fork only).
@@ -563,15 +567,24 @@ on (`JobPace.SectionsOnSeconds`, from `ISectionControlService.IsAnySectionOn` at
 is and moving or not, the same gaps over 5 s left out), as h:mm. Both are kept in `job.json` (`workSeconds`,
 `sectionsOnSeconds`: `JobPace.Start(job)` and `CopyTo(job)`) and start again with the pace when the applied area is
 deleted. The card reads them from the service (`FieldProgressService.JobWorkSeconds`, `JobSectionsOnSeconds`, written
-by the host loop after each sample as its pace is; the view model gets no member): the field data block of the Status
-frame ends with them. Hidden with Fork Extras › *Ground left, time left and work time* off. In the simulator's 10x both
+by the host loop after each sample as its pace is; the view model gets no member): they end the Status frame's tail
+(not the field data block, which older pages read). Hidden with Fork Extras › *Ground left, time left and work time* off. In the simulator's 10x both
 count the motion clock's time, ten seconds for each real one, with a gap judged on the real clock, as the pace does
-(`JobPace.Sample`'s `realSeconds`). Tests: `JobPaceTests`, `FieldProgressTests`.
+(`JobPace.Sample`'s `realSeconds`). After Sourcery's review of fork #568 (5 Dec 2026): what a sample leaves in the job is
+one object put in its place in one write (`Job.Work`, `JobWorkTotals`: the three properties read and write through it,
+`JobPace.CopyTo` replaces it, `JobJsonService` takes it once), as the coverage autosave writes `job.json` from a worker
+thread and could keep the work time of one sample beside the painted ground of the next; the pace is one job's
+(`FieldProgressService._paceJob`: another job in use, or none, starts it again from what that one kept, so no job gets
+another's work; with no job the pace and the two times are the work since the field opened, kept nowhere); and Delete
+Applied Area says so itself (`FieldProgressService.AppliedAreaDeleted`, called by `RemoteServerWiring` after the view
+model's delete, with a field open): a job with nothing painted yet showed no fall of the painted area, and its time with
+a section on stayed. Tests: `JobPaceTests`, `FieldProgressTests`, `JobJsonServiceTests`
+(`JobJson_SavedWhileThePaceIsSampled_...`), `FieldCardFrameTests` (RemoteServer).
 
 **The field card see-through and compact** (fork only; the same tester, whose card covered much of the map at UI size
 115 % and 150 %): Screen & Alerts › *Field Card Background* (`DisplayConfig.FieldCardOpacity`, `display.fieldCardOpacity`,
-percent, 10 to 100, 100 by default, in AppSettings; the Display part of the Config frame ends with it, an i32 after
-`RollingWheels`) sets how solid the card's background is: `applyFieldCardLook` in `js/overlays.js` (every Config frame)
+percent, 10 to 100, 100 by default, in AppSettings; the Config frame's tail, an i32 after the buttons hidden, which a
+page reads only when the frame has it, solid otherwise) sets how solid the card's background is: `applyFieldCardLook` in `js/overlays.js` (every Config frame)
 sets `--fc-bg` and `body.fc-see`, and `css/fork-extras.css` draws the card and the area panel with
 `color-mix(in srgb, var(--panel) var(--fc-bg), transparent)` (a browser without it keeps the solid one), their words
 with an outline and a halo in the panel's colour, the row names in the full text colour, and their buttons solid. Its rows and rules are closer and its two buttons side by side
@@ -1217,7 +1230,7 @@ app's way until switched on, `ForkExtras.OffByDefault`); AppSettings names only 
 (`ForkExtrasOff` and `ForkExtrasOn`, keys; `ForkExtras.FromSaved`, `ToSavedOff`, `ToSavedOn`), so an extra added later
 starts as by default and a key no extra has is left out; the page's rows carry `offByDefault` too, so `extraOn` answers
 before the first Config frame. The store's `ForkExtras.Off`
-(`ForkExtrasConfig`) ends the Config frame (i32, after the fork's left / right balance; `config.forkExtrasOff`). The
+(`ForkExtrasConfig`) ends the Config frame's parts (i32, after the fork's left / right balance; `config.forkExtrasOff`; only the buttons hidden and the frame's tail after it). The
 page sends `extras.set|key|0` or `|1`, routed by `RemoteServerWiring` to `ForkExtrasService` (`Services/Extras`, not the
 view model; registered in `BackendServices`, started by `WebBackend.StartServices`), which saves, logs
 (`[Fork extras] ...`) and passes the official switched features on to `FeatureSwitches.Enabled`: web cards and AgShare
@@ -1310,7 +1323,7 @@ and Shown / Hidden; `buttons.hide|key|1` hides one, `|0` shows it, `all|0` shows
 saved as `AppSettings.BarButtonsHidden`, keys, and logged `[Bar buttons] Hidden: ...`). The list is `BarButtons.All`
 (`Shared/AgOpenWeb.Models/BarButtons.cs`, one `BarButton` bit and key each; the page's `BAR_BUTTONS` has the same, and
 each button on the bars is marked `data-bb="key"`, `BarButtonsPageTests`); the store's `ForkExtras.HiddenButtons`
-ends the Config frame (u32 after `ForkExtrasOff`, `config.barButtonsHidden`), so every screen hides the same ones, and
+comes after it in the Config frame (u32 after `ForkExtrasOff`, `config.barButtonsHidden`; the frame's tail follows), so every screen hides the same ones, and
 a bug report's `system_info.txt` names them. **AutoSteer, the section buttons (manual, auto, ISOBUS), the U-turn
 button and File / Application Menu are never in the list**: what starts or stops the machine stays on the screen, and so
 does the way back to the page. Off, every button shows, as official, and the choice is kept. A tester asked for it

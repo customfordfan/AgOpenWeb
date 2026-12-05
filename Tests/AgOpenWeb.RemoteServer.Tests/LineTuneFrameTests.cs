@@ -16,9 +16,10 @@ namespace AgOpenWeb.RemoteServer.Tests;
 
 /// <summary>
 /// Tuning on the line in the Status frame (fork only). The way byte is a flag, 1 Stanley and 0 Pure Pursuit, as
-/// every page reads it; "both ways compared" is the frame's last byte, which a page reads only when the frame has
-/// it. Fork #541 first put it in the way byte's bit 1: a page from before it read 2 as Stanley while Pure Pursuit
-/// was measured (Sourcery on fork #541; the rule of fork #380: a page reads the fields it knows and stops).
+/// every page reads it; "both ways compared" is the first byte of the frame's tail, which a page reads only when
+/// the frame has it. Fork #541 first put it in the way byte's bit 1: a page from before it read 2 as Stanley while
+/// Pure Pursuit was measured (Sourcery on fork #541; the rule of fork #380: a page reads the fields it knows and
+/// stops). The tail's later fields (the job's two times, <see cref="FieldCardFrameTests"/>) come after it.
 /// </summary>
 [TestFixture]
 public class LineTuneFrameTests
@@ -47,6 +48,12 @@ public class LineTuneFrameTests
     private static byte[] Frame(bool stanley, bool both) => WireCodec.EncodeStatus(
         Base with { LineTune = new LineTuneDto(2, stanley, 3, "Measuring", "", "0.30 m out", both) });
 
+    /// <summary>What the tail holds after "both ways compared": the job's two times, f64 each.</summary>
+    private const int AfterBoth = 16;
+
+    /// <summary>The tail's first byte: "both ways compared".</summary>
+    private static int BothAt(byte[] frame) => frame.Length - 1 - AfterBoth;
+
     private static int[] Differing(byte[] a, byte[] b)
     {
         Assert.That(a.Length, Is.EqualTo(b.Length), "the two frames are as long as each other");
@@ -54,16 +61,16 @@ public class LineTuneFrameTests
     }
 
     [Test]
-    public void Both_ways_compared_is_the_frame_s_last_byte_and_nothing_else([Values] bool stanley)
+    public void Both_ways_compared_is_the_tail_s_first_byte_and_nothing_else([Values] bool stanley)
     {
         byte[] one = Frame(stanley, both: false), both = Frame(stanley, both: true);
 
         Assert.Multiple(() =>
         {
-            Assert.That(Differing(one, both), Is.EqualTo(new[] { one.Length - 1 }),
+            Assert.That(Differing(one, both), Is.EqualTo(new[] { BothAt(one) }),
                 "a page from before the tail reads every byte it knows as with one way tuned");
-            Assert.That(one[^1], Is.EqualTo(0), "one way");
-            Assert.That(both[^1], Is.EqualTo(1), "both ways");
+            Assert.That(one[BothAt(one)], Is.EqualTo(0), "one way");
+            Assert.That(both[BothAt(both)], Is.EqualTo(1), "both ways");
         });
     }
 
@@ -76,7 +83,7 @@ public class LineTuneFrameTests
         Assert.That(differing, Has.Length.EqualTo(1), "the way is one byte");
         Assert.Multiple(() =>
         {
-            Assert.That(differing[0], Is.LessThan(purePursuit.Length - 1), "not the tail");
+            Assert.That(differing[0], Is.LessThan(BothAt(purePursuit)), "not the tail");
             Assert.That(purePursuit[differing[0]], Is.EqualTo(0),
                 "Pure Pursuit: 0, also while both ways are compared (2 was read as Stanley by a page that reads a flag)");
             Assert.That(stanley[differing[0]], Is.EqualTo(1), "Stanley");
@@ -88,7 +95,7 @@ public class LineTuneFrameTests
     {
         byte[] none = WireCodec.EncodeStatus(Base with { LineTune = null });
 
-        Assert.That(none[^1], Is.EqualTo(0));
+        Assert.That(none[BothAt(none)], Is.EqualTo(0));
     }
 
     [Test]
