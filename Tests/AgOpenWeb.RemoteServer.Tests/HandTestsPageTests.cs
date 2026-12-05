@@ -170,8 +170,13 @@ public class HandTestsPageTests
         }
         Assert.That(Method("Opened"), Does.Contain("Hold()"));
         Assert.That(Method("PutBack"), Does.Contain("Hold()"));
-        // Put back by what was true when the test set the skip, not by the Fork Extra at the end.
-        Assert.That(Method("PutSkipBack"), Does.Contain("was.PerField").And.Contain("Hold()").And.Not.Contain("ForkExtras"));
+        // Put back by what was true when the test set the skip; kept per field since (the Fork Extra switched on during
+        // the test), not put back at all, as a tap would write the open field's own file (Sourcery on fork #488).
+        // The behaviour: HandTestSetupWaitTests (ViewModels).
+        var skipBack = Method("PutSkipBack");
+        Assert.That(skipBack, Does.Contain("was.PerField").And.Contain("Hold()"));
+        int perFieldNow = skipBack.IndexOf("_store.ForkExtras.IsOn(ForkExtra.UTurnSkipPerField)", StringComparison.Ordinal);
+        Assert.That(perFieldNow, Is.GreaterThan(0).And.LessThan(skipBack.IndexOf("ToggleUTurnSkipRowsCommand", StringComparison.Ordinal)));
     }
 
     // The command of every transport.send in the script: each must start with the command written in quotes (' " or `),

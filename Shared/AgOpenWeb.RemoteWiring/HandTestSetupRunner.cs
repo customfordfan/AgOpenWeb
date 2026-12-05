@@ -74,6 +74,9 @@ internal sealed class HandTestSetupRunner
     private string _jobName = "";
     // This Prepare asked for the field to open, and the field's open has since been announced (its last step).
     private bool _askedOpen, _announced;
+    // This Prepare opened a field, started a job or waited for an open under way: time has passed since the hold was
+    // asked, and it is asked again before the setup is done.
+    private bool _waited;
     // The skip before the test set it (its id, mode and rows) and whether the skip was kept per field then: put back when
     // the test ends only if it was not (each field keeps its own; the Fork Extra switched meanwhile changes nothing).
     private (int Test, int Mode, int Rows, bool PerField)? _restoreSkip;
@@ -117,7 +120,7 @@ internal sealed class HandTestSetupRunner
         _done = "";
         _restoreVehicle = _restoreTool = "";
         _waitForJob = false;
-        _askedOpen = _announced = false;
+        _askedOpen = _announced = _waited = false;
         _jobName = "";
         _autoTrackWas = _vm.IsAutoTrackEnabled;
         _tests.SetupBegun();
@@ -165,7 +168,7 @@ internal sealed class HandTestSetupRunner
             _jobBefore = _jobs.ActiveJob?.Id;
             _jobName = HandTestSetupRules.NewJobName(run.Id, DateTime.Now);
             _waitForJob = true;
-            _askedOpen = true;
+            _askedOpen = _waited = true;
             _openBy = DateTimeOffset.UtcNow + OpenTimeout;
             _startJob(field, _jobName,
                 string.Create(CultureInfo.InvariantCulture, $"Started by hand test {run.Id} so that nothing is painted"));
@@ -176,7 +179,7 @@ internal sealed class HandTestSetupRunner
         if (field.Length > 0 && OpenFieldName() != field)
         {
             _tests.SetupDoing($"Opening the field {field}");
-            _askedOpen = true;
+            _askedOpen = _waited = true;
             _openBy = DateTimeOffset.UtcNow + OpenTimeout;
             _openField(field);
             if (FieldReady()) { Opened(); return; }
@@ -187,6 +190,7 @@ internal sealed class HandTestSetupRunner
         {
             // Open already, but an open or close by a screen is still under way: its steps would undo the track, skip, start.
             _tests.SetupDoing($"Waiting for the field {field} to finish opening");
+            _waited = true;
             _openBy = DateTimeOffset.UtcNow + OpenTimeout;
             _wait.Start();
             return;
@@ -249,8 +253,10 @@ internal sealed class HandTestSetupRunner
         var setup = _setup!;
         if (setup.FieldToOpen.Length > 0 && OpenFieldName() == setup.FieldToOpen)
             Did(_waitForJob ? $"field {setup.FieldToOpen} open with the new job {_jobs.ActiveJob?.TaskName}" : $"field {setup.FieldToOpen} open");
-        // Asked again: the field took a while to open, and AutoSteer may be on now or the tractor moving.
-        if ((setup.Skip is not null || setup.Track.Length > 0 || setup.Start is not null) && HoldText(Hold()) is { } hold)
+        // Asked again after a field opened, a job started or a wait for either (it took a while, and AutoSteer may be on
+        // now, the steering driven or the tractor moving), and before a skip, track or start is set: a setup that was
+        // only a field or a new job is not said to be prepared then either (Sourcery on fork #488).
+        if ((_waited || setup.Skip is not null || setup.Track.Length > 0 || setup.Start is not null) && HoldText(Hold()) is { } hold)
         {
             Fail(hold);
             return;
@@ -423,6 +429,13 @@ internal sealed class HandTestSetupRunner
         _restoreSkip = null;
         if (was.PerField) return; // each field kept its own when the test set it: the copy keeps the test's
         if (_vm.UTurnSkipMode == was.Mode && _vm.UTurnSkipRows == was.Rows) return;
+        // Kept per field now and not when the test set it (Fork Extras switched meanwhile): a tap would write the skip
+        // into the open field's own file, which may be another field than the test's copy (Sourcery on fork #488).
+        if (_store.ForkExtras.IsOn(ForkExtra.UTurnSkipPerField))
+        {
+            _toast($"U-turn skip not put back: it is kept per field now, so each field has its own; set it to {new HandTestSkip((HandTestSkipMode)was.Mode, was.Rows).Text} yourself where you want it");
+            return;
+        }
         if (Hold() is var hold && hold != HandTestHold.None)
         {
             _toast($"U-turn skip not put back {HoldWhile(hold)}: set it to {new HandTestSkip((HandTestSkipMode)was.Mode, was.Rows).Text} yourself");
