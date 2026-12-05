@@ -77,6 +77,12 @@ public class ForkExtrasPageTests
             // What a see-through card still covers (the gauge, the camera pad, the clock) is hidden until it is closed.
             Assert.That(setup, Does.Contain("coveredBySideCard(lr, clock);"));
             Assert.That(css, Does.Contain("body.fc-see .fc-covered { visibility: hidden; }"));
+            // It is marked again whenever the card or the area panel opens, closes or grows: placeCorner, which
+            // marks it, watches both (opened three seconds after the last placement, the gauge and the clock are
+            // marked at once; Sourcery on fork #568 asked).
+            Assert.That(setup, Does.Contain("const ro = new ResizeObserver(placeCorner);"));
+            Assert.That(setup, Does.Contain("ro.observe(document.getElementById('sb-fieldcard'));"));
+            Assert.That(setup, Does.Contain("ro.observe(document.getElementById('area-panel'));"));
             foreach (var id in new[] { "fc-worktime", "fc-sectionson" })
                 Assert.That(Regex.IsMatch(html, $@"<div class=""gc-row fx-fork-row""><span class=""gc-k"">[^<]+</span><span class=""gc-v"" id=""{id}"">"),
                     Is.True, id);
