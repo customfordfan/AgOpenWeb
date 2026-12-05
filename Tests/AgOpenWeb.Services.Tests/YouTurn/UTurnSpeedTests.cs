@@ -12,6 +12,7 @@ using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Pipeline;
 using AgOpenWeb.Services.Track;
 using AgOpenWeb.Services.YouTurn;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -219,26 +220,84 @@ public class UTurnSpeedTests
         Assert.That(w.Check(track, 0, true, Turn(), 0, -23, 0, 14, Tractor(12), 2), Is.Not.Null, "told again");
     }
 
+    private static GuidanceStep Step(IAudioService audio, ILogger logger) =>
+        new(Store, Substitute.For<ITrackGuidanceService>(), new YouTurnGuidanceService(),
+            Substitute.For<IAutoSteerService>(), logger, audio, new GoAroundPasses(Store, new PolygonOffsetService()));
+
+    // The step's log lines, so a warning dropped is seen not to be logged.
+    private sealed class LinesLogger : ILogger
+    {
+        public readonly List<string> Lines = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Add(formatter(state, exception));
+    }
+
     [Test]
     public void A_cycle_that_takes_AutoSteer_off_says_nothing_of_slowing_down()
     {
         // A bend (or a U-turn) found too fast in a cycle that then takes AutoSteer off (the end of a curve, a pass
         // that does not fit ahead, a guard further on): no notice, no sound, no log line (Sourcery on fork #462).
+        // The log is read, not thrown away, so a warning logged before it is dropped would show (Sourcery on fork #508).
         var audio = Substitute.For<IAudioService>();
-        var step = new GuidanceStep(Store, Substitute.For<ITrackGuidanceService>(), new YouTurnGuidanceService(),
-            Substitute.For<IAutoSteerService>(), NullLogger.Instance, audio, new GoAroundPasses(Store, new PolygonOffsetService()));
+        var log = new LinesLogger();
+        var step = Step(audio, log);
 
         step.AddSlowDown("Slow down to 8 km/h for the bend round Inner 2", "[Go around] Bend round Inner 2");
         Assert.That(step.TakeSlowDownNotice(autoSteerOn: false), Is.Null);
         audio.DidNotReceive().Play(Arg.Any<SoundEffect>());
+        Assert.That(log.Lines, Is.Empty, "nothing logged");
         Assert.That(step.TakeSlowDownNotice(autoSteerOn: true), Is.Null, "dropped, not kept for the next cycle");
+        Assert.That(log.Lines, Is.Empty, "nor logged later");
 
         step.AddSlowDown("Slow down to 8 km/h for the bend round Inner 2", "[Go around] Bend round Inner 2");
         step.AddSlowDown("Slow down to 9 km/h for the U-turn", "[U-turn] U-turn 20 m ahead");
         Assert.That(step.TakeSlowDownNotice(autoSteerOn: true),
             Is.EqualTo("Slow down to 8 km/h for the bend round Inner 2. Slow down to 9 km/h for the U-turn"));
         audio.Received(1).Play(SoundEffect.GoAroundSlowDown);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "[Go around] Bend round Inner 2", "[U-turn] U-turn 20 m ahead" }));
         Assert.That(step.TakeSlowDownNotice(autoSteerOn: true), Is.Null, "told once");
+    }
+
+    [Test]
+    public void A_U_turn_told_is_told_again_after_a_cycle_with_AutoSteer_off_and_no_warning()
+    {
+        // Told, then AutoSteer off and on again before the turn: the cycles with it off found no warning (told once
+        // already), and the told state kept the turn quiet when it went on again (Sourcery on fork #508).
+        var step = Step(Substitute.For<IAudioService>(), new LinesLogger());
+        var w = step.UTurnSpeedWarning;
+        var track = new object();
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -25, 0, 14, Tractor(12), 2), Is.Not.Null);
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -24, 0, 14, Tractor(12), 2), Is.Null, "told once at this end");
+        Assert.That(step.TakeSlowDownNotice(autoSteerOn: true), Is.Null, "a cycle with AutoSteer on and nothing new");
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -23.5, 0, 14, Tractor(12), 2), Is.Null, "still told once");
+        Assert.That(step.TakeSlowDownNotice(autoSteerOn: false), Is.Null, "a cycle with AutoSteer off, no warning found");
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -23, 0, 14, Tractor(12), 2), Is.Not.Null, "told again");
+    }
+
+    [Test]
+    public void A_warning_left_by_a_cycle_that_failed_is_never_told_late()
+    {
+        // A cycle found the warning and threw before its end (the pipeline logs it and goes on): the next cycle's
+        // start drops it, nothing is said or logged, and it is told again while it still holds (Sourcery on fork #508).
+        var audio = Substitute.For<IAudioService>();
+        var log = new LinesLogger();
+        var step = Step(audio, log);
+        var w = step.UTurnSpeedWarning;
+        var track = new object();
+        var found = w.Check(track, 0, true, Turn(), 0, -25, 0, 14, Tractor(12), 2);
+        Assert.That(found, Is.Not.Null);
+        step.AddSlowDown(found!.Value.Notice, "[U-turn] " + found.Value.LogLine);
+
+        step.DropUntoldSlowDown(); // the next cycle starts
+        Assert.That(step.TakeSlowDownNotice(autoSteerOn: true), Is.Null, "not told late");
+        audio.DidNotReceive().Play(Arg.Any<SoundEffect>());
+        Assert.That(log.Lines, Is.Empty);
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -24, 0, 14, Tractor(12), 2), Is.Not.Null, "told again: nothing was said");
+
+        step.DropUntoldSlowDown(); // nothing staged: nothing forgotten
+        Assert.That(w.Check(track, 0, true, Turn(), 0, -23, 0, 14, Tractor(12), 2), Is.Null, "told once");
     }
 
     [Test]

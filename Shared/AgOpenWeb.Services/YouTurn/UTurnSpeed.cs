@@ -80,10 +80,11 @@ public static class UTurnSpeed
     /// <param name="StanleyDistanceGain">Stanley's distance gain.</param>
     /// <param name="UTurnCompensation">The U-turn compensation (a multiplier of the steer angle).</param>
     /// <param name="UTurnStyle">The U-turn style (1: K-turn, which the model does not drive: it backs up).</param>
-    /// <param name="LookAhead">The look-ahead's settings, which the steering's look-ahead is worked out from.</param>
+    /// <param name="LookAhead">The look-ahead's settings, which the steering's look-ahead is worked out from. Given
+    /// always: left out, the drives were steered with a look-ahead of nothing (Sourcery on fork #508).</param>
     public readonly record struct Tractor(double Wheelbase, double MaxSteerDeg, double WheelSpeedDegS, bool Stanley,
         double StanleyHeadingGain, double StanleyDistanceGain, double UTurnCompensation, int UTurnStyle,
-        LookAheadSettings LookAhead = default)
+        LookAheadSettings LookAhead)
     {
         /// <summary>A K-turn, which backs up in the middle: the model drives forward only, so it is not looked at.</summary>
         public bool IsKTurn => UTurnStyle == (int)YouTurnType.KStyle;

@@ -1933,6 +1933,13 @@ itself (from the speed less the tolerance, 10.4 km/h was told 9 with 10 driven w
 the look-ahead's settings change (`Tractor.LookAhead`); a turn planned again at an end already told is told again only
 when it asks for a slower speed; a bend and a U-turn told in one cycle are both told (`GuidanceStep.JoinNotices`); a
 cycle that took AutoSteer off says nothing; a drive allocates only once per turn (its stations).
+After Sourcery's review of fork #508 (5 Dec 2026): both warnings forget what they told in every cycle that ends with
+AutoSteer off, a warning found or not (`GuidanceStep.TakeSlowDownNotice`; the Go around one only its told bends,
+`GoAroundSpeedWarning.ForgetTold`, its line's analysis kept), so a bend or a turn told, AutoSteer off and on again
+before it, is told again; AutoSteer taken off while the cycle ran counts too (`IsAutoSteerEngaged` read at the
+cycle's end); a warning left by a cycle that threw is dropped at the next cycle's start, never told late
+(`DropUntoldSlowDown`); and `UTurnSpeed.Tractor` takes its look-ahead settings always (left out, a drive was steered
+with a look-ahead of nothing).
 Tests: `UTurnSpeedTests`, `UTurnSpeedRigTests` (its explicit `Table`: rig and model by wheel speed, radius, distance from
 boundary and speed), `WheelSpeedSettingTests` (Models).
 

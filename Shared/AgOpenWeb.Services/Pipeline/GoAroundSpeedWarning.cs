@@ -85,6 +85,10 @@ public sealed class GoAroundSpeedWarning
         _pass = default;
     }
 
+    /// <summary>Forgets the bends told about, keeping the line's analysis and its cuts: nothing was said (AutoSteer
+    /// off at the cycle's end, a cycle that failed), so each is told again if AutoSteer goes on before it.</summary>
+    public void ForgetTold() => _told.Clear();
+
     /// <summary>
     /// The cycle's look: <paramref name="steered"/> is the line steered (the pass bent round its Go
     /// around obstacles by <paramref name="bend"/>, and moved for a front implement), the tractor's
