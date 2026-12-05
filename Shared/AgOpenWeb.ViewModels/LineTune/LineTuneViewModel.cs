@@ -22,7 +22,9 @@ namespace AgOpenWeb.ViewModels.LineTune;
 /// The AutoSteer page's <em>Tune on the line</em> panel: runs a <see cref="LineTuneRun"/> on the
 /// GPS cycles (<see cref="OnCycle"/>, host loop), moves the line through the same intent as the
 /// nudge buttons, and steers the values it tries through the pipeline's gains override, so the
-/// settings change only on <see cref="AcceptCommand"/>. Fork only.
+/// settings change only on <see cref="AcceptCommand"/>. With <see cref="StartBothCommand"/> it tunes
+/// Pure Pursuit and Stanley one after the other and proposes the better (<see cref="LineTuneBothModes"/>);
+/// taking it sets the way of steering too. Fork only.
 /// </summary>
 public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActions
 {
@@ -32,7 +34,7 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
     private readonly IPipelineIntents _intents;
     private readonly IConfigurationService _configService;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private LineTuneRun? _run;
+    private ILineTuneSession? _run;
     private bool _settingByUs;
 
     /// <summary>Injectable clock (seconds) for tests.</summary>
@@ -47,7 +49,8 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
         _intents = intents;
         _configService = configService;
         NowS = () => _clock.Elapsed.TotalSeconds;
-        StartCommand = new RelayCommand(Start);
+        StartCommand = new RelayCommand(() => Start(both: false));
+        StartBothCommand = new RelayCommand(() => Start(both: true));
         StopCommand = new RelayCommand(() => _run?.Stop("Stopped."));
         AcceptCommand = new RelayCommand(Accept);
         DiscardCommand = new RelayCommand(Discard);
@@ -60,34 +63,53 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
     private GuidanceConfig Guidance => _configService.Store.Guidance;
 
     public IRelayCommand StartCommand { get; }
+    /// <summary>Start a run that tunes both ways of steering and proposes the better.</summary>
+    public IRelayCommand StartBothCommand { get; }
     public IRelayCommand StopCommand { get; }
     public IRelayCommand AcceptCommand { get; }
     public IRelayCommand DiscardCommand { get; }
 
     public LineTuneStage Stage => _run?.Stage ?? LineTuneStage.Idle;
     public bool Active => _run?.Active == true;
-    /// <summary>Stanley steers (else Pure Pursuit): what the run tunes.</summary>
+    /// <summary>Stanley steers (else Pure Pursuit): what the run tunes now, or the way of the value found.</summary>
     public bool Stanley => _run?.Stanley ?? Guidance.IsStanley;
+    /// <summary>The run tunes both ways and proposes the better.</summary>
+    public bool BothModes => _run?.BothModes == true;
     public string Description => _run?.Description ?? "";
     public string ResultText => _run?.ResultText ?? "";
     public string Measurements => _run?.Measurements ?? "";
     /// <summary>Values tried so far.</summary>
-    public int LevelsTried => _run?.Levels.Count ?? 0;
+    public int LevelsTried => _run?.Tried ?? 0;
 
-    private void Start()
+    private void Start(bool both)
     {
         if (Active)
             return;
         var g = Guidance;
-        var run = new LineTuneRun(this,
-            new GuidanceGainsOverride(g.GoalPointLookAheadHold, g.StanleyDistanceErrorGain, g.StanleyHeadingErrorGain),
-            g.IsStanley, g.GoalPointLookAheadMult, g.GoalPointAcquireFactor, g.MinLookAheadDistance)
-        {
-            Log = Log,
-        };
+        var gains = new GuidanceGainsOverride(g.GoalPointLookAheadHold, g.StanleyDistanceErrorGain, g.StanleyHeadingErrorGain);
+        double mult = g.GoalPointLookAheadMult, acquire = g.GoalPointAcquireFactor, minLookAhead = g.MinLookAheadDistance;
         string vehicle = _configService.Store.ActiveVehicleProfileName;
-        run.Ended = () => KeepRun(run, vehicle);
-        _run = run;
+        LineTuneRun NewRun(bool stanley, bool ownMode, double atKmh)
+        {
+            var run = new LineTuneRun(this, gains, stanley, mult, acquire, minLookAhead, ownMode)
+            {
+                Log = Log,
+                MeasureAtKmh = atKmh,
+            };
+            run.Ended = () => KeepRun(run, vehicle, both);
+            return run;
+        }
+        var first = NewRun(g.IsStanley, ownMode: true, atKmh: 0);
+        if (both)
+        {
+            var compare = new LineTuneBothModes(first, (stanley, atKmh) => NewRun(stanley, ownMode: false, atKmh), Log);
+            compare.Ended = () => KeepComparison(compare, vehicle);
+            _run = compare;
+        }
+        else
+        {
+            _run = first;
+        }
         _run.Start();
     }
 
@@ -96,10 +118,12 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
         if (_run is not { Stage: LineTuneStage.Result, Found: { } f })
             return;
         var g = Guidance;
+        bool stanley = f.Stanley ?? g.IsStanley;
+        bool switching = stanley != g.IsStanley;
         _settingByUs = true;
         try
         {
-            if (_run.Stanley)
+            if (stanley)
             {
                 g.StanleyDistanceErrorGain = f.StanleyDistanceGain;
                 g.StanleyHeadingErrorGain = f.StanleyHeadingGain;
@@ -108,6 +132,9 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
             {
                 g.GoalPointLookAheadHold = f.LookAheadHold;
             }
+            // A run that compared the two ways: the better one steers from now on.
+            if (switching)
+                g.IsPurePursuit = !stanley;
         }
         finally { _settingByUs = false; }
         var store = _configService.Store;
@@ -128,9 +155,11 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
                 saved = ", but not saved with the vehicle " + vehicle + " (" + ex.Message + "): save the profile again";
             }
         }
-        string values = _run.Stanley
+        string values = stanley
             ? string.Create(Inv, $"Aggressiveness {f.StanleyDistanceGain:0.0#}, Overshoot Reduction {f.StanleyHeadingGain:0.0#}")
             : string.Create(Inv, $"Steer Response {f.LookAheadHold:0.0#}");
+        if (_run.BothModes)
+            values = LineTuneBothModes.ModeName(stanley) + ", " + values;
         KeepAnswer(_run, CalibrationOutcomes.Taken, $"Taken: {values}.");
         _run.MarkAccepted($"In use now{saved}: {values}.");
     }
@@ -156,7 +185,7 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
     /// A value being tried when the run stopped is kept with the moves it made (finished 0). A run that never moved the
     /// line measured nothing, and keeps nothing.
     /// </summary>
-    private void KeepRun(LineTuneRun run, string vehicle)
+    private void KeepRun(LineTuneRun run, string vehicle, bool both = false)
     {
         var levels = run.Levels.Select(l => (Level: l, Finished: true)).ToList();
         if (run.Unfinished is { Out: not null } unfinished)
@@ -171,6 +200,8 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
         };
         // The settings the run started with: a run ends as another vehicle profile is loaded, part way through it.
         var record = Gains(new CalibrationRecord(CalibrationKinds.LineTune, outcome, FirstSentence(run.ResultText)), run)
+            .Value("bothModes", both)
+            .Value("ownMode", run.OwnMode)
             .Value("speedKmh", run.RunSpeedKmh)
             .Value("stepM", LineTuneRun.StepM)
             .Value("lookAheadMult", run.SpeedFactor)
@@ -191,15 +222,58 @@ public sealed partial class LineTuneViewModel : ObservableObject, ILineTuneActio
         _configService.Store.Calibrations.Add(record);
     }
 
+    private static readonly string[] CompareColumns =
+    {
+        "stanley", "ownMode", "found", "good", "cameBack", "lookAheadHold", "stanleyDistanceGain", "stanleyHeadingGain",
+        "settleS", "overshootM", "swings", "speedKmh", "valuesTried",
+    };
+
+    /// <summary>
+    /// A run that compared the two ways, in the vehicle's calibration history (fork only): the best value of each way
+    /// with what it did (one row each), the way chosen and why. Each way's own values tried are in its own record
+    /// (<see cref="KeepRun"/>).
+    /// </summary>
+    private void KeepComparison(LineTuneBothModes compare, string vehicle)
+    {
+        if (compare.Tried == 0)
+            return;
+        string outcome = compare.Stage switch
+        {
+            LineTuneStage.Result => CalibrationOutcomes.Found,
+            LineTuneStage.Failed => CalibrationOutcomes.NotSet,
+            _ => CalibrationOutcomes.Stopped,
+        };
+        var record = Gains(new CalibrationRecord(CalibrationKinds.LineTune, outcome, FirstSentence(compare.ResultText)), compare)
+            .Value("bothModes", true);
+        record.Vehicle = vehicle;
+        foreach (var run in new[] { compare.First, compare.Second })
+        {
+            if (run == null)
+                continue;
+            var l = run.Stage is LineTuneStage.Result or LineTuneStage.Accepted ? run.FoundLevel : null;
+            var g = l?.Gains ?? run.Operator;
+            record.Row("bestOfEachMode", CompareColumns, run.Stanley ? 1 : 0, run.OwnMode ? 1 : 0, l != null ? 1 : 0,
+                l?.Good(LineTuneRun.StepM) == true ? 1 : 0, l?.CameBack == true ? 1 : 0,
+                g.LookAheadHold, g.StanleyDistanceGain, g.StanleyHeadingGain,
+                l?.SettleS ?? double.NaN, l?.OvershootM ?? double.NaN, l?.Swings ?? 0, run.RunSpeedKmh, run.Levels.Count);
+        }
+        record.Note(compare.ResultText).Note(compare.Why.Length > 0 ? "Chosen: " + compare.Why : "").Note(compare.Measurements);
+        _configService.Store.Calibrations.Add(record);
+    }
+
     /// <summary>The operator's answer to the value found, in the calibration history.</summary>
-    private void KeepAnswer(LineTuneRun run, string outcome, string summary) =>
+    private void KeepAnswer(ILineTuneSession run, string outcome, string summary) =>
         _configService.Store.Calibrations.Add(
             Gains(new CalibrationRecord(CalibrationKinds.LineTune, outcome, summary), run));
 
-    private static CalibrationRecord Gains(CalibrationRecord record, LineTuneRun run)
+    private CalibrationRecord Gains(CalibrationRecord record, ILineTuneSession run)
     {
-        var o = run.Operator;
+        // The operator's own values and way: the first run's, as it started (a compare's first run is on his way).
+        var first = run is LineTuneBothModes both ? both.First : (LineTuneRun)run;
+        var o = first.Operator;
+        bool ownStanley = first.OwnMode ? first.Stanley : !first.Stanley;
         record.Value("stanley", run.Stanley)
+            .Value("stanleyBefore", ownStanley)
             .Value("lookAheadHoldBefore", o.LookAheadHold)
             .Value("stanleyDistanceGainBefore", o.StanleyDistanceGain)
             .Value("stanleyHeadingGainBefore", o.StanleyHeadingGain);

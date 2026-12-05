@@ -394,8 +394,10 @@ public record ImplementGpsDto(
 /// <summary>Tuning on the line: <c>LineTuneStage</c> (0 Idle, 1 Waiting, 2 Measuring, 3 Result,
 /// 4 Accepted, 5 Stopped, 6 Failed), whether it tunes the Stanley gains (else Steer Response),
 /// how many values were tried, what is happening now, the outcome and every value tried (one
-/// per line).</summary>
-public record LineTuneDto(int Stage, bool Stanley, int Tried, string Description, string Result, string Measurements);
+/// per line); <paramref name="BothModes"/>: it tunes Pure Pursuit and Stanley and proposes the better (fork only),
+/// <paramref name="Stanley"/> then the way measured now, or of the value found.</summary>
+public record LineTuneDto(int Stage, bool Stanley, int Tried, string Description, string Result, string Measurements,
+    bool BothModes = false);
 
 /// <summary>One data quality sensor's judgement (<c>DataReading</c>, <c>DataQualityMonitor</c>).</summary>
 /// <param name="Name">"GPS positions", "GPS position times", "Steer module data (PGN 253)", ...</param>

@@ -231,6 +231,8 @@ input.as-valbox { width: 80px; box-sizing: content-box; }
 .lt-text { color: var(--text); font: 500 14px system-ui, sans-serif; line-height: 1.35; min-height: 19px; }
 .lt-meas { color: var(--text-2); font: 500 13px system-ui, sans-serif; line-height: 1.4; white-space: pre-wrap; margin-top: 6px; max-height: 120px; overflow-y: auto; }
 .lt-meas:empty { display: none; }
+.lt-both { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--text); font: 500 13px system-ui, sans-serif; line-height: 1.3; }
+.lt-both.disabled { opacity: 0.5; pointer-events: none; }
 #linetune .sw-btns { margin-bottom: 12px; }
 #lt-desc { min-height: 57px; } /* three lines, so the buttons below stay put */
 #linetune .sw-btns .sw-b { min-height: 44px; }

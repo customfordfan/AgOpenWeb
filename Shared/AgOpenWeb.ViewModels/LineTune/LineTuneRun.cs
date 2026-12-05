@@ -125,7 +125,7 @@ public sealed class LineTuneLevel
 /// <para>Driven by <see cref="OnSample"/> once per GPS cycle; no timers, so tests feed a
 /// simulated tractor.</para>
 /// </summary>
-public sealed class LineTuneRun
+public sealed class LineTuneRun : ILineTuneSession
 {
     // ------------------------------------------------------------ limits
 
@@ -248,6 +248,13 @@ public sealed class LineTuneRun
     private readonly Dictionary<int, LineTuneLevel> _byIndex = new();
 
     public bool Stanley { get; }
+    /// <summary>The way the run steers is the operator's own: false while a run that compares the two ways
+    /// tries the other one (<see cref="LineTuneBothModes"/>). Then the operator's own way and values steer the
+    /// waits, so the hold before the first value is not that value's.</summary>
+    public bool OwnMode { get; }
+    /// <summary>The speed to measure at (km/h; 0: the speed driven when the first value starts). A run that
+    /// compares the two ways measures the second at the first one's speed.</summary>
+    public double MeasureAtKmh { get; init; }
     public LineTuneStage Stage { get; private set; } = LineTuneStage.Idle;
     /// <summary>What is happening now, for the page.</summary>
     public string Description { get; private set; } = "";
@@ -259,8 +266,16 @@ public sealed class LineTuneRun
     public List<LineTuneLevel> Levels { get; } = new();
     /// <summary>The value being tried when the run ended, not in <see cref="Levels"/> (its moves so far); null between values.</summary>
     public LineTuneLevel? Unfinished => _level;
-    /// <summary>The gains found (the operator's where nothing better was found).</summary>
+    /// <summary>The gains found (the operator's where nothing better was found), with the way they steer.</summary>
     public GuidanceGainsOverride? Found { get; private set; }
+    /// <summary>The value found, as it was measured (null until one is found).</summary>
+    public LineTuneLevel? FoundLevel => Found is { } f ? Levels.LastOrDefault(l => l.Gains == f) : null;
+    public int Tried => Levels.Count;
+    public bool BothModes => false;
+    /// <summary>The line's nudge as the run left it (the cycle's frame; NaN before its first sample) and the time by
+    /// which its last move back shows on the line: a run that follows on the same line waits for it.</summary>
+    public double ExpectedNudge => _expectNudge;
+    public double MoveBackDueS => _movingBackUntil;
     /// <summary>The speed the run measures at (km/h; 0 until it starts measuring).</summary>
     public double RunSpeedKmh { get; private set; }
     /// <summary>What the run does, one line each (a value started, how a move went, why it waits
@@ -270,7 +285,7 @@ public sealed class LineTuneRun
     /// <summary>The run ended (a value found, stopped, or none good): what it measured is kept then (fork only).</summary>
     public Action? Ended { get; set; }
 
-    /// <summary>The operator's gains when the run started.</summary>
+    /// <summary>The operator's gains when the run started, with the way this run steers (<see cref="Stanley"/>).</summary>
     public GuidanceGainsOverride Operator => _operator;
 
     /// <summary>The look-ahead settings the run started with (the speed factor, the acquire factor and the minimum
@@ -287,14 +302,17 @@ public sealed class LineTuneRun
     private void Note(string what) => Log?.Invoke(what);
 
     /// <param name="operatorGains">The operator's Steer Response and Stanley gains.</param>
-    /// <param name="stanley">Stanley steers; else Pure Pursuit.</param>
+    /// <param name="stanley">The run tunes Stanley; else Pure Pursuit. Every value it tries steers that way.</param>
     /// <param name="speedFactor">Look-ahead speed factor (GoalPointLookAheadMult), to skip values the minimum look-ahead makes the same.</param>
+    /// <param name="ownMode">That is the way the operator steers (false: the other one, tried to compare).</param>
     public LineTuneRun(ILineTuneActions actions, GuidanceGainsOverride operatorGains, bool stanley,
-        double speedFactor, double acquireFactor, double minLookAhead)
+        double speedFactor, double acquireFactor, double minLookAhead, bool ownMode = true)
     {
         _act = actions;
-        _operator = operatorGains;
+        // Every value tried carries the way it steers, so a run on the way the operator does not use steers by it.
+        _operator = operatorGains with { Stanley = stanley };
         Stanley = stanley;
+        OwnMode = ownMode;
         _mult = speedFactor;
         _acquire = acquireFactor;
         _minLookAhead = minLookAhead;
@@ -364,7 +382,7 @@ public sealed class LineTuneRun
         _byIndex.Clear();
         Found = null;
         ResultText = "";
-        RunSpeedKmh = 0;
+        RunSpeedKmh = MeasureAtKmh;
         _headingTrial = -1;
         _index = _startIndex;
         _level = null;
@@ -380,10 +398,13 @@ public sealed class LineTuneRun
         _speeds.Clear();
         _speedMean = 0;
         Stage = LineTuneStage.Waiting;
-        Description = "Drive on a long straight line with AutoSteer on, at the speed you work at.";
+        Description = MeasureAtKmh > 0
+            ? string.Create(Inv, $"Drive on a long straight line with AutoSteer on, at about {MeasureAtKmh:0.0} km/h.")
+            : "Drive on a long straight line with AutoSteer on, at the speed you work at.";
+        string started = OwnMode ? "Started: " : "Started, the way you do not steer by, to compare: ";
         Note(Stanley
-            ? string.Create(Inv, $"Started: Stanley, Aggressiveness {_operator.StanleyDistanceGain:0.0#}, Overshoot Reduction {_operator.StanleyHeadingGain:0.0#}.")
-            : string.Create(Inv, $"Started: Pure Pursuit, Steer Response {_operator.LookAheadHold:0.0#}."));
+            ? string.Create(Inv, $"{started}Stanley, Aggressiveness {_operator.StanleyDistanceGain:0.0#}, Overshoot Reduction {_operator.StanleyHeadingGain:0.0#}.")
+            : string.Create(Inv, $"{started}Pure Pursuit, Steer Response {_operator.LookAheadHold:0.0#}."));
     }
 
     /// <summary>Stop: the operator's values steer again, a move started is moved back.</summary>
@@ -681,8 +702,9 @@ public sealed class LineTuneRun
         Stage = LineTuneStage.Measuring;
         _phase = Phase.Settle;
         // The operator's own value straight after it held the line: that hold is this value's
-        // (and a line it did not hold in time is its failure, at once).
-        if (!(joined && _level.Gains == _operator))
+        // (and a line it did not hold in time is its failure, at once). Not on the way the operator
+        // does not steer by: the operator's own way held the line, not this value.
+        if (!(joined && OwnMode && _level.Gains == _operator))
         {
             _phaseStart = s.TimeS;
             _window.Clear();

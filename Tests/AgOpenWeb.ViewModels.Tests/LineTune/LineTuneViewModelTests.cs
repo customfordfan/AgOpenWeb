@@ -350,6 +350,83 @@ public class LineTuneViewModelTests
         Assert.That(r.Get("lookAheadMult"), Is.EqualTo(mult).Within(0.0001));
     }
 
+    // ------------------------------------------------------------ both ways (fork only, 5 Dec 2026)
+
+    [Test]
+    public void Both_modes_take_the_better_way_with_its_values_only_on_use_and_keep_every_value()
+    {
+        // The operator steers by Stanley with a calm Aggressiveness; on this tractor Pure Pursuit gets back quicker.
+        _store.ActiveVehicleProfileName = "Maxxum";
+        _store.Guidance.IsPurePursuit = false;
+        _store.Guidance.StanleyDistanceErrorGain = 0.8;
+        _store.Guidance.StanleyHeadingErrorGain = 1.0;
+        _sim.Stanley = true;
+        _sim.StanleyDist = 0.8;
+        _sim.StanleyHead = 1.0;
+        var heard = new List<CalibrationRecord>();
+        _store.Calibrations.Recorded += heard.Add;
+
+        _vm.StartBothCommand.Execute(null);
+        Assert.That(_vm.BothModes, Is.True);
+        Assert.That(_vm.Stanley, Is.True, "his own way first");
+        Run(1800);
+        TestContext.Out.WriteLine(_vm.ResultText);
+        TestContext.Out.WriteLine(_vm.Measurements);
+        Assert.That(_vm.Stage, Is.EqualTo(LineTuneStage.Result), _vm.ResultText);
+        Assert.That(_vm.ResultText, Does.StartWith("Pure Pursuit is better here"));
+        Assert.That(_vm.Stanley, Is.False, "the way of the value found");
+        Assert.That(_store.Guidance.IsPurePursuit, Is.False, "nothing changes before Use these values");
+        Assert.That(_store.Guidance.GoalPointLookAheadHold, Is.EqualTo(4.0));
+
+        // Every value of both ways is kept: each way's run, then the comparison with the best of each.
+        Assert.That(heard, Has.Count.EqualTo(3));
+        Assert.That(heard[0].Get("stanley"), Is.EqualTo(1));
+        Assert.That(heard[0].Get("ownMode"), Is.EqualTo(1));
+        Assert.That(heard[1].Get("stanley"), Is.EqualTo(0));
+        Assert.That(heard[1].Get("ownMode"), Is.EqualTo(0));
+        Assert.That(heard[0].Tables["levels"].Rows.Count + heard[1].Tables["levels"].Rows.Count, Is.EqualTo(_vm.LevelsTried));
+        var compare = heard[2];
+        Assert.That(compare.Outcome, Is.EqualTo(CalibrationOutcomes.Found));
+        Assert.That(compare.Get("bothModes"), Is.EqualTo(1));
+        Assert.That(compare.Get("stanleyBefore"), Is.EqualTo(1));
+        Assert.That(compare.Get("stanley"), Is.EqualTo(0));
+        Assert.That(compare.Tables["bestOfEachMode"].Rows, Has.Count.EqualTo(2));
+        Assert.That(compare.Notes, Has.Some.StartsWith("Chosen: back on the line quicker"));
+
+        var found = System.Text.RegularExpressions.Regex.Match(_vm.ResultText, @"Pure Pursuit, Steer Response (\d+(?:\.\d+)?):");
+        Assert.That(found.Success, Is.True, _vm.ResultText);
+        double proposed = double.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+
+        _vm.AcceptCommand.Execute(null);
+        Assert.That(_vm.Stage, Is.EqualTo(LineTuneStage.Accepted), "taking it does not stop itself");
+        Assert.That(_store.Guidance.IsPurePursuit, Is.True, "the better way steers from now on");
+        Assert.That(_store.Guidance.GoalPointLookAheadHold, Is.EqualTo(proposed).Within(0.006));
+        Assert.That(_store.Guidance.StanleyDistanceErrorGain, Is.EqualTo(0.8), "Stanley's values are left as they were");
+        _config.Received(1).SaveProfiles("Maxxum", Arg.Any<string>());
+        Assert.That(_vm.ResultText, Does.Contain("Pure Pursuit, Steer Response"));
+        var taken = _store.Calibrations.Latest(CalibrationKinds.LineTune)!;
+        Assert.That(taken.Outcome, Is.EqualTo(CalibrationOutcomes.Taken));
+        Assert.That(taken.Get("stanley"), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void Both_modes_a_setting_changed_while_the_other_way_is_measured_stops_and_drops_everything()
+    {
+        _vm.StartBothCommand.Execute(null);
+        for (int i = 0; i < 18000 && _vm.Active; i++)
+        {
+            _vm.OnCycle(Cycle(), _track);
+            if (_vm.Stanley) break;   // Stanley, the other way, is measured now
+        }
+        Assume.That(_vm.Active && _vm.Stanley, Is.True, _vm.ResultText);
+        _store.Guidance.GoalPointLookAheadHold = 3.3;
+        Assert.That(_vm.Stage, Is.EqualTo(LineTuneStage.Stopped));
+        Assert.That(_vm.ResultText, Does.Contain("A steering setting was changed"));
+        _vm.AcceptCommand.Execute(null);
+        Assert.That(_store.Guidance.IsPurePursuit, Is.True);
+        Assert.That(_sim.Override, Is.Null);
+    }
+
     [Test]
     public void A_run_stopped_before_it_moved_the_line_keeps_nothing()
     {

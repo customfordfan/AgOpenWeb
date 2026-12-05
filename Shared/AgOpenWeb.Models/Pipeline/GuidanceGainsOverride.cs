@@ -10,4 +10,8 @@ namespace AgOpenWeb.Models.Pipeline;
 /// settings themselves are not touched, so the AutoSteer page, a profile save and every other
 /// reader keep the operator's values; clearing it steers by them again from the next cycle.
 /// </summary>
-public sealed record GuidanceGainsOverride(double LookAheadHold, double StanleyDistanceGain, double StanleyHeadingGain);
+/// <param name="Stanley">The way the line is steered while these gains are tried: true Stanley, false Pure
+/// Pursuit, null the operator's own (Guidance's <c>IsStanley</c>). A run that compares the two ways tries the
+/// one the operator does not use through it (fork only, 5 Dec 2026); like the gains, for the line only.</param>
+public sealed record GuidanceGainsOverride(double LookAheadHold, double StanleyDistanceGain, double StanleyHeadingGain,
+    bool? Stanley = null);

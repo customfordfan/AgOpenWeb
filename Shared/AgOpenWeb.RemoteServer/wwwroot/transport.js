@@ -306,7 +306,8 @@ window.RemoteTransport = {
           // stage: 0 idle, 1 waiting, 2 measuring, 3 result, 4 accepted, 5 stopped, 6 failed.
           let lineTune = null;
           if (o < dv.byteLength && u8()) {
-            lineTune = { stage: u8(), stanley: !!u8(), tried: u8(), description: str(), result: str(), measurements: str() };
+            const stage = u8(), way = u8();   // way: bit 0 Stanley, bit 1 both ways compared
+            lineTune = { stage, stanley: !!(way & 1), both: !!(way & 2), tried: u8(), description: str(), result: str(), measurements: str() };
           }
           // Modules found on two network links (append-only): one is now (nothing from it is
           // used), and each found since the start. kind: 0 unknown, 1 cable, 2 Wi-Fi.

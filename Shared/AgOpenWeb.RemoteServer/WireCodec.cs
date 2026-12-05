@@ -973,14 +973,15 @@ public static class WireCodec
             w.Write((float)sp.MinPressureBar);
             w.Write((float)sp.MaxPressureBar);
         }
-        // Tuning on the line (append-only, fork): [u8 present] then u8 stage, u8 stanley,
-        // u8 values tried, str description, str result, str measurements.
+        // Tuning on the line (append-only, fork): [u8 present] then u8 stage, u8 way (bit 0 Stanley, bit 1 both
+        // ways compared: a page that reads the byte as a flag still reads Stanley), u8 values tried, str description,
+        // str result, str measurements.
         var lt = s.LineTune;
         w.Write((byte)(lt != null ? 1 : 0));
         if (lt != null)
         {
             w.Write((byte)lt.Stage);
-            w.Write((byte)(lt.Stanley ? 1 : 0));
+            w.Write((byte)((lt.Stanley ? 1 : 0) | (lt.BothModes ? 2 : 0)));
             w.Write((byte)Math.Clamp(lt.Tried, 0, 255));
             WriteStr(w, lt.Description);
             WriteStr(w, lt.Result);

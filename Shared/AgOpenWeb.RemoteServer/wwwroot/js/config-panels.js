@@ -308,16 +308,35 @@ document.getElementById('lt-back').addEventListener('pointerdown', e => {
   e.stopPropagation();
   lnOpen('autosteercfg', 'ln-autosteer', () => populateAutoSteer(true));
 });
+// "Try both modes": Start tunes Pure Pursuit and Stanley and proposes the better (linetune.start|both). The tick
+// is this browser's (localStorage), as the panel's other choices are not settings.
+const ltBoth = document.getElementById('lt-both');
+const LT_BOTH_KEY = 'agopenweb.lineTuneBoth';
+try { ltBoth.checked = localStorage.getItem(LT_BOTH_KEY) === '1'; } catch (_) { /* storage off: unticked */ }
+ltBoth.addEventListener('pointerdown', e => e.stopPropagation());
+ltBoth.addEventListener('change', () => { try { localStorage.setItem(LT_BOTH_KEY, ltBoth.checked ? '1' : '0'); } catch (_) { /* kept for this page only */ } });
 for (const b of ltPanel.querySelectorAll('.rn-gated[data-cmd]'))
-  b.addEventListener('pointerdown', e => { e.stopPropagation(); if (!b.classList.contains('disabled')) rnSend(b.dataset.cmd); });
+  b.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    if (b.classList.contains('disabled')) return;
+    rnSend(b.id === 'lt-start' && ltBoth.checked ? b.dataset.cmd + '|both' : b.dataset.cmd);
+  });
 function populateLineTune() {
   const lt = statusBar && statusBar.lineTune;
   const stage = lt ? lt.stage : 0;
   const names = [tr('Ready'), tr('Waiting'), tr('Measuring'), tr('Done'), tr('In use'), tr('Stopped'), tr('No value found')];
   asSetText('lt-status', names[stage] || '');
   const stanley = lt ? lt.stanley : !!(config && config.autosteer && config.autosteer.isStanleyMode);
-  asSetText('lt-mode', stanley ? tr('(Stanley)') : tr('(Pure Pursuit)'));
   const active = stage === 1 || stage === 2;
+  // Both modes: while it runs the mode measured now; with a result, the mode of the value found.
+  asSetText('lt-mode', lt && lt.both
+    ? (active ? (stanley ? tr('(both modes: Stanley now)') : tr('(both modes: Pure Pursuit now)'))
+              : stage === 3 || stage === 4 ? (stanley ? tr('(both modes: Stanley chosen)') : tr('(both modes: Pure Pursuit chosen)'))
+    : tr('(both modes)'))
+    : stanley ? tr('(Stanley)') : tr('(Pure Pursuit)'));
+  // The tick is for the next Start: it can't change a run under way, nor a result waiting for an answer.
+  ltBoth.disabled = active || stage === 3;
+  ltBoth.parentElement.classList.toggle('disabled', active || stage === 3 || !iHoldControl);
   asSetText('lt-desc', active ? (lt.description || '')
     : stage === 0 ? tr('Press Start with AutoSteer on.')
     : stage === 3 ? tr('Look at the result below, then choose.')

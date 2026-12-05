@@ -801,12 +801,14 @@ public static partial class RemoteServerWiring
                                 }
                                 // Tuning on the line (AutoSteer page, fork): AutoSteer engaged on a line,
                                 // the run moves it and tries values; gated like every command.
+                                // linetune.start|both tunes Pure Pursuit and Stanley and proposes the better.
                                 case "linetune.start": case "linetune.stop":
                                 case "linetune.accept": case "linetune.discard":
                                 {
                                     var lt = vm.EnsureLineTuneViewModel();
                                     System.Windows.Input.ICommand lc = cmd switch
                                     {
+                                        "linetune.start" when arg == "both" => lt.StartBothCommand,
                                         "linetune.start" => lt.StartCommand,
                                         "linetune.stop" => lt.StopCommand,
                                         "linetune.accept" => lt.AcceptCommand,
@@ -1255,7 +1257,7 @@ public static partial class RemoteServerWiring
                     // races as the other projectors).
                     server.LineTuneProvider = () => vm.LineTuneViewModel is { } lt
                         ? new AgOpenWeb.RemoteServer.LineTuneDto((int)lt.Stage, lt.Stanley, lt.LevelsTried,
-                            lt.Description, lt.ResultText, lt.Measurements)
+                            lt.Description, lt.ResultText, lt.Measurements, lt.BothModes)
                         : null;
 
                     // GPS source (#157): the incoming sentence for the GPS detail card, and
