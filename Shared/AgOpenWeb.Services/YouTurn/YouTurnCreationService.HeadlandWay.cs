@@ -92,14 +92,21 @@ public static class HeadlandWaySearch
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double hardRoom = input.HardMargin + GridSlack + 1.0;
         FreeSpaceGrid grid;
+        // The grid's build stops at the search's time too: it took the time out of the budget only once it was
+        // made, so on a big field and a slow tablet the search ran past its time before it began (Sourcery on
+        // fork #486). Out of time there is said as the search's own, so the step makes it once more.
+        using var buildTime = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (input.BudgetMs < int.MaxValue) buildTime.CancelAfter((int)Math.Max(1, input.BudgetMs)); // NaN: no time set
         try
         {
             grid = FreeSpaceGrid.Build(input.MinE, input.MinN, input.MaxE, input.MaxN, input.Cell,
-                input.Fence, input.Crop, input.Obstacles, hardRoom, CropRoom, input.Worked is { } bits ? bits.IsCovered : null, ct);
+                input.Fence, input.Crop, input.Obstacles, hardRoom, CropRoom, input.Worked is { } bits ? bits.IsCovered : null,
+                buildTime.Token);
         }
         catch (OperationCanceledException)
         {
-            why = "cancelled";
+            why = ct.IsCancellationRequested ? "cancelled"
+                : FormattableString.Invariant($"{HybridAStar.OutOfTime} while the grid was made ({clock.ElapsedMilliseconds} ms)");
             return null;
         }
         long gridMs = clock.ElapsedMilliseconds;
@@ -243,8 +250,101 @@ public static class HeadlandWaySearch
         }
         path.AddRange(result.Path);
         var goal = goals[result.GoalIndex];
+        // The ground the implement sweeps, looked at closely: the search and the cycle's check look at its points
+        // a metre apart across it, and a narrow piece of crop between two of them was crossed (Sourcery on fork
+        // #486). Here, on the search's thread, as the cycle's check would hold it up.
+        if (ImplementOverCrop(path, prefixCount, prefixCount + result.OnGoalAt, rig, input.Crop,
+                input.Worked is { } covered ? covered.IsCovered : null) is { } over)
+        {
+            why = $"{over} ({gridSaid})";
+            return null;
+        }
         return new HeadlandWayFound(path, prefixCount, prefixCount + result.OnGoalAt, goal.Pass, goal.SameWay,
             result.Length, input.ExitToStart + walkedM, why, clock.ElapsedMilliseconds, result.Worked, goal.Then);
+    }
+
+    /// <summary>How far apart the implement's ground is looked at by <see cref="ImplementOverCrop"/> (m), across it
+    /// and along the track of each of its points.</summary>
+    internal const double SweptStep = 0.25;
+
+    /// <summary>A point of the implement this far into the crop is the rig followed in other steps, not the crop
+    /// (m): as the cycle's check of the way (<c>YouTurnCreationService.RigOverCrop</c>).</summary>
+    private const double SweptSlack = 0.1;
+
+    /// <summary>
+    /// The ground the implement sweeps from <paramref name="from"/> to <paramref name="to"/> on the crop still to do
+    /// (fork only): its edges (<see cref="RigFootprint.ImplementPoints"/>, a point a metre) filled in every
+    /// <see cref="SweptStep"/> across, and each of those points followed from one pose of the path to the next every
+    /// <see cref="SweptStep"/>, so no piece of crop wider than about half a metre lies between two points looked at.
+    /// A point of crop worked (<paramref name="covered"/>, as the cycle's check judges it) or within
+    /// <see cref="SweptSlack"/> of the crop's edge does not count. Null when the implement keeps off, else where it
+    /// does not. Pure: the search's thread.
+    /// </summary>
+    internal static string? ImplementOverCrop(IReadOnlyList<Vec3> path, int from, int to, RigFootprint rig,
+        IReadOnlyList<Vec2> crop, Func<double, double, bool>? covered)
+    {
+        to = Math.Min(to, path.Count);
+        if (to <= from || from < 0 || crop.Count < 3 || PolygonSlabIndex.Build(crop) is not { } index) return null;
+        int max = rig.MaxImplementPoints, perEdge = Math.Max(1, max / 3);
+        var pts = new Vec2[max];
+        var now = new List<Vec2>(max * 5);
+        var before = new List<Vec2>(max * 5);
+        var state = rig.Seed(path[from]);
+        for (int i = from; i < to; i++)
+        {
+            var pose = path[i];
+            if (i > from) state = rig.Advance(in state, pose);
+            int k = rig.ImplementPoints(in state, pose, pts);
+            now.Clear();
+            for (int j = 0; j < k; j++)
+            {
+                now.Add(pts[j]);
+                if ((j + 1) % perEdge == 0 || j + 1 >= k) continue; // the last point of its edge
+                Between(pts[j], pts[j + 1], now);
+            }
+            bool track = before.Count == now.Count;
+            for (int j = 0; j < now.Count; j++)
+            {
+                if (Over(now[j]) is { } at) return at;
+                if (!track) continue;
+                var a = before[j];
+                var b = now[j];
+                int n = (int)Math.Ceiling(Math.Sqrt(Sq(b.Easting - a.Easting) + Sq(b.Northing - a.Northing)) / SweptStep);
+                for (int t = 1; t < n; t++)
+                {
+                    double f = (double)t / n;
+                    if (Over(new Vec2(a.Easting + (b.Easting - a.Easting) * f, a.Northing + (b.Northing - a.Northing) * f)) is { } on)
+                        return on;
+                }
+            }
+            (before, now) = (now, before);
+        }
+        return null;
+
+        string? Over(Vec2 p)
+        {
+            if (!index.Contains(p.Easting, p.Northing)) return null;
+            if (covered != null && WorkedGround.Painted(covered, p.Easting, p.Northing, WorkedGround.PivotPatch) >= WorkedGround.UnderThePivot)
+                return null;
+            double depth = double.MaxValue;
+            for (int a = 0, b = crop.Count - 1; a < crop.Count; b = a++)
+                depth = Math.Min(depth, GeometryMath.PointToSegmentDistance(p.Easting, p.Northing,
+                    crop[b].Easting, crop[b].Northing, crop[a].Easting, crop[a].Northing));
+            return depth <= SweptSlack ? null
+                : FormattableString.Invariant($"the implement over the crop{(covered != null ? " still to do" : "")} at {p.Easting:F1},{p.Northing:F1}, between the points the search looked at");
+        }
+
+        static void Between(Vec2 a, Vec2 b, List<Vec2> into)
+        {
+            int n = (int)Math.Ceiling(Math.Sqrt(Sq(b.Easting - a.Easting) + Sq(b.Northing - a.Northing)) / SweptStep);
+            for (int t = 1; t < n; t++)
+            {
+                double f = (double)t / n;
+                into.Add(new Vec2(a.Easting + (b.Easting - a.Easting) * f, a.Northing + (b.Northing - a.Northing) * f));
+            }
+        }
+
+        static double Sq(double x) => x * x;
     }
 
     /// <summary>

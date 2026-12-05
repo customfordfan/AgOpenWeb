@@ -9,6 +9,7 @@ using System.Threading;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Tool;
 using AgOpenWeb.Services.PathPlanning;
+using AgOpenWeb.Services.YouTurn;
 
 namespace AgOpenWeb.Services.Tests.PathPlanning;
 
@@ -493,6 +494,37 @@ public class HeadlandWaySearchTests
         for (int i = 0; i <= result.OnGoalAt; i++)
             Assert.That(grid.PivotFree(path[i].Easting, path[i].Northing), Is.True, $"pivot in the crop at {i}");
     }
+
+    [Test]
+    public void A_narrow_tongue_of_crop_between_the_implement_s_points_is_found()
+    {
+        // The search and the cycle's check look at a 4 m implement a metre apart across it (E -2, -1, 0, 1, 2 here):
+        // a tongue of crop 0.3 m wide between two of those points was swept over unseen (Sourcery on fork #486).
+        var rig = new RigFootprint(new ToolGeometry(ToolMount.RearFixed, 4, 0, -1.5, 0, 0, 0, 0.5), 2.0, 2.6);
+        var path = Enumerable.Range(0, 81).Select(i => new Vec3(0, i * 0.25, 0)).ToList();
+        var tongue = Rect(0.35, 5, 0.65, 15);
+        var pts = new Vec2[rig.MaxImplementPoints];
+        var index = PolygonSlabIndex.Build(tongue)!;
+        var state = rig.Seed(path[0]);
+        bool sparseSeesIt = false;
+        for (int i = 0; i < path.Count; i++)
+        {
+            if (i > 0) state = rig.Advance(in state, path[i]);
+            int k = rig.ImplementPoints(in state, path[i], pts);
+            for (int j = 0; j < k; j++) sparseSeesIt |= index.Contains(pts[j].Easting, pts[j].Northing);
+        }
+        Assert.That(sparseSeesIt, Is.False, "the points a metre apart miss it");
+
+        string? over = HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, tongue, covered: null);
+
+        Assert.That(over, Does.StartWith("the implement over the crop at 0.5,"));
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, tongue, covered: (_, _) => true),
+            Is.Null, "worked crop is free to cross");
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, Rect(2.2, 5, 4, 15), covered: null),
+            Is.Null, "crop beside the implement");
+        Assert.That(HeadlandWaySearch.ImplementOverCrop(path, 0, path.Count, rig, Rect(1.95, 5, 4, 15), covered: null),
+            Is.Null, "the implement's edge 5 cm over the crop's: within the slack, as the cycle's check");
+    }
 }
 
 [TestFixture, Explicit("prints how the search does")]
@@ -514,4 +546,5 @@ public class HeadlandWaySearchBench
             TestContext.Out.WriteLine($"goal {e},{n}: {why}; {res?.Length:F0} m in {res?.Milliseconds} ms");
         }
     }
+
 }

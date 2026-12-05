@@ -68,8 +68,10 @@ public sealed class FreeSpaceGrid
     /// of the crop with <see cref="WorkedGround.OnTheGrid"/> of its points painted is worked, free ground
     /// for the pivot and the implement; the rest of the crop is still to do. Called on the thread that
     /// builds the grid. Null: the whole crop is still to do (phase 1).</param>
-    /// <param name="ct">A search no longer wanted: looked at between the stages of the build, which on a big
-    /// field take a while (Sourcery on fork #412); cancelled, it throws <see cref="OperationCanceledException"/>.</param>
+    /// <param name="ct">A search no longer wanted, or out of its time: looked at between the stages of the build,
+    /// which on a big field take a while (Sourcery on fork #412), and every 64 rows or columns inside the fills and
+    /// the distances, each of which goes over the whole grid (Sourcery on fork #486); cancelled, it throws
+    /// <see cref="OperationCanceledException"/>.</param>
     public static FreeSpaceGrid Build(double minE, double minN, double maxE, double maxN, double cell,
         IReadOnlyList<Vec2> fence, IReadOnlyList<Vec2>? crop, IEnumerable<GridObstacle> obstacles, double hardRoom,
         double cropRoom = 0, Func<double, double, bool>? covered = null, CancellationToken ct = default)
@@ -80,7 +82,7 @@ public sealed class FreeSpaceGrid
         int count = cols * rows;
 
         var inside = new bool[count];
-        Fill(fence, minE, minN, cell, cols, rows, inside);
+        Fill(fence, minE, minN, cell, cols, rows, inside, ct);
 
         var pivotFree = (bool[])inside.Clone();
         var inCrop = new bool[count];
@@ -88,7 +90,7 @@ public sealed class FreeSpaceGrid
         int workedCells = 0;
         if (crop is { Count: >= 3 })
         {
-            Fill(crop, minE, minN, cell, cols, rows, inCrop);
+            Fill(crop, minE, minN, cell, cols, rows, inCrop, ct);
             // The crop already worked leaves the crop still to do: the pivot keeps its room only from
             // what is left, and the implement and the wheels may be over what is done.
             ct.ThrowIfCancellationRequested();
@@ -110,7 +112,7 @@ public sealed class FreeSpaceGrid
             if (cropRoom > 0)
             {
                 ct.ThrowIfCancellationRequested();
-                var fromCrop = Distances(inCrop, cols, rows, cell);
+                var fromCrop = Distances(inCrop, cols, rows, cell, ct);
                 for (int i = 0; i < count; i++) if (fromCrop[i] < cropRoom) pivotFree[i] = false;
             }
             else
@@ -121,7 +123,7 @@ public sealed class FreeSpaceGrid
         var outside = new bool[count];
         for (int i = 0; i < count; i++) outside[i] = !inside[i];
         ct.ThrowIfCancellationRequested();
-        var fenceClear = Distances(outside, cols, rows, cell);
+        var fenceClear = Distances(outside, cols, rows, cell, ct);
 
         var hardClear = new float[count];
         Array.Fill(hardClear, float.PositiveInfinity);
@@ -140,8 +142,8 @@ public sealed class FreeSpaceGrid
             if (c0 > c1 || r0 > r1) continue;
             int sc = c1 - c0 + 1, sr = r1 - r0 + 1;
             var inObstacle = new bool[sc * sr];
-            Fill(o.Outline, minE + c0 * cell, minN + r0 * cell, cell, sc, sr, inObstacle);
-            var d = Distances(inObstacle, sc, sr, cell);
+            Fill(o.Outline, minE + c0 * cell, minN + r0 * cell, cell, sc, sr, inObstacle, ct);
+            var d = Distances(inObstacle, sc, sr, cell, ct);
             for (int r = 0; r < sr; r++)
                 for (int c = 0; c < sc; c++)
                 {
@@ -228,7 +230,8 @@ public sealed class FreeSpaceGrid
 
     // ── Filling a polygon (even-odd, by rows at the cells' centres) ──────────
 
-    private static void Fill(IReadOnlyList<Vec2> poly, double minE, double minN, double cell, int cols, int rows, bool[] into)
+    private static void Fill(IReadOnlyList<Vec2> poly, double minE, double minN, double cell, int cols, int rows, bool[] into,
+        CancellationToken ct)
     {
         int m = poly.Count;
         if (m < 3) return;
@@ -238,6 +241,7 @@ public sealed class FreeSpaceGrid
         var xs = new List<double>(16);
         for (int r = r0; r <= r1; r++)
         {
+            if (((r - r0) & 63) == 0) ct.ThrowIfCancellationRequested();
             double y = minN + (r + 0.5) * cell;
             xs.Clear();
             for (int i = 0, j = m - 1; i < m; j = i++)
@@ -263,7 +267,7 @@ public sealed class FreeSpaceGrid
 
     /// <summary>For every cell, the distance (m) from its centre to the nearest source cell's centre,
     /// less half a cell (0 at a source); +∞ with no source.</summary>
-    private static float[] Distances(bool[] source, int cols, int rows, double cell)
+    private static float[] Distances(bool[] source, int cols, int rows, double cell, CancellationToken ct)
     {
         const double Inf = 1e20;
         int count = cols * rows;
@@ -288,12 +292,14 @@ public sealed class FreeSpaceGrid
         // Columns, then rows.
         for (int c = 0; c < cols; c++)
         {
+            if ((c & 63) == 0) ct.ThrowIfCancellationRequested();
             for (int r = 0; r < rows; r++) f[r] = d2[r * cols + c];
             Transform1D(f, rows, outD, v, z);
             for (int r = 0; r < rows; r++) d2[r * cols + c] = outD[r];
         }
         for (int r = 0; r < rows; r++)
         {
+            if ((r & 63) == 0) ct.ThrowIfCancellationRequested();
             for (int c = 0; c < cols; c++) f[c] = d2[r * cols + c];
             Transform1D(f, cols, outD, v, z);
             for (int c = 0; c < cols; c++)

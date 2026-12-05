@@ -2151,10 +2151,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
             && headlandLine is { Count: >= 3 } && boundary?.OuterBoundary is { IsValid: true }
             && !_poseStep.IsReverse && _uTurnStep.TurnPath == null && !_uTurnStep.IsExecuting
             && _lineEntryPath == null && _lineEntryOffer == null && _sideStepPath == null;
-        // What the way was found for: the rig, the turn's settings and the passes' spacing.
+        // What the way was found for: the rig, the turn's settings and the passes' spacing. The implement's whole
+        // width too, which its ends are kept off the crop and the fence by: with the spacing alone, a width and
+        // an overlap grown together left a way checked for a narrower implement driven on (Sourcery on fork #486).
         int settings = HashCode.Combine(
             Models.Tool.RigGeometry.Stamp(config.Vehicle, config.Tool), g.UTurnRadius, g.UTurnDistanceFromBoundary,
-            config.ActualToolWidth - config.Tool.Overlap, g.LineEntryStraight,
+            HashCode.Combine(config.ActualToolWidth - config.Tool.Overlap, config.ActualToolWidth), g.LineEntryStraight,
             HashCode.Combine(g.GoAroundRadius, g.GoAroundMargin, config.Tool.MayPassOverLowObstacles,
                 config.Vehicle.TrackWidth, config.Vehicle.Wheelbase, config.Vehicle.MinTurningRadius));
         bool sameWay = _guidance.Working.IsHeadingSameWay;
