@@ -2,6 +2,9 @@
 
 This is a fork of [AgOpenGPS-Official/AgOpenWeb](https://github.com/AgOpenGPS-Official/AgOpenWeb).
 
+> [!TIP]
+> **Easier to read:** [the fork's documentation site](https://renatorgr.github.io/AgOpenWeb-Fork-Doc/) explains each of this fork's changes in short pages, with pictures, where to find it in the menus, and which ones are not in the beta yet. This README lists the same changes in full.
+
 - It adds a **sprayer readout**: boom pressure, flow and alarms from the sprayer's machine module, shown in a strip above the section buttons.
 - It also carries [some changes that the official version doesn't have yet](#other-changes-in-this-fork).
 - Everything else is the official AgOpenWeb `develop`, brought in by a pull request each day.
@@ -34,7 +37,7 @@ The readout was proposed to the official project in [AgOpenGPS-Official/AgOpenWe
 
 ## Other changes in this fork
 
-Most of these have been offered to the official project too. When one is merged there, it comes off this list.
+Most of these have been offered to the official project too. When one is merged there, it comes off this list. The same changes, with pictures: [the fork's documentation site](https://renatorgr.github.io/AgOpenWeb-Fork-Doc/).
 
 ### Switching the extras off
 
