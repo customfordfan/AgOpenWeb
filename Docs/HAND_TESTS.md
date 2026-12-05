@@ -80,9 +80,10 @@ sets it up himself.
    whether to save the painted area of a field with no job is answered by the operator.
 5. **Sets the U-turn skip** (`skip`): the mode and the rows, by the skip mode and rows buttons' own commands, in the
    copy only. With Fork Extras › *U-turn skip kept per field* on it is saved in the copy, as a tap on the buttons
-   saves it; off, the skip in use before the test is **put back when the test ends**, not while AutoSteer is on or the
-   real tractor moves, nor when the extra was switched on during the test (a tap would then write the skip into the
-   open field's own file, which may be another field): a toast says what to set it to.
+   saves it; off when the test ends, the skip in use before the test is **put back**, also when the extra was on as the
+   test set it (kept, the test's skip would carry over to the next field); not while AutoSteer is on or the real
+   tractor moves, nor when the extra was switched on during the test (a tap would then write the skip into the open
+   field's own file, which may be another field): a toast says what to set it to.
 6. **Chooses the track** (`track`) by its name, as the tracks list does; a field with two tracks of that name stops
    the setup (which one is meant can't be told). A field opened or a track chosen turns
    Auto Track off, as from a screen (AgOpenGPS turns it off with the job and when a track is picked, so the line
