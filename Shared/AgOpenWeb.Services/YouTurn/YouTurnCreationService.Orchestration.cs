@@ -785,7 +785,7 @@ public partial class YouTurnCreationService
                         netHeadingChange * 180 / Math.PI, totalHeadingChange * 180 / Math.PI);
                     var fallback = SimpleFallback(currentPosition, abHeading, turnLeft, boundary,
                         guidance, turn, uTurnSkipRows, headlandDistance, selectedTrack);
-                    yield return FallbackResult(fallback, boundary, config);
+                    yield return FallbackResult(fallback, boundary, config, input, turnAreaAsItIs);
                     yield break;
                 }
 
@@ -1056,7 +1056,7 @@ public partial class YouTurnCreationService
                 };
                 yield break;
             }
-            yield return FallbackResult(fallbackPath, boundary, config);
+            yield return FallbackResult(fallbackPath, boundary, config, input, turnAreaAsItIs);
             yield break;
         }
     }
@@ -1069,8 +1069,12 @@ public partial class YouTurnCreationService
     /// hard one, or end just before one, where the AutoSteer-off alarm then leaves no room to stop.
     /// No such turn is made; the operator is told ("No room for a U-turn before the obstacle").
     /// As official #613 (Sourcery's review, 16 Nov 2026).
+    /// A fallback made is measured as every turn built (<see cref="TurnPathResult.UnworkedAtEnds"/>: from
+    /// where it leaves the pass of <paramref name="input"/>, onto the next pass, in the turn area
+    /// <paramref name="turnArea"/>), so the snake weighs it as any turn (Sourcery on fork #483). Fork only.
     /// </summary>
-    internal TurnPathResult FallbackResult(List<Vec3> fallback, Boundary? boundary, ConfigurationStore config)
+    internal TurnPathResult FallbackResult(List<Vec3> fallback, Boundary? boundary, ConfigurationStore config,
+        YouTurnCreationInput? input = null, Func<Vec3, int>? turnArea = null)
     {
         if (fallback.Count <= 10) return new TurnPathResult(null, UsedFallback: true);
         if (boundary != null && !ClearsTurnObstacles(fallback, boundary, config, out int crossed, ExitReach,
@@ -1079,7 +1083,26 @@ public partial class YouTurnCreationService
             _logger.LogWarning("[YouTurn] The fallback turn would cross obstacle {I}, or end right before it; no turn.", crossed + 1);
             return new TurnPathResult(null, UsedFallback: true) { AtObstacle = true };
         }
-        return new TurnPathResult(fallback, UsedFallback: true);
+        return new TurnPathResult(fallback, UsedFallback: true)
+        {
+            UnworkedAtEnds = input == null || turnArea == null ? double.NaN
+                : UnworkedAtEnds(fallback, LeavesPassAt(fallback, input.GuidancePoints), input.GuidancePoints, NextPassFor(input), turnArea),
+        };
+    }
+
+    /// <summary>
+    /// The next pass of <paramref name="input"/>, bent round its Go around obstacles as it is steered: the one
+    /// the last build made, or made here when the generator stopped before it (a fallback after a turn that
+    /// fitted nowhere). Made here, the build's own (<see cref="LastDestinationPass"/>) is left as it was.
+    /// </summary>
+    private List<Vec3>? NextPassFor(YouTurnCreationInput input)
+    {
+        if (_bentDestination != null) return _bentDestination;
+        var kept = (_straightDestination, _bentDestination, _destinationEnds, _destinationWithRunOn);
+        BuildNewOffsetCurveList(input, NextPassDistAway(input));
+        var next = _bentDestination;
+        (_straightDestination, _bentDestination, _destinationEnds, _destinationWithRunOn) = kept;
+        return next;
     }
 
     /// <summary>

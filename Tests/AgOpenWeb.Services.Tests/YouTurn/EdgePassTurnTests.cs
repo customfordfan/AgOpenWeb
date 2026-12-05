@@ -112,6 +112,8 @@ public class EdgePassTurnTests
             Assert.That(r.Path!.All(p => GeometryMath.IsPointInPolygon(Olival, p.Easting, p.Northing)),
                 Is.True, "inside the fence");
             Assert.That(_log.Lines, Has.Some.Contains("the omega turn instead"), "the sagitta fitted nowhere, so the omega was tried");
+            // Measured as every turn built: the snake weighs it (Sourcery on fork #483).
+            Assert.That(r.UnworkedAtEnds, Is.Not.NaN, "what the fallback leaves to do is measured");
         });
     }
 
@@ -144,6 +146,7 @@ public class EdgePassTurnTests
             Assert.That(r.Path, Is.Not.Null);
             Assert.That(r.Path!.Max(p => p.Easting), Is.LessThan(10.0 - 3.0), "inside the turn line on the fence side");
             Assert.That(r.Path!.Max(p => p.Northing), Is.LessThanOrEqualTo(150.0 - 3.0 + 0.01), "the U-turn distance from the fence ahead");
+            Assert.That(r.UnworkedAtEnds, Is.Not.NaN, "what the fallback leaves to do is measured");
         });
     }
 

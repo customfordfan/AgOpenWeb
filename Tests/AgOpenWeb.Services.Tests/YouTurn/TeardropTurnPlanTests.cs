@@ -333,6 +333,8 @@ public class TeardropTurnPlanTests
         Assert.That(off.Teardrop, Is.False);
         // What the turn leaves to do is measured whatever the setting: the snake weighs a turn seated
         // back for an obstacle against one onto a nearer pass (fork only); the turn is the usual one.
+        Assert.That(off.UnworkedAtEnds, Is.Not.NaN, "measured with the setting off");
+        Assert.That(off.UnworkedAtEnds, Is.EqualTo(usual.UnworkedAtEnds).Within(1e-9), "the same measure as the usual turn's");
         Assert.That(off.Path, Has.Count.EqualTo(usual.Path!.Count));
         for (int i = 0; i < usual.Path.Count; i++)
             Assert.That(GeometryMath.Distance(off.Path![i], usual.Path[i]), Is.LessThan(1e-9), $"point {i}");
