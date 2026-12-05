@@ -1047,8 +1047,8 @@ public sealed class YouTurnStateMachine
     /// <summary>A way through the headland checked again on the real outlines and the coverage map
     /// (fork only): <see cref="YouTurnCreationService.HeadlandWayFits"/>.</summary>
     public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why,
-        Func<double, double, bool>? isPointCovered = null) =>
-        _creation.HeadlandWayFits(way, headlandLine, boundary, out why, isPointCovered);
+        Func<double, double, bool>? isPointCovered = null, int judgeFrom = 0) =>
+        _creation.HeadlandWayFits(way, headlandLine, boundary, out why, isPointCovered, judgeFrom);
 
     /// <summary>
     /// The tractor, in the headland, is at the end of its pass heading out of the field (the pass

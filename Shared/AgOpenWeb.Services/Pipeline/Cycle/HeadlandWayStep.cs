@@ -161,6 +161,7 @@ internal sealed class HeadlandWayStep
     private HeadlandWayFound? _driven;     // the way being driven: the pipeline's line-entry path
     private HeadlandWayFound? _drivenWhole; // the same as it was when it started, before it was cut behind the tractor
     private int _drivenWorked;             // the worked area's generation it was checked on
+    private int _drivenCut;                // the points of _drivenWhole cut behind the tractor so far
     private bool _switched;                // it has left the tractor's own pass
     private int _progress;                 // after that, the point of its path the tractor is at
     private long _drivenObstacles;         // the obstacles it was checked against
@@ -246,13 +247,18 @@ internal sealed class HeadlandWayStep
             // The job's worked area cleared or replaced under it (a new job, the worked area deleted, another
             // job loaded): the way was judged on the ground worked then, the crop it crosses and that under the
             // implement and the wheels. Checked again on the map as it is now, and stopped as for the fence
-            // when it no longer keeps to the headland and the ground worked (Sourcery on fork #461).
+            // when it no longer keeps to the headland and the ground worked (Sourcery on fork #461). Only the
+            // way still ahead is judged on the crop (`judgeFrom`: the point of the whole way the tractor is at,
+            // its rig followed there from the start as it was driven): the stretch behind it crossed crop that
+            // was worked then, and judged on the map cleared it stopped AutoSteer with the rest of the way in
+            // the headland (Sourcery on fork #509).
             if (v.WorkedGeneration != _drivenWorked)
             {
                 _drivenWorked = v.WorkedGeneration;
                 string unfit = "no field";
+                int judgeFrom = _switched ? _drivenCut + _progress : 0;
                 if (v.HeadlandLine == null || v.Boundary == null
-                    || !_youTurn.HeadlandWayFits(_drivenWhole!, v.HeadlandLine, v.Boundary, out unfit, v.IsPointCovered))
+                    || !_youTurn.HeadlandWayFits(_drivenWhole!, v.HeadlandLine, v.Boundary, out unfit, v.IsPointCovered, judgeFrom))
                 {
                     _logger.LogInformation("[HeadlandWay] The job's worked area changed under the way to pass {Pass} and the way no longer fits: {Why}; AutoSteer off",
                         GuidanceStep.PassName(driven.Pass), unfit);
@@ -445,11 +451,20 @@ internal sealed class HeadlandWayStep
         var pivot = v.Pivot;
         int from = 0;
         while (from + 1 < way.PrefixCount && Along(pivot, way.Path[from + 1]) >= 0) from++;
+        // The goal's index moves with the points left out, as when the way is cut behind the tractor: left as
+        // it was, the check again on a worked area changed read the path that far past the goal, or past its
+        // end (Sourcery on fork #509).
         if (from > 0)
-            way = way with { Path = way.Path.GetRange(from, way.Path.Count - from), PrefixCount = way.PrefixCount - from };
+            way = way with
+            {
+                Path = way.Path.GetRange(from, way.Path.Count - from),
+                PrefixCount = way.PrefixCount - from,
+                OnPassFrom = Math.Max(0, way.OnPassFrom - from),
+            };
         _driven = way;
         _drivenWhole = way;
         _drivenWorked = v.WorkedGeneration;
+        _drivenCut = 0;
         _switched = false;
         _drivenObstacles = YouTurnCreationService.ObstacleStamp(v.Boundary!);
         _drivenField = FieldStamp(v.Boundary!, v.HeadlandLine!);
@@ -508,6 +523,7 @@ internal sealed class HeadlandWayStep
         }
         if (from == 0) return way;
         _progress -= from;
+        _drivenCut += from;
         _driven = way with
         {
             Path = way.Path.GetRange(from, way.Path.Count - from),

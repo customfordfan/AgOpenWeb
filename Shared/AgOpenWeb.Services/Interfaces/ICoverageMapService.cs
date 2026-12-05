@@ -108,9 +108,11 @@ public interface ICoverageMapService
     /// worked area deleted, a job or its tiles loaded, the field closed, a new grid. Not by painting (the
     /// map only adds to the worked area then), nor by a grid grown with its worked area kept. What judged
     /// ground worked by the map on another thread, or some cycles ago (the way through the headland over
-    /// passes already worked), judges it again when it changes (Sourcery on fork #461). A plain read.
+    /// passes already worked), judges it again when it changes (Sourcery on fork #461). A plain read. No
+    /// default: a map that kept 0 for ever would never have a way offered or driven checked again (Sourcery on
+    /// fork #509).
     /// </summary>
-    int WorkedGeneration => 0;
+    int WorkedGeneration { get; }
 
     /// <summary>
     /// Calculate coverage for a section segment using coordinate transform method.

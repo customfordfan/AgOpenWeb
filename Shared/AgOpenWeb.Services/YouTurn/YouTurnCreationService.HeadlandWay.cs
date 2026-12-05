@@ -644,9 +644,12 @@ public partial class YouTurnCreationService
     /// implement as the search seeds it there; over worked crop as the pivot is
     /// (<see cref="WorkedGround.UnderThePivot"/>). The front wheels too (Sourcery on fork #461), but on the
     /// pass the way leads onto (<see cref="RigFootprint.OnPassOf"/> its first point there): they come onto
-    /// it a wheelbase before the pivot does. Null when it keeps off, else what is over the crop.
+    /// it a wheelbase before the pivot does. Only the points from <paramref name="judgeFrom"/> on are judged,
+    /// the rig still followed from where the way leaves the pass. Null when it keeps off, else what is over
+    /// the crop.
     /// </summary>
-    private string? RigOverCrop(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Func<double, double, bool>? isPointCovered)
+    private string? RigOverCrop(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Func<double, double, bool>? isPointCovered,
+        int judgeFrom = 0)
     {
         if (way.OnPassFrom <= way.PrefixCount || PolygonSlabIndex.Build(headlandLine) is not { } crop) return null;
         var config = _configStore;
@@ -659,6 +662,7 @@ public partial class YouTurnCreationService
         {
             var pose = path[i];
             if (i > way.PrefixCount) state = rig.Advance(in state, pose);
+            if (i < judgeFrom) continue; // driven already: followed, not judged
             int k = rig.ImplementPoints(in state, pose, pts);
             int wheels = k;
             var (rr, rl, fr, fl) = rig.Wheels(pose);
@@ -738,13 +742,17 @@ public partial class YouTurnCreationService
     /// the headland only), the implement and the wheels off the crop still to do too
     /// (<see cref="RigOverCrop"/>), in the field and out of every obstacle not driven through, the implement off
     /// a hard fence as a manual U-turn keeps it, and clear of the obstacles as a turn.
-    /// <paramref name="why"/> names the check that failed.
+    /// <paramref name="why"/> names the check that failed. <paramref name="judgeFrom"/>, a way being driven
+    /// checked again when the worked area changed (<see cref="Pipeline.HeadlandWayStep"/>): the point the
+    /// tractor is at, before which the crop is not judged, as the ground it crossed was worked when it crossed
+    /// it (Sourcery on fork #509); the fence and the obstacles, which the worked area does not change, are
+    /// checked on the whole way as when it was taken.
     /// </summary>
     public bool HeadlandWayFits(HeadlandWayFound way, IReadOnlyList<Vec3> headlandLine, Boundary boundary, out string why,
-        Func<double, double, bool>? isPointCovered = null)
+        Func<double, double, bool>? isPointCovered = null, int judgeFrom = 0)
     {
         var path = way.Path;
-        for (int i = way.PrefixCount; i < way.OnPassFrom; i++)
+        for (int i = Math.Max(way.PrefixCount, judgeFrom); i < way.OnPassFrom; i++)
         {
             if (!GeometryMath.IsPointInPolygon(headlandLine, path[i].Easting, path[i].Northing)) continue;
             if (isPointCovered == null)
@@ -755,7 +763,7 @@ public partial class YouTurnCreationService
                 return false;
             }
         }
-        if (RigOverCrop(way, headlandLine, isPointCovered) is { } over) { why = over; return false; }
+        if (RigOverCrop(way, headlandLine, isPointCovered, judgeFrom) is { } over) { why = over; return false; }
         if (LeavesField(path, boundary)) { why = "it leaves the field or enters an obstacle"; return false; }
         // A pass done driven back along keeps no less from a hard fence than its implement has on it, and the
         // way onto it as much, as the search keeps it (HeadlandWaySearch.BackMargin): held to the U-turn
