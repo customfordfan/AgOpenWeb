@@ -2359,6 +2359,9 @@ public sealed class YouTurnStateMachine
             // It is taken only when there is no turn onto `pass`. On a tester's field (Casa, the farm job
             // harness, a 3 m drill, 5 Dec 2026) the snake went 40 -> 39 -> 40 -> 39, each turn onto the
             // pass beside landing where the one before had and leaving the same 67.5 m. Fork only.
+            // A landing judged in another field is forgotten first (with no map TurnRepeatsLanding,
+            // which does it, returns before; Sourcery on fork #547).
+            ForgetLandingsOfAnotherField(in ctx);
             bool landedBefore = made && turn.TurnPath is { Count: > 1 } besidePath
                 && LandingAt(track, beside, !turn.WasHeadingSameWayAtTurnStart, besidePath[^1]) != null;
             if (!made || (!landedBefore && built.UnworkedAtEnds < first.UnworkedAtEnds - YouTurnCreationService.TeardropMinGain))
