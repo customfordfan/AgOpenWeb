@@ -10,6 +10,7 @@ using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Guidance;
 using AgOpenWeb.Services.Geometry;
+using AgOpenWeb.Services.Pipeline;
 using AgOpenWeb.Services.Track;
 using AgOpenWeb.Services.YouTurn;
 using NUnit.Framework;
@@ -219,6 +220,92 @@ public class FenceCornersTests
         Assert.That(bend?.Blocked ?? Array.Empty<int>(), Is.Empty, "no notice and no U-turn before a corner of the fence: the pass ends there, as before");
         var pass = EveryTwoMetres();
         Assert.That(passes.Bent(track, 0, pass, boundary), Is.SameAs(pass));
+    }
+
+    [Test]
+    public void A_pass_that_leaves_the_field_across_a_bay_still_ends_there()
+    {
+        // A bay of the east fence about 38 m along the pass, reaching 20 m past its line (to x 76): the pass leaves
+        // the field across it, with field before and after. Its ground is a corner by FenceCorners' rule, but no bend
+        // round it stays inside the field, so the pass is left as it is and ends at the bay, as before (Sourcery on
+        // fork #475 took it for a field exit bent round).
+        var (passes, track) = Setup();
+        var bay = Fence(east: Spike(140, 170, tip: PassEasting - 20));
+        var boundary = Field(bay);
+        Assert.That(FenceCorners.Find(TwoPoints(), bay, Reach), Is.Not.Empty, "a corner by its ground alone");
+
+        var bend = passes.For(track, 0, track.Points, boundary);
+        Assert.That(bend?.GoneRound ?? Array.Empty<int>(), Is.Empty, "not gone round");
+        Assert.That(bend?.Blocked ?? Array.Empty<int>(), Is.Empty, "not told");
+        var pass = EveryTwoMetres();
+        Assert.That(passes.Bent(track, 0, pass, boundary), Is.SameAs(pass));
+        Assert.That(passes.BentAtFenceCorners(track, 0, pass, boundary, onToolLine: true), Is.SameAs(pass));
+    }
+
+    [Test]
+    public void From_the_implements_own_line_corners_are_looked_for_as_far_as_the_tractors_wheels_reach()
+    {
+        // A 2 m implement shifted 1 m left of the tractor, the track 1.9 m. The U-turn state machine walks the
+        // implement's line for the end of a pass, and from it the tractor's right wheels reach 1.95 m. A spike
+        // coming in to 1.7 m right of that line is over the wheels' track, so the end of the pass is found there
+        // (PassEnds.RigFits); the corners were looked for only as far as the rig reaches from the tractor's line
+        // (1.5 m), so that line was not bent and the pass ended at the spike while the pipeline steered round it
+        // (Sourcery on fork #475).
+        var (passes, track) = Setup();
+        var c = ConfigurationStore.Instance;
+        c.Tool.Width = 2;
+        c.Tool.SetSectionWidth(0, 200);
+        c.Tool.Offset = -1;
+        var fence = Fence(east: Spike(145, 155, tip: PassEasting + 1.7));
+        var boundary = Field(fence);
+        Assert.That(passes.FenceCornerReachFrom(onToolLine: true), Is.EqualTo(1.95).Within(1e-9));
+        Assert.That(passes.FenceCornerReach, Is.EqualTo(1.5).Within(1e-9), "from the tractor's line");
+        var fits = PassEnds.RigFits(fence, PassEnds.RigSides(c, onToolLine: true))!;
+        Assert.That(fits(new Vec3(PassEasting, 148, 0), new Vec3(PassEasting, 152, 0)), Is.False, "the wheels do not fit past the spike");
+
+        var toolLine = EveryTwoMetres();
+        var walked = passes.BentAtFenceCorners(track, 0, toolLine, boundary, onToolLine: true);
+        Assert.That(walked, Is.Not.SameAs(toolLine), "bent round the spike: the pass does not end there");
+        Assert.That(walked.Where(p => p.Northing > 147 && p.Northing < 153).Max(p => p.Easting), Is.LessThan(PassEasting));
+
+        // The tractor's line 1 m right, as the pipeline steers it: bent round the spike too.
+        var tractorLine = EveryTwoMetres(PassEasting + 1);
+        Assert.That(passes.Bent(track, 1, tractorLine, boundary), Is.Not.SameAs(tractorLine));
+    }
+
+    [Test]
+    public void A_bend_round_a_corner_gets_the_warning_to_slow_down()
+    {
+        // The corners' rounds are kept out of Rounds (nothing pins them) and kept apart for the warning to slow down:
+        // before, a bend round a corner of the fence had no warning however fast it was come to (Sourcery on fork #475).
+        var (passes, track) = Setup();
+        var c = ConfigurationStore.Instance;
+        c.Guidance.GoAroundRadius = 5;
+        c.Guidance.GoAroundMargin = 0.3;
+        var bend = passes.For(track, 0, track.Points, Field(Fence()))!;
+        Assert.That(bend.Rounds, Is.Empty, "nothing pins it");
+        Assert.That(bend.FenceCornerRounds, Has.Count.EqualTo(1));
+
+        var follower = new GoAroundSpeed.Follower(Wheelbase: 3, MaxSteerDeg: 35, Hold: 4, Mult: 1.5, MinLookAhead: 2);
+        GoAroundSpeedWarning.Warning? Approach(double kmh)
+        {
+            var warning = new GoAroundSpeedWarning();
+            for (double n = 30; n <= 160; n += kmh / 3.6 * 0.1)
+            {
+                var p = bend.Points.MinBy(v => Math.Abs(v.Northing - n));
+                if (warning.Check(track, 0, bend, bend.Points, p.Easting, n, 0, kmh, follower, passes.SafetyMargin) is { } w)
+                    return w;
+            }
+            return null;
+        }
+
+        var told = Approach(15);
+        Assert.That(told, Is.Not.Null, "told before the bend");
+        Assert.That(told!.Value.FenceCorner, Is.True);
+        Assert.That(told.Value.Notice, Does.Contain("for the bend round a corner of the fence"));
+        Assert.That(told.Value.LogLine, Does.StartWith("Bend round a corner of the fence "));
+        if (told.Value.SafeKmh > 0)
+            Assert.That(Approach(told.Value.SafeKmh), Is.Null, $"not at {told.Value.SafeKmh} km/h");
     }
 
     [Test]

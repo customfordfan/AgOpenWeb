@@ -74,7 +74,15 @@ public sealed class ObstacleDetour
     /// <param name="Blocked">The obstacles the pass runs into with no room to go round.</param>
     /// <param name="Rounds">Each obstacle gone round: which side, and where the tractor counts as beside it.</param>
     public sealed record Bend(List<Vec3> Points, IReadOnlyList<int> GoneRound, IReadOnlyList<int> Blocked,
-        IReadOnlyList<RoundedObstacle> Rounds);
+        IReadOnlyList<RoundedObstacle> Rounds)
+    {
+        /// <summary>
+        /// The corners of a hard fence gone round (<see cref="FenceCorners"/>), kept out of <see cref="Rounds"/> by
+        /// <see cref="GoAroundPasses"/> (nothing pins them, and their indices are past the field's list), for the
+        /// warning to slow down before a bend (<see cref="Pipeline.GoAroundSpeedWarning"/>) only. Fork only.
+        /// </summary>
+        public IReadOnlyList<RoundedObstacle> FenceCornerRounds { get; init; } = Array.Empty<RoundedObstacle>();
+    }
 
     /// <param name="InnerIndex">The obstacle's index in <see cref="Boundary.InnerBoundaries"/>.</param>
     /// <param name="Side">+1 bent to the left of the pass (the way its points run), -1 to the right.</param>
