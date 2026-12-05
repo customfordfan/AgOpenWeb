@@ -14,7 +14,8 @@ Work being done or agreed, one file per plan. Each starts with a **Status** line
 | [OBSTACLE_GO_AROUND_PLAN.md](OBSTACLE_GO_AROUND_PLAN.md) | Implemented, for review upstream: going around obstacles with one pass for steering and U-turns |
 | [RTCM_FORWARDING_PLAN.md](RTCM_FORWARDING_PLAN.md) | Built; open bench checks |
 | [SPRINTS_AFTER_R1_PLAN.md](SPRINTS_AFTER_R1_PLAN.md) | Proposed: the enhancements after Release 1 in six sprints, a release about every six weeks; on the project board |
-| [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md) | Proposed: a spike before Release 1 of a U-turn planner that builds candidate turns and checks them (allowed area, pass table, one check), to gather the data for deciding whether it replaces the rule-per-shape method |
+| [UTURN_PLANNER_BUILD_PLAN.md](UTURN_PLANNER_BUILD_PLAN.md) | In progress (Phase 1, steps 1.1 to 1.4 built): the search planner built for production as a component of its own (Phase 1), then wired into the app in place of the present method (Phase 2) |
+| [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md) | Spike done, with its report: a search planner works 39 % more of the test fields than the present method; decided 2026-12-04 that it replaces it |
 
 - **[Ideas/](Ideas/)**: written up but not started or on hold. Nothing there is agreed.
 - **[Completed/](Completed/)**: done, decided, or overtaken (much of it from the Avalonia UI). Code
