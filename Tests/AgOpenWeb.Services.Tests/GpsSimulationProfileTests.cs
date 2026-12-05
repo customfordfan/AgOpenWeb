@@ -123,12 +123,16 @@ public class GpsSimulationProfileTests
     {
         var sim = new GpsSimulationService();
         sim.Initialize(Start);
-        double wheels = double.NaN;
-        sim.GpsDataUpdated += (_, e) => wheels = e.Data.SteerAngleDegrees;
+        var wheels = new List<double>();
+        sim.GpsDataUpdated += (_, e) => wheels.Add(e.Data.SteerAngleDegrees);
 
-        for (int i = 0; i < 15; i++) sim.Tick(35, Dt);
+        for (int i = 0; i < 16; i++) sim.Tick(35, Dt);
 
-        Assert.That(wheels, Is.GreaterThanOrEqualTo(34), "34 of 35 in half a second: six degrees a step at first");
+        // CSim.DoSimTick: 6 degrees a step while more than 11 away, 2 while more than 5, half a degree while more
+        // than 1, then the angle asked. Each step, not only where they are after half a second: wheels that
+        // jumped there, or went past and came back, got there too.
+        Assert.That(wheels, Is.EqualTo(new[] { 6, 12, 18, 24, 26, 28, 30, 30.5, 31, 31.5, 32, 32.5, 33, 33.5, 34, 35 })
+            .Within(1e-9));
     }
 
     [TestCase(0.0, 0.87, 0.75)]           // the Maxxum's antenna, facing north
@@ -179,6 +183,169 @@ public class GpsSimulationProfileTests
         Assert.That(GpsSimulationService.Wheelbase(double.NaN), Is.EqualTo(GpsSimulationService.CsimWheelbase));
         Assert.That(GpsSimulationService.Wheelbase(-1), Is.EqualTo(GpsSimulationService.CsimWheelbase));
         Assert.That(GpsSimulationService.Wheelbase(2.7), Is.EqualTo(2.7));
+    }
+
+    // Sourcery on fork #573: the turn of a step is the step over the wheelbase, so a profile file with a wheelbase
+    // of next to nothing turned the tractor thousands of times round in one step, and the heading was brought
+    // back into range one turn at a time.
+    [Test]
+    public void A_wheelbase_outside_the_settings_range_is_held_to_it()
+    {
+        Assert.That(GpsSimulationService.Wheelbase(1e-9), Is.EqualTo(0.5));
+        Assert.That(GpsSimulationService.Wheelbase(0.2), Is.EqualTo(0.5));
+        Assert.That(GpsSimulationService.Wheelbase(0.5), Is.EqualTo(0.5));
+        Assert.That(GpsSimulationService.Wheelbase(20), Is.EqualTo(20));
+        Assert.That(GpsSimulationService.Wheelbase(1e9), Is.EqualTo(20));
+    }
+
+    [Test]
+    public void With_a_wheelbase_of_next_to_nothing_in_the_profile_a_step_turns_as_on_the_shortest_tractor()
+    {
+        double Turn(double wheelbase)
+        {
+            var sim = new GpsSimulationService(Tractor(wheelbase, 30, wheelSpeed: 90));
+            sim.Initialize(Start);
+            sim.StepDistance = 5.0 / 40.0;
+            for (int i = 0; i < 60; i++) sim.Tick(30, Dt);
+            double before = sim.HeadingRadians;
+            sim.Tick(30, Dt);
+            return Math.IEEERemainder(sim.HeadingRadians - before, 2 * Math.PI);
+        }
+
+        Assert.That(Turn(0.001), Is.EqualTo(Turn(0.5)).Within(1e-12));
+        Assert.That(Turn(0.5), Is.GreaterThan(0).And.LessThan(0.1), "a few degrees a step, not turns");
+    }
+
+    [TestCase(0.0, 0.0)]
+    [TestCase(1.0, 1.0)]
+    [TestCase(7.0, 7.0 - 2 * Math.PI)]
+    [TestCase(-1.0, 2 * Math.PI - 1.0)]
+    [TestCase(-1e-20, 0.0)]                      // a hair under north is north, not a whole turn
+    [TestCase(double.NaN, 0.0)]
+    [TestCase(double.PositiveInfinity, 0.0)]
+    [TestCase(double.NegativeInfinity, 0.0)]
+    public void A_heading_is_brought_into_one_turn(double radians, double expected)
+    {
+        Assert.That(GpsSimulationService.NormalizeHeading(radians), Is.EqualTo(expected).Within(1e-12));
+    }
+
+    [TestCase(1e300)]
+    [TestCase(-1e300)]
+    [TestCase(1e17)]
+    public void A_heading_far_out_of_range_is_brought_into_one_turn_at_once(double radians)
+    {
+        double heading = GpsSimulationService.NormalizeHeading(radians);
+
+        Assert.That(heading, Is.GreaterThanOrEqualTo(0).And.LessThan(2 * Math.PI));
+    }
+
+    [Test]
+    public void A_heading_set_far_out_of_range_is_brought_into_one_turn()
+    {
+        var sim = new GpsSimulationService(Tractor(2.7, 23));
+        sim.Initialize(Start);
+
+        sim.SetHeading(1e12 * 2 * Math.PI + 1.0);
+
+        Assert.That(sim.HeadingRadians, Is.GreaterThanOrEqualTo(0).And.LessThan(2 * Math.PI));
+    }
+
+    [TestCase(double.NaN)]
+    [TestCase(double.NegativeInfinity)]
+    public void A_heading_set_that_is_no_number_is_not_taken(double radians)
+    {
+        var sim = new GpsSimulationService(Tractor(2.7, 23));
+        sim.Initialize(Start);
+        sim.SetHeading(1.25);
+
+        sim.SetHeading(radians);
+
+        Assert.That(sim.HeadingRadians, Is.EqualTo(1.25));
+    }
+
+    // On its own: as it was, this one never came back (2π taken off an infinite heading for ever).
+    [Test]
+    public void An_infinite_heading_set_is_not_taken()
+    {
+        var sim = new GpsSimulationService(Tractor(2.7, 23));
+        sim.Initialize(Start);
+        sim.SetHeading(1.25);
+
+        sim.SetHeading(double.PositiveInfinity);
+
+        Assert.That(sim.HeadingRadians, Is.EqualTo(1.25));
+    }
+
+    // Sourcery on fork #573: a step's time that is no number, or runs backwards, is no time passed. The wheels
+    // took it so already and the tractor's place did not: one such step left a position that is no number, and
+    // every fix after it.
+    [TestCase(double.NaN, true)]
+    [TestCase(double.NaN, false)]
+    [TestCase(-0.5, true)]
+    [TestCase(-0.5, false)]
+    [TestCase(double.NegativeInfinity, true)]
+    [TestCase(double.NegativeInfinity, false)]
+    public void A_steps_time_that_is_no_time_moves_nothing_and_still_sends_the_fix(double dt, bool profile)
+    {
+        var sim = profile ? new GpsSimulationService(Tractor(2.7, 30, wheelSpeed: 20)) : new GpsSimulationService();
+        Drive(sim);
+        var (place, heading, wheels) = (sim.CurrentPosition, sim.HeadingRadians, sim.SteerAngleAverage);
+        Wgs84? fix = null;
+        double fixHeading = double.NaN;
+        sim.GpsDataUpdated += (_, e) => { fix = e.Data.Position; fixHeading = e.Data.HeadingRadians; };
+
+        sim.Tick(20, dt);
+
+        Assert.That(sim.CurrentPosition.Latitude, Is.EqualTo(place.Latitude).Within(1e-12));
+        Assert.That(sim.CurrentPosition.Longitude, Is.EqualTo(place.Longitude).Within(1e-12));
+        Assert.That(sim.HeadingRadians, Is.EqualTo(heading));
+        if (profile) Assert.That(sim.SteerAngleAverage, Is.EqualTo(wheels), "the wheels have had no time to turn");
+        Assert.That(fix, Is.Not.Null, "the fix of a tractor standing is still sent");
+        Assert.That(double.IsFinite(fix!.Value.Latitude) && double.IsFinite(fix.Value.Longitude)
+            && double.IsFinite(fixHeading), "a fix with a place and a heading");
+
+        sim.Tick(20, Dt); // and the next step drives on from there
+        Assert.That(double.IsFinite(sim.CurrentPosition.Latitude) && double.IsFinite(sim.HeadingRadians));
+        Assert.That(sim.CurrentPosition.Latitude, Is.Not.EqualTo(place.Latitude));
+    }
+
+    // On its own: as it was, this one never came back (an infinite turn brought into range one turn at a time).
+    [TestCase(true)]
+    [TestCase(false)]
+    public void A_steps_time_without_end_moves_nothing(bool profile)
+    {
+        var sim = profile ? new GpsSimulationService(Tractor(2.7, 30, wheelSpeed: 20)) : new GpsSimulationService();
+        Drive(sim);
+        var (place, heading) = (sim.CurrentPosition, sim.HeadingRadians);
+
+        sim.Tick(20, double.PositiveInfinity);
+
+        Assert.That(sim.CurrentPosition.Latitude, Is.EqualTo(place.Latitude).Within(1e-12));
+        Assert.That(sim.CurrentPosition.Longitude, Is.EqualTo(place.Longitude).Within(1e-12));
+        Assert.That(sim.HeadingRadians, Is.EqualTo(heading));
+    }
+
+    // A second at 6 km/h with the wheels turned: the tractor is somewhere, facing some way, its wheels on the move.
+    private static void Drive(GpsSimulationService sim)
+    {
+        sim.Initialize(Start);
+        sim.StepDistance = 6.0 / 40.0;
+        for (int i = 0; i < 30; i++) sim.Tick(10, Dt);
+    }
+
+    [Test]
+    public void A_speed_that_is_no_number_moves_nothing()
+    {
+        var sim = new GpsSimulationService(Tractor(2.7, 30, wheelSpeed: 20));
+        Drive(sim);
+        var (place, heading) = (sim.CurrentPosition, sim.HeadingRadians);
+        sim.StepDistance = double.NaN;
+
+        sim.Tick(10, Dt);
+
+        Assert.That(sim.CurrentPosition.Latitude, Is.EqualTo(place.Latitude).Within(1e-12));
+        Assert.That(sim.CurrentPosition.Longitude, Is.EqualTo(place.Longitude).Within(1e-12));
+        Assert.That(sim.HeadingRadians, Is.EqualTo(heading));
     }
 
     [Test]

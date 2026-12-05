@@ -250,7 +250,7 @@ public partial class MainViewModel
                     _simulatorService.Initialize(new AgOpenWeb.Models.Wgs84(
                         PersistentState.SimulatorLatitude,
                         PersistentState.SimulatorLongitude));
-
+                    State.Simulator.WheelAngle = 0; // straight, as Initialize leaves them: not where the last run stopped
                     _simulatorTimer.Start();
                     StatusMessage = $"Simulator ON at {PersistentState.SimulatorLatitude:F8}, {PersistentState.SimulatorLongitude:F8}";
                 }

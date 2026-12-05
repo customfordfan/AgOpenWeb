@@ -323,10 +323,24 @@ under a turn holds from the next step; a simulator built without one, a test's o
 wheels back to the angle asked before: the number kept is the number driven; the operator's own angle kept while guidance
 steers is held too, `_simManualSteerAngle`, so AutoSteer going off after the lock went down and up again does not bring it back), the screens' copy (`SceneProjector.SimulatorWheels`: the front wheels drawn and the sim bar's number, right
 also when the lock is set under an angle already steered) and the slider's range on the page (`applySimSteerLock` in
-`js/sim-bar.js`, from the Config frame). The turn itself is still AgOpenGPS's (`tan(angle) / 2` a metre: a tractor of
-2 m wheelbase whatever the profile's, so at one wheel angle it turns tighter than a longer tractor does). Tests:
+`js/sim-bar.js`, from the Config frame). Tests:
 `GpsSimulationSteerLimitTests`, `GuidanceTests` (`SimulatorSteerAngle_IsHeldToTheTractorsLock`, `Sim_LockSetLowerWhileGuidanceSteers_...`),
 `SimulatorWheelsOnScreenTests` (RemoteServer).
+
+**The simulator drives the tractor in the vehicle profile** (fork #573, 5 Dec 2026; Renato: "the simulator must use the
+values entered, not arbitrary ones"). AgOpenGPS's CSim turned every tractor as one of a 2 m wheelbase with its degrees 5 %
+short, its wheels up to 180°/s, and moved the GPS fix as if it were the rear axle: the Maxxum (2.7 m, 23°) turned on 5.0 m
+in the simulator and on 6.4 m in the field. Given the store, `GpsSimulationService` simulates the rear axle, turns it on
+Vehicle › Wheelbase at the true angle, turns the wheels no faster than AutoSteer › wheel speed (15°/s when not measured)
+and sends the fix where Vehicle › Antenna puts the antenna (`AntennaAt`), which the GPS cycle takes back to the axle;
+without one (a test's own) it is CSim's. With Dual GPS off the app takes the heading from the antenna's travel, on the
+simulator as on a tractor. After Sourcery's review of fork #573 (5 Dec 2026): the wheelbase is held to the setting's range
+(`Wheelbase`, 0.5 to 20 m: next to nothing in a profile file turned the tractor thousands of times round in a step), a
+heading is brought into one turn by the remainder (`NormalizeHeading`: the loop never ended for an infinite one), a step's
+time that is no number or negative is no time passed and a speed that is no number moves nothing (the fix still sent), and
+the wheels shown start straight when the simulator is turned on again (`State.Simulator.WheelAngle`). Tests:
+`GpsSimulationProfileTests`, `SimulatorFixThroughGpsCycleTests` (the simulator's fixes through the real GPS cycle),
+`SimulatorTests` (ViewModels).
 
 ### The simulator's 10x is a time-lapse
 The sim bar's 10x (`IsSimulatorSpeed10x`) runs time ten times faster at the speed shown, not the tractor
