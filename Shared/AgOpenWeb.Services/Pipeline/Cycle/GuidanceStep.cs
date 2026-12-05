@@ -200,19 +200,42 @@ internal sealed class GuidanceStep
     // ── A trailed implement's slip (fork only) ──────────────────────────
     // How far right of the way driven the tractor steers off its pass so a trailed implement that slides on a slope
     // works on it (Models.GPS.ImplementLineShift, worked out by ImplementGpsService on the host loop from the
-    // implement's own GPS, slowly and within its limits). One double, written by the host loop, read once per cycle.
-    private double _implementLineShift;
+    // implement's own GPS, slowly and within its limits). It comes with the pass it was measured on (the track, the
+    // pass, the way along it) and moves the line of that pass only. The host loop steps the shift when it gets a
+    // cycle's result, so its 0 for another pass (a U-turn landed, a lateral move, another line, the same pass driven
+    // the other way) comes after the cycle that first steered that pass, or later on a busy host loop; the last pass's
+    // shift is + right of the way that pass was driven, and steered meanwhile it moved the new pass's line by up to
+    // 20 cm the wrong way (Sourcery on fork #524). One object replaced whole, written by the host loop, read once per
+    // cycle; null is no shift.
+    private sealed class LineShiftOnPass(double shiftM, Models.Track.Track track, int pass, bool sameWay)
+    {
+        public readonly double ShiftM = shiftM;
+        public readonly Models.Track.Track Track = track;
+        public readonly int Pass = pass;
+        public readonly bool SameWay = sameWay;
+    }
 
-    /// <summary>The line steered on a pass moved this far right of the way driven (metres, + right; 0 none), for a
-    /// trailed implement's slip. Set by the host loop (<c>ImplementGpsService.LineShiftChanged</c>); held to
+    private volatile LineShiftOnPass? _implementLineShift;
+
+    /// <summary>The line steered on one pass moved this far right of the way driven (metres, + right; 0 none), for a
+    /// trailed implement's slip: the pass is the track, the pass number and the way along it the slip was measured on,
+    /// and no other pass's line is moved. Set by the host loop (<c>ImplementGpsService.LineShiftChanged</c>); held to
     /// <see cref="Models.GPS.ImplementLineShift.MaxShiftM"/> here too. Fork only.</summary>
-    public void SetImplementLineShift(double metresRight) =>
-        Volatile.Write(ref _implementLineShift, double.IsFinite(metresRight)
+    public void SetImplementLineShift(double metresRight, Models.Track.Track? track, int pass, bool sameWay)
+    {
+        double m = double.IsFinite(metresRight)
             ? Math.Clamp(metresRight, -Models.GPS.ImplementLineShift.MaxShiftM, Models.GPS.ImplementLineShift.MaxShiftM)
-            : 0);
+            : 0;
+        _implementLineShift = m == 0 || track == null ? null : new LineShiftOnPass(m, track, pass, sameWay);
+    }
 
-    /// <summary>The shift the line steered on a pass has now (metres right of the way driven). Fork only.</summary>
-    public double ImplementLineShift => Volatile.Read(ref _implementLineShift);
+    /// <summary>The shift the line steered has on this pass now (metres right of the way driven): the one set, on the
+    /// pass it was set for; 0 on any other. Fork only.</summary>
+    public double ImplementLineShiftOn(Models.Track.Track? track, int pass, bool sameWay) =>
+        _implementLineShift is { } shift && ReferenceEquals(track, shift.Track) && pass == shift.Pass
+        && sameWay == shift.SameWay
+            ? shift.ShiftM
+            : 0;
 
     // Read by the line's guidance only. A turn, the way onto a pass and contour steer with the
     // operator's own values: the run ends when one starts, but it hears of it a cycle later.
@@ -1044,10 +1067,11 @@ internal sealed class GuidanceStep
         // A trailed implement that slides on a slope (fork only): the tractor steers its line moved by the slip its own
         // GPS measured, the other way (ImplementLineShift), so the implement works on the pass. Done by steering a
         // tractor put that far the other side: the pass, its bends, the guards and the U-turn are left as they are,
-        // and the light bar reads the tractor against the line it steers. Not backing up, and for a trailing tool only
-        // (the host sends none for another; checked here too).
+        // and the light bar reads the tractor against the line it steers. Not backing up, for a trailing tool only
+        // (the host sends none for another; checked here too), and on the pass the slip was measured on only: the
+        // host loop hears of another pass after this cycle, and its shift for the last one is not this pass's.
         double lineShift = isReverse || Models.Tool.RigGeometry.Mount(config.Tool) != Models.Tool.ToolMount.Trailing
-            ? 0 : Volatile.Read(ref _implementLineShift);
+            ? 0 : ImplementLineShiftOn(track, passNumber, isHeadingSameWay);
         double shiftE = -lineShift * Math.Cos(headingRad), shiftN = lineShift * Math.Sin(headingRad);
 
         // The way the line is steered this cycle, read once (a tuning run may swap it between two reads).
