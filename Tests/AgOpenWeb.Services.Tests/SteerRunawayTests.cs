@@ -115,14 +115,19 @@ public class SteerRunawayDetectorTests
     }
 
     /// <summary>The wheels following the set point at 20 Hz from <paramref name="t0"/> for
-    /// <paramref name="seconds"/>; returns the time after.</summary>
+    /// <paramref name="seconds"/>: the set point steps between +3° and -3° every 3 s (a line
+    /// joined, a turn) and the wheels come onto it in about 0.1 s, wobbling 0.3° about it;
+    /// returns the time after.</summary>
     private static double SteerWell(SteerRunawayDetector d, double t0, double seconds)
     {
         int n = (int)Math.Round(seconds / 0.05);
         for (int i = 0; i < n; i++)
         {
-            double t = t0 + i * 0.05, sp = 3 * Math.Sin(t / 2);
-            Assert.That(d.Add(t, sp + 0.4 * Math.Sin(t * 5), sp, 40), Is.False);
+            double t = t0 + i * 0.05;
+            double step = Math.Floor(t / 3 + 1e-9);
+            double sp = step % 2 == 0 ? 3 : -3;
+            double wheels = sp - 2 * sp * Math.Exp(-(t - step * 3) / 0.06) + 0.3 * Math.Sin(t * 5);
+            Assert.That(d.Add(t, wheels, sp, 40), Is.False);
         }
         return t0 + n * 0.05;
     }
@@ -199,6 +204,73 @@ public class SteerRunawayDetectorTests
     }
 
     [Test]
+    public void OnlyTheTimeBetweenTwoReadingsNearTheSetPoint_Counts()
+    {
+        // Sourcery on fork #487: a reading outside the 2° band ends the time counted; the time
+        // from it to the next reading near the set point was counted too.
+        var d = new SteerRunawayDetector();
+        d.Add(0, 0.5, 0); d.Add(0.4, 2.5, 0); d.Add(0.8, 0.5, 0);
+        Assert.That(d.SteeredWellSeconds, Is.Zero);
+        d.Add(1.2, 0.5, 0);
+        Assert.That(d.SteeredWellSeconds, Is.EqualTo(0.4).Within(1e-9));
+
+        var crossing = new SteerRunawayDetector();   // in and out of the band, 0.4 s apart
+        for (int i = 0; i < 300; i++) crossing.Add(i * 0.4, i % 2 == 0 ? 0.5 : 2.5, 0);
+        Assert.That(crossing.SteeredWellSeconds, Is.Zero, "was 60 s of 120");
+    }
+
+    [Test]
+    public void WheelsHeldNearASetPointThatNeverMoves_AreNotSteeringWell()
+    {
+        // Sourcery on fork #487: near a set point that never moves the wheels show nothing of
+        // the way the steering turns them.
+        var d = new SteerRunawayDetector();
+        for (int i = 0; i < 1200; i++) Assert.That(d.Add(i * 0.05, 0.3, 0, 40), Is.False);
+        Assert.That(d.SteeredWellSeconds, Is.GreaterThan(SteerRunawayDetector.SteeredWellS));
+        Assert.That(d.GapsClosed, Is.Zero);
+        Assert.That(d.HasSteeredWell, Is.False);
+
+        Assert.That(RunAway(d, 60), Is.True);
+        Assert.That(d.HadSteeredWell, Is.False, "still points to Invert Motor and Invert WAS");
+    }
+
+    [Test]
+    public void AGapClosedByTheWheels_Counts_ButNotOneClosedByTheSetPointComingBack()
+    {
+        var back = new SteerRunawayDetector();
+        for (int k = 0; k < 10; k++)
+        {
+            double t0 = k * 2;
+            back.Add(t0, 0, 3.5); back.Add(t0 + 0.05, 0, 3.5); back.Add(t0 + 0.1, 0, 1); back.Add(t0 + 0.15, 0, 0);
+        }
+        Assert.That(back.GapsClosed, Is.Zero, "the wheels never moved");
+
+        var wheels = new SteerRunawayDetector();     // the set point moves 3.5°, the wheels follow
+        wheels.Add(0, 0, 3.5); wheels.Add(0.05, 1.5, 3.5); wheels.Add(0.1, 3.0, 3.5);
+        Assert.That(wheels.GapsClosed, Is.EqualTo(1));
+
+        var late = new SteerRunawayDetector();       // closed long after it was last seen open
+        late.Add(0, 0, 3.5);
+        late.Add(SteerRunawayDetector.CloseWithinS + 0.5, 3.0, 3.5);
+        Assert.That(late.GapsClosed, Is.Zero);
+    }
+
+    [Test]
+    public void ForgettingTheSteering_DoesNotCountTheTimeAcrossTheChange()
+    {
+        // Sourcery on fork #487: the reading before Invert Motor changed and the first after it
+        // added up to 0.5 s of the old setup to the new one.
+        var d = new SteerRunawayDetector();
+        d.Add(0, 0.3, 0); d.Add(0.4, 0.3, 0);
+        Assert.That(d.SteeredWellSeconds, Is.EqualTo(0.4).Within(1e-9));
+        d.ForgetSteering();
+        d.Add(0.8, 0.3, 0);
+        Assert.That(d.SteeredWellSeconds, Is.Zero);
+        d.Add(1.2, 0.3, 0);
+        Assert.That(d.SteeredWellSeconds, Is.EqualTo(0.4).Within(1e-9));
+    }
+
+    [Test]
     public void TheTrace_HasTheReadingsOfTheLastLookBack_OldestFirst()
     {
         var d = new SteerRunawayDetector();
@@ -242,7 +314,10 @@ public class SteerRunawayKickoutTests
 
     /// <summary>PGN 253 as the AIO firmware sends it: angle ×100, the steer switch bit clear
     /// (steering), the PWM.</summary>
-    private void SteerData(double angleDeg, byte pwm)
+    private void SteerData(double angleDeg, byte pwm) =>
+        _udp.DataReceived += Raise.EventWith(_udp, SteerPacket(angleDeg, pwm));
+
+    private static UdpDataReceivedEventArgs SteerPacket(double angleDeg, byte pwm)
     {
         var data = new byte[8];
         short raw = (short)Math.Round(angleDeg * 100);
@@ -252,13 +327,13 @@ public class SteerRunawayKickoutTests
         data[4] = 0xB8; data[5] = 0x22;  // roll 8888: no IMU
         data[6] = 0x01;                  // work switch not wired, steer switch on
         data[7] = pwm;
-        _udp.DataReceived += Raise.EventWith(_udp, new UdpDataReceivedEventArgs
+        return new UdpDataReceivedEventArgs
         {
             Data = PgnProtocol.BuildPacket(PgnProtocol.PGN_STEER_DATA, data),
             PGN = PgnNumbers.AUTOSTEER_DATA,
             RemoteEndPoint = new IPEndPoint(IPAddress.Loopback, 8888),
             Timestamp = DateTime.Now,
-        });
+        };
     }
 
     [Test]
@@ -311,10 +386,17 @@ public class SteerRunawayKickoutTests
 
     private void SteerDataAt(double t, double angleDeg, byte pwm) { _now = t; SteerData(angleDeg, pwm); }
 
+    /// <summary>Good steering at 20 Hz: the set point stays at 0 (no line), the wheels 0.3° from
+    /// it, and every 3 s pushed 3.5° off and brought back by the steering.</summary>
     private void SteerWellFor(double seconds)
     {
-        double end = _now + seconds;
-        for (double t = _now; t < end; t += 0.05) SteerDataAt(t, 0.3, 40);
+        double start = _now;
+        int n = (int)Math.Round(seconds / 0.05);
+        for (int i = 0; i < n; i++)
+        {
+            int phase = i % 60;
+            SteerDataAt(start + i * 0.05, phase == 0 ? 3.5 : phase == 1 ? 2.5 : phase == 2 ? 1.5 : 0.3, 40);
+        }
     }
 
     private void RunAwayNow()
@@ -338,7 +420,8 @@ public class SteerRunawayKickoutTests
         Assert.That(kickouts[0], Does.StartWith("steering runaway"));
         Assert.That(kickouts[0], Does.Contain("leave Invert Motor and Invert WAS as they are"));
         Assert.That(kickouts[0], Does.Contain("a bump, a hand on the wheel or a loose wheel angle sensor"));
-        Assert.That(log.Lines, Has.Some.StartWith("[AutoSteer] Runaway: the last 0.6 s").And.Contains("PWM 99"));
+        Assert.That(log.Lines, Has.Some.StartWith("[AutoSteer] Runaway: the last 0.6 s").And.Contains("PWM 99")
+            .And.Contains("closed 4 gaps to it (steered well: yes)"));
     }
 
     [Test]
@@ -365,6 +448,56 @@ public class SteerRunawayKickoutTests
 
         Assert.That(kickouts, Has.Count.EqualTo(1));
         Assert.That(kickouts[0], Does.Contain("Check the motor direction and the WAS direction"));
+    }
+
+    [Test]
+    public void AnotherVehicleProfileAfterGoodSteering_PointsToTheMotorAndWasDirectionAgain()
+    {
+        // Sourcery on fork #487: another tractor loaded with the same Invert Motor and Invert
+        // WAS kept the first one's good steering.
+        var (svc, kickouts, _) = ClockedService();
+        svc.Engage();
+        SteerWellFor(12);
+        _config.ActiveVehicleProfileName = "Another tractor";
+        RunAwayNow();
+
+        Assert.That(kickouts, Has.Count.EqualTo(1));
+        Assert.That(kickouts[0], Does.Contain("Check the motor direction and the WAS direction"));
+    }
+
+    [Test]
+    public void TwoReceiveThreadsAtOnce_TakeTurnsAtTheRunawayDetector()
+    {
+        // Sourcery on fork #487: PGN 253 heard by two listeners comes in on two receive threads,
+        // and both changed the detector's history at once.
+        EventHandler<UdpDataReceivedEventArgs>? handler = null;
+        _udp.When(u => u.DataReceived += Arg.Any<EventHandler<UdpDataReceivedEventArgs>>())
+            .Do(c => handler = c.Arg<EventHandler<UdpDataReceivedEventArgs>>());
+        var (svc, kickouts, _) = ClockedService();
+        Assert.That(handler, Is.Not.Null);
+        int inside = 0, most = 0;
+        long ticks = 0;
+        svc.RunawayClockS = () =>
+        {
+            int n = Interlocked.Increment(ref inside);
+            int seen;
+            while (n > (seen = Volatile.Read(ref most)) && Interlocked.CompareExchange(ref most, n, seen) != seen) { }
+            Thread.Sleep(2);
+            Interlocked.Decrement(ref inside);
+            return Interlocked.Increment(ref ticks) * 0.01;
+        };
+        svc.Engage();
+
+        var threads = Enumerable.Range(0, 2).Select(_ => new Thread(() =>
+        {
+            for (int i = 0; i < 50; i++) handler!(_udp, SteerPacket(0.3, 40));
+        })).ToArray();
+        foreach (var t in threads) t.Start();
+        foreach (var t in threads) t.Join();
+
+        Assert.That(most, Is.EqualTo(1), "one thread at a time in the detector");
+        Assert.That(svc.IsEngaged, Is.True);
+        Assert.That(kickouts, Is.Empty);
     }
 
     private sealed class ListLogger : ILogger<AutoSteerService>
