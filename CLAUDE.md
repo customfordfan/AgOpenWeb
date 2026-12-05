@@ -1478,10 +1478,12 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   style but the K-turn) and onto the pass beside (each style's own shape, the boom's own plan). After Sourcery's review
   (fork #415, 3 Dec 2026): its start never throws (a thread that cannot be made is a line in the log), a turn that throws
   is said in the app's log and the next one is planned, and one line says how many turns it planned and how long it took
-  (`[YouTurn] Warm-up: 16 turns planned in 0.7 s`). After Sourcery's review of #470 (5 Dec 2026): nothing leaves its
+  (`[YouTurn] Warm-up: 32 turns planned in 0.7 s`: both rounds). After Sourcery's review of #470 (5 Dec 2026): nothing leaves its
   thread (`RunGuarded`: an exception left on a thread ends the process), a rig that cannot be set up is left out as a
   turn that throws, the app's log is written best-effort, a thread that could not be started is tried again at the next
-  backend start, and its test holds each style to its own shape (the K-turn's 2.2 rad, the keyhole not the Sagitta). It does not hold the start up: the first turn is looked for well after
+  backend start, and its test holds each style to its own shape (the K-turn's 2.2 rad, the keyhole not the Sagitta); its
+  tests name every turn made, the 16 of a round and the 12 with the 4 before the obstacle throwing, and throw past `Run`
+  into the guard (`RunGuarded` takes its body; Sourcery on fork #517). It does not hold the start up: the first turn is looked for well after
   the start (a field opened, AutoSteer on, the end of a pass near), and a cold build still stops between its tries (the
   longest cycle on 28R without the warm-up, 0.58 s). On 28R from a fresh start (the cloud, 1 Dec 2026): before, one cycle of 1.76 s and AutoSteer off;
   with the build over cycles, the longest 0.58 s and the turn planned 3.6 s after AutoSteer went on; with the warm-up too,
