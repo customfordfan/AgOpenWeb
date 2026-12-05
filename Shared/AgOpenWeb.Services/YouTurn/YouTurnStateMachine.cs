@@ -1355,10 +1355,13 @@ public sealed class YouTurnStateMachine
     /// <summary>
     /// An automatic turn has started: whether it goes to the side the operator picked with the U-turn
     /// arrow, which <see cref="ForgetDirectionChoice"/> then forgets. Read when it lands
-    /// (<see cref="SnakeWayAfterArrowTurn"/>). Fork only.
+    /// (<see cref="SnakeWayAfterArrowTurn"/>). Only a turn to that side: an arrow refused (no pass
+    /// with room on its side, <see cref="RefuseDirectionSwap"/>) leaves the turn on the planned side,
+    /// and counted as the arrow's, a landing off the order set the next order's way by it (Sourcery on
+    /// fork #474). Fork only.
     /// </summary>
     private static void TurnStartsOnArrowSide(YouTurnWorkingState turn) =>
-        turn.TurnOnArrowSide = turn.HeldDirectionLeft != null;
+        turn.TurnOnArrowSide = turn.HeldDirectionLeft is { } arrowLeft && arrowLeft == turn.IsTurnLeft;
 
     /// <summary>
     /// A snake turn that went to the side the operator picked with the U-turn arrow has landed on
@@ -1372,7 +1375,7 @@ public sealed class YouTurnStateMachine
     /// </summary>
     private void SnakeWayAfterArrowTurn(YouTurnWorkingState turn, bool hadOrder, int passBefore, int landed)
     {
-        bool arrowSide = turn.TurnOnArrowSide || turn.HeldDirectionLeft != null;
+        bool arrowSide = turn.TurnOnArrowSide;
         turn.TurnOnArrowSide = false;
         if (!hadOrder || turn.SnakeSequence != null || !arrowSide || landed == passBefore) return;
         turn.SnakeOrderWay = Math.Sign(landed - passBefore);
