@@ -128,6 +128,10 @@ public static class BackendServices
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgOpenWeb.Services.Fields.LowObstacleService>(
             sp, sp.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>().Field));
 
+        // The ground left to paint and the job's pace (fork only): given the three parts of the state it reads, not the
+        // whole application state (ThreadingModelTests).
+        services.AddSingleton(sp => FieldProgress(sp));
+
         // Each implement's own headland in a field (fork only): the field's files hold the one in use
         services.AddSingleton<AgOpenWeb.Services.Headland.PerImplementService>();
 
@@ -200,5 +204,14 @@ public static class BackendServices
             sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
 
         return services;
+    }
+
+    /// <summary>The field progress service, given the parts of the application's state it reads (the field, the
+    /// vehicle, the area selected on the map), not the whole state: a service takes none (ThreadingModelTests).</summary>
+    public static AgOpenWeb.Services.Fields.FieldProgressService FieldProgress(System.IServiceProvider sp)
+    {
+        var state = sp.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>();
+        return ActivatorUtilities.CreateInstance<AgOpenWeb.Services.Fields.FieldProgressService>(
+            sp, state.Field, state.Vehicle, state.FieldTools);
     }
 }

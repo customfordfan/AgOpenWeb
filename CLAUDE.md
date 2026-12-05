@@ -503,7 +503,7 @@ not trailing, the shift told with its pass, switched off and on again, another t
 The status bar's Stats page ("Done ... Left ...%") and the field data card's Remaining and Time left come from the
 host (fork only). `CoverageMapService.MeasureCoverage` counts the coverage map's 0.1 m cells inside the field's
 boundary less its obstacles, and how many are painted (`CoverageAreaCount`: a row of cells at a time, the bits a word
-at a time; a 15 ha field in a few milliseconds), every 3 s on a worker thread (`MainViewModel.FieldProgress`). Done
+at a time; a 15 ha field in a few milliseconds), every 3 s on a worker thread (`FieldProgressService`, below). Done
 is the ground inside painted, Left what is still to paint: the page took every pass painted (headland passes, overlap,
 paint outside the fence) from the headland's area and read "Left -14%" (Tapada da Casa, simulator, 23 Nov 2026). The
 time left is that ground at the job's pace (`JobPace`): the ground painted for each second of work, work being the
@@ -515,11 +515,24 @@ at 8 km/h ± 1 with 10 ha to do; the job's pace by seconds (`JobPaceTests`). Tes
 
 **Unpainted in an area** (the field card's button; fork only): the operator taps the corners of an area on the map
 (`startAreaDraw` in `js/overlays.js`, as an obstacle drawn on the map: a double tap or Finish closes it), and from
-the third corner each tap sends it (`area.select|e,n;...`, `MainViewModel.SetAreaSelection`, kept in
+the third corner each tap sends it (`area.select|e,n;...`, `FieldProgressService.SetAreaSelection`, kept in
 `FieldToolsState.AreaSelection` and drawn from the Scene's `AreaSelection` on every screen). It is counted with the
 field, kept to the field (`MeasureCoverage`'s clip: the boundary less its obstacles): its ground in the field, how
 much of that is still to paint and the time to paint it at the job's pace, in a panel in the field card's place,
 counted again every 3 s as the work goes on, until Close (`area.clear`) or the field closes. Not saved.
+
+**A service of its own** (5 Dec 2026, the rules of *MainViewModel is the control brain* below): all of it is
+`FieldProgressService` (`Services/Fields`), which was the view model's part `MainViewModel.FieldProgress.cs` (10 fields,
+300 lines). It takes the coverage map, the job service, `ConfigurationStore`, the host loop and its timers by injection,
+and the three parts of the application's state it reads, not the whole (`FieldState`, `VehicleState`, `FieldToolsState`:
+a service takes no `ApplicationState`, `ThreadingModelTests`; `BackendServices.FieldProgress` gives them, and each
+scenario rig registers it through that). Its class comment states its thread: the host loop owns its state (`Open`,
+`Close`, `SetAreaSelection`, its 1 s timer), the count runs on a worker and writes five numbers the web server's threads
+read. The view model keeps one field and two lines: its field session's open step calls `Open` once the coverage is
+loaded, its close step `Close` (`MainViewModel.FieldProgress.cs`). `RemoteServerWiring` takes the service from the
+container for the field card's numbers and for `area.select` / `area.clear`; `WebBackend.StopServices` stops its timer.
+A new part of this feature goes in the service, not in the view model. It is what official issue #542 asks for (the
+average work rate of a job), kept ready for its sprint.
 
 ### Host ↔ client commands
 The client sends `id|arg` strings (`transport.send('track.select|0')`). `RemoteServerWiring`
