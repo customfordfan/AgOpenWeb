@@ -2330,7 +2330,14 @@ public sealed class YouTurnStateMachine
                 _searchCrossesCrop.Add(beside);
                 continue;
             }
-            if (!made || built.UnworkedAtEnds < first.UnworkedAtEnds - YouTurnCreationService.TeardropMinGain)
+            // A turn onto the pass beside that lands where one landed before in this job leaves the same
+            // ground to do as it did then: the gain the weighing sees was not had then and is not had now.
+            // It is taken only when there is no turn onto `pass`. On a tester's field (Casa, the farm job
+            // harness, a 3 m drill, 5 Dec 2026) the snake went 40 -> 39 -> 40 -> 39, each turn onto the
+            // pass beside landing where the one before had and leaving the same 67.5 m. Fork only.
+            bool landedBefore = made && turn.TurnPath is { Count: > 1 } besidePath
+                && LandingAt(track, beside, !turn.WasHeadingSameWayAtTurnStart, besidePath[^1]) != null;
+            if (!made || (!landedBefore && built.UnworkedAtEnds < first.UnworkedAtEnds - YouTurnCreationService.TeardropMinGain))
             {
                 if (made)
                     _logger.LogInformation("[YouTurn] Snake: turning onto pass {Beside} beside, {B:F1} m of the two passes left to do, rather than pass {Pass}, {F:F1} m{Shape}",

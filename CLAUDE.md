@@ -1540,7 +1540,12 @@ turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
   (`UnworkedAtEnds` is measured for every turn built): on Casa (the farm job harness, 3 Dec 2026, an 8 m front boom) the
   turn from -6 onto the order's -10 was seated back 41 m for Inner 29, 117 m of -6 left to do, where the turn onto -9 is
   made 3.7 m back (fork #472 had made the seated-back turn buildable; the jobs fell from 46 to 25 %). Test:
-  `SnakeTeardropBesideTests` (`With_the_setting_off_and_the_order_s_turn_seated_back...`). **After Sourcery's review** (fork #413, 3 Dec 2026):
+  `SnakeTeardropBesideTests` (`With_the_setting_off_and_the_order_s_turn_seated_back...`). A turn onto the pass beside that
+  lands where a turn landed before in the job (`LandingAt`: the same pass, the same way, within 30 m) is not weighed against
+  the first: it leaves the same ground to do as then, so it is taken only with no turn onto the order's pass (Casa, the farm
+  job harness, a 3 m drill, 5 Dec 2026: 40, 39, 40, 39, each turn onto the pass beside landing where the last had and
+  leaving the same 67.5 m; `A_pass_beside_where_a_turn_landed_before_is_not_taken_again_over_the_order_s_pass`).
+  **After Sourcery's review** (fork #413, 3 Dec 2026):
   a turn made for the trailed implement (its exit swung or the whole turn sized for it, *U-turns planned for*) is kept
   and no teardrop tried in its place (the teardrop is a tractor's turn: the drill would come onto the next pass at an
   angle); a teardrop that would hand over past the end of an open curve's next line (`TurnLanding.PastLineEnd`, refused
