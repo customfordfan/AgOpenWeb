@@ -280,6 +280,7 @@ autosteer.maxSteerAngle
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
   app      MainViewModel.SimulatorSteerAngle
+  app      MainViewModel.ctor
   app      MaxSteeringAngleStepViewModel.Keep
   app      MaxSteeringAngleStepViewModel.OnEntering
   app      PgnBuilder.BuildVehicleGeometryPgn

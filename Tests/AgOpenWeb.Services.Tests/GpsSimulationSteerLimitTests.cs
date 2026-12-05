@@ -85,9 +85,15 @@ public class GpsSimulationSteerLimitTests
         double before = lowered.HeadingRadians, beforeAtLock = atLock.HeadingRadians;
         for (int i = 0; i < 5; i++) { lowered.Tick(40, 1.0 / 30.0); atLock.Tick(40, 1.0 / 30.0); }
 
-        Assert.That(lowered.HeadingRadians - before, Is.EqualTo(atLock.HeadingRadians - beforeAtLock).Within(1e-12),
-            "the same turn as a tractor whose lock was 20 all along");
+        double turned = Turned(before, lowered.HeadingRadians), turnedAtLock = Turned(beforeAtLock, atLock.HeadingRadians);
+        // the tractor whose lock was 20 all along does turn (some 2 degrees in those five steps), so two simulators that
+        // did not turn at all can't pass for the same turn (Sourcery on fork #490)
+        Assert.That(Math.Abs(turnedAtLock), Is.GreaterThan(1.0 * Math.PI / 180), "the tractor at its lock turns");
+        Assert.That(turned, Is.EqualTo(turnedAtLock).Within(1e-12), "the same turn as a tractor whose lock was 20 all along");
     }
+
+    // how far the heading turned from one step to another, across north too (radians, -pi to pi)
+    private static double Turned(double from, double to) => Math.IEEERemainder(to - from, 2 * Math.PI);
 
     /// <summary>Ten seconds at 5 km/h with the wheels asked to <paramref name="steer"/>: how far the heading
     /// turned (radians) and the wheel angle the simulator reports at the end.</summary>
