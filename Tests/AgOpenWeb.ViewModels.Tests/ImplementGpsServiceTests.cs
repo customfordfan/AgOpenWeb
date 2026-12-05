@@ -391,10 +391,69 @@ public class ImplementGpsServiceTests
         Assert.That(_pushed[^1], Is.EqualTo(0.06).Within(0.005), "eased back 2 cm in the first metre of the turn");
         Assert.That(_service.View.LineMeasuring, Is.False);
 
-        // the implement's GPS switched off: the line back on its pass at once
+        // the implement's GPS switched off with AutoSteer on: the line eases back to its pass as the tractor drives,
+        // never moved at once
         _config.Connections.ImplementGpsEnabled = false;
         _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.False);
+        Assert.That(_pushed[^1], Is.EqualTo(0.06).Within(0.005), "not moved by switching off");
+        Drive(plane, 205, slipM: double.NaN);
+        Assert.That(_pushed[^1], Is.EqualTo(0.056).Within(0.005), "2 cm a metre");
+        for (int t = 206; t < 240; t++) Drive(plane, t, slipM: double.NaN);
+        Assert.That(_pushed[^1], Is.EqualTo(0), "back on its pass");
+        Assert.That(_pushed.Zip(_pushed.Skip(1), (a, b) => Math.Abs(b - a)).Max(), Is.LessThanOrEqualTo(0.02 * 0.2 + 1e-9),
+            "never faster than 2 cm a metre, switching off too");
+    }
+
+    [Test]
+    public void The_last_passs_slip_is_not_taken_for_the_next_one()
+    {
+        ADrillOnAPass(steer: true);
+        var plane = PlaneAtTheAntenna();
+        _service.SetLocalPlane(plane);
+        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
+        Assume.That(_service.View.LineShiftM, Is.EqualTo(0.08).Within(0.005));
+
+        // moved a pass over: the board's last fix, paired with the tractor's on pass 0, was drained after it
+        Func<GpsCycleResult, GpsCycleResult> nextPass = f => f with { Guidance = f.Guidance! with { HowManyPathsAway = 1 } };
+        Drive(plane, 200, slipM: -0.08, cycle: nextPass);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_service.View.LineShiftM, Is.EqualTo(0), "the last pass's shift is not this one's");
+            Assert.That(_service.View.LineMeasuring, Is.False, "nor is its slip this pass's first measure");
+            Assert.That(_service.View.LineWouldM, Is.EqualTo(0));
+        });
+
+        Drive(plane, 201, slipM: -0.08, cycle: nextPass);
+        Assert.That(_service.View.LineMeasuring, Is.True, "measured again from this pass's own fixes");
+    }
+
+    [Test]
+    public void A_tool_that_is_not_trailing_forgets_the_shift_so_a_trailing_one_again_starts_from_nothing()
+    {
+        ADrillOnAPass(steer: true);
+        var plane = PlaneAtTheAntenna();
+        _service.SetLocalPlane(plane);
+        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
+        Assume.That(_pushed[^1], Is.EqualTo(0.08).Within(0.005));
+
+        // another tool profile, standing: a fixed sprayer
+        _config.Tool.IsToolTrailing = false;
+        _config.Tool.IsToolRearFixed = true;
+        _service.StatusTick();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_pushed[^1], Is.EqualTo(0), "no line moved for a fixed tool");
+            Assert.That(_service.View.LineWouldM, Is.EqualTo(0));
+        });
+
+        // and the drill again, still standing: nothing of the old shift comes back
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolTrailing = true;
+        _service.StatusTick();
         Assert.That(_pushed[^1], Is.EqualTo(0));
+        Drive(plane, 200, slipM: -0.08);
+        Assert.That(_pushed[^1], Is.EqualTo(0.004).Within(0.0005), "from 0 at 2 cm a metre");
     }
 
     [Test]

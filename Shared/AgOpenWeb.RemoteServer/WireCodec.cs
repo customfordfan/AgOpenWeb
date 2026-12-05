@@ -1021,7 +1021,9 @@ public static class WireCodec
             w.Write((float)dq[i].Amount);
         }
         // A GPS on a trailed implement (fork only, after the data quality): u8 present, then the fields in
-        // ImplementGpsDto's order (bools u8, ints i32, longs as i32, doubles f32, strings str).
+        // ImplementGpsDto's order (bools u8, ints i32, longs as i32, doubles f32, strings str). It ends the frame, so
+        // a field added later goes last, in a group the page reads only when the frame has it (transport.js): a page
+        // older than its host stops before it, one newer finds the frame ending before it.
         var ig = s.ImplementGps;
         w.Write((byte)(ig != null ? 1 : 0));
         if (ig != null)

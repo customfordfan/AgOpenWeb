@@ -16,6 +16,8 @@ namespace AgOpenWeb.Services.Implement;
 /// <param name="FixQuality">The tractor receiver's own fix (4 RTK fixed).</param>
 /// <param name="RtkHoldM">How far the tractor's position is held from its receiver's (Hold the line when RTK is lost);
 /// 0 none. It takes out the tractor receiver's own step, so it is NOT added to the implement's position.</param>
+/// <param name="LineKey">The pass the tractor was on at this fix, as the line shift keys it (<c>ImplementGpsService.PassOf</c>);
+/// null on none. A slip measured beside this fix counts only for that pass.</param>
 public readonly record struct TractorEpoch(
     int TimeCentiseconds,
     double PinE, double PinN,
@@ -24,7 +26,7 @@ public readonly record struct TractorEpoch(
     double SpeedKmh, double RollDeg, double SteerDeg, double CrossTrackM,
     bool AutoSteer, string Pass,
     double DriftE, double DriftN,
-    int FixQuality = 0, double RtkHoldM = 0)
+    int FixQuality = 0, double RtkHoldM = 0, object? LineKey = null)
 {
     /// <summary>No tractor fix at all: every number empty (and no Offset Fix known: the antenna's place is as its
     /// receiver gave it).</summary>
