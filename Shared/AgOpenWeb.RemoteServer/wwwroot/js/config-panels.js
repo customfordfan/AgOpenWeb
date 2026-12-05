@@ -104,6 +104,10 @@ function populateToolCfg(force) {
     document.getElementById('tc-pichint').textContent = cur && !fits(cur)
       ? tr('The picture chosen is for another tool or vehicle type: the map shows the section bars.')
       : !pics.some(fits) ? tr('No picture for this tool and vehicle type yet: the map shows the section bars.')
+      // A picture drawn from shapes is not drawn for a tool wider than any made (IMPL_SHAPES_MAX_W in map-draw.js):
+      // say so, or the hint promises a picture as wide as the tool that the map never shows (Sourcery on fork #498).
+      : cur && !cur.photo && !((t.totalWidth || 0) <= IMPL_SHAPES_MAX_W)
+        ? tr('Wider than {width}: the map shows the section bars instead of this picture.', { width: fmtUnit(IMPL_SHAPES_MAX_W, 'm', 0) })
       : cur ? cur.hint()
       : tr('Pick the implement to see it on the map, drawn to scale at its hitch points.');
   }
