@@ -1166,7 +1166,9 @@ position" on the Network IO card. Then it is sent on every fix to the module sub
 broadcast (port 8888) and to AgIO's loopback port, 127.255.255.255:17777 (127.0.0.1 on
 macOS and iOS, which don't deliver a loopback broadcast), the same as AgOpenGPS with AgIO.
 The position is the antenna with antenna offset, roll and drift applied, not moved back
-to the pivot (AgOpenGPS `pn.fix`); the heading is the fused vehicle heading.
+to the pivot (AgOpenGPS `pn.fix`); the heading is the fused vehicle heading, turned 180°
+while reversing (fork only), so it is the way the position moves: GPS_Out sends it as the
+track angle of `$GPRMC` and `$GPVTG`, and a display reading NMEA has no reverse signal.
 
 | PGN Name | Src | PGN | Dec | Len | Bytes 5-12 | Bytes 13-20 | Bytes 21-28 | Byte 29 |
 |---|---|---|---|---|---|---|---|---|

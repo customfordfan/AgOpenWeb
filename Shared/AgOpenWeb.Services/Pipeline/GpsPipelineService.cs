@@ -1727,7 +1727,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
             double fixE = driftedEasting + Math.Sin(headingRad) * _configStore.Vehicle.AntennaPivot;
             double fixN = driftedNorthing + Math.Cos(headingRad) * _configStore.Vehicle.AntennaPivot;
             var fix = headingPlane.ConvertGeoCoordToWgs84(new GeoCoord(fixN, fixE));
-            _autoSteerService.SendCorrectedPosition(fix.Latitude, fix.Longitude, pos.Heading);
+            _autoSteerService.SendCorrectedPosition(fix.Latitude, fix.Longitude,
+                CorrectedPositionHeading(pos.Heading, _poseStep.IsReverse));
         }
 
         // ── (9c) Loopback copies of PGN 254, 239, 229 ───────────────────
@@ -1735,6 +1736,21 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // read speed and section states; once per fix, 239 and 229 only with a field open.
         _autoSteerService.SendLoopbackPgns(hasActiveField);
 
+    }
+
+    /// <summary>
+    /// The heading PGN 100 carries: the fused heading, turned 180° while reversing. The fused
+    /// heading keeps facing the tractor's nose in reverse, but GPS_Out puts it in $GPRMC and
+    /// $GPVTG as the track angle, which a display reading NMEA (a John Deere 2630, with no
+    /// reverse signal) takes as the way the position moves: 180° against it while backing, and
+    /// the trailed implement it draws flicked to one side as the tractor drove forward again.
+    /// Fork only (AgOpenGPS 6.8.6 as a tester runs it).
+    /// </summary>
+    internal static double CorrectedPositionHeading(double headingDegrees, bool isReverse)
+    {
+        if (!isReverse) return headingDegrees;
+        double h = (headingDegrees + 180.0) % 360.0;
+        return h < 0 ? h + 360.0 : h;
     }
 
     // PERF-05 #3: GPS pipeline accumulators. Gated by DiagFlags.PerfGpsPipeline.
