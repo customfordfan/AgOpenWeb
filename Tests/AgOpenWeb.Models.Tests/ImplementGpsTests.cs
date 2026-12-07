@@ -272,4 +272,87 @@ public class ImplementGpsTests
     {
         Assert.That(ImplementGpsGeometry.Solve(0.2, -0.3, double.NaN, double.NaN, 0, 0, BehindPin, Height, 0, 0, -BehindPin, 0), Is.Null);
     }
+
+    // A tow-between tool: a cart 2.4 m from the tractor's pin to its rear hitch, the tool's discs 0.9 m behind that
+    // hitch, its antenna 1.6 m behind it, 0.4 m right of the centre line and 2.0 m up.
+    private const double TankToHitch = 2.4, AntennaBehindHitch = 1.6, ToolBehindHitch = 0.9, TbtHeight = 2.0, TbtRight = 0.4;
+
+    private static (double E, double N) Dir(double deg) => (Math.Sin(deg * Math.PI / 180), Math.Cos(deg * Math.PI / 180));
+
+    // where the antenna is for a cart at tankDeg and a tool at toolDeg, the pin at the origin, with a roll
+    private static (double E, double N, double HitchE, double HitchN) TowBetweenAntenna(double tankDeg, double toolDeg, double roll)
+    {
+        var t = Dir(tankDeg); var d = Dir(toolDeg);
+        double hE = -t.E * TankToHitch, hN = -t.N * TankToHitch;
+        double cE = hE - d.E * AntennaBehindHitch, cN = hN - d.N * AntennaBehindHitch;
+        double rE = d.N, rN = -d.E;   // right of the tool's heading
+        double side = -Math.Sin(roll * Math.PI / 180) * TbtHeight - TbtRight;
+        return (cE - rE * side, cN - rN * side, hE, hN);
+    }
+
+    private static ImplementGpsPose? SolveTbt(double antennaE, double antennaN, double roll, double modelDeg,
+        double antennaBehind = AntennaBehindHitch)
+    {
+        // the model's tool straight behind the pin at its own heading
+        var m = Dir(modelDeg);
+        double modelWorkE = -m.E * (TankToHitch + ToolBehindHitch), modelWorkN = -m.N * (TankToHitch + ToolBehindHitch);
+        return ImplementGpsGeometry.SolveTowBetween(antennaE, antennaN, roll, double.NaN, 0, 0, TankToHitch, antennaBehind,
+            ToolBehindHitch, TbtHeight, TbtRight, modelWorkE, modelWorkN, modelDeg * Math.PI / 180);
+    }
+
+    [Test]
+    public void A_tow_between_tool_is_found_from_its_antenna_the_carts_length_and_the_antennas_place()
+    {
+        foreach (var (tank, tool, roll) in new[] { (0.0, 0.0, 0.0), (10.0, 25.0, 3.0), (-15.0, -40.0, -4.0), (170.0, 150.0, 2.0) })
+        {
+            var a = TowBetweenAntenna(tank, tool, roll);
+            var p = SolveTbt(a.E, a.N, roll, (tank + tool) / 2);
+            Assert.That(p, Is.Not.Null);
+            var q = p!.Value;
+            var d = Dir(tool);
+            Assert.Multiple(() =>
+            {
+                Assert.That(q.HitchE, Is.EqualTo(a.HitchE).Within(1e-6), $"{tank}/{tool}");
+                Assert.That(q.HitchN, Is.EqualTo(a.HitchN).Within(1e-6));
+                Assert.That(ImplementGpsGeometry.Wrap180(q.HeadingRad * 180 / Math.PI - tool), Is.EqualTo(0).Within(1e-6));
+                Assert.That(ImplementGpsGeometry.Wrap180(q.TankHeadingRad * 180 / Math.PI - tank), Is.EqualTo(0).Within(1e-6));
+                Assert.That(q.WorkE, Is.EqualTo(a.HitchE - d.E * ToolBehindHitch).Within(1e-6));
+                Assert.That(q.WorkN, Is.EqualTo(a.HitchN - d.N * ToolBehindHitch).Within(1e-6));
+                Assert.That(q.HeadingDiffDeg, Is.EqualTo((tool - tank) / 2).Within(1e-6));
+            });
+        }
+    }
+
+    [Test]
+    public void A_tow_between_tool_slid_to_the_right_reads_right_of_the_model()
+    {
+        // the cart straight behind the tractor, the tool swung 6 degrees round its hitch: its discs 0.9 m behind it
+        var a = TowBetweenAntenna(0, -6, 0);
+        var q = SolveTbt(a.E, a.N, 0, 0)!.Value;
+        Assert.That(q.AcrossM, Is.EqualTo(Math.Sin(6 * Math.PI / 180) * ToolBehindHitch).Within(1e-6), "the discs right of the model's");
+        Assert.That(q.HitchAcrossM, Is.EqualTo(0).Within(1e-6), "the cart's hitch where the model has it");
+        Assert.That(q.HitchAlongM, Is.EqualTo(ToolBehindHitch).Within(1e-6), "... the tool's length ahead of the model's discs");
+    }
+
+    [Test]
+    public void Of_the_two_places_the_carts_hitch_could_be_the_one_nearer_the_models_is_taken()
+    {
+        // tank and tool folded the same angle either side: the mirror of the hitch about the pin-antenna line is the other
+        // answer; a model near each picks it
+        double tool = -Math.Asin(TankToHitch / AntennaBehindHitch * Math.Sin(20 * Math.PI / 180)) * 180 / Math.PI;
+        var a = TowBetweenAntenna(20, tool, 0);
+        var q = SolveTbt(a.E, a.N, 0, 15)!.Value;
+        Assert.That(q.HitchE, Is.EqualTo(a.HitchE).Within(1e-6));
+        Assert.That(a.HitchE, Is.LessThan(-0.5));
+        var mirror = SolveTbt(a.E, a.N, 0, -15)!.Value;
+        Assert.That(mirror.HitchE, Is.GreaterThan(0.5), "the model on the other side: the other answer");
+    }
+
+    [Test]
+    public void A_tow_between_chain_that_does_not_reach_the_antenna_or_an_antenna_not_placed_gives_no_pose()
+    {
+        Assert.That(SolveTbt(0, -(TankToHitch + AntennaBehindHitch + 1.0), 0, 0), Is.Null, "a metre further than the chain reaches");
+        Assert.That(SolveTbt(0, -(TankToHitch + AntennaBehindHitch + 0.3), 0, 0), Is.Not.Null, "within the slack of a tape's measure");
+        Assert.That(SolveTbt(0, -4, 0, 0, antennaBehind: 0), Is.Null, "the antenna's place not set");
+    }
 }

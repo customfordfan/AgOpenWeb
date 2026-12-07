@@ -33,7 +33,8 @@ a slow wander), outages. `Sentences` writes the `$PAOGI` / `$PANDA` the boards s
 
 `ImplementLogWriter` writes rows with the column names of the app's `ImplementGps_*.csv`, `across_cm`
 solved by the app's own `ImplementGpsGeometry.Solve` against a no-slip model, plus `truth_*` columns.
-The app solves a pose only for an implement trailing from one pin (drawbar, semi-mounted), so tow-between and mounted rows have
+A tow-between's rows are solved by `ImplementGpsGeometry.SolveTowBetween` (the cart's length and the antenna's place
+behind the tool's hitch, against a no-slip model of the cart and the tool), as the app solves them. Mounted rows have
 `no_pose` = `not_trailing` and the slide is in the truth columns only.
 
 `SlipSignature` reads any such file (the app's or the simulator's) and measures how the implement

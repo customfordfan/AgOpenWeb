@@ -42,7 +42,8 @@ public sealed class ImplementGpsLog : IDisposable
         "antenna_e,antenna_n,centre_e,centre_n,impl_heading,work_e,work_n," +
         "model_work_e,model_work_n,model_heading,across_cm,along_cm,heading_diff,receiver_heading_diff," +
         "pin_e,pin_n,pivot_e,pivot_n,tractor_heading,tractor_speed_kmh,tractor_roll,steer_angle,xte_cm,autosteer,pass," +
-        "behind_pin,antenna_height,antenna_right,tractor_fix,tractor_rtk_hold_m,no_pose,impl_work_input";
+        "behind_pin,antenna_height,antenna_right,tractor_fix,tractor_rtk_hold_m,no_pose,impl_work_input," +
+        "tow_between,tank_to_hitch,antenna_behind_hitch,hitch_e,hitch_n,tank_heading";
 
     private readonly string _folder;
     private readonly long _maxFileBytes;
@@ -260,6 +261,15 @@ public sealed class ImplementGpsLog : IDisposable
         b.Append(','); b.Append(NoPoseName(s.NoPose));
         b.Append(',');
         if (x.WorkInput != ImplementWorkInput.Unknown) b.Append(x.WorkInput == ImplementWorkInput.Closed ? '1' : '0');
+        // a tow-between tool: its two measures, so the file can be solved again, and the cart's hitch found
+        b.Append(','); b.Append(f.TowBetween ? '1' : '0');
+        if (f.TowBetween) { N(f.TankToHitch, "0.000"); N(f.AntennaBehindHitch, "0.000"); }
+        else b.Append(",,");
+        if (s.Pose is { } h && double.IsFinite(h.HitchE))
+        {
+            N(h.HitchE, "0.000"); N(h.HitchN, "0.000"); Deg(h.TankHeadingRad);
+        }
+        else b.Append(",,,");
         return b.ToString();
     }
 
@@ -272,6 +282,8 @@ public sealed class ImplementGpsLog : IDisposable
         ImplementGpsNoPose.NoPlane => "no_plane",
         ImplementGpsNoPose.NotTrailed => "not_trailing",
         ImplementGpsNoPose.AntennaOnPin => "antenna_on_pin",
+        ImplementGpsNoPose.AntennaNotPlaced => "antenna_not_placed",
+        ImplementGpsNoPose.ChainApart => "chain_apart",
         _ => "",
     };
 

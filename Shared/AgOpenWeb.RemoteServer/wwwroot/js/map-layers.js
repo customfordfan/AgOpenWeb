@@ -754,8 +754,13 @@ function implementGpsSk(canvas) {
   strokePtsSk(canvas, [{ e: work.e + rs * left, n: work.n + rc * left }, { e: work.e + rs * right, n: work.n + rc * right }], false, SKP.implGps);
   SKP.implGps.setPathEffect(null);
   SKP.implGps.setStrokeWidth(2);
-  if (tick.hitchE != null && (tick.hitchE || tick.hitchN))
-    strokePtsSk(canvas, [{ e: tick.hitchE, n: tick.hitchN }, work], false, SKP.implGps);
+  if (tick.hitchE != null && (tick.hitchE || tick.hitchN)) {
+    // a tow-between tool: the tractor's pin to the cart's hitch, then to the tool; a trailing one: pin to tool
+    const pts = [{ e: tick.hitchE, n: tick.hitchN }];
+    if (Number.isFinite(ip.hitchAcross) && Number.isFinite(ip.hitchAlong)) pts.push(at(ip.hitchAcross, ip.hitchAlong));
+    pts.push(work);
+    strokePtsSk(canvas, pts, false, SKP.implGps);
+  }
   const ant = at(ip.antAcross, ip.antAlong);
   if (pw(ant.e, ant.n) < 1.0) return;                         // behind the near plane
   const xy = w2s(ant.e, ant.n);

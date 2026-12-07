@@ -195,7 +195,10 @@ window.RemoteTransport = {
           let implementPose = null;
           if (o < dv.byteLength) {
             const ready = u8();
-            const ip = { ready, across: f32(), along: f32(), headingDiff: f32(), antAcross: f32(), antAlong: f32(), age: f32() };
+            const ip = { ready, across: f32(), along: f32(), headingDiff: f32(), antAcross: f32(), antAlong: f32(), age: f32(),
+              hitchAcross: NaN, hitchAlong: NaN };
+            // a tow-between tool's hitch on the cart against the model's working centre (m; NaN otherwise), when the frame has it
+            if (o + 8 <= dv.byteLength) { ip.hitchAcross = f32(); ip.hitchAlong = f32(); }
             if (ready) implementPose = ip;
           }
           handlers.onTick && handlers.onTick({
@@ -335,7 +338,7 @@ window.RemoteTransport = {
               why: str(), refused: i32(), logFile: str(), logRows: i32(),
               antennaHeight: f32(), antennaRight: f32(), rollInvert: !!u8(), rollZero: f32(), behindPin: f32(), trailed: !!u8(),
               lost: i32(), repeated: i32(), otherSender: str(), fromOthers: i32(),
-              workInput: 0, workUse: 0,
+              workInput: 0, workUse: 0, towBetween: false, antennaBehindHitch: 0,
             };
             // Each later group is read only when the frame has it: ImplementGps ends the Status frame, so a page newer
             // than its host (the host updated back, a page kept open) finds the frame ending here, where reading on
@@ -355,6 +358,11 @@ window.RemoteTransport = {
           if (o + 16 <= dv.byteLength) {
             const workS = f64(), sectionsOnS = f64();
             if (fieldData) { fieldData.workS = workS; fieldData.sectionsOnS = sectionsOnS; }
+          }
+          // The implement GPS's tool is a tow-between one, and its antenna's place behind the cart's hitch (m).
+          if (o + 5 <= dv.byteLength) {
+            const towBetween = !!u8(), antennaBehindHitch = f32();
+            if (implementGps) { implementGps.towBetween = towBetween; implementGps.antennaBehindHitch = antennaBehindHitch; }
           }
           handlers.onStatusBar && handlers.onStatusBar({
             fixQuality, fixText, age, sats, isMetric,

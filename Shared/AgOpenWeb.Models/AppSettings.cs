@@ -155,6 +155,7 @@ namespace AgOpenWeb.Models
         public bool ImplementGpsEnabled { get; set; } = false;
         public double ImplementGpsAntennaHeight { get; set; } = 2.0;
         public double ImplementGpsAntennaRight { get; set; } = 0;
+        public double ImplementGpsAntennaBehindHitch { get; set; } = 0;
         public bool ImplementGpsRollInvert { get; set; } = false;
         public double ImplementGpsRollZero { get; set; } = 0;
         public bool ImplementGpsWorkSwitch { get; set; } = false;

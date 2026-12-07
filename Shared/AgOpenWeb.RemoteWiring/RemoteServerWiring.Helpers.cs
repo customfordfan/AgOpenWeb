@@ -124,6 +124,7 @@ public static partial class RemoteServerWiring
             case "conn.implementGpsEnabled": con.ImplementGpsEnabled = B(); cfg.SaveAppSettings(); return;
             case "conn.implementGpsAntennaHeight": if (D(out var igh)) { con.ImplementGpsAntennaHeight = igh; cfg.SaveAppSettings(); } return;
             case "conn.implementGpsAntennaRight": if (D(out var igr)) { con.ImplementGpsAntennaRight = igr; cfg.SaveAppSettings(); } return;
+            case "conn.implementGpsAntennaBehindHitch": if (D(out var igb)) { con.ImplementGpsAntennaBehindHitch = igb; cfg.SaveAppSettings(); } return;
             case "conn.implementGpsRollInvert": con.ImplementGpsRollInvert = B(); cfg.SaveAppSettings(); return;
             case "conn.implementGpsRollZero": if (D(out var igz)) { con.ImplementGpsRollZero = igz; cfg.SaveAppSettings(); } return;
             case "conn.implementGpsWorkSwitch": con.ImplementGpsWorkSwitch = B(); cfg.SaveAppSettings(); return;

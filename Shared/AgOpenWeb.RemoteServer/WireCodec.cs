@@ -769,6 +769,10 @@ public static class WireCodec
         w.Write((float)(ip?.AntennaAcrossM ?? 0));
         w.Write((float)(ip?.AntennaAlongM ?? 0));
         w.Write((float)(ip?.AgeS ?? 0));
+        // f32, f32 (fork only, after the implement part; a page reads them only when the frame has them): a
+        // tow-between tool's hitch on the cart against the model's working centre, across and along (m); NaN otherwise.
+        w.Write((float)(ip?.HitchAcrossM ?? double.NaN));
+        w.Write((float)(ip?.HitchAlongM ?? double.NaN));
         return ms.ToArray();
     }
 
@@ -1094,6 +1098,10 @@ public static class WireCodec
         // NaN with no field open).
         w.Write(fd?.WorkSeconds ?? double.NaN);
         w.Write(fd?.SectionsOnSeconds ?? double.NaN);
+        // u8, f32: the implement GPS's tool is a tow-between one, and its antenna's place behind the cart's hitch (m)
+        // (Network IO; 0 and 0 with the implement GPS off).
+        w.Write((byte)(ig is { TowBetween: true } ? 1 : 0));
+        w.Write((float)(ig?.AntennaBehindHitch ?? 0));
         return ms.ToArray();
     }
 

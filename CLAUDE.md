@@ -320,7 +320,8 @@ the copies and kept working. Fork status frame: the two-link fields come after `
 after them, the implement's GPS (`ImplementGps`, below) after that, and the frame's tail last (one field after another,
 always written, a new one last; the page reads each only when the frame has it: `LineTuneFrameTests`); at a sync keep the
 fork's stop, its detector and this order. The tail so far: "both ways compared" (u8), then the job's work time and its time
-with a section on (f64 each). **The Config frame has a tail too** (5 Dec 2026, after the buttons hidden; so far the field
+with a section on (f64 each), then the implement GPS's tow-between flag (u8) and its antenna's place behind the cart's
+hitch (f32). **The Config frame has a tail too** (5 Dec 2026, after the buttons hidden; so far the field
 card's background, i32): a setting added from then on goes there, last, whatever part of the frame it belongs to. Fork #568
 first wrote those inside the field data block and the Display part, and a page from before it (a tab left open over an
 update of the host) read every field after them from the wrong place (Sourcery on fork #568; `FieldCardFrameTests`).
@@ -421,11 +422,20 @@ trailed implement's centre line runs through the pin, so its heading is from the
 point, placed by the tractor's GPS), after the antenna's height through the roll and its place on the implement are
 taken out (*Antenna height*, *Antenna right of centre*, *Invert roll*, *Zero roll*); its working centre is the model's
 distance behind the pin (`RigGeometry.ToolBehindPivot`) along that heading, and the result is that centre against the
-model's: across (+ right), along, heading difference. A trailing tool only (not TBT, not fixed): otherwise the fixes are
-heard and written with no pose. **It changes nothing the model does**: sections, coverage and turns still use the
+model's: across (+ right), along, heading difference. A TBT tool (fork only, 7 Dec 2026) is solved too
+(`ImplementGpsGeometry.SolveTowBetween`): the cart's rear hitch is where the circle of the cart's length
+(`TankTrailingHitchLength`) round the pin meets the circle of Network IO › *Antenna behind the tool's hitch*
+(`Connections.ImplementGpsAntennaBehindHitch`, `conn.implementGpsAntennaBehindHitch`, AppSettings, 0 = not measured:
+`antenna_not_placed`) round the antenna's point on the tool's centre line, the root nearer the model's hitch (solved
+round the whole circle of the tool's heading: a fixed-point loop swings between the roots when the chain is near
+straight); more than `ChainSlack` (0.5 m) apart is `chain_apart`. The file's last columns are its measures and the
+cart's hitch, the Tick ends (after `ImplementPose`) with that hitch against the model's working centre (f32 across,
+along; NaN otherwise) and the Status frame's tail with the TBT flag (u8) and the setting (f32). A fixed tool: the fixes
+are heard and written with no pose. Tests: `ImplementGpsTests` (Models), `ImplementGpsTrackerTests`,
+`ImplementGpsTowBetweenFrameTests`. **It changes nothing the model does**: sections, coverage and turns still use the
 model, and it steers nothing. It is drawn beside the model (the Tick ends with `ImplementPose`, relative to the model's implement
 so it moves with it: `implementGpsSk` in `js/map-layers.js`, a dashed magenta line where it really works, its centre
-line to the pin and the antenna; paler when not paired, gone when 2 s old), shown in Network IO (the Status frame's
+line to the pin (a TBT tool: through the cart's hitch) and the antenna; paler when not paired, gone when 2 s old), shown in Network IO (the Status frame's
 `ImplementGps`, after `DataQuality` and before the frame's tail; `renderImplementGps` in `js/network.js`) and written, one row per fix, to
 `<data folder>/ImplementGps/ImplementGps_yyyy-MM-dd.csv` (`ImplementGpsLog`: on a worker of its own, numbers with a
 point; the columns in `ImplementGpsLog.Header`, raw and solved, so it can be solved again with other measures; a row
@@ -549,7 +559,7 @@ on (`JobPace.SectionsOnSeconds`, from `ISectionControlService.IsAnySectionOn` at
 is and moving or not, the same gaps over 5 s left out), as h:mm. Both are kept in `job.json` (`workSeconds`,
 `sectionsOnSeconds`: `JobPace.Start(job)` and `CopyTo(job)`) and start again with the pace when the applied area is
 deleted. The card reads them from the service (`FieldProgressService.JobWorkSeconds`, `JobSectionsOnSeconds`, written
-by the host loop after each sample as its pace is; the view model gets no member): they end the Status frame's tail
+by the host loop after each sample as its pace is; the view model gets no member): they are in the Status frame's tail
 (not the field data block, which older pages read). Hidden with Fork Extras › *Ground left, time left and work time* off. In the simulator's 10x both
 count the motion clock's time, ten seconds for each real one, with a gap judged on the real clock, as the pace does
 (`JobPace.Sample`'s `realSeconds`). After Sourcery's review of fork #568 (5 Dec 2026): what a sample leaves in the job is

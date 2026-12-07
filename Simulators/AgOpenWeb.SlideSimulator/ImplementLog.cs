@@ -11,8 +11,9 @@ namespace AgOpenWeb.SlideSimulator;
 /// <summary>
 /// Writes the simulation as the app's implement GPS file (<c>ImplementGps_yyyy-MM-dd.csv</c>, Network IO › Implement GPS)
 /// writes a day on the tractor: one row per implement fix, each column under the app's own name, the implement's pose
-/// solved by the app's own <see cref="ImplementGpsGeometry.Solve"/> against a no-slip model of the implement trailing
-/// from the pin (as the app's model trails). So a simulated day and a recorded day are read by the same code
+/// solved by the app's own <see cref="ImplementGpsGeometry.Solve"/> (a tow-between's by
+/// <see cref="ImplementGpsGeometry.SolveTowBetween"/>) against a no-slip model of the implement trailing from the pin
+/// (as the app's model trails; a tow-between's tool from the model's cart). So a simulated day and a recorded day are read by the same code
 /// (<see cref="ImplementLogReader"/>, <see cref="SlipSignature"/>). After the app's columns come the truth's
 /// (<c>truth_...</c>), which a recorded day has not.
 /// </summary>
@@ -26,6 +27,7 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
         "model_work_e", "model_work_n", "model_heading", "across_cm", "along_cm", "heading_diff",
         "pin_e", "pin_n", "pivot_e", "pivot_n", "tractor_heading", "tractor_speed_kmh", "tractor_roll", "steer_angle", "xte_cm",
         "autosteer", "behind_pin", "antenna_height", "antenna_right", "tractor_fix", "no_pose", "impl_work_input",
+        "tow_between", "tank_to_hitch", "antenna_behind_hitch", "hitch_e", "hitch_n", "tank_heading",
     };
 
     public static readonly string[] TruthColumns =
@@ -44,7 +46,8 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
     private TractorFix _tractor;
     private double _pivotE, _pivotN, _pinE, _pinN, _heading;
     private bool _modelPlaced;
-    private double _modelE, _modelN;     // the model's working point, trailing from the pin
+    private double _modelE, _modelN;     // the model's working point, trailing from the pin (a tow-between's: from the cart)
+    private double _modelHitchE, _modelHitchN;   // a tow-between: the model cart's rear hitch, trailing from the pin
     private readonly StringBuilder _b = new(512);
 
     public long Rows { get; private set; }
@@ -78,19 +81,30 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
         _tractor = f;
         _haveTractor = true;
 
-        // the app's model: a trailed tool's working point follows its pin at the hitch length, without slip
+        // the app's model: a trailed tool's working point follows its pin at the hitch length, without slip; a
+        // tow-between's cart follows the pin and the tool follows the cart's rear hitch
         double len = _rig.Implement.ToWork;
+        bool tbt = _rig.Implement.Linkage == Linkage.TowBetween;
+        double cart = _rig.Implement.Tank?.ToRearHitch ?? 0;
         if (!_modelPlaced)
         {
-            _modelE = _pinE - fe * len; _modelN = _pinN - fn * len;
+            _modelHitchE = _pinE - fe * cart; _modelHitchN = _pinN - fn * cart;
+            double fromE = tbt ? _modelHitchE : _pinE, fromN = tbt ? _modelHitchN : _pinN;
+            _modelE = fromE - fe * len; _modelN = fromN - fn * len;
             _modelPlaced = true;
         }
         else
         {
-            double dx = _pinE - _modelE, dy = _pinN - _modelN;
-            double d = Math.Sqrt(dx * dx + dy * dy);
-            if (d > 1e-9) { _modelE = _pinE - dx / d * len; _modelN = _pinN - dy / d * len; }
+            if (tbt) Follow(_pinE, _pinN, ref _modelHitchE, ref _modelHitchN, cart);
+            Follow(tbt ? _modelHitchE : _pinE, tbt ? _modelHitchN : _pinN, ref _modelE, ref _modelN, len);
         }
+    }
+
+    private static void Follow(double leadE, double leadN, ref double e, ref double n, double len)
+    {
+        double dx = leadE - e, dy = leadN - n;
+        double d = Math.Sqrt(dx * dx + dy * dy);
+        if (d > 1e-9) { e = leadE - dx / d * len; n = leadN - dy / d * len; }
     }
 
     private void Write(in SimFrame frame)
@@ -105,10 +119,16 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
         void N(double v, string fmt) { if (double.IsFinite(v)) b.Append(v.ToString(fmt, inv)); }
         void Col(double v, string fmt) { Sep(); N(v, fmt); }
 
-        bool trailed = _rig.Implement.Linkage is Linkage.Drawbar or Linkage.SemiMounted;
-        double modelHeading = Math.Atan2(_pinE - _modelE, _pinN - _modelN);
+        bool tbt = _rig.Implement.Linkage == Linkage.TowBetween;
+        bool trailed = tbt || _rig.Implement.Linkage is Linkage.Drawbar or Linkage.SemiMounted;
+        double cart = _rig.Implement.Tank?.ToRearHitch ?? 0;
+        double modelHeading = tbt ? Math.Atan2(_modelHitchE - _modelE, _modelHitchN - _modelN)
+            : Math.Atan2(_pinE - _modelE, _pinN - _modelN);
         if (modelHeading < 0) modelHeading += 2 * Math.PI;
-        ImplementGpsPose? pose = trailed
+        ImplementGpsPose? pose = tbt
+            ? ImplementGpsGeometry.SolveTowBetween(x.AntennaE, x.AntennaN, x.RollDeg, double.NaN, _pinE, _pinN, cart, a.Behind,
+                _rig.Implement.ToWork, a.Height, a.Right, _modelE, _modelN, modelHeading)
+            : trailed
             ? ImplementGpsGeometry.Solve(x.AntennaE, x.AntennaN, x.RollDeg, double.NaN, _pinE, _pinN, _rig.Implement.ToWork,
                 a.Height, a.Right, _modelE, _modelN, modelHeading)
             : null;
@@ -137,8 +157,15 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
         Sep(); b.Append('1');
         Col(_rig.Implement.ToWork, "0.000"); Col(a.Height, "0.000"); Col(a.Right, "0.000");
         Sep(); b.Append(t.FixQuality.ToString(inv));
-        Sep(); if (pose is null) b.Append(trailed ? "antenna_on_pin" : "not_trailing");
+        Sep(); if (pose is null) b.Append(tbt ? "chain_apart" : trailed ? "antenna_on_pin" : "not_trailing");
         Sep(); b.Append(x.InWork ? '1' : '0');
+        Sep(); b.Append(tbt ? '1' : '0');
+        if (tbt) { Col(cart, "0.000"); Col(a.Behind, "0.000"); } else b.Append(",,");
+        if (pose is { } h && double.IsFinite(h.HitchE))
+        {
+            Col(h.HitchE, "0.000"); Col(h.HitchN, "0.000"); Col(h.TankHeadingRad * 180 / Math.PI, "0.000");
+        }
+        else b.Append(",,,");
 
         // the truth
         var tr = frame.Truth;

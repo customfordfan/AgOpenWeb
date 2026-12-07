@@ -597,6 +597,7 @@ public class ConfigurationService(
         store.Connections.ImplementGpsEnabled = settings.ImplementGpsEnabled;
         store.Connections.ImplementGpsAntennaHeight = settings.ImplementGpsAntennaHeight;
         store.Connections.ImplementGpsAntennaRight = settings.ImplementGpsAntennaRight;
+        store.Connections.ImplementGpsAntennaBehindHitch = settings.ImplementGpsAntennaBehindHitch;
         store.Connections.ImplementGpsRollInvert = settings.ImplementGpsRollInvert;
         store.Connections.ImplementGpsRollZero = settings.ImplementGpsRollZero;
         store.Connections.ImplementGpsWorkSwitch = settings.ImplementGpsWorkSwitch;
@@ -685,6 +686,7 @@ public class ConfigurationService(
         settings.ImplementGpsEnabled = store.Connections.ImplementGpsEnabled;
         settings.ImplementGpsAntennaHeight = store.Connections.ImplementGpsAntennaHeight;
         settings.ImplementGpsAntennaRight = store.Connections.ImplementGpsAntennaRight;
+        settings.ImplementGpsAntennaBehindHitch = store.Connections.ImplementGpsAntennaBehindHitch;
         settings.ImplementGpsRollInvert = store.Connections.ImplementGpsRollInvert;
         settings.ImplementGpsRollZero = store.Connections.ImplementGpsRollZero;
         settings.ImplementGpsWorkSwitch = store.Connections.ImplementGpsWorkSwitch;

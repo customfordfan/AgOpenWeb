@@ -50,13 +50,22 @@ public enum ImplementGpsNoPose
     NotTrailed,
     /// <summary>The antenna is on the pin: no direction.</summary>
     AntennaOnPin,
+    /// <summary>A tow-between tool whose antenna's place behind the cart's hitch is not set (Network IO).</summary>
+    AntennaNotPlaced,
+    /// <summary>A tow-between tool: the cart's length and the antenna's place behind its hitch do not reach the antenna
+    /// from the tractor's pin (a measure wrong, or the antenna's place jumped).</summary>
+    ChainApart,
 }
 
 /// <summary>How the implement's GPS is fitted: the implement's own measures (Network IO) and the model's.</summary>
 /// <param name="BehindPin">The pin to the working centre (<c>RigGeometry.ToolBehindPivot</c>).</param>
 /// <param name="Trailed">The tool is a trailing one: only then does its centre line run through the pin.</param>
+/// <param name="TowBetween">The tool is a tow-between one (a cart between it and the tractor): solved by the cart's
+/// length (<paramref name="TankToHitch"/>, the pin to the cart's rear hitch) and the antenna's place behind that hitch
+/// (<paramref name="AntennaBehindHitch"/>); <paramref name="BehindPin"/> is then from the cart's hitch.</param>
 public readonly record struct ImplementGpsFitting(
-    double BehindPin, double AntennaHeight, double AntennaRight, bool RollInvert, double RollZero, bool Trailed)
+    double BehindPin, double AntennaHeight, double AntennaRight, bool RollInvert, double RollZero, bool Trailed,
+    bool TowBetween = false, double TankToHitch = 0, double AntennaBehindHitch = 0)
 {
     /// <summary>The roll as the app uses it: turned round if set, less its reading on level ground; NaN stays NaN.</summary>
     public double RollUsed(double raw) => double.IsNaN(raw) ? double.NaN : (RollInvert ? -raw : raw) - RollZero;
@@ -216,6 +225,16 @@ public sealed class ImplementGpsTracker
         double ae = plane.E + t.DriftE, an = plane.N + t.DriftN;
         if (noPose != ImplementGpsNoPose.None)
             return new ImplementGpsSample(fix, t, paired, diffCs, ae, an, rollUsed, null, noPose);
+        if (fitting.TowBetween)
+        {
+            if (!(fitting.AntennaBehindHitch >= ImplementGpsGeometry.MinPinDistance))
+                return new ImplementGpsSample(fix, t, paired, diffCs, ae, an, rollUsed, null, ImplementGpsNoPose.AntennaNotPlaced);
+            var tbt = ImplementGpsGeometry.SolveTowBetween(ae, an, rollUsed, fix.Heading, t.PinE, t.PinN,
+                fitting.TankToHitch, fitting.AntennaBehindHitch, fitting.BehindPin, fitting.AntennaHeight,
+                fitting.AntennaRight, t.ModelWorkE, t.ModelWorkN, t.ModelHeadingRad);
+            return new ImplementGpsSample(fix, t, paired, diffCs, ae, an, rollUsed, tbt,
+                tbt == null ? ImplementGpsNoPose.ChainApart : ImplementGpsNoPose.None);
+        }
         if (!fitting.Trailed)
             return new ImplementGpsSample(fix, t, paired, diffCs, ae, an, rollUsed, null, ImplementGpsNoPose.NotTrailed);
         var pose = ImplementGpsGeometry.Solve(ae, an, rollUsed, fix.Heading, t.PinE, t.PinN, fitting.BehindPin,

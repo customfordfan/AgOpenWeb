@@ -138,10 +138,12 @@ If another program already has the port, the app says so and tries again every 5
 |---|---|
 | Antenna height (m) | The position antenna over the ground |
 | Antenna right of centre (m) | How far right of the implement's centre line it is; left is a minus. A dual's first antenna is on the right |
+| Antenna behind the tool's hitch (m) | A tow-between tool only: from the tool's hitch on the cart back to the antenna, along the tool's centre line. 0 (not measured) draws nothing |
 | Invert roll | When the roll shown is to the wrong side on a slope |
 | Zero roll | Press on level ground: the roll read then is "level" |
 
-The pin and the working centre are the tool's own (Vehicle › Hitch, Tool › Hitch): only a **trailing** tool is solved.
+The pin and the working centre are the tool's own (Vehicle › Hitch, Tool › Hitch): a **trailing** or a **tow-between**
+tool is solved; a fixed one is not.
 
 **How the place is worked out.** Each implement fix is put beside the tractor's fix of the same receiver time (both
 receivers send on the GNSS second; it waits up to 0.5 s for it, else the nearest one is used and said). The implement
@@ -149,7 +151,15 @@ is **not drawn** when that cannot be trusted: its receiver has no fix, or the tr
 and the nearest is more than 0.3 s away (the tractor's GPS silent). Network IO says which; the fix is still written. A trailed
 implement's centre line runs through the pin, so its heading is from the antenna to the pin, once the antenna's height
 through the roll and its place on the implement are taken out. Its working centre is the model's distance behind the
-pin along that heading. Shown: that centre against the model's, across (+ right) and along, and the heading difference.
+pin along that heading. A **tow-between** tool (a cart on the pin, the tool on the cart's rear hitch) has two joints, so
+the antenna alone does not give the tool's heading: the cart's rear hitch is the place that is the cart's length (Tool ›
+Hitch, the tank's hitch length) from the pin and *Antenna behind the tool's hitch* from the antenna's point on the
+tool's centre line. Of the two places where those circles meet, the one nearer the model's hitch is taken; the tool's
+heading is from the antenna to that hitch, the cart's from the hitch to the pin, and the working centre the tool's
+distance behind its hitch. When the two lengths cannot reach (more than 0.5 m short or over, a measure wrong) nothing
+is drawn (`chain_apart`); with the antenna's place not set, `antenna_not_placed`. The map draws the line from the pin
+to the cart's hitch and on to the tool. Shown: that centre against the model's, across (+ right) and along, and the
+heading difference.
 
 **The file.** `<data folder>/ImplementGps/ImplementGps_yyyy-MM-dd.csv`, one row per fix, numbers with a point. It holds
 what the implement's GPS sent (`impl_*`: time, fix, position, roll as sent and as used), what was worked out
@@ -158,7 +168,9 @@ tractor (`pin_*`, `pivot_*`, heading, speed, roll, steer angle, `xte_cm`, AutoSt
 were of the same instant (`paired`, `time_diff_s`), the measures used, so it can be worked out again with others, the
 tractor's own fix (`tractor_fix`, and `tractor_rtk_hold_m`: how far its position was held when RTK was lost) and, on a
 row with nothing worked out, why (`no_pose`: `no_fix`, `no_tractor_fix`, `tractor_fix_missing`, `no_plane`,
-`not_trailing`, `antenna_on_pin`). Every position heard gets a row; one that could not be written is counted, and
+`not_trailing`, `antenna_on_pin`, `antenna_not_placed`, `chain_apart`), and after the WORK input a tow-between's
+measures and the cart's hitch (`tow_between`, `tank_to_hitch`, `antenna_behind_hitch`, `hitch_e`, `hitch_n`,
+`tank_heading`; empty for a trailing tool). Every position heard gets a row; one that could not be written is counted, and
 Network IO shows the count. It grows by about 10 MB an hour while the implement's GPS sends, and the app never deletes
 these files: turn the setting off when the measuring is done, and delete the old ones by hand. A day's file stops at
 512 MB (two days without a stop), and Network IO says so.

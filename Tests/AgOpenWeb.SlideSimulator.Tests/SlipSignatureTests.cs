@@ -44,6 +44,27 @@ public class SlipSignatureTests
     }
 
     [Test]
+    public void A_tow_between_seeder_is_solved_by_the_app_and_its_slide_read_from_the_file()
+    {
+        // the app now solves a tow-between's pose from the cart's length and the antenna's place behind its hitch
+        string csv = SimulatedLog(Courses.SlopeChangesSides(), new SensorSpec(), implement: ImplementSpec.TowBetweenSeeder);
+        string[] lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] cols = lines[0].Trim().Split(',');
+        int noPose = Array.IndexOf(cols, "no_pose"), tbt = Array.IndexOf(cols, "tow_between");
+        int posed = lines.Skip(1).Count(l => l.Split(',')[noPose].Length == 0);
+        Assert.That(posed, Is.GreaterThan((lines.Length - 1) * 0.99), "a pose on nearly every row");
+        Assert.That(lines.Skip(1).All(l => l.Split(',')[tbt] == "1"), Is.True);
+
+        var rows = ImplementLogReader.Read(new StringReader(csv));
+        var solved = SlipSignature.From(rows);
+        var truth = SlipSignature.From(rows, useTruth: true);
+        TestContext.Out.WriteLine("solved: " + solved.Describe() + "truth:  " + truth.Describe());
+        Assert.That(solved.HasSideHill, Is.True);
+        Assert.That(solved.CmPerDegRoll, Is.GreaterThan(0.5), "the seeder slides downhill too");
+        Assert.That(solved.CmPerDegRoll, Is.EqualTo(truth.CmPerDegRoll).Within(0.15 * truth.CmPerDegRoll));
+    }
+
+    [Test]
     public void Without_an_implement_roll_sensor_the_antennas_lean_shows_in_the_file_as_more_slide()
     {
         // the app's solve takes roll 0 with none: the antenna's lean on the slope is read as the implement sliding

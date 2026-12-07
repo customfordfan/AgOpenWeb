@@ -50,6 +50,7 @@ public class ProfilePersistenceGuardTests
         ["Connections.ImplementGpsEnabled"] = "AppSettings",
         ["Connections.ImplementGpsAntennaHeight"] = "AppSettings",
         ["Connections.ImplementGpsAntennaRight"] = "AppSettings",
+        ["Connections.ImplementGpsAntennaBehindHitch"] = "AppSettings",
         ["Connections.ImplementGpsRollInvert"] = "AppSettings",
         ["Connections.ImplementGpsRollZero"] = "AppSettings",
         ["Connections.ImplementGpsWorkSwitch"] = "AppSettings",
