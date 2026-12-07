@@ -110,7 +110,9 @@ function renderNetworkIo() {
 // The host puts each beside the tractor's fix of the same instant and works out where the implement really is
 // (ImplementGpsService); here its numbers and its own measures. The map draws it (implementGpsSk). ----
 const nioImplH = document.getElementById('nio-impl-h'), nioImplR = document.getElementById('nio-impl-r');
-for (const [el, key] of [[nioImplH, 'conn.implementGpsAntennaHeight'], [nioImplR, 'conn.implementGpsAntennaRight']])
+const nioImplB = document.getElementById('nio-impl-b');
+for (const [el, key] of [[nioImplH, 'conn.implementGpsAntennaHeight'], [nioImplR, 'conn.implementGpsAntennaRight'],
+  [nioImplB, 'conn.implementGpsAntennaBehindHitch']])
   el.addEventListener('change', () => { const v = parseFloat(el.value); if (Number.isFinite(v)) cfgSend(key, String(v)); });
 document.getElementById('nio-impl-zero').addEventListener('pointerdown', e => {
   e.stopPropagation();
@@ -138,7 +140,9 @@ function implGpsWhy(code) {
     case 'tractor_fix_missing': return tr('The tractor\'s position of that instant is missing (its GPS is silent or late): not drawn beside an older one');
     case 'no_fix': return tr('The implement\'s receiver has no fix');
     case 'no_plane': return tr('No field plane yet (the tractor\'s GPS sets it)');
-    case 'not_trailing': return tr('The tool is not a trailing one: Tool › Type › Trailing');
+    case 'not_trailing': return tr('The tool is not a trailing or tow-between one: Tool › Type');
+    case 'antenna_not_placed': return tr('A tow-between tool: set how far behind the tool\'s hitch the antenna is (below)');
+    case 'chain_apart': return tr('The cart\'s length and the antenna\'s place behind the tool\'s hitch do not reach the antenna from the tractor\'s pin: check both measures');
     case 'antenna_on_pin': return tr('The antenna is too near the pin: check the tractor\'s hitch and the antenna');
     default: return code || '';
   }
@@ -187,6 +191,7 @@ function renderImplementGps(s) {
     lines.push(tr('The board: Settings › Module role › Implement, on the tractor\'s network cable.'));
   }
   if (g.trailed) lines.push(tr('Pin to working centre {m} m (the tool\'s own measures)', { m: num(g.behindPin, 2) }));
+  if (g.towBetween) lines.push(tr('Tool\'s hitch on the cart to working centre {m} m (the tool\'s own measures)', { m: num(g.behindPin, 2) }));
   if (g.refused > 0) lines.push(tr('{n} sentences refused (checksum, or not a position)', { n: g.refused }));
   if (g.otherSender) lines.push(tr('A second sender, {ip}, is not used ({n} positions): only one board in the Implement role', { ip: g.otherSender, n: g.fromOthers }));
   if (g.repeated > 0) lines.push(tr('{n} positions came twice and were taken once', { n: g.repeated }));
@@ -195,6 +200,8 @@ function renderImplementGps(s) {
   document.getElementById('nio-impl-lines').textContent = lines.join('\n');
   if (document.activeElement !== nioImplH) nioImplH.value = num(g.antennaHeight, 2);
   if (document.activeElement !== nioImplR) nioImplR.value = num(g.antennaRight, 2);
+  document.getElementById('nio-impl-tbt').hidden = !g.towBetween;
+  if (document.activeElement !== nioImplB) nioImplB.value = num(g.antennaBehindHitch, 2);
   const inv = document.getElementById('nio-impl-inv');
   if (document.activeElement !== inv) inv.checked = !!g.rollInvert;
   document.getElementById('nio-impl-zero').textContent = tr('Zero roll (on level ground)') + (Math.abs(g.rollZero) > 0.005 ? ' · ' + num(g.rollZero, 1) + '°' : '');

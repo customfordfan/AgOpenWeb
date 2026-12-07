@@ -218,7 +218,18 @@ public readonly record struct ImplementGpsPose(
     double WorkE, double WorkN,
     double AcrossM, double AlongM,
     double HeadingDiffDeg,
-    double ReceiverHeadingDiffDeg);
+    double ReceiverHeadingDiffDeg)
+{
+    /// <summary>A tow-between tool only: where its hitch on the cart is (NaN for a single trailing tool).</summary>
+    public double HitchE { get; init; } = double.NaN;
+    public double HitchN { get; init; } = double.NaN;
+    /// <summary>A tow-between tool only: the cart's heading, its hitch to the tractor's pin (NaN otherwise).</summary>
+    public double TankHeadingRad { get; init; } = double.NaN;
+    /// <summary>A tow-between tool only: the cart's hitch against the model's working centre, across (+ right) and
+    /// along (+ ahead) the model's tool heading, as <see cref="AcrossM"/> (NaN otherwise): where the map draws it.</summary>
+    public double HitchAcrossM { get; init; } = double.NaN;
+    public double HitchAlongM { get; init; } = double.NaN;
+}
 
 /// <summary>The implement's pose from its antenna and the tractor's pin (the model's: the tractor's GPS places it to a
 /// centimetre). Pure, for tests.</summary>
@@ -267,6 +278,106 @@ public static class ImplementGpsGeometry
         double receiverDiff = double.IsNaN(receiverHeadingDeg) ? double.NaN
             : Wrap180(receiverHeadingDeg - heading * 180.0 / Math.PI);
         return new ImplementGpsPose(antennaE, antennaN, cE, cN, heading, workE, workN, across, along, headingDiff, receiverDiff);
+    }
+
+    /// <summary>How far the two lengths of a tow-between chain may miss each other and still be read as touching: the
+    /// receiver's noise and the measures taken with a tape.</summary>
+    public const double ChainSlack = 0.5;
+
+    /// <summary>
+    /// A tow-between tool (the cart on the tractor's pin, the tool on the cart's rear hitch) from the tool's antenna:
+    /// two lengths are known, the pin to the cart's rear hitch (<paramref name="tankToHitch"/>) and the cart's rear hitch
+    /// to the antenna along the tool's centre line (<paramref name="antennaBehindHitch"/>), so the hitch is where the two
+    /// circles meet, the one of the two nearer the model's. Null when the antenna is not placed (under
+    /// <see cref="MinPinDistance"/> behind the hitch) or the chain does not reach (<see cref="ChainSlack"/>).
+    /// </summary>
+    /// <param name="behindHitch">The cart's rear hitch to the working centre (<c>RigGeometry.ToolBehindPivot</c>).</param>
+    /// <param name="modelHeadingRad">The model's tool heading.</param>
+    public static ImplementGpsPose? SolveTowBetween(
+        double antennaE, double antennaN, double rollDeg, double receiverHeadingDeg,
+        double pinE, double pinN, double tankToHitch, double antennaBehindHitch, double behindHitch,
+        double antennaHeight, double antennaRight,
+        double modelWorkE, double modelWorkN, double modelHeadingRad)
+    {
+        if (!(antennaBehindHitch >= MinPinDistance) || !(tankToHitch >= 0)) return null;
+        double a = tankToHitch, b = antennaBehindHitch;
+        double modelHitchE = modelWorkE + Math.Sin(modelHeadingRad) * behindHitch;
+        double modelHitchN = modelWorkN + Math.Cos(modelHeadingRad) * behindHitch;
+
+        // The tool's heading is the one unknown: it places the centre line's point under the antenna (the roll and the
+        // side offset taken out across it) and the hitch b ahead of that point, and the hitch must be a from the pin.
+        // Solved round the whole circle (a fixed-point loop swings between the two answers when the chain is near
+        // straight): every heading where that distance crosses a, the one whose hitch is nearest the model's taken.
+        double side = -Math.Sin(double.IsNaN(rollDeg) ? 0 : rollDeg * Math.PI / 180.0) * antennaHeight - antennaRight;
+        double Miss(double th)
+        {
+            double s = Math.Sin(th), c = Math.Cos(th);
+            double x = antennaE + c * side + s * b - pinE, y = antennaN - s * side + c * b - pinN;
+            return Math.Sqrt(x * x + y * y) - a;
+        }
+        double HitchGap(double th)
+        {
+            double s = Math.Sin(th), c = Math.Cos(th);
+            double x = antennaE + c * side + s * b - modelHitchE, y = antennaN - s * side + c * b - modelHitchN;
+            return x * x + y * y;
+        }
+        const int Steps = 360;
+        double best = double.NaN, bestGap = double.MaxValue;
+        double closest = double.NaN, closestMiss = double.MaxValue;
+        double th0 = 0, f0 = Miss(0);
+        for (int i = 1; i <= Steps; i++)
+        {
+            double th1 = 2 * Math.PI * i / Steps, f1 = Miss(th1);
+            if (Math.Abs(f1) < closestMiss) { closestMiss = Math.Abs(f1); closest = th1; }
+            if ((f0 <= 0) != (f1 <= 0))
+            {
+                double lo = th0, hi = th1, flo = f0;
+                for (int k = 0; k < 50; k++)
+                {
+                    double mid = 0.5 * (lo + hi), fm = Miss(mid);
+                    if ((fm <= 0) == (flo <= 0)) { lo = mid; flo = fm; } else hi = mid;
+                }
+                double root = 0.5 * (lo + hi), gap = HitchGap(root);
+                if (gap < bestGap) { bestGap = gap; best = root; }
+            }
+            th0 = th1; f0 = f1;
+        }
+        if (double.IsNaN(best))
+        {
+            // no crossing: the chain falls short or reaches past by a little (a tape's measure); the nearest it comes,
+            // refined, if within the slack
+            if (double.IsNaN(closest)) return null;
+            double lo = closest - 2 * Math.PI / Steps, hi = closest + 2 * Math.PI / Steps;
+            for (int k = 0; k < 60; k++)
+            {
+                double m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+                if (Math.Abs(Miss(m1)) < Math.Abs(Miss(m2))) hi = m2; else lo = m1;
+            }
+            best = 0.5 * (lo + hi);
+            if (Math.Abs(Miss(best)) > ChainSlack) return null;
+        }
+        double heading = best;
+        double rE = Math.Cos(heading), rN = -Math.Sin(heading);
+        double cE = antennaE + rE * side, cN = antennaN + rN * side;
+        double hE = cE + Math.Sin(heading) * b, hN = cN + Math.Cos(heading) * b;
+        heading = (heading % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+        double tank = Math.Atan2(pinE - hE, pinN - hN);
+        if (tank < 0) tank += 2 * Math.PI;
+
+        double workE = hE - Math.Sin(heading) * behindHitch;
+        double workN = hN - Math.Cos(heading) * behindHitch;
+        double cosM = Math.Cos(modelHeadingRad), sinM = Math.Sin(modelHeadingRad);
+        double dE = workE - modelWorkE, dN = workN - modelWorkN;
+        double hdE = hE - modelWorkE, hdN = hN - modelWorkN;
+        double receiverDiff = double.IsNaN(receiverHeadingDeg) ? double.NaN
+            : Wrap180(receiverHeadingDeg - heading * 180.0 / Math.PI);
+        return new ImplementGpsPose(antennaE, antennaN, cE, cN, heading, workE, workN,
+            dE * cosM - dN * sinM, dE * sinM + dN * cosM,
+            Wrap180((heading - modelHeadingRad) * 180.0 / Math.PI), receiverDiff)
+        {
+            HitchE = hE, HitchN = hN, TankHeadingRad = tank,
+            HitchAcrossM = hdE * cosM - hdN * sinM, HitchAlongM = hdE * sinM + hdN * cosM,
+        };
     }
 
     public static double Wrap180(double deg)

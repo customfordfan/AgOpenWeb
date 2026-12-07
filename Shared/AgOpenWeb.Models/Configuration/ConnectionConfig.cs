@@ -112,6 +112,15 @@ public class ConnectionConfig : ObservableObject
         set => SetProperty(ref _implementGpsAntennaRight, double.IsFinite(value) ? Math.Clamp(value, -10, 10) : 0);
     }
 
+    // ... a tow-between tool only: how far behind the tool's hitch on the cart that antenna is, along the tool's centre
+    // line (m); 0 = not measured, no pose
+    private double _implementGpsAntennaBehindHitch;
+    public double ImplementGpsAntennaBehindHitch
+    {
+        get => _implementGpsAntennaBehindHitch;
+        set => SetProperty(ref _implementGpsAntennaBehindHitch, double.IsFinite(value) ? Math.Clamp(value, 0, 30) : 0);
+    }
+
     // ... its roll the other way round (the board turned in its box), and the roll it reads on level ground (degrees)
     private bool _implementGpsRollInvert;
     public bool ImplementGpsRollInvert

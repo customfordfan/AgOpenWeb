@@ -223,7 +223,8 @@ public record TickDto(
 /// <param name="AntennaAcrossM">The antenna, the same way.</param>
 /// <param name="AgeS">How old the fix is.</param>
 public record ImplementPoseDto(int Ready, double AcrossM, double AlongM, double HeadingDiffDeg,
-    double AntennaAcrossM, double AntennaAlongM, double AgeS);
+    double AntennaAcrossM, double AntennaAlongM, double AgeS,
+    double HitchAcrossM = double.NaN, double HitchAlongM = double.NaN);
 
 /// <summary>Top status-bar readouts (Phase 1), sent at a low rate. GPS fix quality
 /// + correction age + sat count; the units preference (so the client formats speed
@@ -384,7 +385,7 @@ public record ImplementGpsDto(
     string Why, long Refused, string LogFile, long LogRows,
     double AntennaHeight, double AntennaRight, bool RollInvert, double RollZero, double BehindPin, bool Trailed,
     long Lost = 0, long Repeated = 0, string OtherSender = "", long FromOthers = 0,
-    int WorkInput = 0, int WorkUse = 0);
+    int WorkInput = 0, int WorkUse = 0, bool TowBetween = false, double AntennaBehindHitch = 0);
 
 /// <summary>Tuning on the line: <c>LineTuneStage</c> (0 Idle, 1 Waiting, 2 Measuring, 3 Result,
 /// 4 Accepted, 5 Stopped, 6 Failed), whether it tunes the Stanley gains (else Steer Response),

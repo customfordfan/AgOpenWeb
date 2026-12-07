@@ -324,7 +324,10 @@ public class ImplementGpsTrackerTests
                 ImplementGpsLog.Row(DateTime.UtcNow, s with { Fix = s.Fix with { WorkInput = w } }, Fitting).Split(',')[Array.IndexOf(cols, "impl_work_input")];
             Assert.That(Work(ImplementWorkInput.Closed), Is.EqualTo("1"));
             Assert.That(Work(ImplementWorkInput.Open), Is.EqualTo("0"));
-            Assert.That(cols[^1], Is.EqualTo("impl_work_input"), "a new column goes at the end: the ones before keep their place");
+            Assert.That(cols[^7..], Is.EqualTo(new[] { "impl_work_input", "tow_between", "tank_to_hitch", "antenna_behind_hitch",
+                "hitch_e", "hitch_n", "tank_heading" }), "a new column goes at the end: the ones before keep their place");
+            Assert.That(V("tow_between"), Is.EqualTo("0"));
+            Assert.That(V("hitch_e"), Is.Empty, "a single trailing tool: no cart's hitch");
 
             // no pose: the same columns, the solved ones empty
             var none = ImplementGpsTracker.Solve(Implement(1000), Tractor(1000), false, 0, Fitting with { Trailed = false }, Plane);
@@ -809,5 +812,38 @@ public class ImplementGpsTrackerTests
         Assert.That(got, Is.True);
         Assert.That(fix.Heading, Is.EqualTo(123.4).Within(1e-9));
         Assert.That(r.Sender, Is.EqualTo("127.0.0.1"));
+    }
+
+    [Test]
+    public void A_tow_between_tool_is_solved_by_the_carts_length_and_the_antennas_place_behind_its_hitch()
+    {
+        // the cart 2.0 m from the pin to its rear hitch, the antenna 1.3 m behind that hitch: 3.3 m behind the pin, as the
+        // trailing tool's; the discs 0.55 m behind the hitch, where the model has them
+        var tbt = Fitting with { BehindPin = 0.55, Trailed = false, TowBetween = true, TankToHitch = 2.0, AntennaBehindHitch = 1.3 };
+        var s = ImplementGpsTracker.Solve(Implement(1000), Tractor(1000), true, 0, tbt, Plane);
+        Assert.That(s.NoPose, Is.EqualTo(ImplementGpsNoPose.None));
+        var p = s.Pose!.Value;
+        Assert.Multiple(() =>
+        {
+            Assert.That(p.AcrossM, Is.EqualTo(0).Within(1e-3));
+            Assert.That(p.AlongM, Is.EqualTo(0).Within(1e-3));
+            Assert.That(p.HitchAlongM, Is.EqualTo(0.55).Within(1e-3), "the cart's hitch 0.55 m ahead of the discs");
+        });
+        string[] cols = ImplementGpsLog.Header.Split(','), vals = ImplementGpsLog.Row(DateTime.UtcNow, s, tbt).Split(',');
+        Assert.That(vals, Has.Length.EqualTo(cols.Length));
+        string V(string name) => vals[Array.IndexOf(cols, name)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(V("tow_between"), Is.EqualTo("1"));
+            Assert.That(V("tank_to_hitch"), Is.EqualTo("2.000"));
+            Assert.That(V("antenna_behind_hitch"), Is.EqualTo("1.300"));
+            Assert.That(V("hitch_n"), Is.Not.Empty);
+            Assert.That(V("no_pose"), Is.Empty);
+        });
+
+        var notPlaced = ImplementGpsTracker.Solve(Implement(1000), Tractor(1000), true, 0, tbt with { AntennaBehindHitch = 0 }, Plane);
+        Assert.That(ImplementGpsLog.NoPoseName(notPlaced.NoPose), Is.EqualTo("antenna_not_placed"));
+        var apart = ImplementGpsTracker.Solve(Implement(1000), Tractor(1000), true, 0, tbt with { TankToHitch = 0.5 }, Plane);
+        Assert.That(ImplementGpsLog.NoPoseName(apart.NoPose), Is.EqualTo("chain_apart"), "1.8 m of chain for 3.3 m");
     }
 }

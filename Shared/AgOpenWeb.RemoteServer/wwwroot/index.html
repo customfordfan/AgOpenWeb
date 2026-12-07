@@ -1067,6 +1067,12 @@
         <div class="nio-fld"><label>Antenna right of centre (m)</label><input class="cfg-num nio-tx" id="nio-impl-r" type="number" step="0.01" min="-10" max="10"></div>
       </div>
       <div class="sa-hint">The position antenna: its height over the ground, and how far right of the implement's centre line it is (left: a minus). A dual's first antenna is on the right.</div>
+      <div id="nio-impl-tbt" hidden>
+        <div class="nio-row2">
+          <div class="nio-fld"><label>Antenna behind the tool's hitch (m)</label><input class="cfg-num nio-tx" id="nio-impl-b" type="number" step="0.01" min="0" max="30"></div>
+        </div>
+        <div class="sa-hint">A tow-between tool: from the tool's hitch on the cart back to the antenna, along the tool's centre line. With the cart's length (Tool › Hitch) it places the cart and the tool.</div>
+      </div>
       <label class="nio-bcrow" title="When the roll shown is to the wrong side on a slope">
         <input type="checkbox" class="nio-chk" id="nio-impl-inv" data-key="conn.implementGpsRollInvert">
         <span class="nio-mod">Invert roll</span>

@@ -31,6 +31,8 @@ namespace AgOpenWeb.Services.Implement;
 /// <param name="WorkInput">The board's WORK input as it last said it, with a position or without one; Unknown when the
 /// board is not heard or its firmware does not send it.</param>
 /// <param name="WorkUse">What that input does for the sections (<see cref="ImplementWorkSwitch"/>).</param>
+/// <param name="TowBetween">The tool is a tow-between one: solved by the cart's length and <paramref name="AntennaBehindHitch"/>.</param>
+/// <param name="HitchAcrossM">A tow-between tool's hitch on the cart against the model's working centre, as <c>AcrossM</c>; NaN otherwise.</param>
 public sealed record ImplementGpsView(
     bool Enabled, bool Listening, string? Error, string? Sender, string? Sentence, bool Heard, double RateHz,
     int FixQuality, int Satellites, double AgeS, bool Paired, double TimeDiffS, double ReceiverHeadingDeg,
@@ -39,7 +41,8 @@ public sealed record ImplementGpsView(
     long Refused, string? LogName, long LogRows, double AntennaHeight, double AntennaRight, bool RollInvert,
     double RollZero, double BehindPin, bool Trailed, long Lost = 0, long Repeated = 0, string? OtherSender = null,
     long FromOthers = 0, ImplementWorkInput WorkInput = ImplementWorkInput.Unknown,
-    ImplementWorkUse WorkUse = ImplementWorkUse.Off)
+    ImplementWorkUse WorkUse = ImplementWorkUse.Off, bool TowBetween = false, double AntennaBehindHitch = 0,
+    double HitchAcrossM = double.NaN, double HitchAlongM = double.NaN)
 {
     public static readonly ImplementGpsView Off = new(false, false, null, null, null, false, 0, 0, 0, double.NaN, false,
         0, double.NaN, double.NaN, double.NaN, false, 0, 0, 0, double.NaN, 0, 0, null, 0, 0, null, 0, 0, 0, false, 0, 0, false);
@@ -50,7 +53,8 @@ public sealed record ImplementGpsView(
 /// implement, in its "Implement" role (renatorgr/Boards), sends its fixes to UDP 9990; each is put beside the
 /// tractor's fix of the same instant (<see cref="ImplementGpsTracker"/>), solved for where the implement really is
 /// (<see cref="ImplementGpsGeometry"/>: its heading from the antenna to the tractor's pin, the antenna's height through
-/// the roll and its side offset taken out, the working centre the model's distance behind the pin), drawn beside the
+/// the roll and its side offset taken out, the working centre the model's distance behind the pin; a tow-between tool
+/// by the cart's length and the antenna's place behind the cart's hitch, <see cref="ImplementGpsGeometry.SolveTowBetween"/>), drawn beside the
 /// model (the Tick's implement part) and written to a file of the day (<see cref="ImplementGpsLog"/>). It changes
 /// nothing the model does: it shows how far the model's implement is from the real one (a trailed drill on a slope
 /// slides downhill; the model follows the pin) and records it.
@@ -235,9 +239,12 @@ public sealed class ImplementGpsService : IDisposable
     {
         var c = _configStore.Connections;
         var tool = _configStore.Tool;
+        var mount = RigGeometry.Mount(tool);
+        // a tow-between tool: ToolBehindPivot is measured from the cart's rear hitch, and the cart's length is the pin to it
         return new ImplementGpsFitting(RigGeometry.ToolBehindPivot(tool), c.ImplementGpsAntennaHeight,
             c.ImplementGpsAntennaRight, c.ImplementGpsRollInvert, c.ImplementGpsRollZero,
-            RigGeometry.Mount(tool) == ToolMount.Trailing);
+            mount == ToolMount.Trailing, mount == ToolMount.TBT, tool.TankTrailingHitchLength,
+            c.ImplementGpsAntennaBehindHitch);
     }
 
     /// <summary>The field's plane (null: none), pushed by the view model whenever it changes (a field opened or
@@ -410,6 +417,8 @@ public sealed class ImplementGpsService : IDisposable
             c.ImplementGpsAntennaHeight, c.ImplementGpsAntennaRight, c.ImplementGpsRollInvert, c.ImplementGpsRollZero,
             fitting.BehindPin, fitting.Trailed,
             r.Lost + _tracker.Lost + (log?.Dropped ?? 0), r.Repeated, r.OtherSenderAt(now), r.FromOthers,
-            workInput, ImplementWorkSwitch.Use(c.ImplementGpsWorkSwitch, tool.IsWorkSwitchEnabled, workInput, tool.IsWorkSwitchActiveLow));
+            workInput, ImplementWorkSwitch.Use(c.ImplementGpsWorkSwitch, tool.IsWorkSwitchEnabled, workInput, tool.IsWorkSwitchActiveLow),
+            fitting.TowBetween, fitting.AntennaBehindHitch,
+            fresh && pose is { } hp ? hp.HitchAcrossM : double.NaN, fresh && pose is { } ha ? ha.HitchAlongM : double.NaN);
     }
 }

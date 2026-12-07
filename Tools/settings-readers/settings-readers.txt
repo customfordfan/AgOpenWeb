@@ -661,6 +661,11 @@ conn.gpsConfigured
   js       gpsConfigured: not decoded by transport.js under this name
   save     ConfigurationService
 
+conn.implementGpsAntennaBehindHitch
+  writes   ConnectionConfig.ImplementGpsAntennaBehindHitch
+  app      ImplementGpsService.FittingNow
+  save     ConfigurationService
+
 conn.implementGpsAntennaHeight
   writes   ConnectionConfig.ImplementGpsAntennaHeight
   app      ImplementGpsService.FittingNow
@@ -2082,6 +2087,7 @@ tool.slowSpeedCutoff
 tool.tankTrailingHitchLength
   writes   ToolConfig.TankTrailingHitchLength
   app      GoAroundPasses.RigBehind
+  app      ImplementGpsService.FittingNow
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn

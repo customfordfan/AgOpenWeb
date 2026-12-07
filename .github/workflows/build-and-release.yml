@@ -159,6 +159,9 @@ jobs:
       - name: Run RemoteServer Tests
         run: dotnet test Tests/AgOpenWeb.RemoteServer.Tests/ --verbosity normal
 
+      - name: Run Slide Simulator Tests
+        run: dotnet test Tests/AgOpenWeb.SlideSimulator.Tests/ --verbosity normal
+
       - name: Run Guidance Algorithm Tests
         run: dotnet run --project TestRunner/TestRunner.csproj
 

@@ -49,6 +49,10 @@ public class FieldCardFrameTests
 
     private static readonly StatusDto Base = Make().Projector.BuildStatus();
 
+    /// <summary>What the tail holds after the two times: the implement GPS's tow-between flag (u8) and its antenna's
+    /// place behind the cart's hitch (f32), <see cref="ImplementGpsTowBetweenFrameTests"/>.</summary>
+    private const int AfterTimes = 5;
+
     private static FieldDataDto Card(double workSeconds, double sectionsOnSeconds) =>
         new(120_000, 30_000, 30_000, 4_200, 3.1, 28_000, 92_000, 2.9, 11_400,
             WorkSeconds: workSeconds, SectionsOnSeconds: sectionsOnSeconds);
@@ -68,8 +72,8 @@ public class FieldCardFrameTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(BitConverter.ToDouble(frame, frame.Length - 16), Is.EqualTo(5_400), "the work time");
-            Assert.That(BitConverter.ToDouble(frame, frame.Length - 8), Is.EqualTo(4_980), "the time with a section on");
+            Assert.That(BitConverter.ToDouble(frame, frame.Length - AfterTimes - 16), Is.EqualTo(5_400), "the work time");
+            Assert.That(BitConverter.ToDouble(frame, frame.Length - AfterTimes - 8), Is.EqualTo(4_980), "the time with a section on");
         });
     }
 
@@ -78,7 +82,7 @@ public class FieldCardFrameTests
     {
         byte[] early = Status(Card(60, 30)), late = Status(Card(5_400, 4_980));
 
-        int tail = early.Length - 16;
+        int tail = early.Length - AfterTimes - 16;
         Assert.That(Differing(early, late), Is.All.GreaterThanOrEqualTo(tail),
             "the two times change nothing before the tail's last two fields: not the field data block, which a page "
             + "from before them reads to its own end");
@@ -99,8 +103,8 @@ public class FieldCardFrameTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(BitConverter.ToDouble(frame, frame.Length - 16), Is.NaN);
-            Assert.That(BitConverter.ToDouble(frame, frame.Length - 8), Is.NaN);
+            Assert.That(BitConverter.ToDouble(frame, frame.Length - AfterTimes - 16), Is.NaN);
+            Assert.That(BitConverter.ToDouble(frame, frame.Length - AfterTimes - 8), Is.NaN);
         });
     }
 
@@ -155,8 +159,11 @@ public class FieldCardFrameTests
         var status = codec[codec.IndexOf("public static byte[] EncodeStatus(", StringComparison.Ordinal)..];
         status = status[..status.IndexOf("return ms.ToArray();", StringComparison.Ordinal)].TrimEnd();
         Assert.That(status, Does.EndWith(
-                "w.Write(fd?.WorkSeconds ?? double.NaN);\n        w.Write(fd?.SectionsOnSeconds ?? double.NaN);"),
-            "the Status frame ends with the two times");
+                "w.Write((byte)(ig is { TowBetween: true } ? 1 : 0));\n        w.Write((float)(ig?.AntennaBehindHitch ?? 0));"),
+            "the Status frame ends with the tow-between tool's two fields");
+        Assert.That(status, Does.Contain(
+                "w.Write(fd?.WorkSeconds ?? double.NaN);\n        w.Write(fd?.SectionsOnSeconds ?? double.NaN);\n"),
+            "... after the two times");
 
         var config = codec[codec.IndexOf("public static byte[] EncodeConfig(", StringComparison.Ordinal)..];
         config = config[..config.IndexOf("return ms.ToArray();", StringComparison.Ordinal)].TrimEnd();

@@ -1323,7 +1323,7 @@ public static partial class RemoteServerWiring
                             v.Why ?? "", v.Refused, v.LogName ?? "", v.LogRows,
                             v.AntennaHeight, v.AntennaRight, v.RollInvert, v.RollZero, v.BehindPin, v.Trailed,
                             v.Lost, v.Repeated, v.OtherSender ?? "", v.FromOthers,
-                            (int)v.WorkInput, (int)v.WorkUse);
+                            (int)v.WorkInput, (int)v.WorkUse, v.TowBetween, v.AntennaBehindHitch);
                     };
                     server.ImplementPoseProvider = () =>
                     {
@@ -1331,7 +1331,7 @@ public static partial class RemoteServerWiring
                         if (!v.Enabled || !v.HasPose || v.SampleMs == 0) return null;
                         double age = (System.Environment.TickCount64 - v.SampleMs) / 1000.0;
                         return new AgOpenWeb.RemoteServer.ImplementPoseDto(v.Paired ? 1 : 2, v.AcrossM, v.AlongM,
-                            v.HeadingDiffDeg, v.AntennaAcrossM, v.AntennaAlongM, age);
+                            v.HeadingDiffDeg, v.AntennaAcrossM, v.AntennaAlongM, age, v.HitchAcrossM, v.HitchAlongM);
                     };
                     server.SystemDataProvider = () =>
                     {
