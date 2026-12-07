@@ -141,6 +141,11 @@ public sealed class WebBackend
             lowObstacles.Notice += vm.ReportFailure;
             lowObstacles.Start();
         }
+        if (sp.GetService<Services.Fields.TerrainSurfaceService>() is { } terrain)
+        {   // the ground ahead (fork only): each fix from the GPS cycle, and its own 1 Hz look at the open field
+            sp.GetRequiredService<IGpsPipelineService>().CycleCompleted += terrain.OnCycle;
+            terrain.Start();
+        }
         if (sp.GetService<Services.Headland.PerImplementService>() is { } perImplement)
         {   // each implement's own headland, skip and line in a field (fork only): told as a toast, asked in the view
             // model's dialog, read again by the view model when another implement's are put in the field's files, a
@@ -186,6 +191,11 @@ public sealed class WebBackend
             perImplement.Changed -= vm.ReloadForImplement;
             perImplement.Ask -= vm.ShowConfirmationDialog;
             perImplement.Notice -= vm.ReportFailure;
+        }
+        if (sp.GetService<Services.Fields.TerrainSurfaceService>() is { } terrain)
+        {   // its tick stopped and the GPS cycle let go of it
+            terrain.Stop();
+            sp.GetRequiredService<IGpsPipelineService>().CycleCompleted -= terrain.OnCycle;
         }
         if (sp.GetService<Services.Fields.LowObstacleService>() is { } lowObstacles)
         {   // its tick stopped and its notice let go of this view model, which StartServices joined it to

@@ -128,6 +128,11 @@ public static class BackendServices
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgOpenWeb.Services.Fields.LowObstacleService>(
             sp, sp.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>().Field));
 
+        // The ground ahead (fork only; phase 3 of the passive implement plan): the open field's ground slope map and the
+        // tractor's track, given the open field only (ThreadingModelTests).
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<AgOpenWeb.Services.Fields.TerrainSurfaceService>(
+            sp, sp.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>().Field));
+
         // The ground left to paint and the job's pace (fork only): given the three parts of the state it reads, not the
         // whole application state (ThreadingModelTests).
         services.AddSingleton(sp => FieldProgress(sp));

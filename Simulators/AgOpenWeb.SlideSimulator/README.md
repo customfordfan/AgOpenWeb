@@ -62,3 +62,32 @@ AGOPENWEB_IMPLEMENT_LOGS=/path/to/folder dotnet test Tests/AgOpenWeb.SlideSimula
 
 Without the variable the test is skipped. Until then the tests hold the physics to closed-form
 answers and the simulator's own logs to each other.
+
+## Phase 3: the ground ahead
+
+The app keeps a map of the open field's ground slope and the tractor's track behind it
+(`TerrainSurfaceService` in `Services/Fields`, the maths in `Models/ImplementSteer`). It steers nothing yet.
+
+- **The map** (`TerrainSurfaceBuilder`): 1 m cells, each a plane fitted over 3 m (6 m where the points are
+  sparse, 1.5 m where 3 m fits poorly) to the ground points of the field's `elevation.csv` (RTK fixed rows
+  only) and, 20 s after they are driven, to the tractor's own fixes. The tractor's roll and pitch go into the
+  fit as slope readings, so one pass gives the slope across it. Each run of the log (a session) has its own
+  height offset, so a day's RTK height shift is not read as a slope. A cell whose points disagree (a
+  terrace's ridge) has no slope.
+- **Borrowed roll** (`BorrowedRoll`, `TractorTrack`): an implement antenna with no roll sensor takes the roll
+  the tractor had where the implement is now, turned to the implement's heading. The track keeps 50 m, or
+  twice the antenna-to-antenna distance.
+- **The live check** (`TerrainMapCheck`): where the IMU and the map differ by more than 2° for 3 s, the cells
+  within 3 m of where that happened are taken out of the map (a ridge built since, a map that is wrong).
+- **Cost**, measured (`TerrainSurfaceServiceTests.Timing`, Release, the cloud's PC): a fix 0.5 µs with
+  nothing allocated (a test holds it), a field's map about 11 µs a cell (200 ha: about 20 s in the
+  background), a build of 10 s driven 14 ms. The budget agreed for the whole plan is 1 ms of GPS-cycle
+  work a fix on a PC, about 12 ms on the slowest host chriskinal tests on (an Arduino Uno Q). Nothing is
+  switched off on a slow host; a build over 2 s is written in the log. Run the timing on the host itself:
+  `dotnet test Tests/AgOpenWeb.Services.Tests/ -c Release --filter Name=Timing`.
+
+The gate (`GroundAheadGateTests`): on the simulator's terrace field, mapped from four seasons of logs, the map's
+slope is within 1° of the IMU on 93 % of the fixes where the map has data (the gate asks 90 %), and the
+borrowed roll's extra error at the implement is what the lean error predicts from the roll borrowed, fix by fix within 5 mm (on a side hill it adds under 2 cm; on a terrace ridge 23 cm, which is what the warning says). All
+tuned values (radii, the poor-fit limits, the 2° and 3 s of the live check, the 20 s wait) are
+simulator-only until real logs check them.
