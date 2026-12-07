@@ -229,6 +229,44 @@ about 20 s in the background. On a slow host nothing is switched off: a build ov
 The values (radii, limits, the 2° and 3 s, the 20 s wait) are tuned on the slide simulator only, until real logs
 check them (`Simulators/AgOpenWeb.SlideSimulator/README.md`).
 
+## The estimator (fork only)
+
+Phase 4 of the passive implement steering plan
+([Plans/PASSIVE_IMPLEMENT_STEERING_PLAN.md](../Plans/PASSIVE_IMPLEMENT_STEERING_PLAN.md)): where the implement is
+now and where it will be in a second, from the two receivers alone (no hitch sensor). It is the maths only, in
+`Models/ImplementSteer`, with no service, setting or screen yet: it is wired into the GPS cycle in phase 8, after
+the controller that uses it (phases 5 to 7). **It steers nothing.**
+
+- **The chain** (`ChainModel`): the tractor's rear axle and heading, and each trailed body's heading (a trailed
+  implement one, a tow-between two: tank, then tool), as the kinematic chain with slip angles (Cariou et al.
+  2010). A mounted implement moves with the tractor. Each body's slip is physics from the ground and the motion
+  (`SlipCoefficients`: the cross slope, the pull in a curve, the push downhill, the body's own turn) plus a live
+  bias the filter learns. The tractor also has a curve bias: on a side hill its wheels hold a straight line turned
+  a little uphill.
+- **The filter** (`ChainEstimator`): an extended Kalman filter run on every fix of either receiver, timed by the
+  receivers' own clocks, its Jacobians taken on the chain model itself. It reads the tractor's antenna (its lean
+  taken out through roll and pitch), heading and yaw rate, and the implement's antenna (its lean taken out through
+  its roll; with no roll sensor, the tractor's roll) and the implement board's heading when it sends one (with a
+  slowly drifting offset, so an IMU heading that wanders off north still helps). Faster fixes are each trusted
+  less, so 50 Hz is not over-trusted. An implement fix missing 0.3 s is a lost implement (`ImplementLost`); one
+  missing fix is bridged by the model.
+- **The steering slip η** (`SteeringSlipEstimator`): the yaw rate against what the wheel angle sensor says (never
+  the angle asked), read only in a steady turn with the tractor turning at 1.5°/s or more; held on straights.
+- **The prediction** (`ChainPredictor`): the chain run on through the model with the angles that will be asked,
+  the wheels following them as the vehicle's calibrated steering does (speed, lag, dead time).
+
+The gate (`EstimatorGateTests`, the slide simulator): the implement predicted 1 s ahead within 3 cm on straights
+(the path straight from 30 m behind the tractor to 20 m ahead), five runs pooled, on flat ground, an 8° side hill,
+a slope that changes sides, a terrace curve in sand and a sandy strip, with a 3-point tool, a drawbar planter and a
+tow-between seeder, at 6, 10 and 12 mph and 10, 20 and 50 Hz; and η within 5 % in sand. A machine with no wheel
+angle sensor, no implement roll sensor or no implement heading still holds 3 cm. Known limits: the tow-between's
+tool just after a curve in sand at 12 mph (the stretch 15 to 30 m past it) is 4 to 5 cm off; and an implement
+antenna height typed wrong puts the implement off by its lean (typed 0 with 2 m: 0.3 m on an 8° hill), which the
+filter cannot see: a setup check must (phase 8). Every value (slip coefficients, noises) is simulator-only until
+real logs check it. Cost: about 25 µs a fix on a PC for the estimate and a 1 s prediction, nothing allocated
+(`ChainEstimatorTests`; the timing: `dotnet test Tests/AgOpenWeb.Models.Tests/ -c Release --filter
+FullyQualifiedName~ChainEstimatorTests.Timing`).
+
 ## Setting up a receiver
 
 ### Bynav T1-FD / Unicore UM982, dual antenna

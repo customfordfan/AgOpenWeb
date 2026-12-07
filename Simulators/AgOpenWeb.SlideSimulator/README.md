@@ -91,3 +91,24 @@ slope is within 1° of the IMU on 93 % of the fixes where the map has data (the 
 borrowed roll's extra error at the implement is what the lean error predicts from the roll borrowed, fix by fix within 5 mm (on a side hill it adds under 2 cm; on a terrace ridge 23 cm, which is what the warning says). All
 tuned values (radii, the poor-fit limits, the 2° and 3 s of the live check, the 20 s wait) are
 simulator-only until real logs check them.
+
+## Phase 4: the estimator
+
+`EstimatorGateTests` runs the estimator (`ChainEstimator`, `ChainPredictor` and `SteeringSlipEstimator` in
+`Models/ImplementSteer`) on the simulated receivers, IMU and wheel angle sensor, noise and all; the truth is used
+for the score only. A single run's 95th percentile moves 1.4 to 3.4 cm with the receivers' wander alone, so every
+case is five seeds pooled. "On straights" is the path straight from 30 m behind the tractor to 20 m ahead.
+
+- **1 s ahead within 3 cm**: every course (flat, an 8° side hill, a slope that changes sides, the terrace curve in
+  sand, the sandy strip), every implement (3-point tool, drawbar planter, tow-between seeder), 6, 10 and 12 mph,
+  10, 20 and 50 Hz.
+- **η within 5 % in sand**: on `SandCurve` (the terrace curve, 40 m radius, all in sand of grip 0.6; the sandy
+  strip's arc is too short to read at 12 mph), once it has read for 2 s.
+- **The careless operator**: no wheel angle sensor, no implement roll sensor, no implement heading: still 3 cm.
+  An implement antenna height typed as 0 puts the implement 0.3 m off on the side hill: the estimator cannot tell,
+  so a later phase's setup check must.
+- **Outages**: the implement is lost 0.3 s into an outage; one missing fix is bridged.
+
+The slip coefficients (`SlipCoefficients`, fitted by the explicit `FitSlip`) and the filter's noises (`ChainTuning`,
+chosen with the explicit `Sweep`) are simulator-only values. `Report`, `Pooled`, `EtaLook` and `Look` are explicit
+looks at the numbers.
