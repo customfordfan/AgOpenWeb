@@ -1447,6 +1447,7 @@ dotnet run --project TestRunner/TestRunner.csproj
 - `AgOpenWeb.Services.Tests` - NMEA parsing, TrackGuidanceService, coverage, pipeline, U-turn (uses the virtual UDP modules in `Simulators/AgOpenWeb.VirtualModules`)
 - `AgOpenWeb.ViewModels.Tests` - ViewModel / control-brain logic
 - `AgOpenWeb.RemoteServer.Tests` - web host: Bing tile replies, boundary imagery capture
+- `AgOpenWeb.SlideSimulator.Tests` - the slide simulator: closed-form force balances, every linkage sliding, receiver rates, the log's columns and the slip comparison; the gate against recorded logs with `AGOPENWEB_IMPLEMENT_LOGS`
 - `AgOpenWeb.IntegrationTests` - test-support library (fake settings etc.); not a standalone test run
 - `AgOpenWeb.VehicleToolScenarios.Tests` - Vehicle & Tool scenarios: a simulated machine (steering, implement linkage, antenna on a slope, the Boards simulator's GPS/IMU/motor) drives the whole backend; a careful operator on five vehicles and their implements, a careless one with wrong measures, signs, units, roll setup and profiles, and a settings sweep (every guidance/AutoSteer/tool/vehicle setting flipped: did the steer angle, a PGN or the sections change?); a findings report; the rig reports no network interfaces, so its PGNs go to 127.0.0.1 only and never reach a module on the LAN; CI only builds it (and runs its host-loop budget), `vehicle-tool-scenarios.yml` runs it nightly (its `README.md`)
 - `AgOpenWeb.FieldScenarios.Tests` - end-to-end field scenarios: the whole backend in-process, a careful and a careless operator on five real field shapes, a findings report; about 4 minutes, so CI only builds it and `field-scenarios.yml` runs it nightly (its `README.md`)
@@ -2676,6 +2677,18 @@ next start, taking the history a new profile of the old name had by then. The fi
 its place whole: one written aside and whole that a stop kept from its place is read at the next start in the file's
 stead (the newer), and both go once every rename is made. Tests: `CalibrationHistoryServiceTests` (the eight under
 *Sourcery on fork #530*).
+
+## The slide simulator (passive implement steering, phase 2)
+`Simulators/AgOpenWeb.SlideSimulator` (fork only, 7 Dec 2026) is a standalone tractor and implement that slide: a
+quasi-static lateral force balance at 2 ms steps (tyre cornering from load and soil grip, gravity across the slope,
+openers, draft, a downhill push through the drawbar, tyre relaxation), every linkage (rear and front mounted, drawbar,
+semi-mounted, tow-between), loose ground, a hidden soil bias, a SW Iowa terrace field, receivers at 10, 20 and 50 Hz
+with and without implement roll, run at 100× real time or as fast as it can. It writes the app's own
+`ImplementGps_*.csv` columns (`across_cm` solved by `ImplementGpsGeometry.Solve`) plus `truth_*` columns, and
+`SlipSignature` compares such a file with a recorded one. The app references none of it: it is a tool, not a
+service. The gate ("simulated slip resembles recorded implement GPS logs") waits for real logs:
+`AGOPENWEB_IMPLEMENT_LOGS=<folder> dotnet test Tests/AgOpenWeb.SlideSimulator.Tests/`. Its `README.md`. Tests:
+`AgOpenWeb.SlideSimulator.Tests`.
 
 ## Guided hand tests
 App menu › Simulator › *Hand Tests* (fork only; `Docs/HAND_TESTS.md`): the tester's list of tests still to do by hand,
