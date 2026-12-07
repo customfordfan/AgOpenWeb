@@ -164,6 +164,18 @@ public record GpsCycleResult
     public double DriftEasting { get; init; }
     public double DriftNorthing { get; init; }
 
+    /// <summary>The tractor's antenna on the field's plane, the Offset Fix added (as <see cref="Easting"/> has it): the
+    /// terrain map takes the ground under it from here (fork only, <c>TerrainSurfaceService</c>).</summary>
+    public double AntennaEasting { get; init; } = double.NaN;
+    public double AntennaNorthing { get; init; } = double.NaN;
+
+    /// <summary>Whether <see cref="RollDegrees"/> is a reading (an IMU's, or a dual receiver's), not the 0 of a receiver
+    /// that sends none (fork only).</summary>
+    public bool RollValid { get; init; }
+
+    /// <summary>The tractor's pitch, degrees, + nose up; NaN with no IMU reading (fork only).</summary>
+    public double PitchDegrees { get; init; } = double.NaN;
+
     /// <summary>
     /// The way to the start of the pass through the headland (GuidanceConfig.LineEntryMode; fork
     /// only): being driven, or offered to the operator when <see cref="LineEntryOfferPass"/> is set.

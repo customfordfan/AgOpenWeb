@@ -202,6 +202,33 @@ Offset), not a slope.
 
 A day's file begun by a build with other columns is left as it is: the rows go to `ImplementGps_yyyy-MM-dd_2.csv`.
 
+## The ground ahead (fork only)
+
+Phase 3 of the passive implement steering plan
+([Plans/PASSIVE_IMPLEMENT_STEERING_PLAN.md](../Plans/PASSIVE_IMPLEMENT_STEERING_PLAN.md)). With a field open,
+`TerrainSurfaceService` (`Services/Fields`) keeps three things from the tractor's receiver and IMU. **It steers
+nothing, switches nothing off and shows nothing yet**: later phases read it. There is no setting for it.
+
+- **A map of the ground's slope**: 1 m cells, each a plane fitted to the ground points of the field's
+  `elevation.csv` (RTK fixed rows only; [FIELD_FILE_FORMATS.md](FIELD_FILE_FORMATS.md)) and, 20 s after they
+  are driven, to the tractor's own RTK fixes. The tractor's roll and pitch go into the fit as slope readings, so
+  a single pass gives the slope across it; each run of the log has its own height offset, so a day's RTK height
+  shift is not read as a slope; a cell whose points disagree (a terrace ridge) has none. The field's map is
+  built on a worker thread when it opens, and dropped when it closes.
+- **The tractor's track**: its last 50 m (or twice the antenna-to-antenna distance) with roll and pitch. An
+  implement antenna with no roll sensor borrows the roll the tractor had where the implement is now, read at
+  the implement's heading. Where the ground's twist changes between the two (a terrace ridge) the borrowed
+  roll is wrong by what the tractor saw change; the error it puts on the implement is the antenna height times
+  its sine (2.2 m and 7°: 27 cm).
+- **A live check of the map**: where the IMU and the map differ by more than 2° for 3 s at walking pace or
+  faster, the cells within 3 m of where it happened are taken out of the map, and a fix that disagrees is not
+  put in it. A `[Terrain]` line in the log says where.
+
+Its work on each fix is about half a microsecond on a PC with nothing allocated; a 200 ha field's map takes
+about 20 s in the background. On a slow host nothing is switched off: a build over 2 s is written in the log.
+The values (radii, limits, the 2° and 3 s, the 20 s wait) are tuned on the slide simulator only, until real logs
+check them (`Simulators/AgOpenWeb.SlideSimulator/README.md`).
+
 ## Setting up a receiver
 
 ### Bynav T1-FD / Unicore UM982, dual antenna

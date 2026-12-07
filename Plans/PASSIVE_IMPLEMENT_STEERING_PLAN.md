@@ -1,0 +1,31 @@
+# Predictive passive implement steering
+
+**Status:** in progress (fork only): phases 1 to 3 built (clear the ground, the slide simulator, the ground
+ahead); phase 4, the estimator, next. No Fork Extras switch (decided 7 Dec 2026).
+
+**Goal.** Steer the tractor so the implement's working point stays on the target path, for any implement and
+everywhere AutoSteer steers, by looking at the path and the ground ahead and learning the machine on the job.
+The whole plan, with its targets and requirements, is T's "Predictive passive implement steering plan of
+action" (6 Dec 2026); this file keeps its phases and where each stands.
+
+**Hosts.** The whole plan must still run on the hosts the official app is tested on (a Raspberry Pi 4B, an
+Arduino Uno Q, an x86 mini PC, a Galaxy Tab Active3): 1 ms of GPS-cycle work a fix on a PC (about 12 ms on the
+Uno Q), background work on a low-priority thread under 10 % of a core, under 100 MB for 200 ha, nothing
+allocated per fix. A slow host is told in the log; nothing is switched off for it (T, 7 Dec 2026).
+
+Each phase must pass its gate before the next starts. Phases 1 to 8 need no tractor time.
+
+| # | Phase | Builds | Gate | Where it stands |
+|---|---|---|---|---|
+| 1 | Clear the ground | Remove the move-the-line option; ground-level elevation logging with pitch | Tests pass; no trace of the move-the-line option; simulated side-hill points land under the wheels within 2 cm | Built |
+| 2 | Simulator that slides | Every implement type sliding; receivers at 10, 20, 50 Hz; with and without implement roll; a SW Iowa terrace field; a 100× real-time loop | Simulated slip resembles recorded implement GPS logs | Built; the gate waits for real logs (`Simulators/AgOpenWeb.SlideSimulator/README.md`) |
+| 3 | Ground ahead | Terrain surface, tractor-track memory, live map check, borrowed roll | Map slope within 1° of the IMU on 90 % of a mapped field; borrowed-roll error matches the simulator | Built: 93 %, borrowed roll's error fix by fix within 5 mm of the predicted (`GroundAheadGateTests`; `Docs/GPS_RECEIVERS.md`, *The ground ahead*) |
+| 4 | Estimator | Kalman filter, joint angles from receivers, steering slip | Implement 1 s ahead within 3 cm on straights; η within 5 % in sand | Not started |
+| 5 | MPC on lines | Solver, cost, Pure Pursuit model, curvature and tractor-track preview | Under 2 ms per solve; beats tractor-only guidance on implement error in every scenario and fix rate | Not started |
+| 6 | Map preview | Map slopes in the prediction | Beats phase 5 on terraces; no worse with a wrong map | Not started |
+| 7 | Learning on the job | Online linear model, trust gate, scoring | Closes most of the gap to the hidden truth in one simulated field; a badly steering tractor leaves the implement model unchanged | Not started |
+| 8 | Integration on lines | Supervisor, every stop, setting, screen, full rig with the real GPS cycle and implement port | All simulator targets met; every stop triggered in a test | Not started |
+| 9 | Everywhere else | U-turns, way onto a pass, S beside a fence, recorded paths, contour | Turn targets met; existing guards still fire | Not started |
+| 10 | Field trials | Flat, side hill at 5 mph, planting speed, then turns and contour | Matches the simulator; no stop without a clear reason | Not started |
+
+Every value tuned on the simulator is marked "Simulator-only" in the code until real logs check it.
