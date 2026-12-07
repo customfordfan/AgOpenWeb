@@ -42,8 +42,7 @@ public sealed class ImplementGpsLog : IDisposable
         "antenna_e,antenna_n,centre_e,centre_n,impl_heading,work_e,work_n," +
         "model_work_e,model_work_n,model_heading,across_cm,along_cm,heading_diff,receiver_heading_diff," +
         "pin_e,pin_n,pivot_e,pivot_n,tractor_heading,tractor_speed_kmh,tractor_roll,steer_angle,xte_cm,autosteer,pass," +
-        "behind_pin,antenna_height,antenna_right,tractor_fix,tractor_rtk_hold_m,no_pose,impl_work_input," +
-        "line_would_cm,line_shift_cm";
+        "behind_pin,antenna_height,antenna_right,tractor_fix,tractor_rtk_hold_m,no_pose,impl_work_input";
 
     private readonly string _folder;
     private readonly long _maxFileBytes;
@@ -217,11 +216,7 @@ public sealed class ImplementGpsLog : IDisposable
     }
 
     /// <summary>One row for <see cref="Header"/>.</summary>
-    /// <param name="lineWouldM">How far the tractor's line would be moved for the implement's slip (+ right of the way
-    /// driven, <c>ImplementLineShift.WouldM</c>), worked out with the option off too; NaN none.</param>
-    /// <param name="lineShiftM">How far it is moved (0 with the option off); NaN none.</param>
-    public static string Row(DateTime utc, in ImplementGpsSample s, in ImplementGpsFitting f,
-        double lineWouldM = double.NaN, double lineShiftM = double.NaN)
+    public static string Row(DateTime utc, in ImplementGpsSample s, in ImplementGpsFitting f)
     {
         var inv = CultureInfo.InvariantCulture;
         var b = new StringBuilder(420);
@@ -265,7 +260,6 @@ public sealed class ImplementGpsLog : IDisposable
         b.Append(','); b.Append(NoPoseName(s.NoPose));
         b.Append(',');
         if (x.WorkInput != ImplementWorkInput.Unknown) b.Append(x.WorkInput == ImplementWorkInput.Closed ? '1' : '0');
-        N(lineWouldM * 100, "0.0"); N(lineShiftM * 100, "0.0");
         return b.ToString();
     }
 

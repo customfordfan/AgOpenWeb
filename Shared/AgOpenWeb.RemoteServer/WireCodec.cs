@@ -1078,11 +1078,12 @@ public static class WireCodec
             // the board's WORK input and what it does for the sections (ImplementWorkInput, ImplementWorkUse)
             w.Write((byte)ig.WorkInput);
             w.Write((byte)ig.WorkUse);
-            // the line moved for the implement's slip (ImplementLineShift)
-            w.Write((byte)(ig.SteerOn ? 1 : 0));
-            w.Write((float)ig.LineShiftM);
-            w.Write((float)ig.LineWouldM);
-            w.Write((byte)(ig.LineMeasuring ? 1 : 0));
+            // 10 bytes no longer used (u8, f32, f32, u8), written as zeros: the frame's tail follows, and a page from
+            // before them, or one left open over an update, reads the tail where it always was
+            w.Write((byte)0);
+            w.Write(0f);
+            w.Write(0f);
+            w.Write((byte)0);
         }
         // The frame's tail (fork only): what was added to a part of the frame that older pages already read, where a
         // new byte or a new meaning for an old one would be misread. Always written, in this order, a new field last;

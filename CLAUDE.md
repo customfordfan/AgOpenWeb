@@ -200,6 +200,19 @@ painting near the edge uses); an empty grid takes the box as before, and a field
 (`ClearFieldBounds`), so another field starts empty. The last boundary deleted with worked area on the map keeps
 the grid as well. Tests: `CoverageBoundaryEditTests`, `DeleteFieldAndBoundaryTests`.
 
+### The elevation log is the ground under the tractor
+`ElevationLogService` (fork only, 7 Dec 2026; phase 1 of the plan for steering a passive implement) writes each row of a
+field's `elevation.csv` as the ground under the tractor: the antenna taken back down the tractor's up axis by its
+height through the roll and the pitch (`GroundPoint` in `Models/GPS`: + roll right side down, as
+`AntennaToPivotTransform`; + pitch nose up; a roll or pitch over 45° or not a number is 0), its latitude, longitude,
+easting and northing too, with a `pitch` column last. It was the antenna's place less its height straight down: on an
+8° side hill with a 3.2 m antenna, 0.45 m beside the ground it stood over. The tractor's receiver only, never the
+implement GPS. Older rows (an empty pitch: written before the column, or AgOpenGPS's `Elevation.txt`) are read by
+`ElevationLogService.Read` corrected from their own roll, pitch 0, and marked `Older`; a file with the older header gets
+the column, empty on its rows, the first time rows are added. The reminder to switch elevation recording on with
+passive implement steering waits for that setting (phase 8). Docs/FIELD_FILE_FORMATS.md. Tests: `GroundPointTests`
+(Models), `ElevationLogServiceTests` (`Side_hill_points_land_under_the_wheels_within_2_cm`).
+
 ### Data quality: one monitor, many sensors
 AgOpenWeb runs on many set-ups (a tablet on a cable, a board with the app on it, a phone as a second
 screen), so it judges the data it is given instead of trusting the set-up: the data is fit to use or it is
@@ -410,7 +423,7 @@ taken out (*Antenna height*, *Antenna right of centre*, *Invert roll*, *Zero rol
 distance behind the pin (`RigGeometry.ToolBehindPivot`) along that heading, and the result is that centre against the
 model's: across (+ right), along, heading difference. A trailing tool only (not TBT, not fixed): otherwise the fixes are
 heard and written with no pose. **It changes nothing the model does**: sections, coverage and turns still use the
-model; it steers only by moving the line, with its own option (*The line moved so the implement stays on it*, below). It is drawn beside the model (the Tick ends with `ImplementPose`, relative to the model's implement
+model, and it steers nothing. It is drawn beside the model (the Tick ends with `ImplementPose`, relative to the model's implement
 so it moves with it: `implementGpsSk` in `js/map-layers.js`, a dashed magenta line where it really works, its centre
 line to the pin and the antenna; paler when not paired, gone when 2 s old), shown in Network IO (the Status frame's
 `ImplementGps`, after `DataQuality` and before the frame's tail; `renderImplementGps` in `js/network.js`) and written, one row per fix, to
@@ -420,8 +433,8 @@ counts as written once flushed, one that is not is counted and shown; a day's fi
 setting off writes what was heard and lets the file go without the host loop waiting for the disk; the page gets the
 file's name in the data folder, never the whole path). Its `xte_cm` and `pass` are the cycle's guidance while it has a line (`GuidanceSnapshot.HasGuidance`):
 taken from the snapshot's `IsGuidanceActive`, which the cycle never sets, they were empty all day (the same drill, 3 Dec 2026). Made to
-measure how far a tester's no-till drill is from the model on his slopes before deciding what to do about it (sections
-and coverage by the real drill, then a slow shift of the line; direct implement steering last). At a sync keep the
+measure how far a tester's no-till drill is from the model on his slopes before deciding what to do about it (steering the tractor
+so the implement stays on its path is the work planned from it). At a sync keep the
 fork's Tick and Status endings. Docs/GPS_RECEIVERS.md. Tests: `ImplementGpsTests` (Models), `ImplementGpsTrackerTests`.
 
 **The implement board's WORK input** (30 Nov 2026): a trailed drill moves differently in work (wheels off the ground)
@@ -474,57 +487,12 @@ work switch's level asked in `UpdateModuleSwitches`, and the service's `FailureR
 this feature goes in the service, not in the view model. Tests: `ImplementGpsServiceTests` (the timer, the setting, the
 stop, the plane, the thread check), `BackendStartStopTests` (its place in the order).
 
-**The line moved so the implement stays on it** (4 Dec 2026, phase 3 of the drill GPS; Network IO › Implement GPS ›
-*Move the line so the implement stays on it*, `Connections.ImplementGpsSteer`, `conn.implementGpsSteer`, in AppSettings,
-**off by default**; fork only). On a slope the drill slides downhill of the model, and the tractor's line is moved the
-other way by the slip measured, so the real drill works on the pass (`ImplementLineShift`, Models/GPS, pure: the slip
-averaged over the last 10 m driven, each measure weighted by distance and dropped once 10 m back (a window of 0.25 m
-pieces); the line moved at most 20 cm either way and by at most 2 cm a metre driven, so nothing moves while the tractor
-stands; with no measure for 10 m it eases back to 0; a U-turn, a way driven onto the line, contour, reverse or a jump
-over 5 m between fixes starts the measure again, the shift eased back meanwhile; on another pass than the last one (a
-U-turn's, a lateral move, another line, the same pass the other way) the shift is 0 at once, as it is + right of the way
-the last pass was driven: kept, it moved the line the wrong way after a U-turn too short to ease it, and the line
-steered changes then anyway). **It cannot swing**: the slip is the real drill against the
-model's, and when the line moves both move with the tractor, so the shift does not feed back into what it is made from
-(steering the drill's own distance from the pass would: the trailer's lag in that loop). A slip is taken only from a
-fix the service trusts (`ImplementGpsService.SlipTrusted`: a pose, the two fixes of the same instant, both RTK fixed,
-the tractor over 2 km/h, the drill within 5° of the model's heading, the board's WORK input in work as Tool › Switches ›
-Work switch reads it: a drill with no sensor on its WORK input is never corrected), and only for the pass it was measured
-on (`TractorEpoch.LineKey`, the pass of the tractor fix it was paired with: an implement fix waits up to 0.5 s for its own,
-so one drained after a U-turn was the last pass's). A way only offered (Ask, the dead end's way from 80 m before the
-end of the pass) leaves the tractor on its pass (`PassOf`). Switching Implement GPS off eases the line back as the
-tractor drives (`OnCycle` steps it on with nothing measured), and a tool that is not trailing forgets the shift and its
-measures, as does another tool profile in use, trailing too (`ForgetShiftOfAnotherTool`, each fix and on the 5 Hz look),
-so a trailing tool chosen again starts from 0. The
-service steps it once per tractor
-fix in `OnCycle` (host loop), raises `LineShiftChanged` when the shift or its pass changes, and
-`WebBackend.WireCrossServices` joins that to `IGpsPipelineService.SetImplementLineShift` (the shift held to ±20 cm, with
-the pass it is for: the line, the pass and the way along it, one object replaced whole that the cycle's thread reads). The
-cycle's `GuidanceStep.CalculateTrackGuidance` gives the guidance a tractor moved by minus the shift across its heading
-(a trailing tool only, never in reverse, and only on the pass the shift is for, `ImplementLineShiftOn`): the pass, its Go
-around bends, the guards, the U-turn and the map are as before, nothing allocated per fix. The shift is also worked out with the option off (`WouldM`): the Status frame's
-`ImplementGps` ends with `SteerOn`, `LineShiftM`, `LineWouldM`, `LineMeasuring` (`implGpsShiftLine` in `js/network.js`
-says it; `transport.js` reads them, and the WORK input's two before them, only when the frame has them: a page newer than
-its host found the frame ending there and every Status frame failed), and the day's file ends with `line_would_cm` and `line_shift_cm`, so a day with the option off shows what it
-would have done. The option can be switched with AutoSteer on: the line eases across at the same rate. Coverage and the
-sections still follow the model (phase 2). Measured on a tester's Eucaliptal sowing (3 Dec 2026, 72 minutes of straight
-passes, both receivers RTK fixed): the drill 5.1 cm left of the model on average, more than 10 cm off 15.5 % of the time;
-replayed with this shift, 0.5 cm and 3.8 % (0.8 cm and 3.9 % with the first average, which let an old slip fade
-instead of dropping it; Sourcery on fork #484). After Sourcery's review of fork #524 (5 Dec 2026): the shift is told
-to the cycle with its pass (`ImplementLineShift.Pass`), and the cycle moves the line of that pass only: the host loop
-puts the shift to 0 for another pass once it has the result of the cycle that first steered it, so that cycle, and any
-before the host loop caught up, steered the new pass by the last one's shift, the wrong way after a U-turn; the shift is
-stepped with every tractor fix while Implement GPS is off too (stepped only while the line was moved, the place the
-next step is measured from stayed where the listener stopped, and switched on again within 5 m the first fix was one
-step of all the way driven meanwhile: up to 10 cm at once), and one fix moves the line by no more than a metre driven
-allows, 2 cm, whatever gap came before it (`ImplementLineShift.RateStepM`); another tool profile in use
-(`ConfigurationStore.ActiveToolProfileName`: loaded, renamed, saved under another name) forgets the shift, its measures
-and the tractor fixes kept for pairing, as two trailed implements slide differently and the second started from the
-first one's shift. Tests: `ImplementLineShiftTests` (Models), `ImplementLinePassTests`,
-`ImplementLineShiftGuidanceTests` (Services: the line steered, a fixed tool not moved, another pass, way or line not
-moved by the last one's shift, the pass a cycle's result names), `ImplementGpsServiceTests`
-(ViewModels: the drill heard on a pass, the option off, a drill lifted, switched off, the last pass's slip, a tool
-not trailing, the shift told with its pass, switched off and on again, another trailed implement).
+**Ten bytes of the Status frame no longer used** (7 Dec 2026): the Status frame's `ImplementGps` ends with the WORK
+input's two bytes, then 10 bytes written as zeros (u8, f32, f32, u8), which `transport.js` skips when the frame has them;
+the frame's tail follows them, so a page on either side of an update still reads the tail where it was. Another tool
+profile in use (`ConfigurationStore.ActiveToolProfileName`) forgets the tractor fixes kept for pairing
+(`ImplementGpsService.ForgetTractorFixesOfAnotherTool`, each fix and on the 5 Hz look): the model's implement in them is
+the last profile's. Tests: `ImplementGpsServiceTests` (`Another_tool_profile_forgets_the_tractor_fixes_kept_for_pairing`).
 
 ### The ground left to paint and the time left
 The status bar's Stats page ("Done ... Left ...%") and the field data card's Remaining and Time left come from the

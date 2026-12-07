@@ -212,11 +212,6 @@ public sealed class WebBackend
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetTramLineService(sp.GetRequiredService<ITramLineService>());
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetToolPositionService(sp.GetRequiredService<IToolPositionService>());
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetSmartWasService(sp.GetRequiredService<ISmartWasCalibrationService>());
-        // A trailed implement's slip, measured by its own GPS, moves the line the GPS cycle steers (fork only, off by
-        // default: Network IO › Implement GPS › Move the line so the implement stays on it).
-        if (sp.GetService<Services.Implement.ImplementGpsService>() is { } implementGps
-            && sp.GetService<IGpsPipelineService>() is { } pipeline)
-            implementGps.LineShiftChanged += pipeline.SetImplementLineShift;
         if (sp.GetService<ISteerMachineLoopService>() is { } controlLoop)
         {
             // The control tick's work (ControlTick), joined before the loop starts, as the view

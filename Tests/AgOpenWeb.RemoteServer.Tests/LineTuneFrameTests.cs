@@ -103,7 +103,7 @@ public class LineTuneFrameTests
     {
         string js = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js"));
         int status = js.IndexOf("case TYPE.STATUS:", System.StringComparison.Ordinal);
-        int implementGps = js.IndexOf("implementGps.lineMeasuring = !!u8();", status, System.StringComparison.Ordinal);
+        int implementGps = js.IndexOf("if (o < dv.byteLength) o += 10;", status, System.StringComparison.Ordinal);
         int tail = js.IndexOf("const lineTuneBoth = o < dv.byteLength && !!u8();", status, System.StringComparison.Ordinal);
         int handed = js.IndexOf("handlers.onStatusBar && handlers.onStatusBar(", status, System.StringComparison.Ordinal);
 

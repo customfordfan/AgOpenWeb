@@ -376,10 +376,6 @@ public record StatusDto(
 /// 1 open, 2 closed to ground (<c>ImplementWorkInput</c>).</param>
 /// <param name="WorkUse">What it does for the sections: 0 the option off, 1 on but Tool › Switches › Work switch off,
 /// 2 in work, 3 not in work, 4 not in work because the input is not known (<c>ImplementWorkUse</c>).</param>
-/// <param name="SteerOn"><i>Move the line so the implement stays on it</i> is on.</param>
-/// <param name="LineShiftM">How far the tractor's line is moved now for the implement's slip, + right of the way driven.</param>
-/// <param name="LineWouldM">How far it would be moved (worked out with the option off too).</param>
-/// <param name="LineMeasuring">The slip is being measured on this pass.</param>
 public record ImplementGpsDto(
     bool Listening, string Error, string Sender, string Sentence, bool Heard, double RateHz,
     int FixQuality, int Satellites, double AgeS, bool Paired, double TimeDiffS,
@@ -388,8 +384,7 @@ public record ImplementGpsDto(
     string Why, long Refused, string LogFile, long LogRows,
     double AntennaHeight, double AntennaRight, bool RollInvert, double RollZero, double BehindPin, bool Trailed,
     long Lost = 0, long Repeated = 0, string OtherSender = "", long FromOthers = 0,
-    int WorkInput = 0, int WorkUse = 0,
-    bool SteerOn = false, double LineShiftM = 0, double LineWouldM = 0, bool LineMeasuring = false);
+    int WorkInput = 0, int WorkUse = 0);
 
 /// <summary>Tuning on the line: <c>LineTuneStage</c> (0 Idle, 1 Waiting, 2 Measuring, 3 Result,
 /// 4 Accepted, 5 Stopped, 6 Failed), whether it tunes the Stanley gains (else Steer Response),

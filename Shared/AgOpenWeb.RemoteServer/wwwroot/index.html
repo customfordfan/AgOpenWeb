@@ -1080,12 +1080,6 @@
       </label>
       <div class="sa-hint">The sections go on and off with the implement's own sensor, as Tool › Switches › Work switch is set. The tractor module's work switch is then not used. With the board silent it reads as not in work.</div>
       <div class="nio-warn" id="nio-impl-workwarn" hidden></div>
-      <label class="nio-bcrow" title="On a slope a trailed implement slides downhill. Its own GPS measures by how much, and the tractor's line is moved the other way, slowly and by at most 20 cm, so the implement works on the pass.">
-        <input type="checkbox" class="nio-chk" id="nio-impl-steer" data-key="conn.implementGpsSteer">
-        <span class="nio-mod">Move the line so the implement stays on it</span>
-      </label>
-      <div class="sa-hint">The slip is averaged over the last 10 m driven, only in work (its WORK input), with both receivers RTK fixed, on a pass. The line moves at most 2 cm a metre and goes back to its pass at each U-turn. Check the antenna's measures and Zero roll first.</div>
-      <div class="sa-hint" id="nio-impl-shift"></div>
     </div>
   </div>
   <!-- NTRIP Settings — chain sub-panel of Network IO, opened from its NTRIP line: the connection in

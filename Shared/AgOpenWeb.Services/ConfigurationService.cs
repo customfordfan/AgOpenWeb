@@ -600,7 +600,6 @@ public class ConfigurationService(
         store.Connections.ImplementGpsRollInvert = settings.ImplementGpsRollInvert;
         store.Connections.ImplementGpsRollZero = settings.ImplementGpsRollZero;
         store.Connections.ImplementGpsWorkSwitch = settings.ImplementGpsWorkSwitch;
-        store.Connections.ImplementGpsSteer = settings.ImplementGpsSteer;
         store.Connections.SendCorrectedPosition = settings.SendCorrectedPosition;
         store.Connections.NtripEnabled = settings.NtripEnabled;
         store.Connections.NtripProfilePerField = settings.NtripProfilePerField;
@@ -689,7 +688,6 @@ public class ConfigurationService(
         settings.ImplementGpsRollInvert = store.Connections.ImplementGpsRollInvert;
         settings.ImplementGpsRollZero = store.Connections.ImplementGpsRollZero;
         settings.ImplementGpsWorkSwitch = store.Connections.ImplementGpsWorkSwitch;
-        settings.ImplementGpsSteer = store.Connections.ImplementGpsSteer;
         settings.SendCorrectedPosition = store.Connections.SendCorrectedPosition;
         settings.NtripEnabled = store.Connections.NtripEnabled;
         settings.NtripProfilePerField = store.Connections.NtripProfilePerField;
