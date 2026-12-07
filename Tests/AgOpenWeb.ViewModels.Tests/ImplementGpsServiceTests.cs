@@ -334,7 +334,7 @@ public class ImplementGpsServiceTests
         Assert.That(offLine[pass], Is.Empty);
     }
 
-    // ---- The line moved so the implement works on the pass (ImplementLineShift) ----
+    // ---- Another implement: the tractor fixes kept for pairing are forgotten ----
 
     private static readonly Models.Track.Track NorthLine = new()
     {
@@ -342,11 +342,8 @@ public class ImplementGpsServiceTests
         Points = [new Vec3(0, -500, 0), new Vec3(0, 500, 0)],
     };
 
-    private List<double> _pushed = null!;
-    private List<(Models.Track.Track? Track, int Pass, bool SameWay)> _pushedFor = null!;   // the pass each was pushed for
-
     // A trailed drill heard on its own GPS, the tractor on pass 0 of a north line, the work switch closed to ground.
-    private void ADrillOnAPass(bool steer)
+    private void ADrillOnAPass()
     {
         _config.Tool.IsToolTrailing = true;
         _config.Tool.IsToolTBT = false;
@@ -356,17 +353,9 @@ public class ImplementGpsServiceTests
         _config.Tool.TrailingToolToPivotLength = 0;
         _config.Tool.IsWorkSwitchActiveLow = true;   // the board's W1, closed to ground, is in work
         _config.Connections.ImplementGpsAntennaHeight = 0;   // no roll term: the antenna is where the implement is
-        _config.Connections.ImplementGpsSteer = steer;
         _config.Connections.ImplementGpsEnabled = true;
         _service.StatusTick();
         Assume.That(_service.View.Listening, Is.True, _service.View.Error);
-        _pushed = new List<double>();
-        _pushedFor = new List<(Models.Track.Track?, int, bool)>();
-        _service.LineShiftChanged += (shift, track, pass, sameWay) =>
-        {
-            _pushed.Add(shift);
-            _pushedFor.Add((track, pass, sameWay));
-        };
     }
 
     private readonly long _arrivedBase = Environment.TickCount64 - 10_000_000;
@@ -396,7 +385,7 @@ public class ImplementGpsServiceTests
     }
 
     // The board's fix of that tenth of a second, its antenna slipM right of the model's working centre.
-    private void HearTheBoard(LocalPlane plane, int tenths, double slipM, string work = "W1")
+    private void HearTheBoard(LocalPlane plane, int tenths, double slipM, string work = "W1", long? arrived = null)
     {
         double n = tenths * 0.2;
         var at = plane.ConvertGeoCoordToWgs84(new GeoCoord(n - 5, slipM));
@@ -408,266 +397,25 @@ public class ImplementGpsServiceTests
         byte sum = 0;
         foreach (char ch in body) sum ^= (byte)ch;
         _service.Hear(Encoding.ASCII.GetBytes("$" + body + "*" + sum.ToString("X2", CultureInfo.InvariantCulture) + "\r\n"),
-            _arrivedBase + tenths * 100L);   // 10 a second, as a board sends them (more than 50 are refused)
+            arrived ?? _arrivedBase + tenths * 100L);   // 10 a second, as a board sends them (more than 50 are refused)
     }
 
+    // The tractor fixes kept were made with the last tool profile's model of the implement: another profile in use
+    // forgets them, so the next implement fix is not put beside the last implement's model.
     [Test]
-    public void A_drill_sliding_left_moves_the_tractors_line_right_with_the_option_on()
+    public void Another_tool_profile_forgets_the_tractor_fixes_kept_for_pairing()
     {
-        ADrillOnAPass(steer: true);
+        ADrillOnAPass();
         var plane = PlaneAtTheAntenna();
         _service.SetLocalPlane(plane);
-
-        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);   // 40 m
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(_service.View.SteerOn, Is.True);
-            Assert.That(_service.View.LineMeasuring, Is.True);
-            Assert.That(_service.View.LineWouldM, Is.EqualTo(0.08).Within(0.005));
-            Assert.That(_service.View.LineShiftM, Is.EqualTo(0.08).Within(0.005));
-            Assert.That(_pushed[^1], Is.EqualTo(0.08).Within(0.005), "the pipeline is told");
-            Assert.That(_pushedFor[^1], Is.EqualTo((NorthLine, 0, true)),
-                "and which pass it is for: the line, its pass and the way along it the slip was measured on");
-            Assert.That(_pushed.Zip(_pushed.Skip(1), (a, b) => Math.Abs(b - a)).Max(), Is.LessThanOrEqualTo(0.02 * 0.2 + 1e-9),
-                "never faster than 2 cm a metre");
-        });
-
-        // the U-turn: the slip is on the other side once driven back, so the line goes back to its pass
-        for (int t = 200; t < 205; t++)
-            Drive(plane, t, slipM: -0.08, cycle: f => f with { YouTurn = new YouTurnSnapshot { IsExecuting = true } });
-        Assert.That(_pushed[^1], Is.EqualTo(0.06).Within(0.005), "eased back 2 cm in the first metre of the turn");
-        Assert.That(_service.View.LineMeasuring, Is.False);
-
-        // the implement's GPS switched off with AutoSteer on: the line eases back to its pass as the tractor drives,
-        // never moved at once
-        _config.Connections.ImplementGpsEnabled = false;
-        _service.StatusTick();
-        Assume.That(_service.View.Listening, Is.False);
-        Assert.That(_pushed[^1], Is.EqualTo(0.06).Within(0.005), "not moved by switching off");
-        Drive(plane, 205, slipM: double.NaN);
-        Assert.That(_pushed[^1], Is.EqualTo(0.056).Within(0.005), "2 cm a metre");
-        for (int t = 206; t < 240; t++) Drive(plane, t, slipM: double.NaN);
-        Assert.That(_pushed[^1], Is.EqualTo(0), "back on its pass");
-        Assert.That(_pushed.Zip(_pushed.Skip(1), (a, b) => Math.Abs(b - a)).Max(), Is.LessThanOrEqualTo(0.02 * 0.2 + 1e-9),
-            "never faster than 2 cm a metre, switching off too");
-    }
-
-    [Test]
-    public void The_last_passs_slip_is_not_taken_for_the_next_one()
-    {
-        ADrillOnAPass(steer: true);
-        var plane = PlaneAtTheAntenna();
-        _service.SetLocalPlane(plane);
-        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
-        Assume.That(_service.View.LineShiftM, Is.EqualTo(0.08).Within(0.005));
-
-        // moved a pass over: the board's last fix, paired with the tractor's on pass 0, was drained after it
-        Func<GpsCycleResult, GpsCycleResult> nextPass = f => f with { Guidance = f.Guidance! with { HowManyPathsAway = 1 } };
-        Drive(plane, 200, slipM: -0.08, cycle: nextPass);
-        Assert.Multiple(() =>
-        {
-            Assert.That(_service.View.LineShiftM, Is.EqualTo(0), "the last pass's shift is not this one's");
-            Assert.That(_service.View.LineMeasuring, Is.False, "nor is its slip this pass's first measure");
-            Assert.That(_service.View.LineWouldM, Is.EqualTo(0));
-        });
-
-        Drive(plane, 201, slipM: -0.08, cycle: nextPass);
-        Assert.That(_service.View.LineMeasuring, Is.True, "measured again from this pass's own fixes");
-    }
-
-    [Test]
-    public void A_tool_that_is_not_trailing_forgets_the_shift_so_a_trailing_one_again_starts_from_nothing()
-    {
-        ADrillOnAPass(steer: true);
-        var plane = PlaneAtTheAntenna();
-        _service.SetLocalPlane(plane);
-        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
-        Assume.That(_pushed[^1], Is.EqualTo(0.08).Within(0.005));
-
-        // another tool profile, standing: a fixed sprayer
-        _config.Tool.IsToolTrailing = false;
-        _config.Tool.IsToolRearFixed = true;
-        _service.StatusTick();
-        Assert.Multiple(() =>
-        {
-            Assert.That(_pushed[^1], Is.EqualTo(0), "no line moved for a fixed tool");
-            Assert.That(_service.View.LineWouldM, Is.EqualTo(0));
-        });
-
-        // and the drill again, still standing: nothing of the old shift comes back
-        _config.Tool.IsToolRearFixed = false;
-        _config.Tool.IsToolTrailing = true;
-        _service.StatusTick();
-        Assert.That(_pushed[^1], Is.EqualTo(0));
-        Drive(plane, 200, slipM: -0.08);
-        Assert.That(_pushed[^1], Is.EqualTo(0), "nor a slip drained before the sprayer was chosen: measured afresh");
-        Drive(plane, 201, slipM: -0.08);
-        Assert.That(_pushed[^1], Is.EqualTo(0.004).Within(0.0005), "from 0 at 2 cm a metre");
-    }
-
-    // The GPS cycle steers another pass before this service has that cycle's result, so the shift is told with its
-    // pass and the cycle moves no other pass's line (Sourcery on fork #524).
-    [Test]
-    public void Every_shift_is_told_with_the_pass_it_was_measured_on_and_another_pass_gets_none()
-    {
-        ADrillOnAPass(steer: true);
-        var plane = PlaneAtTheAntenna();
-        _service.SetLocalPlane(plane);
-        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
-        Assume.That(_pushed[^1], Is.EqualTo(0.08).Within(0.005));
-        Assert.That(_pushedFor, Is.All.EqualTo((NorthLine, 0, true)), "every step of the shift names pass 0, A to B");
-
-        // in the U-turn the shift eases, still the last pass's: the turn itself is not moved, and neither would
-        // another pass's line be
-        for (int t = 200; t < 205; t++)
-            Drive(plane, t, slipM: -0.08, cycle: f => f with { YouTurn = new YouTurnSnapshot { IsExecuting = true } });
-        Assert.That(_pushed[^1], Is.GreaterThan(0.05));
-        Assert.That(_pushedFor[^1], Is.EqualTo((NorthLine, 0, true)));
-
-        // landed on the next pass, driven the other way: no shift, and no pass named with none
-        Drive(plane, 205, slipM: -0.08,
-            cycle: f => f with { Guidance = f.Guidance! with { HowManyPathsAway = 1, IsHeadingSameWay = false } });
-        Assert.That(_pushed[^1], Is.EqualTo(0));
-        Assert.That(_pushedFor[^1].Track, Is.Null);
-
-        // measured on that pass, its shift names that pass
-        for (int t = 206; t < 260; t++)
-            Drive(plane, t, slipM: -0.08,
-                cycle: f => f with { Guidance = f.Guidance! with { HowManyPathsAway = 1, IsHeadingSameWay = false } });
-        Assert.That(_pushed[^1], Is.GreaterThan(0.05));
-        Assert.That(_pushedFor[^1], Is.EqualTo((NorthLine, 1, false)));
-    }
-
-    // With the listener off and no line moved the shift was not stepped, so the place its next step is measured from
-    // stayed where the listener stopped (Sourcery on fork #524).
-    [Test]
-    public void Switched_off_and_on_again_a_few_metres_on_the_first_slip_heard_moves_the_line_one_fixs_worth()
-    {
-        ADrillOnAPass(steer: true);
-        var plane = PlaneAtTheAntenna();
-        _service.SetLocalPlane(plane);
-        // 20 m with the drill lifted: nothing measured, no line moved
-        for (int t = 0; t < 100; t++) Drive(plane, t, slipM: -0.08, work: "W0");
-        Assume.That(_service.View.LineShiftM, Is.EqualTo(0));
-        Assume.That(_service.View.LineWouldM, Is.EqualTo(0));
-
-        // switched off for 4 m of driving
-        _config.Connections.ImplementGpsEnabled = false;
-        _service.StatusTick();
-        Assume.That(_service.View.Listening, Is.False);
-        for (int t = 100; t < 120; t++) _service.OnCycle(OnThePass(t));
-
-        // on again with the drill lowered, and the board's fix is heard before the tractor's of the same instant, 8 cm left
-        _config.Connections.ImplementGpsEnabled = true;
-        _service.StatusTick();
-        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
-        HearTheBoard(plane, 120, slipM: -0.08);
-        _service.OnCycle(OnThePass(120));
-        _service.StatusTick();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(_service.View.LineMeasuring, Is.True, "the slip was taken");
-            Assert.That(_service.View.LineWouldM, Is.GreaterThan(0).And.LessThanOrEqualTo(0.02 * 0.2 + 1e-9),
-                "one fix of 0.2 m at 2 cm a metre, not the 4 m driven with the listener off in one step");
-            Assert.That(_service.View.LineShiftM, Is.GreaterThan(0).And.LessThanOrEqualTo(0.02 * 0.2 + 1e-9));
-            Assert.That(_pushed.Max(), Is.LessThanOrEqualTo(0.02 * 0.2 + 1e-9), "the cycle is told no more");
-        });
-    }
-
-    // Two trailed implements slide differently: the second one starts from nothing (Sourcery on fork #524).
-    [Test]
-    public void Another_trailed_implement_starts_from_nothing()
-    {
-        ADrillOnAPass(steer: true);
-        var plane = PlaneAtTheAntenna();
-        _service.SetLocalPlane(plane);
-        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
-        Assume.That(_pushed[^1], Is.EqualTo(0.08).Within(0.005));
-
-        // another tool profile loaded, a trailed implement too, with the tractor on the same pass
-        _config.ActiveToolProfileName = "Another trailed implement";
-        Drive(plane, 200, slipM: 0.02);
-        Assert.Multiple(() =>
-        {
-            Assert.That(_pushed[^1], Is.EqualTo(0), "the first implement's shift is not this one's");
-            Assert.That(_service.View.LineShiftM, Is.EqualTo(0));
-            Assert.That(_service.View.LineWouldM, Is.EqualTo(0));
-        });
-
-        // its own slip, 2 cm right, is measured from its own fixes only: the first one's 8 cm left are not in the window
-        for (int t = 201; t < 260; t++) Drive(plane, t, slipM: 0.02);
-        Assert.Multiple(() =>
-        {
-            Assert.That(_service.View.LineMeasuring, Is.True);
-            Assert.That(_service.View.LineWouldM, Is.EqualTo(-0.02).Within(0.005), "2 cm left, from this implement's slips");
-            Assert.That(_pushed.Skip(_pushed.LastIndexOf(0)).Max(), Is.LessThanOrEqualTo(1e-9),
-                "never moved right again, as the first implement's slips would have it");
-        });
-    }
-
-    // The same profile seen on the 5 Hz look, with no tractor fix coming.
-    [Test]
-    public void Another_trailed_implement_loaded_while_standing_is_seen_on_the_look()
-    {
-        ADrillOnAPass(steer: true);
-        var plane = PlaneAtTheAntenna();
-        _service.SetLocalPlane(plane);
-        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
-        Assume.That(_pushed[^1], Is.EqualTo(0.08).Within(0.005));
+        for (int t = 0; t < 20; t++) Drive(plane, t, slipM: -0.08);
+        Assume.That(_service.View.HasPose, Is.True, _service.View.Why);
 
         _config.ActiveToolProfileName = "Another trailed implement";
         _service.StatusTick();
-        Assert.That(_pushed[^1], Is.EqualTo(0));
-        Assert.That(_service.View.LineWouldM, Is.EqualTo(0));
-    }
-
-    [Test]
-    public void With_the_option_off_the_line_is_not_moved_and_the_file_says_what_it_would_have_done()
-    {
-        ADrillOnAPass(steer: false);
-        var plane = PlaneAtTheAntenna();
-        _service.SetLocalPlane(plane);
-
-        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08);
-        _service.Stop();   // the file flushed and closed
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(_pushed, Is.Empty, "the pipeline is never told to move the line");
-            Assert.That(_service.View.LineShiftM, Is.EqualTo(0));
-        });
-        string file = Directory.GetFiles(_dataRoot, "ImplementGps_*.csv", SearchOption.AllDirectories).Single();
-        string[] lines = File.ReadAllLines(file);
-        string[] header = lines[0].Split(',');
-        int would = Array.IndexOf(header, "line_would_cm"), shift = Array.IndexOf(header, "line_shift_cm"),
-            across = Array.IndexOf(header, "across_cm");
-        string[] last = lines[^1].Split(',');
-        Assert.Multiple(() =>
-        {
-            Assert.That(double.Parse(last[across], CultureInfo.InvariantCulture), Is.EqualTo(-8).Within(0.5), "the drill measured 8 cm left");
-            Assert.That(double.Parse(last[would], CultureInfo.InvariantCulture), Is.EqualTo(8).Within(0.5), "the line would go 8 cm right");
-            Assert.That(last[shift], Is.EqualTo("0.0"), "and is not moved");
-        });
-    }
-
-    [Test]
-    public void A_drill_lifted_by_its_WORK_input_measures_nothing()
-    {
-        ADrillOnAPass(steer: true);
-        var plane = PlaneAtTheAntenna();
-        _service.SetLocalPlane(plane);
-
-        for (int t = 0; t < 200; t++) Drive(plane, t, slipM: -0.08, work: "W0");
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(_service.View.HasPose, Is.True, _service.View.Why);
-            Assert.That(_service.View.LineMeasuring, Is.False);
-            Assert.That(_service.View.LineWouldM, Is.EqualTo(0));
-            Assert.That(_pushed, Is.Empty);
-        });
+        HearTheBoard(plane, 20, slipM: -0.08, arrived: Environment.TickCount64 - 1000);   // heard a second ago: not silent, its half second for a tractor fix over
+        _service.StatusTick();
+        Assert.That(_service.View.Why, Is.EqualTo("no_tractor_fix"), "no tractor fix of the last implement's kept");
     }
 
 #if DEBUG

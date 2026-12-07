@@ -18,7 +18,6 @@
 1 no thread stated DebugDumpService in Shared/AgOpenWeb.Services/DebugDumpService.cs
 1 no thread stated DisplaySettingsService in Shared/AgOpenWeb.Services/DisplaySettingsService.cs
 1 no thread stated DubinsPathService in Shared/AgOpenWeb.Services/PathPlanning/DubinsPathService.cs
-1 no thread stated ElevationLogService in Shared/AgOpenWeb.Services/ElevationLogService.cs
 1 no thread stated FenceAreaService in Shared/AgOpenWeb.Services/Geometry/FenceAreaService.cs
 1 no thread stated FenceLineService in Shared/AgOpenWeb.Services/Geometry/FenceLineService.cs
 1 no thread stated FieldPlaneFileService in Shared/AgOpenWeb.Services/FieldPlaneFileService.cs

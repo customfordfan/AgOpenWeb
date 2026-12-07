@@ -211,7 +211,7 @@ public partial class MainViewModel
                 data.CurrentPosition.Altitude, config.Vehicle.AntennaHeight,
                 data.FixQuality,
                 posEasting, posNorthing, data.CurrentPosition.Heading,
-                RollDegrees);
+                RollDegrees, data.ImuPitch, pivotHeading);
         }
 
         // Add recorded path point if path recording is active
