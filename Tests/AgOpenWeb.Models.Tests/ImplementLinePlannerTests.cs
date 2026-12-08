@@ -123,11 +123,25 @@ public class ImplementLinePlannerTests
     }
 
     [Test]
-    public void Standing_still_or_with_no_line_ahead_there_is_no_plan()
+    public void A_plan_is_made_at_any_speed_forward_and_standing()
+    {
+        foreach (double speed in new[] { 0.0, 0.05, 0.2, 0.5 })
+        {
+            var planner = Planner();
+            var plan = new LinePlan();
+            Assert.That(planner.Solve(new ChainState { Speed = speed, Eta = 1 }, North(), new PurePursuitMemory(), 0, plan),
+                Is.True, $"{speed} m/s");
+            for (int i = 0; i < plan.Knots; i++)
+                Assert.That(Math.Abs(plan.Offset(i)), Is.LessThan(0.005), $"{speed} m/s, knot {i}");
+        }
+    }
+
+    [Test]
+    public void Reversing_or_with_no_line_ahead_there_is_no_plan()
     {
         var planner = Planner();
         var plan = new LinePlan();
-        Assert.That(planner.Solve(new ChainState { Speed = 0, Eta = 1 }, North(), new PurePursuitMemory(), 0, plan), Is.False);
+        Assert.That(planner.Solve(new ChainState { Speed = -1, Eta = 1 }, North(), new PurePursuitMemory(), 0, plan), Is.False);
         var stub = new LinePreview();
         stub.Clear(0);
         stub.Add(0, 0, 0, 0);

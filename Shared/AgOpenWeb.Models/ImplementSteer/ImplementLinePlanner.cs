@@ -36,6 +36,15 @@ public sealed record PlannerMachine(ChainGeometry Geometry, ChainSlips Slips, St
     PurePursuitTuning PurePursuit, double MaxSteerDeg, double MaxJointDeg = 80)
 {
     public PlannerWeights Weights { get; init; } = PlannerWeights.Default;
+
+    /// <summary>How the estimator's live slip biases are planned with (<see cref="PlannedSlipBiases"/>).</summary>
+    public BiasDamping Biases { get; init; } = BiasDamping.Default;
+
+    /// <summary>The wheels the plan starts from: the steering's own answer to the angles asked (its lag and speed), pulled
+    /// towards the wheel angle sensor by this share at each fix (10 Hz; scaled to the fix rate). The sensor's noise of a
+    /// tenth of a degree, started from as it is, turned the plan a little at every fix. 1: the sensor as it reads.
+    /// Simulator-only value.</summary>
+    public double WheelTrust { get; init; } = 0.1;
 }
 
 /// <summary>
@@ -66,6 +75,9 @@ public sealed class ImplementLinePlanner
     /// <summary>The cost's grid (the plan's fixed 0.1 s grid).</summary>
     public const double CostStep = 0.1;
     public const double MinHorizon = 3, MaxHorizon = 6, HorizonMetres = 25;
+    /// <summary>The knots reach at least this far past the look-ahead, however slowly the tractor goes (standing, the
+    /// plan is held where it was: nothing in the horizon moves).</summary>
+    public const double MinReach = 6;
     public const int MaxIterations = 4;
     /// <summary>The metres a heading off the path at the horizon's end is weighed over.</summary>
     public const double SettleMetres = 5;
@@ -83,12 +95,20 @@ public sealed class ImplementLinePlanner
     private readonly double[] _r0, _rt, _jac, _a, _g, _dx, _chol;
     private readonly double[] _ring = new double[MaxDelaySteps + 1];
     private readonly double[] _predictedOff;
+    private readonly PlannedSlipBiases _biases;
 
     // the solve's inputs, set by Solve and read by the rollouts
     private ChainState _now;
     private LinePreview _line = null!;
     private PurePursuitMemory _follower;
     private double _lastCommand, _pivotStation, _horizon, _tractorRoll;
+    private double _wheel = double.NaN;
+
+    /// <summary>The state the last plan was made from: the estimator's, with the wheels and the slip biases as
+    /// planned with.</summary>
+    public ChainState PlannedFrom => _now;
+    /// <summary>The slip biases as planned with.</summary>
+    public PlannedSlipBiases Biases => _biases;
     private int _steps, _rows, _hint, _delaySteps, _followEvery;
     private readonly double _wI, _wT, _wR, _wN, _wJ, _wB, _wD, _wH;
     private double _lagShare;
@@ -105,6 +125,7 @@ public sealed class ImplementLinePlanner
         _a = new double[knots * knots]; _chol = new double[knots * knots];
         _g = new double[knots]; _dx = new double[knots];
         _predictedOff = new double[samples];
+        _biases = new PlannedSlipBiases(machine.Geometry, machine.Slips, machine.Biases);
         _wI = Math.Sqrt(machine.Weights.Implement); _wT = Math.Sqrt(machine.Weights.Tractor);
         _wR = Math.Sqrt(machine.Weights.SteerRate); _wN = Math.Sqrt(machine.Weights.End); _wJ = Math.Sqrt(machine.Weights.Joint);
         _wB = Math.Sqrt(machine.Weights.Bend); _wD = Math.Sqrt(machine.Weights.Offset);
@@ -119,6 +140,9 @@ public sealed class ImplementLinePlanner
     public int Iterations { get; private set; }
     public int Rollouts { get; private set; }
     public double Horizon => _horizon;
+    /// <summary>The last solve's work, counted the same on any machine: the steps of the chain model it ran (its
+    /// rollouts, and the slip biases' settling).</summary>
+    public int ModelSteps { get; private set; }
 
     /// <summary>The working point's predicted distance right of its path every 0.1 s of the last plan (the screen's
     /// predicted error in phase 8), <see cref="PredictedCount"/> of them.</summary>
@@ -134,8 +158,8 @@ public sealed class ImplementLinePlanner
     /// wheels, the speed, the rolls) along <paramref name="line"/> (the target path, read ahead), with the follower's
     /// integral and the angle it last asked for. <paramref name="plan"/> is the last answer (its offsets the start, moved
     /// on to this fix's knots; one not <see cref="LinePlan.Valid"/> starts from the line) and takes the new one. False
-    /// when no plan could be made (a speed too low to plan at, a line too short, a rollout that is no number): the plan
-    /// is then left as it was, for the caller to bridge one miss and stop on the second. <paramref name="sinceLastPlan"/>:
+    /// when no plan could be made (reversing, a line too short, a rollout that is no number; a plan is made at any speed
+    /// forward, standing too): the plan is then left as it was, for the caller to bridge one miss and stop on the second. <paramref name="sinceLastPlan"/>:
     /// seconds since the plan given was made (the receivers' time between fixes). <paramref name="fixInterval"/>: the
     /// tractor receiver's time between fixes, how often Pure Pursuit takes a new goal.
     /// </summary>
@@ -144,7 +168,7 @@ public sealed class ImplementLinePlanner
     {
         if (plan.Knots != _k) throw new ArgumentException("another number of knots", nameof(plan));
         double v = now.Speed;
-        if (!(v > ChainModel.SlipSpeed) || line.Count < 4 || !double.IsFinite(now.E + now.N + now.Heading)) return false;
+        if (!(v >= 0) || line.Count < 4 || !double.IsFinite(now.E + now.N + now.Heading)) return false;
 
         _now = now;
         if (!double.IsFinite(_now.WheelDeg))
@@ -152,8 +176,11 @@ public sealed class ImplementLinePlanner
             // no wheel angle sensor: the wheels from the yaw rate
             double yaw = double.IsFinite(now.YawRateIn) ? now.YawRateIn : 0;
             double eta = now.Eta > 0.2 ? now.Eta : 1;
-            _now.WheelDeg = Math.Atan(yaw / v * _m.Geometry.Wheelbase / eta) * 180 / Math.PI;
+            // (standing, a yaw rate says nothing of the wheels: straight)
+            _now.WheelDeg = v > 0.1 ? Math.Atan(yaw / v * _m.Geometry.Wheelbase / eta) * 180 / Math.PI : 0;
         }
+        _biases.Apply(ref _now, plan.Valid, sinceLastPlan, line);
+        FilterWheel(plan.Valid, sinceLastPlan, lastCommandDeg);
         _line = line;
         _follower = follower;
         _lastCommand = double.IsFinite(lastCommandDeg) ? lastCommandDeg : _now.WheelDeg;
@@ -173,7 +200,7 @@ public sealed class ImplementLinePlanner
         // look-ahead past the horizon's end (before the first, the first's offset)
         double look = _m.PurePursuit.LookAhead(v, follower.LastOffPath);
         double first = _pivotStation + look;
-        double reach = v * _horizon + 2;
+        double reach = Math.Max(v * _horizon, MinReach) + 2;
         if (line.End < first + reach * 0.5) return false;
         double spacing = reach / (_k - 1);
         for (int i = 0; i < _k; i++)
@@ -245,7 +272,47 @@ public sealed class ImplementLinePlanner
         Cost = cost;
         Iterations = iterations;
         Rollouts = rollouts;
+        ModelSteps = rollouts * _steps + _biases.LastSettleSteps;
         return true;
+    }
+
+    /// <summary>
+    /// How far to move the plan to the line's right before the operator's Pure Pursuit follows it. The plan is made on
+    /// the estimator's pose, but Pure Pursuit steers from the tractor's own fix, which is off that pose by the
+    /// receiver's noise: followed as it is, each fix's noise would be steered on by Pure Pursuit and planned against by
+    /// the plan, corrected twice. Moved by the fix's error across the line (its place, and its heading seen at the
+    /// look-ahead), the path Pure Pursuit sees from its fix is the path planned from the estimate: the tractor is
+    /// steered on the estimator's pose, both receivers together.
+    /// </summary>
+    public static double FollowerShift(LinePreview line, double estE, double estN, double estHeading, double fixE,
+        double fixN, double fixHeading, double lookAhead)
+    {
+        int hint = line.HintAt(line.Start);
+        line.Project(estE, estN, ref hint, out double estLat);
+        hint = line.HintAt(line.Start);
+        line.Project(fixE, fixN, ref hint, out double fixLat);
+        double turn = ChainModel.Wrap(fixHeading - estHeading);
+        double shift = fixLat - estLat + lookAhead * Math.Sin(turn);
+        return double.IsFinite(shift) ? shift : 0;
+    }
+
+    /// <summary>The wheels planned from: the steering run on with the angle last asked, pulled towards the sensor.</summary>
+    private void FilterWheel(bool running, double dt, double command)
+    {
+        double trust = Math.Clamp(_m.WheelTrust, 0, 1);
+        if (!running || trust >= 1 || !double.IsFinite(_wheel) || !double.IsFinite(command))
+        {
+            _wheel = _now.WheelDeg;
+            return;
+        }
+        var st = _m.Steering;
+        double t = Math.Clamp(dt, 0, 1);
+        double want = (command - _wheel) * (st.LagS > 1e-3 ? 1 - Math.Exp(-t / st.LagS) : 1);
+        double most = st.RateDegS * t;
+        _wheel += Math.Clamp(want, -most, most);
+        double k = 1 - Math.Pow(1 - trust, Math.Max(0.1, t / 0.1));
+        _wheel += (_now.WheelDeg - _wheel) * k;
+        _now.WheelDeg = _wheel;
     }
 
     /// <summary>(JᵀJ + λ diag(JᵀJ) + λ I) dx = −Jᵀr by Cholesky. False when it is not positive definite.</summary>

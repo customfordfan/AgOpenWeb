@@ -127,9 +127,19 @@ simulated receivers, IMU and wheel angle sensor.
 - **Beats tractor-only**: on the side hill, terrace curve, S-curve, slope that changes sides, sandy strip and the
   SW Iowa terraces, three implements, 6, 10 and 12 mph, 10, 20 and 50 Hz, the implement's mean and 95th percentile
   are both lower in every run, and no run stops.
-- **Flat**: no more than the estimator's 3 cm worse (there is nothing to win, only its noise to see).
-- **Under 2 ms**: four of the slowest runs one after the other on one thread, p99 of every solve.
+- **Never worse on level ground**: `Flat` (no slip) and `FlatField` (a small side pull that wanders along the pass,
+  0.4 % of the weight, simulator-only), three implements, 6 and 12 mph, 10, 20 and 50 Hz: the implement's mean and
+  95th percentile both lower than tractor-only's, each case pooled over 16 seeds (8 left a case 5 % either side by
+  chance).
+- **The solve's cost**: five of the slowest runs (a flat field at 2 mph too, where the plan's slips settle longest),
+  p99 of the chain model's steps a solve runs (the same on any machine; about 2 ms here). `A_solve_takes_under_2_ms`
+  (explicit) times it on the machine at hand: run it on the device the app runs on.
+
+The receivers (`SensorSpec`): both take their corrections from one source, so their slow wander (`PositionWander`, 8 mm)
+is mostly common to both, each with its own part on top (`OwnWander`, 3 mm, simulator-only).
 
 The weights (`PlannerWeights`) were chosen with the explicit `Sweep` (`SWEEP="R=1e-3;R=5e-4,B=2"`, `HZ`, `ONLY`):
 the wheels' rate weight is what keeps a trailed implement from swinging at 12 mph. `Trace` prints a run beside
-tractor-only (`COURSE`, `IMPL`, `MPH`). Every weight is simulator-only.
+tractor-only (`COURSE`, `IMPL`, `MPH`). Every weight is simulator-only. `Eval` (explicit; `HZ`, `SEEDS`, `ONLY`,
+`MPHS`) compares the two over every course pooled over seeds, and `BiasLook` (explicit) prints the slip biases as
+estimated and as planned with.

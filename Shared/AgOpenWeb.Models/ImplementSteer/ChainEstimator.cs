@@ -45,6 +45,17 @@ public sealed record ChainTuning
     public double TankBiasSeconds { get; init; } = 20;
     public double ImplementBiasWalkDeg { get; init; } = 0.8;
     public double BiasStartDeg { get; init; } = 2.0;
+    /// <summary>A receiver's slow wander (one axis, standard deviation, metres) and how long it lasts (seconds): an
+    /// RTK fix is off by a few millimetres that come and go over a minute. Both receivers take their corrections from one
+    /// source (the only set-up supported), so most of it is the same on both and moves the whole rig as one: it is kept
+    /// as the tractor receiver's wander, and the implement's fix carries it too, with its own part on top
+    /// (<see cref="ReceiverOwnWander"/>): the implement's own drift is not taken for a slip, nor the tractor's for a
+    /// move. 0: no wander states (the position noise is all white).</summary>
+    public double ReceiverWander { get; init; } = 0.008;
+    public double ReceiverWanderSeconds { get; init; } = 60;
+    /// <summary>The part of each receiver's wander that is its own (one axis, metres): the implement's fix wanders from
+    /// the tractor's by √2 of it. Simulator-only value.</summary>
+    public double ReceiverOwnWander { get; init; } = 0.003;
 
     public static readonly ChainTuning Default = new();
 }
@@ -73,11 +84,13 @@ public sealed class ChainEstimator
     /// <summary>The fix interval the position noise is given for (10 Hz); faster fixes are each trusted less.</summary>
     public const double ReferenceFixSeconds = 0.1;
 
-    private const int MaxStates = 12;
+    private const int MaxStates = 16;
     private readonly ChainGeometry _g;
     private readonly ChainSlips _k;
     private readonly ChainTuning _tune;
-    private readonly int _n, _iPsi1, _iPsi2, _iCurve, _iRear, _iTank, _iImpl, _iHdg;
+    private readonly int _n, _iPsi1, _iPsi2, _iCurve, _iRear, _iTank, _iImpl, _iHdg, _iWt, _iWi;
+    // each receiver's wander, east and north (not part of the chain: the model never moves it)
+    private double _wtE, _wtN, _wiE, _wiN;
     private readonly double[] _x, _p, _f, _tmp, _h;
     private ChainState _s;
     private double _t = double.NaN, _lastImplementT = double.NaN;
@@ -100,6 +113,11 @@ public sealed class ChainEstimator
         _iImpl = bodies > 0 ? _iRear + bodies : -1;
         _iHdg = bodies > 0 ? _iRear + bodies + 1 : -1;
         _n = _iRear + 1 + bodies + (bodies > 0 ? 1 : 0);
+        bool wander = _tune.ReceiverWander > 0;
+        _iWt = wander ? _n : -1;
+        if (wander) _n += 2;
+        _iWi = wander && geometry.ImplementAntenna is not null ? _n : -1;
+        if (_iWi >= 0) _n += 2;
         _x = new double[_n];
         _p = new double[_n * _n];
         _f = new double[_n * _n];
@@ -145,6 +163,7 @@ public sealed class ChainEstimator
         _t = _lastImplementT = double.NaN;
         _s = default;
         _s.Eta = 1;
+        _wtE = _wtN = _wiE = _wiN = 0;
         SteeringSlip.Reset();
     }
 
@@ -232,6 +251,10 @@ public sealed class ChainEstimator
         if (_iTank >= 0) Var(_iTank, b * b);
         if (_iImpl >= 0) Var(_iImpl, b * b);
         if (_iHdg >= 0) Var(_iHdg, 1);
+        double w2 = _tune.ReceiverWander * _tune.ReceiverWander, d2 = RelativeWander2;
+        if (_iWt >= 0) { Var(_iWt, w2); Var(_iWt + 1, w2); }
+        if (_iWi >= 0) { Var(_iWi, d2); Var(_iWi + 1, d2); }
+        _wtE = _wtN = _wiE = _wiN = 0;
         _hdgOffset = 0;
         _hdgSeen = false;
         _t = r.T;
@@ -285,6 +308,8 @@ public sealed class ChainEstimator
         if (_iTank >= 0) x[_iTank] = s.TankBias;
         if (_iImpl >= 0) x[_iImpl] = s.ImplementBias;
         if (_iHdg >= 0) x[_iHdg] = _hdgOffset;
+        if (_iWt >= 0) { x[_iWt] = _wtE; x[_iWt + 1] = _wtN; }
+        if (_iWi >= 0) { x[_iWi] = _wiE; x[_iWi + 1] = _wiN; }
     }
 
     private void FromVector(double[] x, ref ChainState s)
@@ -297,6 +322,8 @@ public sealed class ChainEstimator
         if (_iTank >= 0) s.TankBias = x[_iTank];
         if (_iImpl >= 0) s.ImplementBias = x[_iImpl];
         if (_iHdg >= 0) _hdgOffset = x[_iHdg];
+        if (_iWt >= 0) { _wtE = x[_iWt]; _wtN = x[_iWt + 1]; }
+        if (_iWi >= 0) { _wiE = x[_iWi]; _wiN = x[_iWi + 1]; }
     }
 
     private double Get(in ChainState s, int i) =>
@@ -317,6 +344,7 @@ public sealed class ChainEstimator
         var start = _s;
         var next = start;
         ChainModel.Step(ref next, _g, _k, dt);
+        double wanderKeep = Math.Exp(-dt / Math.Max(0.1, _tune.ReceiverWanderSeconds));
         // F = ∂f/∂x, numerically
         for (int j = 0; j < n; j++)
         {
@@ -324,6 +352,12 @@ public sealed class ChainEstimator
             {
                 // the board's heading offset is not part of the chain: it stays as it is
                 for (int i = 0; i < n; i++) _f[i * n + j] = i == j ? 1 : 0;
+                continue;
+            }
+            if (IsWander(j))
+            {
+                // a receiver's wander fades towards none over its time
+                for (int i = 0; i < n; i++) _f[i * n + j] = i == j ? wanderKeep : 0;
                 continue;
             }
             double eps = j < 2 ? 1e-4 : 1e-6;
@@ -340,6 +374,7 @@ public sealed class ChainEstimator
             for (int j = 0; j < n; j++) _f[_iTank * n + j] *= keep;
         }
         _s = next;
+        _wtE *= wanderKeep; _wtN *= wanderKeep; _wiE *= wanderKeep; _wiN *= wanderKeep;
         // P = F P Fᵀ + Q dt
         Array.Clear(_tmp);
         for (int i = 0; i < n; i++)
@@ -365,7 +400,22 @@ public sealed class ChainEstimator
         if (_iTank >= 0) AddQ(_iTank, _tune.TankBiasWalkDeg * deg, dt);
         if (_iImpl >= 0) AddQ(_iImpl, _tune.ImplementBiasWalkDeg * deg, dt);
         if (_iHdg >= 0) AddQ(_iHdg, _tune.ImplementHeadingDriftDeg * deg, dt);
+        double wq = _tune.ReceiverWander * _tune.ReceiverWander * (1 - wanderKeep * wanderKeep);
+        double dq = RelativeWander2 * (1 - wanderKeep * wanderKeep);
+        for (int i = 0; i < n; i++) if (IsWander(i)) _p[i * n + i] += _iWi >= 0 && i >= _iWi && i <= _iWi + 1 ? dq : wq;
     }
+
+    // the implement's fix's wander less the tractor's: each receiver's own part, the two together
+    private double RelativeWander2
+    {
+        get
+        {
+            double own = Math.Min(Math.Max(0, _tune.ReceiverOwnWander), _tune.ReceiverWander);
+            return 2 * own * own;
+        }
+    }
+
+    private bool IsWander(int i) => (_iWt >= 0 && (i == _iWt || i == _iWt + 1)) || (_iWi >= 0 && (i == _iWi || i == _iWi + 1));
 
     private void AddQ(int i, double sigmaPerRootS, double dt) => _p[i * _n + i] += sigmaPerRootS * sigmaPerRootS * dt;
 
@@ -383,10 +433,14 @@ public sealed class ChainEstimator
             _h[j] = (pe - he) / eps;
             _h[n + j] = (pn - hn) / eps;
         }
+        // the receiver's wander adds to its place: the tractor's on both fixes, the implement's own part on its
+        double we = 0, wn = 0;
+        if (_iWt >= 0) { _h[_iWt] = 1; _h[n + _iWt + 1] = 1; we = _wtE; wn = _wtN; }
+        if (!tractor && _iWi >= 0) { _h[_iWi] = 1; _h[n + _iWi + 1] = 1; we += _wiE; wn += _wiN; }
         // a receiver's error is not new at every fix (it wanders): faster fixes carry no more of the truth a second, so
         // each counts for less (as at 10 Hz whatever the rate)
         double r = _tune.PositionSigma * _tune.PositionSigma * Math.Max(1, ReferenceFixSeconds / Math.Max(1e-3, dtFix));
-        Update2(ze - he, zn - hn, r);
+        Update2(ze - he - we, zn - hn - wn, r);
     }
 
     private (double E, double N) Observe(in ChainState s, bool tractor)

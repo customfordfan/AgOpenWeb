@@ -167,6 +167,7 @@ public sealed class ImplementLineSteerer : ISteerer
     private readonly LinePreview _line = new();
     private readonly LinePlan _plan = new();
     private readonly LinePlan _straight = new();
+    private readonly LinePlan _followed = new();
     private readonly TractorTrack _track = new();
     private readonly Stopwatch _clock = new();
     private int _missed;
@@ -178,8 +179,10 @@ public sealed class ImplementLineSteerer : ISteerer
     /// <summary>Seconds of driving before the planner steers (the estimator settles on tractor-only guidance first).</summary>
     public double SettleSeconds { get; init; } = 3;
 
-    /// <summary>Every solve's time, milliseconds (for the gate), and how many failed.</summary>
+    /// <summary>Every solve's time, milliseconds, its work (<see cref="ImplementLinePlanner.ModelSteps"/>), and how many
+    /// failed.</summary>
     public List<double> SolveMs { get; } = new();
+    public List<int> SolveSteps { get; } = new();
     public int Failed { get; private set; }
     /// <summary>Two solves failed running: where the app turns AutoSteer off.</summary>
     public int Stops { get; private set; }
@@ -187,12 +190,16 @@ public sealed class ImplementLineSteerer : ISteerer
     private double _lastPlanT = double.NegativeInfinity;
 
     public ImplementLineSteerer(TractorSpec tractor, ImplementSpec implement, GuidePath path, PurePursuitTuning tuning,
-        PlannerWeights? weights = null)
+        PlannerWeights? weights = null, BiasDamping? biases = null)
     {
         var g = MachineChain.Geometry(tractor, implement);
         Estimator = new ChainEstimator(g);
         Planner = new ImplementLinePlanner(new PlannerMachine(g, Estimator.Slips, MachineChain.Steering(tractor), tuning,
-            tractor.MaxSteerDeg, MachineChain.MaxJointDeg(implement)) { Weights = weights ?? PlannerWeights.Default });
+            tractor.MaxSteerDeg, MachineChain.MaxJointDeg(implement))
+        {
+            Weights = weights ?? PlannerWeights.Default,
+            Biases = biases ?? BiasDamping.Default,
+        });
         _follower = new LineFollower(tractor, tuning);
         _reader = new PathReader(path);
     }
@@ -242,6 +249,7 @@ public sealed class ImplementLineSteerer : ISteerer
             _fixInterval);
         _clock.Stop();
         SolveMs.Add(_clock.Elapsed.TotalMilliseconds);
+        SolveSteps.Add(solved ? Planner.ModelSteps : 0);
         if (solved) _missed = 0;
         else
         {
@@ -253,6 +261,10 @@ public sealed class ImplementLineSteerer : ISteerer
             _straight.Zero(_line.Start, 1);
             return _follower.Steer(fix, _line, _straight);
         }
-        return _follower.Steer(fix, _line, _plan);
+        // Pure Pursuit steers from the fix, the plan was made on the estimate: moved by the fix's error (FollowerShift)
+        var est = Planner.PlannedFrom;
+        double look = _follower.Tuning.LookAhead(fix.SpeedMs, _follower.Memory.LastOffPath);
+        _followed.CopyShifted(_plan, ImplementLinePlanner.FollowerShift(_line, est.E, est.N, est.Heading, e, n, fix.HeadingDeg * Math.PI / 180, look));
+        return _follower.Steer(fix, _line, _followed);
     }
 }

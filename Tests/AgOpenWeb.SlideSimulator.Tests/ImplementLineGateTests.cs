@@ -43,11 +43,15 @@ public class ImplementLineGateTests
         }
     }
 
-    internal static SensorSpec Sensors(double hz, int seed = 1) => new() { TractorHz = hz, ImplementHz = hz, Seed = seed };
-
-    internal static Score RunTractorOnly(Course course, ImplementSpec implement, double mph, double hz, double from = 40)
+    internal static SensorSpec Sensors(double hz, int seed = 1)
     {
-        var sim = Sim.On(course, implement, Units.Mph(mph), Sensors(hz),
+        return new SensorSpec { TractorHz = hz, ImplementHz = hz, Seed = seed };
+    }
+
+    internal static Score RunTractorOnly(Course course, ImplementSpec implement, double mph, double hz, double from = 40,
+        SensorSpec? sensors = null)
+    {
+        var sim = Sim.On(course, implement, Units.Mph(mph), sensors ?? Sensors(hz),
             steerer: new TractorOnlySteerer(TractorSpec.RowCrop, course.Path, Tuning));
         var scorer = new Scorer(from);
         sim.Run(900, scorer);
@@ -55,10 +59,10 @@ public class ImplementLineGateTests
     }
 
     internal static (Score Score, ImplementLineSteerer Steerer) RunPlanner(Course course, ImplementSpec implement, double mph,
-        double hz, double from = 40, PlannerWeights? weights = null)
+        double hz, double from = 40, PlannerWeights? weights = null, SensorSpec? sensors = null)
     {
         var steerer = new ImplementLineSteerer(TractorSpec.RowCrop, implement, course.Path, Tuning, weights);
-        var sim = Sim.On(course, implement, Units.Mph(mph), Sensors(hz), steerer: steerer);
+        var sim = Sim.On(course, implement, Units.Mph(mph), sensors ?? Sensors(hz), steerer: steerer);
         var scorer = new Scorer(from);
         sim.Run(900, scorer);
         return (scorer.Score(), steerer);
@@ -76,10 +80,6 @@ public class ImplementLineGateTests
 
     internal static readonly double[] Speeds = { 6, 10, 12 };
 
-    /// <summary>On a flat straight the implement follows the tractor's line by itself, and the planner can only add
-    /// what the estimator's error makes it see: at most the estimator's own gate (phase 4: the implement within 3 cm
-    /// on straights) more, p95.</summary>
-    internal const double FlatNoiseAllowance = 0.03;
 
     private readonly record struct Job(Func<Course> Course, ImplementSpec Implement, double Mph)
     {
@@ -122,48 +122,105 @@ public class ImplementLineGateTests
         Assert.That(notBetter, Is.Empty, "not better than tractor-only, or AutoSteer would have stopped");
     }
 
+    /// <summary>The level courses: a flat straight with no slip at all, and a flat field's straight with a small side
+    /// pull that wanders along it.</summary>
+    internal static Func<Course>[] LevelCourses => [() => Courses.Flat(), () => Courses.FlatField()];
+
+    internal const int LevelSeeds = 16;
+
+    /// <summary>
+    /// On level ground the implement follows the tractor's line by itself, and the planner must still never be worse
+    /// than the tractor steered alone (T, 7 Dec 2026: "unacceptable that it's worse than tractor only"). Most of either
+    /// run's error is the receivers' wander, the same on both receivers and in both runs (one correction source), so one
+    /// run's difference is a millimetre or two, and 8 seeds still left a case 5 % either side by chance: each case is
+    /// pooled over <see cref="LevelSeeds"/> receivers' noises, its mean and p95 both under tractor-only's.
+    /// </summary>
     [TestCase(10.0)]
     [TestCase(20.0)]
     [TestCase(50.0)]
-    public void On_a_flat_straight_the_planner_adds_no_more_than_the_receivers_noise(double hz)
+    public void On_level_ground_the_planner_is_never_worse_than_tractor_only(double hz)
     {
-        var jobs = (from i in Implements from mph in Speeds select new Job(() => Courses.Flat(), i, mph)).ToList();
-        var res = RunBoth(jobs, hz);
-        Assert.Multiple(() =>
+        const int seeds = LevelSeeds;
+        var jobs = (from c in LevelCourses from i in Implements from mph in new[] { 6.0, 12.0 } select new Job(c, i, mph)).ToList();
+        var runs = (from j in Enumerable.Range(0, jobs.Count) from k in Enumerable.Range(1, seeds) select (j, k)).ToList();
+        var b = new (double Mean, double P95)[jobs.Count, seeds];
+        var p = new (double Mean, double P95)[jobs.Count, seeds];
+        var stops = new int[jobs.Count];
+        Parallel.ForEach(runs, r =>
         {
-            for (int j = 0; j < jobs.Count; j++)
-            {
-                var (b, p, _, stops) = res[j];
-                TestContext.Out.WriteLine($"{jobs[j]}: tractor-only p95 {b.P95 * 100:0.0} cm, planner p95 {p.P95 * 100:0.0} cm");
-                Assert.That(p.P95, Is.LessThanOrEqualTo(b.P95 + FlatNoiseAllowance), jobs[j].ToString());
-                Assert.That(stops, Is.Zero, jobs[j].ToString());
-            }
+            var (c, i, mph) = jobs[r.j];
+            var spec = Sensors(hz, r.k);
+            var bs = RunTractorOnly(c(), i, mph, hz, sensors: spec);
+            var (ps, st) = RunPlanner(c(), i, mph, hz, sensors: spec);
+            b[r.j, r.k - 1] = (bs.Mean, bs.P95);
+            p[r.j, r.k - 1] = (ps.Mean, ps.P95);
+            Interlocked.Add(ref stops[r.j], st.Stops);
         });
+        var notBetter = new List<string>();
+        for (int j = 0; j < jobs.Count; j++)
+        {
+            double bm = 0, bp = 0, pm = 0, pp = 0;
+            for (int k = 0; k < seeds; k++) { bm += b[j, k].Mean; bp += b[j, k].P95; pm += p[j, k].Mean; pp += p[j, k].P95; }
+            TestContext.Out.WriteLine($"{jobs[j]}: tractor-only mean {bm / seeds * 100,5:0.00} p95 {bp / seeds * 100,5:0.00} cm | " +
+                $"planner mean {pm / seeds * 100,5:0.00} p95 {pp / seeds * 100,5:0.00} cm ({pm / bm:0.000} {pp / bp:0.000}) stops {stops[j]}");
+            if (!(pm < bm && pp < bp) || stops[j] > 0) notBetter.Add(jobs[j].ToString());
+        }
+        Assert.That(notBetter, Is.Empty, "worse than tractor-only on level ground, or AutoSteer would have stopped");
+    }
+
+    /// <summary>The runs a solve's cost is measured on: the bendiest and the loosest courses, the longest chain.</summary>
+    private static readonly Job[] SolveJobs =
+    [
+        new(() => Courses.SCurve(), ImplementSpec.TowBetweenSeeder, 12), new(() => Courses.SandyStrip(), ImplementSpec.DrawbarPlanter, 12),
+        new(() => Courses.IowaTerraces(), ImplementSpec.TowBetweenSeeder, 6), new(() => Courses.SideHill(8), ImplementSpec.ThreePointTool, 6),
+        new(() => Courses.FlatField(), ImplementSpec.TowBetweenSeeder, 2),
+    ];
+
+    /// <summary>The chain model's steps a solve may run (<see cref="ImplementLinePlanner.ModelSteps"/>), p99: its cost
+    /// counted the same on any machine, so the gate holds on a busy CI runner as on the cab's PC. p99 2560, 1.7 ms, on the
+    /// development container (8 Dec 2026); <see cref="A_solve_takes_under_2_ms"/> times it on the machine at hand.</summary>
+    internal const int SolveStepBudget = 3000;
+
+    private static (int[] Steps, double[] Ms) SolveCosts(double hz)
+    {
+        RunPlanner(Courses.SCurve(), ImplementSpec.TowBetweenSeeder, 12, hz); // warm-up: the code compiled to its quickest
+        var steps = new List<int>();
+        var ms = new List<double>();
+        foreach (var job in SolveJobs)
+        {
+            var (_, st) = RunPlanner(job.Course(), job.Implement, job.Mph, hz);
+            var s = st.SolveSteps.Skip(20).OrderBy(x => x).ToArray();
+            var t = st.SolveMs.Skip(20).OrderBy(x => x).ToArray();
+            steps.AddRange(s);
+            ms.AddRange(t);
+            TestContext.Out.WriteLine($"{job}: {s.Length} solves, model steps p50 {s[s.Length / 2]} p99 {s[(int)(0.99 * (s.Length - 1))]} " +
+                $"max {s[^1]}; time p50 {t[t.Length / 2]:0.00} p99 {t[(int)(0.99 * (t.Length - 1))]:0.00} max {t[^1]:0.00} ms");
+        }
+        steps.Sort();
+        ms.Sort();
+        return (steps.ToArray(), ms.ToArray());
+    }
+
+    [Test]
+    public void A_solve_runs_no_more_than_its_budget_of_model_steps()
+    {
+        var (steps, ms) = SolveCosts(20);
+        int p99 = steps[(int)(0.99 * (steps.Length - 1))];
+        TestContext.Out.WriteLine($"all: {steps.Length} solves, model steps p99 {p99} (budget {SolveStepBudget}); " +
+            $"time p99 {ms[(int)(0.99 * (ms.Length - 1))]:0.00} ms on this machine");
+        Assert.That(p99, Is.LessThanOrEqualTo(SolveStepBudget));
     }
 
     /// <summary>The solve's time, one run after another on this thread (run side by side the machine's other work is
-    /// timed with it): the slowest runs, after the first solves (the code compiled to its quickest).</summary>
-    [Test]
+    /// timed with it): the slowest runs, after the first solves (the code compiled to its quickest). Wall-clock time is
+    /// the machine's: run it on the device the app runs on (a shared CI runner is several times slower and uneven, and
+    /// <see cref="A_solve_runs_no_more_than_its_budget_of_model_steps"/> holds the cost there).</summary>
+    [Test, Explicit("timing: on the device the app runs on")]
     public void A_solve_takes_under_2_ms()
     {
-        var jobs = new[]
-        {
-            new Job(() => Courses.SCurve(), ImplementSpec.TowBetweenSeeder, 12), new Job(() => Courses.SandyStrip(), ImplementSpec.DrawbarPlanter, 12),
-            new Job(() => Courses.IowaTerraces(), ImplementSpec.TowBetweenSeeder, 6), new Job(() => Courses.SideHill(8), ImplementSpec.ThreePointTool, 6),
-        };
-        RunPlanner(Courses.SCurve(), ImplementSpec.TowBetweenSeeder, 12, 20); // warm-up
-        var all = new List<double>();
-        foreach (var job in jobs)
-        {
-            var (_, st) = RunPlanner(job.Course(), job.Implement, job.Mph, 20);
-            var ms = st.SolveMs.Skip(20).OrderBy(x => x).ToArray();
-            all.AddRange(ms);
-            TestContext.Out.WriteLine($"{job}: {ms.Length} solves, p50 {ms[ms.Length / 2]:0.00} p99 {ms[(int)(0.99 * (ms.Length - 1))]:0.00} " +
-                $"max {ms[^1]:0.00} ms");
-        }
-        all.Sort();
-        double p99 = all[(int)(0.99 * (all.Count - 1))];
-        TestContext.Out.WriteLine($"all: {all.Count} solves, p99 {p99:0.00} ms, max {all[^1]:0.00} ms");
+        var (_, ms) = SolveCosts(20);
+        double p99 = ms[(int)(0.99 * (ms.Length - 1))];
+        TestContext.Out.WriteLine($"all: {ms.Length} solves, p99 {p99:0.00} ms, max {ms[^1]:0.00} ms");
         Assert.That(p99, Is.LessThan(2.0));
     }
 
@@ -202,21 +259,7 @@ public class ImplementLineGateTests
     public void Sweep()
     {
         var spec = Environment.GetEnvironmentVariable("SWEEP") ?? "R=2e-4;R=5e-4;R=1e-3";
-        var sets = spec.Split(';').Select(w =>
-        {
-            var p = PlannerWeights.Default;
-            foreach (var kv in w.Split(',').Select(x => x.Split('=')))
-            {
-                double v = double.Parse(kv[1], System.Globalization.CultureInfo.InvariantCulture);
-                p = kv[0] switch
-                {
-                    "I" => p with { Implement = v }, "T" => p with { Tractor = v }, "R" => p with { SteerRate = v },
-                    "N" => p with { End = v }, "B" => p with { Bend = v }, "D" => p with { Offset = v },
-                    "C" => p with { Change = v }, "H" => p with { EndHeading = v }, _ => throw new ArgumentException(kv[0]),
-                };
-            }
-            return (w, p);
-        }).ToList();
+        var sets = spec.Split(';').Select(w => (w, ParseWeights(w))).ToList();
         double hz = double.Parse(Environment.GetEnvironmentVariable("HZ") ?? "10");
         var courses = new Func<Course>[] { () => Courses.SideHill(8), () => Courses.SCurve(), () => Courses.TerraceCurve(),
             () => Courses.SandyStrip(), () => Courses.SlopeChangesSides(), () => Courses.Flat(), () => Courses.IowaTerraces() };
@@ -249,4 +292,94 @@ public class ImplementLineGateTests
         }
     }
 
+
+    [Test, Explicit("a look")]
+    public void Eval()
+    {
+        double hz = double.Parse(Environment.GetEnvironmentVariable("HZ") ?? "10", System.Globalization.CultureInfo.InvariantCulture);
+        int seeds = int.Parse(Environment.GetEnvironmentVariable("SEEDS") ?? "3", System.Globalization.CultureInfo.InvariantCulture);
+        var courses = new Func<Course>[] { () => Courses.Flat(), () => Courses.FlatField(), () => Courses.SideHill(8), () => Courses.SCurve(), () => Courses.TerraceCurve(),
+            () => Courses.SandyStrip(), () => Courses.SlopeChangesSides(), () => Courses.IowaTerraces() };
+        var only = Environment.GetEnvironmentVariable("ONLY");
+        var mphs = (Environment.GetEnvironmentVariable("MPHS") ?? "6,12").Split(',').Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var jobs = (from c in courses from i in Implements from mph in mphs select (c, i, mph))
+            .Where(j => only == null || only.Split('|').Any(o => $"{j.c().Name} {j.i.Name} {j.mph}".Contains(o))).ToList();
+        var w = ParseWeights(Environment.GetEnvironmentVariable("W") ?? "");
+        var runs = (from j in Enumerable.Range(0, jobs.Count) from k in Enumerable.Range(1, seeds) select (j, k)).ToList();
+        var bm = new double[jobs.Count, seeds + 1]; var bp = new double[jobs.Count, seeds + 1];
+        var pm = new double[jobs.Count, seeds + 1]; var pp = new double[jobs.Count, seeds + 1];
+        bool skipBase = Environment.GetEnvironmentVariable("NOBASE") == "1";
+        Parallel.ForEach(runs, r =>
+        {
+            var (c, i, mph) = jobs[r.j];
+            var spec = Sensors(hz, r.k);
+            if (!skipBase) { var b = RunTractorOnly(c(), i, mph, hz, sensors: spec); bm[r.j, r.k] = b.Mean; bp[r.j, r.k] = b.P95; }
+            var p = RunPlanner(c(), i, mph, hz, sensors: spec, weights: w).Score;
+            pm[r.j, r.k] = p.Mean; pp[r.j, r.k] = p.P95;
+        });
+        double lm = 0, lp = 0; int worse = 0;
+        for (int j = 0; j < jobs.Count; j++)
+        {
+            double B(double[,] a) { double s = 0; for (int k = 1; k <= seeds; k++) s += a[j, k]; return s / seeds; }
+            double b1 = B(bm), b2 = B(bp), p1 = B(pm), p2 = B(pp);
+            bool bad = !(p1 < b1 && p2 < b2);
+            if (bad) worse++;
+            lm += Math.Log(p1 / b1); lp += Math.Log(p2 / b2);
+            TestContext.Out.WriteLine($"{(bad ? "WORSE" : "     ")} {jobs[j].c().Name,-22} {jobs[j].i.Name[..12],-12} {jobs[j].mph,3}: base mean {b1 * 100,5:0.00} p95 {b2 * 100,5:0.00} | plan mean {p1 * 100,5:0.00} p95 {p2 * 100,5:0.00} ({p1 / b1:0.00} {p2 / b2:0.00})");
+        }
+        TestContext.Out.WriteLine($"EVAL {hz} Hz: geometric mean ratio {Math.Exp(lm / jobs.Count):0.000} p95 {Math.Exp(lp / jobs.Count):0.000}, not better {worse}/{jobs.Count}");
+    }
+
+    /// <summary>The slip biases as the estimator gives them and as the planner plans with them, each course and
+    /// implement at 12 mph: their mean and standard deviation, and the trailed bodies' share planned with.</summary>
+    [Test, Explicit("a look")]
+    public void BiasLook()
+    {
+        var courses = new Func<Course>[] { () => Courses.Flat(), () => Courses.FlatField(), () => Courses.SideHill(8), () => Courses.SlopeChangesSides(), () => Courses.SandyStrip(), () => Courses.TerraceCurve() };
+        foreach (var c in courses)
+            foreach (var impl in Implements)
+            {
+                var steerer = new ImplementLineSteerer(TractorSpec.RowCrop, impl, c().Path, Tuning);
+                var rows = new List<double[]>();
+                Sim.On(c(), impl, Units.Mph(12), Sensors(10, 3), steerer: steerer).Run(900, new Watch(f =>
+                {
+                    if (f.T < 20 || !steerer.Estimator.Started) return;
+                    var s = steerer.Estimator.State; var q = steerer.Planner.PlannedFrom;
+                    rows.Add(new[] { s.CurveBias, s.RearBias, s.TankBias, s.ImplementBias, q.CurveBias, q.RearBias, q.TankBias, q.ImplementBias,
+                        steerer.Planner.Biases.TrailedShare });
+                }));
+                string[] names = { "curve", "rear", "tank", "impl" };
+                var sb = new System.Text.StringBuilder($"{c().Name,-20} {impl.Name[..12],-12}");
+                for (int k = 0; k < 4; k++)
+                {
+                    double mean = rows.Average(r => r[k]), sd = Math.Sqrt(rows.Average(r => (r[k] - mean) * (r[k] - mean)));
+                    double pmean = rows.Average(r => r[k + 4]);
+                    sb.Append(System.FormattableString.Invariant($" | {names[k]} {mean:0.00000} sd {sd:0.00000} planned {pmean:0.00000}"));
+                }
+                sb.Append(System.FormattableString.Invariant($" | trailed share {rows.Average(r => r[8]):0.00}"));
+                TestContext.Out.WriteLine(sb.ToString());
+            }
+    }
+
+    internal static PlannerWeights ParseWeights(string w)
+    {
+        var p = PlannerWeights.Default;
+        if (string.IsNullOrEmpty(w)) return p;
+        foreach (var kv in w.Split(',').Select(x => x.Split('=')))
+        {
+            double v = double.Parse(kv[1], System.Globalization.CultureInfo.InvariantCulture);
+            p = kv[0] switch
+            {
+                "I" => p with { Implement = v }, "T" => p with { Tractor = v }, "R" => p with { SteerRate = v },
+                "N" => p with { End = v }, "B" => p with { Bend = v }, "D" => p with { Offset = v },
+                "C" => p with { Change = v }, "H" => p with { EndHeading = v }, _ => throw new ArgumentException(kv[0]),
+            };
+        }
+        return p;
+    }
+
+    private sealed class Watch(Action<SimFrame> a) : ISimObserver
+    {
+        public void OnFrame(in SimFrame f) { if (f.HasTractor) a(f); }
+    }
 }
