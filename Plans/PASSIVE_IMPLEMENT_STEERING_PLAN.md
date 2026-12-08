@@ -1,7 +1,7 @@
 # Predictive passive implement steering
 
 **Status:** in progress (fork only): phases 1 to 5 built (clear the ground, the slide simulator, the ground
-ahead, the estimator, MPC on lines); phase 5b, precision hardening, next (T, 8 Dec 2026), then phase 6, map preview. No Fork Extras switch (decided 7 Dec 2026).
+ahead, the estimator, MPC on lines); phase 5b, precision hardening, next (T, 8 Dec 2026), then phase 6, map preview. Phase 7b, disturbances in the app's simulator, added (T, 8 Dec 2026). No Fork Extras switch (decided 7 Dec 2026).
 
 **Goal.** Steer the tractor so the implement's working point stays on the target path, for any implement and
 everywhere AutoSteer steers, by looking at the path and the ground ahead and learning the machine on the job.
@@ -44,8 +44,15 @@ Each phase must pass its gate before the next starts. Phases 1 to 8 need no trac
 | 5b | Precision hardening | A second simulated world written apart from the planner's equations (nonlinear tyres that saturate, mass and yaw inertia, load transfer, hitch play, implement wheels pulled into old tracks, varying soil, receiver latency and jitter); the receivers' errors mostly shared (one correction source); flat courses with a small slip; the planner sending wheel angles directly, compared with Pure Pursuit following the plan; more compute tried where it may pay (solver steps, model step, horizon, a moving-horizon estimator) | Phases 4 and 5 pass on both worlds and with the physics 30 to 50 % off what the planner assumes; never worse than tractor-only in any case on many seeds, paired, flat included; the plan's targets met: 5 cm on the 8° side hill, 10 cm on the terrace curve, 15 cm at its entry and exit (95th percentile, 12 mph); extra compute kept only for a substantial gain | Started (8 Dec 2026): the receivers' errors mostly shared, the flat courses with a small slip, never worse than tractor-only on level ground on 16 seeds pooled (phase 5's row). The rest not started |
 | 6 | Map preview | Map slopes in the prediction | Beats phase 5 on terraces; no worse with a wrong map | Not started |
 | 7 | Learning on the job | Online linear model, trust gate, scoring | Closes most of the gap to the hidden truth in one simulated field; a badly steering tractor leaves the implement model unchanged | Not started |
+| 7b | Disturbances in the app's simulator | The app's own simulator (the sim bar) gets random but realistic ground and machine behaviour, switched on in the sim bar (off: the simulator as before): roll and pitch from gentle slopes, side hills and bumps tied to the field's place, the fix's height following the ground; tyre slip (the tractor sliding downhill and outward in turns, the wheels turning the tractor less than asked in loose ground); a simulated implement pulled sideways by side draft (soil that varies along the pass, the slope, old tracks), sending its own fix to *Implement GPS* as a board on UDP 9990 would. Levels (gentle, a working field, a sandy side hill) and a seed, so a run can be driven again. The physics are phase 5b's second world, not new ones, so what is seen on the screen is what was tested | Off, every test passes unchanged; on, the app's own implement GPS log reads (`SlipSignature`) within the bands of the slide simulator's on the same ground; roll and pitch within what a tractor sees; the roll correction, the ground map (phase 3) and the Implement GPS card all see it; runs at the simulator's 10x; nothing allocated per fix | Not started (asked by T, 8 Dec 2026) |
 | 8 | Integration on lines | Supervisor, every stop, setting, screen, full rig with the real GPS cycle and implement port | All simulator targets met; every stop triggered in a test | Not started |
 | 9 | Everywhere else | U-turns, way onto a pass, S beside a fence, recorded paths, contour | Turn targets met; existing guards still fire | Not started |
 | 10 | Field trials | Flat, side hill at 5 mph, planting speed, then turns and contour | Matches the simulator; no stop without a clear reason | Not started |
+
+**Why 7b sits before phase 8** (T asked for it on 8 Dec 2026, "wherever it fits"). The app's simulator today never
+rolls, pitches or slides, and has no implement GPS, so the planner wired in at phase 8 would have nothing to correct
+when it is watched on the screen. With 7b, phases 8 and 9 can be watched by hand in the app (and in the hand tests)
+on ground that behaves like a field, and phase 10's trials have a simulator to be compared with. It needs phase 5b's
+second world, so it comes after 5b; it does not hold up phases 6 and 7.
 
 Every value tuned on the simulator is marked "Simulator-only" in the code until real logs check it.
