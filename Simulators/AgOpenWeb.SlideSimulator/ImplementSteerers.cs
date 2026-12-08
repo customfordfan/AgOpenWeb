@@ -167,6 +167,7 @@ public sealed class ImplementLineSteerer : ISteerer
     private readonly LinePreview _line = new();
     private readonly LinePlan _plan = new();
     private readonly LinePlan _straight = new();
+    private readonly LinePlan _followed = new();
     private readonly TractorTrack _track = new();
     private readonly Stopwatch _clock = new();
     private int _missed;
@@ -184,15 +185,35 @@ public sealed class ImplementLineSteerer : ISteerer
     /// <summary>Two solves failed running: where the app turns AutoSteer off.</summary>
     public int Stops { get; private set; }
     public LinePlan Plan => _plan;
+    public bool DiagTruth { get; init; }
+    public bool ShiftForFollower { get; init; } = Environment.GetEnvironmentVariable("SHIFT") != "0";
+    public bool DiagNoBias { get; init; }
+    public (double E, double N) DiagFixPivot { get; private set; }
     private double _lastPlanT = double.NegativeInfinity;
 
     public ImplementLineSteerer(TractorSpec tractor, ImplementSpec implement, GuidePath path, PurePursuitTuning tuning,
-        PlannerWeights? weights = null)
+        PlannerWeights? weights = null, double? biasSmoothSeconds = null)
     {
         var g = MachineChain.Geometry(tractor, implement);
-        Estimator = new ChainEstimator(g);
+        var tn = ChainTuning.Default;
+        if (Environment.GetEnvironmentVariable("IBW") is { } ibw) tn = tn with { ImplementBiasWalkDeg = double.Parse(ibw, System.Globalization.CultureInfo.InvariantCulture) };
+        if (Environment.GetEnvironmentVariable("RBW") is { } rbw) tn = tn with { RearBiasWalkDeg = double.Parse(rbw, System.Globalization.CultureInfo.InvariantCulture) };
+        if (Environment.GetEnvironmentVariable("TBW") is { } tbw) tn = tn with { TankBiasWalkDeg = double.Parse(tbw, System.Globalization.CultureInfo.InvariantCulture) };
+        static double? Env(string k) => Environment.GetEnvironmentVariable(k) is { } v ? double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) : null;
+        if (Env("PS") is { } ps) tn = tn with { PositionSigma = ps };
+        if (Env("RW") is { } rw) tn = tn with { ReceiverWander = rw };
+        if (Env("PW") is { } pw) tn = tn with { PositionWalk = pw };
+        if (Env("BW") is { } bw) tn = tn with { BodyWalkDeg = bw };
+        if (Env("HW") is { } hw) tn = tn with { HeadingWalkDeg = hw };
+        if (Env("HS") is { } hs) tn = tn with { HeadingSigmaDeg = hs };
+        if (Env("YS") is { } ys) tn = tn with { YawRateSigmaDegS = ys };
+        if (Env("CW") is { } cw) tn = tn with { CurveBiasWalk = cw };
+        Estimator = new ChainEstimator(g, null, tn);
         Planner = new ImplementLinePlanner(new PlannerMachine(g, Estimator.Slips, MachineChain.Steering(tractor), tuning,
             tractor.MaxSteerDeg, MachineChain.MaxJointDeg(implement)) { Weights = weights ?? PlannerWeights.Default });
+        if (biasSmoothSeconds is { } bs) Planner = new ImplementLinePlanner(Planner.Machine with { BiasSmoothSeconds = bs });
+        if (Env("WK") is { } wk) Planner = new ImplementLinePlanner(Planner.Machine with { WheelTrust = wk });
+        if (Env("ST") is { } stt) Planner = new ImplementLinePlanner(Planner.Machine with { StateTrust = stt });
         _follower = new LineFollower(tractor, tuning);
         _reader = new PathReader(path);
     }
@@ -205,6 +226,7 @@ public sealed class ImplementLineSteerer : ISteerer
             Estimator.AddTractor(new TractorReading(f.T, f.AntennaE, f.AntennaN, f.SpeedMs, f.HeadingDeg,
                 f.RollDeg, f.PitchDeg, f.YawRateDegS, f.WheelDeg));
             var (pe, pn, h) = _follower.Pivot(f);
+            DiagFixPivot = (pe, pn);
             _track.Add(pe, pn, f.AntennaUp, h, f.RollDeg, f.PitchDeg);
         }
         if (frame.HasImplement)
@@ -235,6 +257,13 @@ public sealed class ImplementLineSteerer : ISteerer
         }
 
         var state = Estimator.State;
+        if (DiagTruth)
+        {
+            var t = frame.Truth;
+            state.E = t.PivotE; state.N = t.PivotN; state.Heading = t.Heading; state.Psi1 = t.Heading + t.HitchAngle;
+            state.WheelDeg = t.WheelDeg; state.Speed = t.Speed;
+            if (DiagNoBias) { state.RearBias = 0; state.CurveBias = 0; state.ImplementBias = 0; state.TankBias = 0; state.Eta = 1; }
+        }
         double since = fix.T - _lastPlanT;
         _lastPlanT = fix.T;
         _clock.Restart();
@@ -253,6 +282,11 @@ public sealed class ImplementLineSteerer : ISteerer
             _straight.Zero(_line.Start, 1);
             return _follower.Steer(fix, _line, _straight);
         }
-        return _follower.Steer(fix, _line, _plan);
+        if (Environment.GetEnvironmentVariable("PLANZERO") == "1") { for (int q = 0; q < _plan.Knots; q++) _plan.Set(q, _plan.Station(q), 0); }
+        if (!ShiftForFollower) return _follower.Steer(fix, _line, _plan);
+        var est = Planner.PlannedFrom;
+        double look = _follower.Tuning.LookAhead(fix.SpeedMs, _follower.Memory.LastOffPath);
+        _followed.CopyShifted(_plan, ImplementLinePlanner.FollowerShift(_line, est.E, est.N, est.Heading, e, n, fix.HeadingDeg * Math.PI / 180, look));
+        return _follower.Steer(fix, _line, _followed);
     }
 }

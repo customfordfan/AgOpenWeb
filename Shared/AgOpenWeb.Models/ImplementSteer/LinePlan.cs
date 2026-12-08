@@ -60,6 +60,14 @@ public sealed class LinePlan
         return offsets[i] + (offsets[i + 1] - offsets[i]) * f;
     }
 
+    /// <summary>This plan as <paramref name="other"/> moved <paramref name="shift"/> metres to the line's right at every
+    /// knot.</summary>
+    public void CopyShifted(LinePlan other, double shift)
+    {
+        CopyFrom(other);
+        for (int i = 0; i < _offset.Length; i++) _offset[i] += shift;
+    }
+
     public void CopyFrom(LinePlan other)
     {
         if (other.Knots != Knots) throw new ArgumentException("another number of knots", nameof(other));

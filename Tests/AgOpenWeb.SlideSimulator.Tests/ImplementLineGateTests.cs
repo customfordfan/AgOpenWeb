@@ -43,11 +43,24 @@ public class ImplementLineGateTests
         }
     }
 
-    internal static SensorSpec Sensors(double hz, int seed = 1) => new() { TractorHz = hz, ImplementHz = hz, Seed = seed };
-
-    internal static Score RunTractorOnly(Course course, ImplementSpec implement, double mph, double hz, double from = 40)
+    internal static SensorSpec Sensors(double hz, int seed = 1)
     {
-        var sim = Sim.On(course, implement, Units.Mph(mph), Sensors(hz),
+        var spec = new SensorSpec { TractorHz = hz, ImplementHz = hz, Seed = seed };
+        if (Environment.GetEnvironmentVariable("ONLYNOISE") is not { } on) return spec;
+        var d = new SensorSpec();
+        return spec with
+        {
+            PositionWander = on.Contains("wander") ? d.PositionWander : 0, PositionNoise = on.Contains("pos") ? d.PositionNoise : 0,
+            HeadingNoiseDeg = on.Contains("heading") ? d.HeadingNoiseDeg : 0, RollNoiseDeg = on.Contains("troll") ? d.RollNoiseDeg : 0,
+            ImplementRollNoiseDeg = on.Contains("iroll") ? d.ImplementRollNoiseDeg : 0, YawRateNoiseDegS = on.Contains("yaw") ? d.YawRateNoiseDegS : 0,
+            WheelAngleNoiseDeg = on.Contains("wheel") ? d.WheelAngleNoiseDeg : 0,
+        };
+    }
+
+    internal static Score RunTractorOnly(Course course, ImplementSpec implement, double mph, double hz, double from = 40,
+        SensorSpec? sensors = null)
+    {
+        var sim = Sim.On(course, implement, Units.Mph(mph), sensors ?? Sensors(hz),
             steerer: new TractorOnlySteerer(TractorSpec.RowCrop, course.Path, Tuning));
         var scorer = new Scorer(from);
         sim.Run(900, scorer);
@@ -55,10 +68,11 @@ public class ImplementLineGateTests
     }
 
     internal static (Score Score, ImplementLineSteerer Steerer) RunPlanner(Course course, ImplementSpec implement, double mph,
-        double hz, double from = 40, PlannerWeights? weights = null)
+        double hz, double from = 40, PlannerWeights? weights = null, SensorSpec? sensors = null)
     {
-        var steerer = new ImplementLineSteerer(TractorSpec.RowCrop, implement, course.Path, Tuning, weights);
-        var sim = Sim.On(course, implement, Units.Mph(mph), Sensors(hz), steerer: steerer);
+        var steerer = new ImplementLineSteerer(TractorSpec.RowCrop, implement, course.Path, Tuning, weights,
+            Environment.GetEnvironmentVariable("BIAS") is { } bs ? double.Parse(bs) : null);
+        var sim = Sim.On(course, implement, Units.Mph(mph), sensors ?? Sensors(hz), steerer: steerer);
         var scorer = new Scorer(from);
         sim.Run(900, scorer);
         return (scorer.Score(), steerer);
@@ -202,21 +216,7 @@ public class ImplementLineGateTests
     public void Sweep()
     {
         var spec = Environment.GetEnvironmentVariable("SWEEP") ?? "R=2e-4;R=5e-4;R=1e-3";
-        var sets = spec.Split(';').Select(w =>
-        {
-            var p = PlannerWeights.Default;
-            foreach (var kv in w.Split(',').Select(x => x.Split('=')))
-            {
-                double v = double.Parse(kv[1], System.Globalization.CultureInfo.InvariantCulture);
-                p = kv[0] switch
-                {
-                    "I" => p with { Implement = v }, "T" => p with { Tractor = v }, "R" => p with { SteerRate = v },
-                    "N" => p with { End = v }, "B" => p with { Bend = v }, "D" => p with { Offset = v },
-                    "C" => p with { Change = v }, "H" => p with { EndHeading = v }, _ => throw new ArgumentException(kv[0]),
-                };
-            }
-            return (w, p);
-        }).ToList();
+        var sets = spec.Split(';').Select(w => (w, ParseWeights(w))).ToList();
         double hz = double.Parse(Environment.GetEnvironmentVariable("HZ") ?? "10");
         var courses = new Func<Course>[] { () => Courses.SideHill(8), () => Courses.SCurve(), () => Courses.TerraceCurve(),
             () => Courses.SandyStrip(), () => Courses.SlopeChangesSides(), () => Courses.Flat(), () => Courses.IowaTerraces() };
@@ -249,4 +249,180 @@ public class ImplementLineGateTests
         }
     }
 
+
+    [Test, Explicit("a look")]
+    public void Eval()
+    {
+        double hz = double.Parse(Environment.GetEnvironmentVariable("HZ") ?? "10", System.Globalization.CultureInfo.InvariantCulture);
+        int seeds = int.Parse(Environment.GetEnvironmentVariable("SEEDS") ?? "3", System.Globalization.CultureInfo.InvariantCulture);
+        var courses = new Func<Course>[] { () => Courses.Flat(), () => Courses.SideHill(8), () => Courses.SCurve(), () => Courses.TerraceCurve(),
+            () => Courses.SandyStrip(), () => Courses.SlopeChangesSides(), () => Courses.IowaTerraces() };
+        var only = Environment.GetEnvironmentVariable("ONLY");
+        var mphs = (Environment.GetEnvironmentVariable("MPHS") ?? "6,12").Split(',').Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var jobs = (from c in courses from i in Implements from mph in mphs select (c, i, mph))
+            .Where(j => only == null || only.Split('|').Any(o => $"{j.c().Name} {j.i.Name} {j.mph}".Contains(o))).ToList();
+        var w = ParseWeights(Environment.GetEnvironmentVariable("W") ?? "");
+        var runs = (from j in Enumerable.Range(0, jobs.Count) from k in Enumerable.Range(1, seeds) select (j, k)).ToList();
+        var bm = new double[jobs.Count, seeds + 1]; var bp = new double[jobs.Count, seeds + 1];
+        var pm = new double[jobs.Count, seeds + 1]; var pp = new double[jobs.Count, seeds + 1];
+        bool skipBase = Environment.GetEnvironmentVariable("NOBASE") == "1";
+        Parallel.ForEach(runs, r =>
+        {
+            var (c, i, mph) = jobs[r.j];
+            var spec = Sensors(hz, r.k);
+            if (!skipBase) { var b = RunTractorOnly(c(), i, mph, hz, sensors: spec); bm[r.j, r.k] = b.Mean; bp[r.j, r.k] = b.P95; }
+            var p = RunPlanner(c(), i, mph, hz, sensors: spec, weights: w).Score;
+            pm[r.j, r.k] = p.Mean; pp[r.j, r.k] = p.P95;
+        });
+        double lm = 0, lp = 0; int worse = 0;
+        for (int j = 0; j < jobs.Count; j++)
+        {
+            double B(double[,] a) { double s = 0; for (int k = 1; k <= seeds; k++) s += a[j, k]; return s / seeds; }
+            double b1 = B(bm), b2 = B(bp), p1 = B(pm), p2 = B(pp);
+            bool bad = !(p1 < b1 && p2 < b2);
+            if (bad) worse++;
+            lm += Math.Log(p1 / b1); lp += Math.Log(p2 / b2);
+            TestContext.Out.WriteLine($"{(bad ? "WORSE" : "     ")} {jobs[j].c().Name,-22} {jobs[j].i.Name[..12],-12} {jobs[j].mph,3}: base mean {b1 * 100,5:0.00} p95 {b2 * 100,5:0.00} | plan mean {p1 * 100,5:0.00} p95 {p2 * 100,5:0.00} ({p1 / b1:0.00} {p2 / b2:0.00})");
+        }
+        TestContext.Out.WriteLine($"EVAL {hz} Hz: geometric mean ratio {Math.Exp(lm / jobs.Count):0.000} p95 {Math.Exp(lp / jobs.Count):0.000}, not better {worse}/{jobs.Count}");
+    }
+
+    [Test, Explicit("a look")]
+    public void FlatLook()
+    {
+        double hz = double.Parse(Environment.GetEnvironmentVariable("HZ") ?? "10");
+        int seeds = int.Parse(Environment.GetEnvironmentVariable("SEEDS") ?? "6");
+        var variants = new (string, Func<SensorSpec, SensorSpec>)[]
+        {
+            ("default", x => x), ("no wander", x => x with { PositionWander = 0 }),
+            ("no position noise", x => x with { PositionWander = 0, PositionNoise = 0 }),
+        }.Where(v => (Environment.GetEnvironmentVariable("VARIANTS") ?? "default").Contains(v.Item1)).ToArray();
+        foreach (var (vname, v) in variants)
+            foreach (var impl in Implements)
+                foreach (double mph in new[] { 6.0, 12.0 })
+                {
+                    var b = new double[seeds]; var p = new double[seeds];
+                    Parallel.For(0, seeds, k =>
+                    {
+                        var spec = v(Sensors(hz, k + 1));
+                        b[k] = RunTractorOnly(Courses.Flat(), impl, mph, hz, sensors: spec).Mean;
+                        p[k] = RunPlanner(Courses.Flat(), impl, mph, hz, sensors: spec,
+                            weights: ParseWeights(Environment.GetEnvironmentVariable("W") ?? "")).Score.Mean;
+                    });
+                    TestContext.Out.WriteLine($"{vname,-18} {impl.Name,-24} {mph,3}: tractor-only mean {b.Average() * 100:0.00} planner {p.Average() * 100:0.00} cm");
+                }
+    }
+
+    internal static PlannerWeights ParseWeights(string w)
+    {
+        var p = PlannerWeights.Default;
+        if (string.IsNullOrEmpty(w)) return p;
+        foreach (var kv in w.Split(',').Select(x => x.Split('=')))
+        {
+            double v = double.Parse(kv[1], System.Globalization.CultureInfo.InvariantCulture);
+            p = kv[0] switch
+            {
+                "I" => p with { Implement = v }, "T" => p with { Tractor = v }, "R" => p with { SteerRate = v },
+                "N" => p with { End = v }, "B" => p with { Bend = v }, "D" => p with { Offset = v },
+                "C" => p with { Change = v }, "H" => p with { EndHeading = v }, "Q" => p with { Quiet = v }, "U" => p with { TractorReach = v }, _ => throw new ArgumentException(kv[0]),
+            };
+        }
+        return p;
+    }
+
+    [Test, Explicit("a look")]
+    public void FlatDiag()
+    {
+        double hz = double.Parse(Environment.GetEnvironmentVariable("HZ") ?? "10");
+        var impl = (Environment.GetEnvironmentVariable("IMPL") ?? "3pt") switch
+        {
+            "3pt" => ImplementSpec.ThreePointTool, "tbt" => ImplementSpec.TowBetweenSeeder, _ => ImplementSpec.DrawbarPlanter,
+        };
+        bool noise = Environment.GetEnvironmentVariable("NOISE") != "0";
+        var spec = Sensors(hz, 1);
+        if (!noise) spec = spec with { PositionWander = 0, PositionNoise = 0 };
+        if (Environment.GetEnvironmentVariable("ALLZERO") == "1")
+        {
+            var on = Environment.GetEnvironmentVariable("ONLYNOISE") ?? "";
+            var d = new SensorSpec();
+            spec = spec with
+            {
+                PositionWander = on.Contains("wander") ? d.PositionWander : 0, PositionNoise = on.Contains("pos") ? d.PositionNoise : 0,
+                HeadingNoiseDeg = on.Contains("heading") ? d.HeadingNoiseDeg : 0, RollNoiseDeg = on.Contains("troll") ? d.RollNoiseDeg : 0,
+                ImplementRollNoiseDeg = on.Contains("iroll") ? d.ImplementRollNoiseDeg : 0, YawRateNoiseDegS = on.Contains("yaw") ? d.YawRateNoiseDegS : 0,
+                WheelAngleNoiseDeg = on.Contains("wheel") ? d.WheelAngleNoiseDeg : 0,
+            };
+        }
+        var tun = Tuning with { IntegralDegPerMetreSecond = double.Parse(Environment.GetEnvironmentVariable("INT") ?? "0.8") };
+        if (Environment.GetEnvironmentVariable("BASE") == "1")
+        {
+            var bs = new Scorer(40);
+            Sim.On(Courses.Flat(), impl, Units.Mph(6), spec, steerer: new TractorOnlySteerer(TractorSpec.RowCrop, Courses.Flat().Path, tun)).Run(900, bs);
+            TestContext.Out.WriteLine("BASE " + bs.Score());
+        }
+        var steerer = new ImplementLineSteerer(TractorSpec.RowCrop, impl, Courses.Flat().Path, tun,
+            ParseWeights(Environment.GetEnvironmentVariable("W") ?? ""),
+            Environment.GetEnvironmentVariable("BIAS") is { } bias ? double.Parse(bias) : null)
+            { DiagTruth = Environment.GetEnvironmentVariable("TRUTH") == "1", DiagNoBias = Environment.GetEnvironmentVariable("NOBIAS") == "1" };
+        var sim = Sim.On(Courses.Flat(), impl, Units.Mph(6), spec, steerer: steerer);
+        var sc = new Scorer(40);
+        int n = 0;
+        var pred = new double[100]; var predP = new double[100]; double predT = -1; int pc = 0;
+        var perrs = new Dictionary<int, List<double>>();
+        var errs = new Dictionary<int, List<double>>();
+        var estW = new List<double>(); var estP = new List<double>(); var estRel = new List<double>(); var fixP = new List<double>();
+        double emaF = 0, emaW = 0, emaP = 0; var slowF = new List<double>(); var slowW = new List<double>(); var slowP = new List<double>();
+        sim.Run(900, new Both(sc, new Watch(f =>
+        {
+            if (predT >= 0)
+            {
+                int i = (int)Math.Round((f.T - predT) / 0.1) - 1;
+                if (i >= 0 && i < pc && Math.Abs(f.T - predT - (i + 1) * 0.1) < 0.01)
+                    { (errs.TryGetValue(i, out var l) ? l : errs[i] = new()).Add(pred[i] - f.Truth.WorkOffPath); (perrs.TryGetValue(i, out var q) ? q : perrs[i] = new()).Add((predP[i] - f.Truth.PivotOffPath) * Math.Sign(predP[i])); }
+            }
+            if (f.Truth.Station > 20 && n % (int)(2 * hz) == 0 && steerer.Planner.PredictedCount > 0)
+            {
+                predT = f.T; pc = steerer.Planner.PredictedCount;
+                for (int i = 0; i < pc; i++) { pred[i] = steerer.Planner.PredictedOff(i); predP[i] = steerer.Planner.PredictedPivot(i); }
+            }
+            if (f.Truth.Station > 40)
+            {
+                var es = steerer.Estimator.State;
+                var ew = ChainModel.WorkingPoint(es, steerer.Estimator.Geometry);
+                double ch = Math.Cos(f.Truth.Heading), sh = Math.Sin(f.Truth.Heading);
+                double wl = (ew.E - f.Truth.WorkE) * ch - (ew.N - f.Truth.WorkN) * sh;
+                double pl = (es.E - f.Truth.PivotE) * ch - (es.N - f.Truth.PivotN) * sh;
+                estW.Add(Math.Abs(wl)); estP.Add(Math.Abs(pl)); estRel.Add(Math.Abs(wl - pl));
+                var fp = steerer.DiagFixPivot;
+                double fl = (fp.E - f.Truth.PivotE) * ch - (fp.N - f.Truth.PivotN) * sh;
+                fixP.Add(Math.Abs(fl));
+                double a = 1 - Math.Exp(-1.0 / (hz * 3));
+                emaF += (fl - emaF) * a; emaW += (wl - emaW) * a; emaP += (pl - emaP) * a;
+                slowF.Add(Math.Abs(emaF)); slowW.Add(Math.Abs(emaW)); slowP.Add(Math.Abs(emaP));
+            }
+            if (Environment.GetEnvironmentVariable("QUIET") == "1") { n++; return; }
+            if (f.Truth.Station < 20 || n++ % (int)hz != 0) return;
+            var st = steerer.Estimator.State;
+            var w = ChainModel.WorkingPoint(st, steerer.Estimator.Geometry);
+            TestContext.Out.WriteLine($"T {f.T,5:0.0} work {f.Truth.WorkOffPath * 100,5:0.00} est-truth E {(w.E - f.Truth.WorkE) * 100,5:0.00} " +
+                $"pivot {f.Truth.PivotOffPath * 100,5:0.00} estpivot-truth {(st.E - f.Truth.PivotE) * 100,5:0.00} plan0 {steerer.Plan.Offset(0) * 100,5:0.00} " +
+                $"plan4 {steerer.Plan.Offset(4) * 100,5:0.00} wheel {f.Truth.WheelDeg,5:0.00} implbias {st.ImplementBias * 57.3:0.000} rearbias {st.RearBias * 57.3:0.000} curvebias {st.CurveBias:0.0000}");
+        })));
+        TestContext.Out.WriteLine("SCORE " + sc.Score());
+        TestContext.Out.WriteLine($"EST lateral mean |err| work {estW.Average() * 100:0.00} pivot {estP.Average() * 100:0.00} work-minus-pivot {estRel.Average() * 100:0.00} raw-fix pivot {fixP.Average() * 100:0.00} cm");
+        TestContext.Out.WriteLine($"SLOW (3 s) mean |err| raw fix {slowF.Average() * 100:0.00} est pivot {slowP.Average() * 100:0.00} est work {slowW.Average() * 100:0.00} cm");
+        foreach (int i in new[] { 0, 2, 4, 9, 14, 19, 29 })
+            if (errs.TryGetValue(i, out var l))
+                TestContext.Out.WriteLine($"PIVOT +{(i + 1) * 0.1:0.0}s signed bias {perrs[i].Average() * 100:0.00} rms {Math.Sqrt(perrs[i].Average(x => x * x)) * 100:0.00}; PRED +{(i + 1) * 0.1:0.0}s bias {l.Average() * 100:0.00} rms {Math.Sqrt(l.Average(x => x * x)) * 100:0.00} cm (n {l.Count})");
+    }
+
+    private sealed class Both(ISimObserver a, ISimObserver b) : ISimObserver
+    {
+        public void OnFrame(in SimFrame f) { a.OnFrame(f); b.OnFrame(f); }
+    }
+
+    private sealed class Watch(Action<SimFrame> a) : ISimObserver
+    {
+        public void OnFrame(in SimFrame f) { if (f.HasTractor) a(f); }
+    }
 }
