@@ -311,7 +311,8 @@ service, setting or screen: it is wired into the GPS cycle in phase 8, off by de
   slower, and 40 % stiffer and quicker, and the plan is the best over the three. The steering is the one the Steer
   Wizard measures on the machine. Where no slope or bend shows a slip the plan is handed back to the line
   (`BiasDamping.LevelHandsBack`, `ShownDeadZone`): on level ground the tractor is steered as tractor-only steers it. A
-  mounted implement's slips are smoothed over 5 s where they show (`MountedShownSeconds`). A fix that reaches the
+  mounted implement's slips are smoothed over 5 s where they show (`MountedShownSeconds`), and every slip over 2.5 s on
+  a slope with the line ahead straight (`SlopeSeconds`: the soil's grip wanders along a side hill). A fix that reaches the
   steering late is carried forward to now by its age with the commands sent since, before the plan is made.
 - **What it costs**: three times phase 5's: p99 7360 steps of the chain model a solve (budget 8000; 2560 before the
   three rollouts), about 5 ms on the cloud's PC, nothing allocated (`ImplementLinePlannerTests`). The wall-clock check

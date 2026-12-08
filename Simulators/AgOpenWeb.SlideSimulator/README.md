@@ -171,6 +171,9 @@ the engine's revs). `LAT`, `JIT`: fixes that reach the steering late and unevenl
   shows a slip, the plan is followed only as far as one shows, so on a level straight the tractor is steered as
   tractor-only steers it (equal to the millimetre on 8 seeds, both worlds).
 - **A mounted implement's slips smoothed over 5 s** where they show (`MountedShownSeconds`, was 20 s).
+- **On a slope with a straight line ahead every slip is smoothed over 2.5 s** (`BiasDamping.SlopeSeconds`): the soil's
+  grip wanders along the pass and the 20 s mean lagged it (the tow-between on the second world's side hill drifted 10 cm
+  either side over 100 m). Round bends it chased the slips (the S-curve's tow-between 4 cm worse), so not there.
 - **A late fix is moved on to now** (`ImplementLineSteerer.MovesOnByAge`): the state is carried forward by the fix's
   age with the commands sent since (`ChainPredictor.Ahead`), before planning. Without it the late-fix runs had the
   3-point cultivator on the sandy strip 2.2 times worse than tractor-only; with it 0.80.
@@ -178,8 +181,12 @@ the engine's revs). `LAT`, `JIT`: fixes that reach the steering late and unevenl
 Tried and not kept (no gain, or worse somewhere): a trust monitor that handed the plan back when its predictions
 missed; the plan followed partly on level ground; slips taken as estimated (0 s) for a mounted implement; an integral
 trim on the line; the planner sending wheel angles directly instead of Pure Pursuit following its plan (about the same,
-worse at 12 mph on the S-curve). A longer horizon helped the tow-between on the side hill at 6 mph a little; a full
-horizon and iteration sweep and a moving-horizon estimator are not done yet.
+worse at 12 mph on the S-curve); a bias that follows the roll (tried by the phase 6 work: worse); the slope's quick
+mean by distance instead of time (the same). The compute sweep at 12 mph (4 seeds, the side hill and the terrace curve's
+3-point): 8 iterations instead of 4 and a 0.025 s model step instead of 0.05 change under 0.5 cm; a horizon of 40 m / 9 s
+instead of 25 m / 6 s helps the first world (the side hill's tow-between 6.3 to 2.7 cm) and is worse on the second world
+40 % off (the drawbar 7.9 to 9.4 cm), so not kept: the further the plan looks, the more a wrong model costs. A
+moving-horizon estimator is not tried.
 
 `HardeningGateTests` (category `Hardening`, run by `slide-hardening.yml`, not in PR CI: about 3 hours): every course
 and implement at 12 mph, 4 seeds pooled and paired, the planner's mean and p95 no higher than tractor-only's, on the
@@ -191,14 +198,16 @@ their grip on the terrace nose) is listed, not judged. Geometric mean of the pla
 tractor that lost the line (the terrace curve in sand: 20 to 45 m wide at full lock).
 
 Where it stands (8 Dec 2026): never worse than tractor-only in every condition above. The targets at 12 mph (p95, 8
-seeds; first world / second world / second world 40 % off): side hill 3-point 4.0 / 3.9 / 6.9 cm, drawbar 3.0 / 6.0 /
-8.0, tow-between 6.8 / 9.3 / 10.8 (target 5); terrace curve on the curve, 3-point 14.4 / 19.7 / 15.3, drawbar 8.5 /
+seeds; first world / second world / second world 40 % off): side hill 3-point 4.0 / 3.9 / 6.9 cm, drawbar 2.1 / 3.8 /
+5.0, tow-between 4.1 / 6.7 / 7.2 (target 5); terrace curve on the curve, 3-point 14.4 / 19.7 / 15.3, drawbar 8.5 /
 5.7 / 7.9, tow-between 5.2 / 4.0 / 5.8 (target 10); at its entry and exit 18.2 / 20.4 / 19.5, 10.5 / 8.8 / 12.0,
-13.9 / 7.9 / 9.1 (target 15). Met: the drawbar planter and the tow-between on the terrace curve, its entry and exit, everywhere, and the 5 cm on the
-side hill by the 3-point cultivator on both worlds as assumed and the drawbar planter on the first. Missed: the side hill
-with the tow-between, and with any implement on the second world 40 % off; the 3-point cultivator on the terrace curve.
-The second world's prediction gate misses one case: the tow-between in sand at 10 mph after a 1.9 m slide, 3.7 to 4.3
-cm a second ahead against 3.
+13.9 / 7.9 / 9.1 (target 15). Met: the side hill on the first world by every implement, on the second by the 3-point
+and the drawbar; the terrace curve, its entry and exit by the drawbar and the tow-between everywhere. Missed: the
+side hill with the tow-between on the second world and the 3-point 40 % off; the 3-point cultivator on the terrace
+curve, where the working point sits inside the curve and its bias settles slowly (5 to 17 cm over 60 m). The second
+world's prediction gate misses one case: the tow-between in sand at 10 mph after a 1.9 m slide, 3.7 to 4.3 cm a second
+ahead against 3. At 6 mph the slope's quick mean costs the trailed implements 2 to 4 mm p95 on the side hill and gains
+3.6 cm on the Iowa terraces (T: a few millimetres on an easy case for centimetres on a hard one is fine).
 
 ## Phase 6: the map preview
 
