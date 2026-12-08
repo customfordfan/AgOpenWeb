@@ -37,9 +37,12 @@ public readonly record struct Truth(
     double ImplementRollDeg, double ImplementPitchDeg, double ImplementSlip, double HitchAngle,
     double WorkOffPath, double PivotOffPath, double Station, double Curvature);
 
-/// <summary>An epoch of the simulation: a fix from either receiver or both, and the truth then.</summary>
+/// <summary>An epoch of the simulation: a fix from either receiver or both, and the truth then. <paramref name="ArrivedAt"/>:
+/// when it reached the steering (later than <paramref name="T"/> with the link's latency; a steerer knows it as an app
+/// knows the receiver's time against its own clock).</summary>
 public readonly record struct SimFrame(
-    double T, bool HasTractor, TractorFix Tractor, bool HasImplement, ImplementFix Implement, Truth Truth);
+    double T, bool HasTractor, TractorFix Tractor, bool HasImplement, ImplementFix Implement, Truth Truth,
+    double ArrivedAt = double.NaN);
 
 /// <summary>Takes each epoch as it is made.</summary>
 public interface ISimObserver
@@ -169,8 +172,9 @@ public sealed class SlideSimulation
     }
 
     /// <summary>A fix arrives: the steering answers a tractor fix, and the observer sees it with the truth at its instant.</summary>
-    private void Deliver(in SimFrame frame, ISimObserver? observer)
+    private void Deliver(in SimFrame sent, ISimObserver? observer)
     {
+        var frame = sent with { ArrivedAt = Time };
         if (frame.HasTractor) CommandDeg = Steerer.Steer(frame);
         observer?.OnFrame(frame);
     }

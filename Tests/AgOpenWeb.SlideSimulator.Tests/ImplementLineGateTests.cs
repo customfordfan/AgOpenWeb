@@ -209,8 +209,13 @@ public class ImplementLineGateTests
     /// run's difference is a millimetre or two, and 8 seeds still left a case 5 % either side by chance: each case is
     /// pooled over <see cref="LevelSeeds"/> receivers' noises, its mean and p95 neither over tractor-only's. Since phase 5b
     /// (8 Dec 2026) the plan is handed back whole where no slope or bend shows a slip (<see
-    /// cref="BiasDamping.LevelHandsBack"/>), so on level ground the two are equal to the last digit: equal passes.
+    /// cref="BiasDamping.LevelHandsBack"/>), so on level ground the two are equal: equal passes, and a difference under
+    /// <see cref="SameWithin"/> is equal (the flat field at 50 Hz differs by under a nanometre, the order the same sums
+    /// are added in).
     /// </summary>
+    /// <summary>Metres: a mean or p95 within this of tractor-only's is the same (a micrometre: rounding, not steering).</summary>
+    internal const double SameWithin = 1e-6;
+
     [TestCase(10.0)]
     [TestCase(20.0)]
     [TestCase(50.0)]
@@ -239,7 +244,7 @@ public class ImplementLineGateTests
             for (int k = 0; k < seeds; k++) { bm += b[j, k].Mean; bp += b[j, k].P95; pm += p[j, k].Mean; pp += p[j, k].P95; }
             TestContext.Out.WriteLine($"{jobs[j]}: tractor-only mean {bm / seeds * 100,5:0.00} p95 {bp / seeds * 100,5:0.00} cm | " +
                 $"planner mean {pm / seeds * 100,5:0.00} p95 {pp / seeds * 100,5:0.00} cm ({pm / bm:0.000} {pp / bp:0.000}) stops {stops[j]}");
-            if (pm > bm || pp > bp || stops[j] > 0) notBetter.Add(jobs[j].ToString());
+            if ((pm - bm) / seeds > SameWithin || (pp - bp) / seeds > SameWithin || stops[j] > 0) notBetter.Add(jobs[j].ToString());
         }
         Assert.That(notBetter, Is.Empty, "worse than tractor-only on level ground, or AutoSteer would have stopped");
     }
@@ -254,8 +259,10 @@ public class ImplementLineGateTests
 
     /// <summary>The chain model's steps a solve may run (<see cref="ImplementLinePlanner.ModelSteps"/>), p99: its cost
     /// counted the same on any machine, so the gate holds on a busy CI runner as on the cab's PC. p99 2560, 1.7 ms, on the
-    /// development container (8 Dec 2026); <see cref="A_solve_takes_under_2_ms"/> times it on the machine at hand.</summary>
-    internal const int SolveStepBudget = 3000;
+    /// development container (8 Dec 2026); with the plan made for a softer and a stiffer machine too
+    /// (<see cref="PlannerMachine.RobustShare"/>, phase 5b) three rollouts a try: p99 7360.
+    /// <see cref="A_solve_takes_under_10_ms"/> times it on the machine at hand.</summary>
+    internal const int SolveStepBudget = 8000;
 
     private static (int[] Steps, double[] Ms) SolveCosts(double hz)
     {
@@ -292,12 +299,12 @@ public class ImplementLineGateTests
     /// the machine's: run it on the device the app runs on (a shared CI runner is several times slower and uneven, and
     /// <see cref="A_solve_runs_no_more_than_its_budget_of_model_steps"/> holds the cost there).</summary>
     [Test, Explicit("timing: on the device the app runs on")]
-    public void A_solve_takes_under_2_ms()
+    public void A_solve_takes_under_10_ms()
     {
         var (_, ms) = SolveCosts(20);
         double p99 = ms[(int)(0.99 * (ms.Length - 1))];
         TestContext.Out.WriteLine($"all: {ms.Length} solves, p99 {p99:0.00} ms, max {ms[^1]:0.00} ms");
-        Assert.That(p99, Is.LessThan(2.0));
+        Assert.That(p99, Is.LessThan(10.0));
     }
 
     [Test, Explicit("a look")]
@@ -414,7 +421,7 @@ public class ImplementLineGateTests
             bool bad = !(p1 < b1 && p2 < b2);
             if (bad) worse++;
             lm += Math.Log(p1 / b1); lp += Math.Log(p2 / b2);
-            TestContext.Out.WriteLine($"{(bad ? "WORSE" : "     ")} {jobs[j].c().Name,-22} {jobs[j].i.Name[..12],-12} {jobs[j].mph,3}: base mean {b1 * 100,5:0.00} p95 {b2 * 100,5:0.00} | plan mean {p1 * 100,5:0.00} p95 {p2 * 100,5:0.00} ({p1 / b1:0.00} {p2 / b2:0.00})");
+            TestContext.Out.WriteLine($"{(bad ? "WORSE" : "     ")} {jobs[j].c().Name,-22} {jobs[j].i.Name[..12],-12} {jobs[j].mph,3}: base mean {b1 * 100,5:0.00} p95 {b2 * 100,5:0.00} | plan mean {p1 * 100,5:0.00} p95 {p2 * 100,5:0.00} ({p1 / b1:0.0000} {p2 / b2:0.0000} d {(p1 - b1) * 1e6:0.000} {(p2 - b2) * 1e6:0.000} um)");
         }
         TestContext.Out.WriteLine($"EVAL {hz} Hz: geometric mean ratio {Math.Exp(lm / jobs.Count):0.000} p95 {Math.Exp(lp / jobs.Count):0.000}, not better {worse}/{jobs.Count}");
     }
