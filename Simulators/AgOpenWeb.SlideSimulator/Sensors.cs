@@ -19,9 +19,16 @@ public sealed record SensorSpec
     /// <summary>A wheel angle sensor on the tractor.</summary>
     public bool WheelAngleSensor { get; init; } = true;
 
-    /// <summary>RTK position noise: white, and a slow wander (Gauss-Markov, a minute long), each per axis, metres.</summary>
+    /// <summary>RTK position noise: white, and a slow wander (Gauss-Markov, a minute long), each per axis, metres.
+    /// The white part is each receiver's own (its multipath, its tracking).</summary>
     public double PositionNoise { get; init; } = 0.006;
+    /// <summary>The wander's whole size, each receiver. Both receivers take their corrections from one source (the only
+    /// set-up supported), so most of it is the same on both (the base's own error, the atmosphere between): the part
+    /// that is each receiver's own is <see cref="OwnWander"/>, the rest common to both.</summary>
     public double PositionWander { get; init; } = 0.008;
+    /// <summary>The part of the wander each receiver has of its own, metres (no more than <see cref="PositionWander"/>).
+    /// Simulator-only: an estimate for two receivers a few metres apart on one base, not measured.</summary>
+    public double OwnWander { get; init; } = 0.003;
     public double HeadingNoiseDeg { get; init; } = 0.1;
     public double RollNoiseDeg { get; init; } = 0.08;
     public double RollBiasDeg { get; init; }

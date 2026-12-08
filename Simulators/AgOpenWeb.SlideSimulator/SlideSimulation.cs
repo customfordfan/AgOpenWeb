@@ -87,7 +87,9 @@ public sealed class SlideSimulation
     public double CommandDeg { get; private set; }
 
     private readonly Noise _noise;
-    private Wander _tE, _tN, _tU, _iE, _iN, _iU;
+    private Wander _tE, _tN, _tU, _iE, _iN, _iU, _cE, _cN, _cU;
+    private double _commonAt = double.NaN;
+    private double _ce, _cn, _cu;
     private readonly long _tPeriodSteps, _iPeriodSteps;
     private long _step;
 
@@ -96,8 +98,11 @@ public sealed class SlideSimulation
         Rig = rig; Path = path; Sensors = sensors;
         Steerer = steerer ?? new PurePursuitSteerer(rig.Tractor, path);
         _noise = new Noise(sensors.Seed);
-        _tE = new Wander(sensors.PositionWander, 60); _tN = _tE; _tU = new Wander(2 * sensors.PositionWander, 60);
+        double own = Math.Min(Math.Max(sensors.OwnWander, 0), sensors.PositionWander);
+        double common = Math.Sqrt(Math.Max(0, sensors.PositionWander * sensors.PositionWander - own * own));
+        _tE = new Wander(own, 60); _tN = _tE; _tU = new Wander(2 * own, 60);
         _iE = _tE; _iN = _tE; _iU = _tU;
+        _cE = new Wander(common, 60); _cN = _cE; _cU = new Wander(2 * common, 60);
         _tPeriodSteps = PeriodSteps(sensors.TractorHz, rig.StepSeconds);
         _iPeriodSteps = PeriodSteps(sensors.ImplementHz, rig.StepSeconds);
     }
@@ -163,14 +168,21 @@ public sealed class SlideSimulation
         int cs = StartTimeCs + (int)Math.Round(t * 100);
         var truth = TruthNow();
         double dtT = _tPeriodSteps * Rig.StepSeconds, dtI = _iPeriodSteps * Rig.StepSeconds;
+        if (!(t == _commonAt))
+        {
+            // The wander both receivers share: one value at each instant, whichever receiver is sampled.
+            double dtC = double.IsNaN(_commonAt) ? 1 : t - _commonAt;
+            _ce = _cE.Next(_noise, dtC); _cn = _cN.Next(_noise, dtC); _cu = _cU.Next(_noise, dtC);
+            _commonAt = t;
+        }
 
         TractorFix tf = default;
         if (tractor)
         {
             var (ae, an, au) = Rig.TractorAntenna;
-            ae += _noise.Gauss(s.PositionNoise) + _tE.Next(_noise, dtT);
-            an += _noise.Gauss(s.PositionNoise) + _tN.Next(_noise, dtT);
-            au += _noise.Gauss(2 * s.PositionNoise) + _tU.Next(_noise, dtT);
+            ae += _noise.Gauss(s.PositionNoise) + _tE.Next(_noise, dtT) + _ce;
+            an += _noise.Gauss(s.PositionNoise) + _tN.Next(_noise, dtT) + _cn;
+            au += _noise.Gauss(2 * s.PositionNoise) + _tU.Next(_noise, dtT) + _cu;
             double heading = truth.Heading * 180 / Math.PI + _noise.Gauss(s.HeadingNoiseDeg);
             heading = (heading % 360 + 360) % 360;
             double was = s.WheelAngleSensor ? Rig.WheelDeg + _noise.Gauss(s.WheelAngleNoiseDeg) : double.NaN;
@@ -188,9 +200,9 @@ public sealed class SlideSimulation
             double roll = imu ? a.Roll + _noise.Gauss(s.ImplementRollNoiseDeg) : double.NaN;
             double heading = imu ? ((a.Heading * 180 / Math.PI + _noise.Gauss(s.HeadingNoiseDeg)) % 360 + 360) % 360 : double.NaN;
             fi = new ImplementFix(t, cs,
-                a.E + _noise.Gauss(s.PositionNoise) + _iE.Next(_noise, dtI),
-                a.N + _noise.Gauss(s.PositionNoise) + _iN.Next(_noise, dtI),
-                a.Up + _noise.Gauss(2 * s.PositionNoise) + _iU.Next(_noise, dtI),
+                a.E + _noise.Gauss(s.PositionNoise) + _iE.Next(_noise, dtI) + _ce,
+                a.N + _noise.Gauss(s.PositionNoise) + _iN.Next(_noise, dtI) + _cn,
+                a.Up + _noise.Gauss(2 * s.PositionNoise) + _iU.Next(_noise, dtI) + _cu,
                 roll, heading, 4, Rig.InWork);
             hasImplement = true;
         }

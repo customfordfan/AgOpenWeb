@@ -45,12 +45,17 @@ public sealed record ChainTuning
     public double TankBiasSeconds { get; init; } = 20;
     public double ImplementBiasWalkDeg { get; init; } = 0.8;
     public double BiasStartDeg { get; init; } = 2.0;
-    /// <summary>Each receiver's slow wander (one axis, standard deviation, metres) and how long it lasts (seconds): an
-    /// RTK fix is off by a few millimetres that come and go over a minute, each receiver its own. Kept as a state of its
-    /// own per receiver, so the slow drift of the implement's fix is not taken for a slip, nor the tractor's for a move,
-    /// and on a straight the two receivers are averaged. 0: no wander states (the position noise is all white).</summary>
+    /// <summary>A receiver's slow wander (one axis, standard deviation, metres) and how long it lasts (seconds): an
+    /// RTK fix is off by a few millimetres that come and go over a minute. Both receivers take their corrections from one
+    /// source (the only set-up supported), so most of it is the same on both and moves the whole rig as one: it is kept
+    /// as the tractor receiver's wander, and the implement's fix carries it too, with its own part on top
+    /// (<see cref="ReceiverOwnWander"/>): the implement's own drift is not taken for a slip, nor the tractor's for a
+    /// move. 0: no wander states (the position noise is all white).</summary>
     public double ReceiverWander { get; init; } = 0.008;
     public double ReceiverWanderSeconds { get; init; } = 60;
+    /// <summary>The part of each receiver's wander that is its own (one axis, metres): the implement's fix wanders from
+    /// the tractor's by √2 of it. Simulator-only value.</summary>
+    public double ReceiverOwnWander { get; init; } = 0.003;
 
     public static readonly ChainTuning Default = new();
 }
@@ -246,9 +251,9 @@ public sealed class ChainEstimator
         if (_iTank >= 0) Var(_iTank, b * b);
         if (_iImpl >= 0) Var(_iImpl, b * b);
         if (_iHdg >= 0) Var(_iHdg, 1);
-        double w2 = _tune.ReceiverWander * _tune.ReceiverWander;
+        double w2 = _tune.ReceiverWander * _tune.ReceiverWander, d2 = RelativeWander2;
         if (_iWt >= 0) { Var(_iWt, w2); Var(_iWt + 1, w2); }
-        if (_iWi >= 0) { Var(_iWi, w2); Var(_iWi + 1, w2); }
+        if (_iWi >= 0) { Var(_iWi, d2); Var(_iWi + 1, d2); }
         _wtE = _wtN = _wiE = _wiN = 0;
         _hdgOffset = 0;
         _hdgSeen = false;
@@ -396,7 +401,18 @@ public sealed class ChainEstimator
         if (_iImpl >= 0) AddQ(_iImpl, _tune.ImplementBiasWalkDeg * deg, dt);
         if (_iHdg >= 0) AddQ(_iHdg, _tune.ImplementHeadingDriftDeg * deg, dt);
         double wq = _tune.ReceiverWander * _tune.ReceiverWander * (1 - wanderKeep * wanderKeep);
-        for (int i = 0; i < n; i++) if (IsWander(i)) _p[i * n + i] += wq;
+        double dq = RelativeWander2 * (1 - wanderKeep * wanderKeep);
+        for (int i = 0; i < n; i++) if (IsWander(i)) _p[i * n + i] += _iWi >= 0 && i >= _iWi && i <= _iWi + 1 ? dq : wq;
+    }
+
+    // the implement's fix's wander less the tractor's: each receiver's own part, the two together
+    private double RelativeWander2
+    {
+        get
+        {
+            double own = Math.Min(Math.Max(0, _tune.ReceiverOwnWander), _tune.ReceiverWander);
+            return 2 * own * own;
+        }
     }
 
     private bool IsWander(int i) => (_iWt >= 0 && (i == _iWt || i == _iWt + 1)) || (_iWi >= 0 && (i == _iWi || i == _iWi + 1));
@@ -417,14 +433,10 @@ public sealed class ChainEstimator
             _h[j] = (pe - he) / eps;
             _h[n + j] = (pn - hn) / eps;
         }
-        // the receiver's wander adds to its place
-        int w = tractor ? _iWt : _iWi;
+        // the receiver's wander adds to its place: the tractor's on both fixes, the implement's own part on its
         double we = 0, wn = 0;
-        if (w >= 0)
-        {
-            _h[w] = 1; _h[n + w + 1] = 1;
-            if (tractor) { we = _wtE; wn = _wtN; } else { we = _wiE; wn = _wiN; }
-        }
+        if (_iWt >= 0) { _h[_iWt] = 1; _h[n + _iWt + 1] = 1; we = _wtE; wn = _wtN; }
+        if (!tractor && _iWi >= 0) { _h[_iWi] = 1; _h[n + _iWi + 1] = 1; we += _wiE; wn += _wiN; }
         // a receiver's error is not new at every fix (it wanders): faster fixes carry no more of the truth a second, so
         // each counts for less (as at 10 Hz whatever the rate)
         double r = _tune.PositionSigma * _tune.PositionSigma * Math.Max(1, ReferenceFixSeconds / Math.Max(1e-3, dtFix));

@@ -17,6 +17,13 @@ public static class Courses
     public static Course Flat() =>
         new("flat", PlaneGround.Flat(), GuidePath.From(0, 0, 0).Straight(400));
 
+    /// <summary>A flat field as one really is: level, but with a small side pull that wanders along the pass (soil that
+    /// changes, old ruts, downforce uneven across the implement), <paramref name="slip"/> of the weight at most (0.4 %
+    /// by default, about what a quarter of a degree of slope gives). Simulator-only: the size is an estimate, not
+    /// measured. <see cref="Flat"/> is the same pass with none, as a reference for the physics.</summary>
+    public static Course FlatField(double slip = 0.004, int seed = 7) =>
+        new("flat field", PlaneGround.Flat(new SoilMap(1, 0, 0, slip, seed)), GuidePath.From(0, 0, 0).Straight(400));
+
     /// <summary>A steady side hill: a straight 400 m pass with the ground falling <paramref name="crossDeg"/> to its
     /// right.</summary>
     public static Course SideHill(double crossDeg = 8, SoilMap? soil = null)
