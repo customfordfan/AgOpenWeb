@@ -1,7 +1,7 @@
 # Predictive passive implement steering
 
-**Status:** in progress (fork only): phases 1 to 4 built (clear the ground, the slide simulator, the ground
-ahead, the estimator); phase 5, MPC on lines, next. No Fork Extras switch (decided 7 Dec 2026).
+**Status:** in progress (fork only): phases 1 to 5 built (clear the ground, the slide simulator, the ground
+ahead, the estimator, MPC on lines); phase 6, map preview, next. No Fork Extras switch (decided 7 Dec 2026).
 
 **Goal.** Steer the tractor so the implement's working point stays on the target path, for any implement and
 everywhere AutoSteer steers, by looking at the path and the ground ahead and learning the machine on the job.
@@ -20,8 +20,8 @@ Each phase must pass its gate before the next starts. Phases 1 to 8 need no trac
 | 1 | Clear the ground | Remove the move-the-line option; ground-level elevation logging with pitch | Tests pass; no trace of the move-the-line option; simulated side-hill points land under the wheels within 2 cm | Built |
 | 2 | Simulator that slides | Every implement type sliding; receivers at 10, 20, 50 Hz; with and without implement roll; a SW Iowa terrace field; a 100× real-time loop | Simulated slip resembles recorded implement GPS logs | Built; the gate waits for real logs (`Simulators/AgOpenWeb.SlideSimulator/README.md`) |
 | 3 | Ground ahead | Terrain surface, tractor-track memory, live map check, borrowed roll | Map slope within 1° of the IMU on 90 % of a mapped field; borrowed-roll error matches the simulator | Built: 93 %, borrowed roll's error fix by fix within 5 mm of the predicted (`GroundAheadGateTests`; `Docs/GPS_RECEIVERS.md`, *The ground ahead*) |
-| 4 | Estimator | Kalman filter, joint angles from receivers, steering slip | Implement 1 s ahead within 3 cm on straights; η within 5 % in sand | Built: 1 s ahead within 3 cm on every course, implement, speed and fix rate, five runs pooled; η within 3 % in sand (`EstimatorGateTests`; `Docs/GPS_RECEIVERS.md`, *The estimator*). Wired into the app in phase 8 |
-| 5 | MPC on lines | Solver, cost, Pure Pursuit model, curvature and tractor-track preview | Under 2 ms per solve; beats tractor-only guidance on implement error in every scenario and fix rate | Not started |
+| 4 | Estimator | Kalman filter, joint angles from receivers, steering slip | Implement 1 s ahead within 3 cm on straights; η within 5 % in sand | Built: 1 s ahead within 3 cm on every course, implement, speed and fix rate, five runs pooled; η within 5 % in sand (4.3 % since phase 5 reads it with the wheels moving) (`EstimatorGateTests`; `Docs/GPS_RECEIVERS.md`, *The estimator*). Wired into the app in phase 8 |
+| 5 | MPC on lines | Solver, cost, Pure Pursuit model, curvature and tractor-track preview | Under 2 ms per solve; beats tractor-only guidance on implement error in every scenario and fix rate | Built: lower mean and 95th percentile in all 162 runs (6 courses, 3 implements, 6/10/12 mph, 10/20/50 Hz), the 95th percentile 0.16 to 0.18 of tractor-only's; flat within the estimator's 3 cm; p99 1.6 ms a solve, nothing allocated; no off-line limit (T) (`ImplementLineGateTests`; `Docs/GPS_RECEIVERS.md`, *The planner on lines*). Wired into the app in phase 8 |
 | 6 | Map preview | Map slopes in the prediction | Beats phase 5 on terraces; no worse with a wrong map | Not started |
 | 7 | Learning on the job | Online linear model, trust gate, scoring | Closes most of the gap to the hidden truth in one simulated field; a badly steering tractor leaves the implement model unchanged | Not started |
 | 8 | Integration on lines | Supervisor, every stop, setting, screen, full rig with the real GPS cycle and implement port | All simulator targets met; every stop triggered in a test | Not started |
