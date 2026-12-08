@@ -165,19 +165,22 @@ public sealed class ImplementLineSteerer : ISteerer
     private readonly LineFollower _follower;
     private readonly PathReader _reader;
     private readonly LinePreview _line = new();
-    private readonly LinePlan _plan = new();
-    private readonly LinePlan _straight = new();
-    private readonly LinePlan _followed = new();
+    private readonly LinePlan _plan, _straight, _followed;
     private readonly TractorTrack _track = new();
     private readonly Stopwatch _clock = new();
     private int _missed;
     private double _lastFixT = double.NaN, _fixInterval = 0.1;
+    private double _sent;
 
     public ChainEstimator Estimator { get; }
     public ImplementLinePlanner Planner { get; }
 
     /// <summary>Seconds of driving before the planner steers (the estimator settles on tractor-only guidance first).</summary>
     public double SettleSeconds { get; init; } = 3;
+
+    /// <summary>How much of <see cref="ImplementLinePlanner.FollowerShift"/> moves the plan Pure Pursuit follows (1 all: the
+    /// tractor steered on the estimator's pose; 0 none: on its own fix).</summary>
+    public double FollowerShiftShare { get; init; } = 1;
 
     /// <summary>Every solve's time, milliseconds, its work (<see cref="ImplementLinePlanner.ModelSteps"/>), and how many
     /// failed.</summary>
@@ -190,16 +193,21 @@ public sealed class ImplementLineSteerer : ISteerer
     private double _lastPlanT = double.NegativeInfinity;
 
     public ImplementLineSteerer(TractorSpec tractor, ImplementSpec implement, GuidePath path, PurePursuitTuning tuning,
-        PlannerWeights? weights = null, BiasDamping? biases = null)
+        PlannerWeights? weights = null, BiasDamping? biases = null, bool sendsWheelAngles = false,
+        PlannerEffort? effort = null, int knots = ImplementLinePlanner.DefaultKnots, Func<PlannerMachine, PlannerMachine>? machine = null)
     {
+        _plan = new LinePlan(knots); _straight = new LinePlan(knots); _followed = new LinePlan(knots);
         var g = MachineChain.Geometry(tractor, implement);
         Estimator = new ChainEstimator(g);
-        Planner = new ImplementLinePlanner(new PlannerMachine(g, Estimator.Slips, MachineChain.Steering(tractor), tuning,
+        var m = new PlannerMachine(g, Estimator.Slips, MachineChain.Steering(tractor), tuning,
             tractor.MaxSteerDeg, MachineChain.MaxJointDeg(implement))
         {
             Weights = weights ?? PlannerWeights.Default,
             Biases = biases ?? BiasDamping.Default,
-        });
+            SendsWheelAngles = sendsWheelAngles,
+            Effort = effort ?? PlannerEffort.Default,
+        };
+        Planner = new ImplementLinePlanner(machine is null ? m : machine(m), knots);
         _follower = new LineFollower(tractor, tuning);
         _reader = new PathReader(path);
     }
@@ -238,14 +246,15 @@ public sealed class ImplementLineSteerer : ISteerer
         if (fix.T < SettleSeconds || !Estimator.Started)
         {
             _straight.Zero(_line.Start, 1);
-            return _follower.Steer(fix, _line, _straight);
+            return _sent = _follower.Steer(fix, _line, _straight);
         }
 
         var state = Estimator.State;
         double since = fix.T - _lastPlanT;
         _lastPlanT = fix.T;
         _clock.Restart();
-        bool solved = Planner.Solve(state, _line, _follower.Memory, _follower.LastCommand, _plan, since,
+        bool direct = Planner.Machine.SendsWheelAngles;
+        bool solved = Planner.Solve(state, _line, _follower.Memory, direct ? _sent : _follower.LastCommand, _plan, since,
             _fixInterval);
         _clock.Stop();
         SolveMs.Add(_clock.Elapsed.TotalMilliseconds);
@@ -259,12 +268,14 @@ public sealed class ImplementLineSteerer : ISteerer
         if (!_plan.Valid)
         {
             _straight.Zero(_line.Start, 1);
-            return _follower.Steer(fix, _line, _straight);
+            return _sent = _follower.Steer(fix, _line, _straight);
         }
+        if (direct) return _sent = Planner.CommandNow;
         // Pure Pursuit steers from the fix, the plan was made on the estimate: moved by the fix's error (FollowerShift)
         var est = Planner.PlannedFrom;
         double look = _follower.Tuning.LookAhead(fix.SpeedMs, _follower.Memory.LastOffPath);
-        _followed.CopyShifted(_plan, ImplementLinePlanner.FollowerShift(_line, est.E, est.N, est.Heading, e, n, fix.HeadingDeg * Math.PI / 180, look));
+        double share = Planner.Biases.PlanShare;
+        _followed.CopyScaledShifted(_plan, share, share * FollowerShiftShare * ImplementLinePlanner.FollowerShift(_line, est.E, est.N, est.Heading, e, n, fix.HeadingDeg * Math.PI / 180, look));
         return _follower.Steer(fix, _line, _followed);
     }
 }

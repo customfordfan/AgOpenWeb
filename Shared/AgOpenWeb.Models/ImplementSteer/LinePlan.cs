@@ -62,6 +62,14 @@ public sealed class LinePlan
 
     /// <summary>This plan as <paramref name="other"/> moved <paramref name="shift"/> metres to the line's right at every
     /// knot.</summary>
+    /// <summary>A copy of <paramref name="other"/> with its offsets times <paramref name="share"/>, then moved by
+    /// <paramref name="shift"/>.</summary>
+    public void CopyScaledShifted(LinePlan other, double share, double shift)
+    {
+        CopyFrom(other);
+        for (int i = 0; i < _offset.Length; i++) _offset[i] = _offset[i] * share + shift;
+    }
+
     public void CopyShifted(LinePlan other, double shift)
     {
         CopyFrom(other);

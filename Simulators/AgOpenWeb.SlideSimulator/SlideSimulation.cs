@@ -70,7 +70,7 @@ public static class Units
 /// </summary>
 public sealed class SlideSimulation
 {
-    public SlidingRig Rig { get; }
+    public IRig Rig { get; }
     public GuidePath Path { get; }
     public SensorSpec Sensors { get; }
     public ISteerer Steerer { get; }
@@ -92,12 +92,17 @@ public sealed class SlideSimulation
     private double _ce, _cn, _cu;
     private readonly long _tPeriodSteps, _iPeriodSteps;
     private long _step;
+    // fixes on their way to the steering (latency and jitter): in order, each with the time it arrives
+    private readonly Queue<(SimFrame Frame, double Due)> _onTheWay = new(16);
+    private readonly Noise _linkNoise;
+    private double _lastDue;
 
-    public SlideSimulation(SlidingRig rig, GuidePath path, SensorSpec sensors, ISteerer? steerer = null)
+    public SlideSimulation(IRig rig, GuidePath path, SensorSpec sensors, ISteerer? steerer = null)
     {
         Rig = rig; Path = path; Sensors = sensors;
         Steerer = steerer ?? new PurePursuitSteerer(rig.Tractor, path);
         _noise = new Noise(sensors.Seed);
+        _linkNoise = new Noise(sensors.Seed * 7919 + 17);
         double own = Math.Min(Math.Max(sensors.OwnWander, 0), sensors.PositionWander);
         double common = Math.Sqrt(Math.Max(0, sensors.PositionWander * sensors.PositionWander - own * own));
         _tE = new Wander(own, 60); _tN = _tE; _tU = new Wander(2 * own, 60);
@@ -135,12 +140,18 @@ public sealed class SlideSimulation
         {
             bool tractorEpoch = _step % _tPeriodSteps == 0;
             bool implementEpoch = _step % _iPeriodSteps == 0;
+            bool late = Sensors.LatencySeconds > 0 || Sensors.JitterSeconds > 0;
             if (tractorEpoch || implementEpoch)
             {
                 var frame = Sample(tractorEpoch, implementEpoch);
-                if (tractorEpoch) CommandDeg = Steerer.Steer(frame);
-                observer?.OnFrame(frame);
+                if (!late) Deliver(frame, observer);
                 if (frame.Truth.Station >= Path.Length - StopBeforeEnd) break;
+                if (late)
+                {
+                    double due = Time + Math.Max(0, Sensors.LatencySeconds) + Math.Max(0, Sensors.JitterSeconds) * _linkNoise.Uniform();
+                    _lastDue = Math.Max(_lastDue, due);
+                    _onTheWay.Enqueue((frame, _lastDue));
+                }
                 if (RealTimeFactor > 0)
                 {
                     double due = (Time - start) / RealTimeFactor;
@@ -148,11 +159,20 @@ public sealed class SlideSimulation
                     if (ahead > 0.002) Thread.Sleep(TimeSpan.FromSeconds(ahead));
                 }
             }
+            while (_onTheWay.Count > 0 && _onTheWay.Peek().Due <= Time + 1e-9)
+                Deliver(_onTheWay.Dequeue().Frame, observer);
             Rig.Step(CommandDeg);
             _step++;
             Time = _step * Rig.StepSeconds;
         }
         return Time - start;
+    }
+
+    /// <summary>A fix arrives: the steering answers a tractor fix, and the observer sees it with the truth at its instant.</summary>
+    private void Deliver(in SimFrame frame, ISimObserver? observer)
+    {
+        if (frame.HasTractor) CommandDeg = Steerer.Steer(frame);
+        observer?.OnFrame(frame);
     }
 
     private static bool In((double From, double To)[] spells, double t)

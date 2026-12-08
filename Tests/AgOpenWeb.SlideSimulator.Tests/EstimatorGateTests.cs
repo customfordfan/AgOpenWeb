@@ -56,9 +56,9 @@ public class EstimatorGateTests
 
     internal static (EstimatorRun Run, ChainEstimator Estimator, SlideSimulation Sim) Estimate(Course course,
         ImplementSpec implement, double speedMs, SensorSpec? sensors = null, double seconds = 600, ChainTuning? tuning = null,
-        Func<ChainGeometry, ChainGeometry>? typed = null, bool heading = true)
+        Func<ChainGeometry, ChainGeometry>? typed = null, bool heading = true, DynamicWorld? world = null)
     {
-        var sim = Sim.On(course, implement, speedMs, sensors);
+        var sim = Sim.On(course, implement, speedMs, sensors, world: world);
         var g = Geometry(sim.Rig.Tractor, implement);
         var est = new ChainEstimator(typed?.Invoke(g) ?? g, tuning: tuning);
         var run = new EstimatorRun(est) { UseHeading = heading };
@@ -217,7 +217,7 @@ public class EstimatorGateTests
     /// <summary>The p95 of the 1 s-ahead error over the seeds, and the p95 of η against the truth where it was read (as a
     /// share; NaN where it never read long enough).</summary>
     internal static (double P95, double EtaShare) Measure(Course course, ImplementSpec implement, double mph, double hz,
-        double straightBehind = StraightBehind, ChainTuning? tuning = null)
+        double straightBehind = StraightBehind, ChainTuning? tuning = null, DynamicWorld? world = null)
     {
         // the seeds side by side, each on a course of its own (nothing of a course is shared between runs)
         var results = new (List<double> Errors, List<double> Eta)[Seeds.Length];
@@ -225,7 +225,7 @@ public class EstimatorGateTests
         {
             var c = Courses_.FirstOrDefault(x => x.Name == course.Name) ?? course;
             var sensors = new SensorSpec { TractorHz = hz, ImplementHz = hz, Seed = Seeds[n] };
-            var (run, est, sim) = Estimate(c, implement, Units.Mph(mph), sensors, tuning: tuning);
+            var (run, est, sim) = Estimate(c, implement, Units.Mph(mph), sensors, tuning: tuning, world: world);
             results[n] = (PredictionErrors(run, est, c.Path, Steering(sim.Rig.Tractor), straightBehind: straightBehind),
                 EtaShares(run).ToList());
         });
@@ -360,6 +360,25 @@ public class EstimatorGateTests
             foreach (double hz in new[] { 10.0, 20.0, 50.0 })
             {
                 double p95 = Measure(c, i, mph, hz).P95;
+                TestContext.Out.WriteLine($"{mph} mph {hz} Hz: {p95 * 100:0.0} cm");
+                if (!(p95 <= 0.03)) worst.Add($"{mph} mph {hz} Hz: {p95 * 100:0.0} cm");
+            }
+        Assert.That(worst, Is.Empty);
+    }
+
+    /// <summary>Phase 5b: the same gate on the second world (<see cref="DynamicRig"/>, written apart from the estimator's
+    /// equations: tyres that saturate, mass and yaw inertia, hitch and steering play).</summary>
+    [TestCaseSource(nameof(GateCases))]
+    [Category("Hardening")]
+    public void On_the_second_world_the_implement_predicted_one_second_ahead_is_within_3_cm_on_straights(string course, string implement)
+    {
+        var c = CourseNamed(course);
+        var i = ImplementNamed(implement);
+        var worst = new List<string>();
+        foreach (double mph in new[] { 6.0, 10.0, 12.0 })
+            foreach (double hz in new[] { 10.0, 20.0, 50.0 })
+            {
+                double p95 = Measure(c, i, mph, hz, world: DynamicWorld.Default).P95;
                 TestContext.Out.WriteLine($"{mph} mph {hz} Hz: {p95 * 100:0.0} cm");
                 if (!(p95 <= 0.03)) worst.Add($"{mph} mph {hz} Hz: {p95 * 100:0.0} cm");
             }

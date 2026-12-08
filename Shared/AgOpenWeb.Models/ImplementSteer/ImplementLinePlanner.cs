@@ -30,6 +30,18 @@ public sealed record PlannerWeights(double Implement = 1.0, double Tractor = 0.0
     public static readonly PlannerWeights Default = new();
 }
 
+/// <summary>How much work a solve may do: phase 5b's trade of compute for precision (T: a faster PC is an option when it
+/// buys precision). Simulator-only values.</summary>
+/// <param name="MaxIterations">Gauss-Newton iterations a solve may run.</param>
+/// <param name="ModelStep">The rollout's step, seconds (a whole share of <see cref="ImplementLinePlanner.CostStep"/>).</param>
+/// <param name="MaxHorizon">The longest horizon, seconds.</param>
+/// <param name="HorizonMetres">The horizon is this many metres of travel, within 3 s and <paramref name="MaxHorizon"/>.</param>
+public sealed record PlannerEffort(int MaxIterations = 4, double ModelStep = 0.05, double MaxHorizon = 6,
+    double HorizonMetres = 25)
+{
+    public static readonly PlannerEffort Default = new();
+}
+
 /// <summary>The tractor and the steering as the planner runs them: the chain and its slip physics, the steering's
 /// response, the operator's Pure Pursuit and its limits. Set once per machine.</summary>
 public sealed record PlannerMachine(ChainGeometry Geometry, ChainSlips Slips, SteeringResponse Steering,
@@ -45,6 +57,20 @@ public sealed record PlannerMachine(ChainGeometry Geometry, ChainSlips Slips, St
     /// tenth of a degree, started from as it is, turned the plan a little at every fix. 1: the sensor as it reads.
     /// Simulator-only value.</summary>
     public double WheelTrust { get; init; } = 0.1;
+
+    /// <summary>How much work a solve may do.</summary>
+    public PlannerEffort Effort { get; init; } = PlannerEffort.Default;
+
+    /// <summary>The planner sends the wheel angle itself (phase 5b's comparison): its decision is the angle asked at
+    /// <see cref="ImplementLinePlanner.DefaultKnots"/> instants over the horizon, not a path for Pure Pursuit to follow,
+    /// and the first is sent. Off: Pure Pursuit follows the plan.</summary>
+    public bool SendsWheelAngles { get; init; }
+
+    /// <summary>Phase 5b's robust plan: each plan is also rolled out on a machine this share softer and slower (the
+    /// slips × (1 + share), the steering's rate ÷ (1 + share), its lag and dead time × (1 + share)) and one as much
+    /// stiffer and quicker, and the three costs are added: a plan that only works on the machine as modelled is not
+    /// taken. 0: the machine as modelled only. Simulator-only value.</summary>
+    public double RobustShare { get; init; } = 0.4;
 }
 
 /// <summary>
@@ -70,11 +96,12 @@ public sealed record PlannerMachine(ChainGeometry Geometry, ChainSlips Slips, St
 public sealed class ImplementLinePlanner
 {
     public const int DefaultKnots = 8;
-    /// <summary>The rollout's step, seconds: Pure Pursuit and the steering are run at it, the chain in it.</summary>
+    /// <summary>The rollout's step by default, seconds: Pure Pursuit and the steering are run at it, the chain in it
+    /// (<see cref="PlannerEffort.ModelStep"/>).</summary>
     public const double ModelStep = 0.05;
     /// <summary>The cost's grid (the plan's fixed 0.1 s grid).</summary>
     public const double CostStep = 0.1;
-    public const double MinHorizon = 3, MaxHorizon = 6, HorizonMetres = 25;
+    public const double MinHorizon = 3, MaxHorizon = 6, HorizonMetres = 25; // the defaults (PlannerEffort)
     /// <summary>The knots reach at least this far past the look-ahead, however slowly the tractor goes (standing, the
     /// plan is held where it was: nothing in the horizon moves).</summary>
     public const double MinReach = 6;
@@ -85,6 +112,9 @@ public sealed class ImplementLinePlanner
     private const double Eps = 0.01;
     /// <summary>The most one iteration moves a knot, metres.</summary>
     private const double MaxMove = 1.5;
+    /// <summary>Sending wheel angles: the most one iteration moves a knot, degrees; and a degree's weight in the
+    /// smoothing costs, as the metres of offset it stands for.</summary>
+    private const double MaxMoveDeg = 6, DegreeAsMetres = 0.02;
     private const int MaxDelaySteps = 16;
 
     private readonly PlannerMachine _m;
@@ -109,16 +139,36 @@ public sealed class ImplementLinePlanner
     public ChainState PlannedFrom => _now;
     /// <summary>The slip biases as planned with.</summary>
     public PlannedSlipBiases Biases => _biases;
-    private int _steps, _rows, _hint, _delaySteps, _followEvery;
+    private int _steps, _rows, _hint, _followEvery;
     private readonly double _wI, _wT, _wR, _wN, _wJ, _wB, _wD, _wH;
-    private double _lagShare;
+    private int _scenarios, _rowsOne;
+    private readonly ChainSlips[] _scSlips = new ChainSlips[3];
+    private readonly double[] _scRate = new double[3], _scLag = new double[3];
+    private readonly int[] _scDelay = new int[3];
+    private readonly bool _direct;
+    private readonly PlannerEffort _effort;
+    private readonly double _modelStep;
+    private readonly int _costEvery;
+
+    /// <summary>Sending wheel angles (<see cref="PlannerMachine.SendsWheelAngles"/>): the angle the last plan asks now.</summary>
+    public double CommandNow => _x[0];
 
     public ImplementLinePlanner(PlannerMachine machine, int knots = DefaultKnots)
     {
         _m = machine;
         _k = knots;
-        int samples = (int)Math.Ceiling(MaxHorizon / CostStep) + 1;
-        _maxRows = 4 * samples + 3 + 3 * knots;
+        _direct = machine.SendsWheelAngles;
+        _effort = machine.Effort;
+        _modelStep = _effort.ModelStep;
+        _costEvery = Math.Max(1, (int)Math.Round(CostStep / _modelStep));
+        int samples = (int)Math.Ceiling(Math.Max(MinHorizon, _effort.MaxHorizon) / CostStep) + 1;
+        _scenarios = machine.RobustShare > 0 ? 3 : 1;
+        _maxRows = (4 * samples + 3 + 3 * knots) * _scenarios;
+        for (int i = 0; i < _scenarios; i++)
+        {
+            double f = i == 0 ? 1 : i == 1 ? 1 + machine.RobustShare : 1 / (1 + machine.RobustShare);
+            _scSlips[i] = i == 0 ? machine.Slips : Scaled(machine.Slips, f);
+        }
         _x = new double[knots]; _trial = new double[knots]; _stations = new double[knots]; _prev = new double[knots];
         _r0 = new double[_maxRows]; _rt = new double[_maxRows];
         _jac = new double[_maxRows * knots];
@@ -150,8 +200,10 @@ public sealed class ImplementLinePlanner
     public int PredictedCount { get; private set; }
 
     /// <summary>The horizon at <paramref name="speedMs"/>: max(3 s, 25 m / v), at most 6 s.</summary>
-    public static double HorizonFor(double speedMs) =>
-        Math.Clamp(HorizonMetres / Math.Max(0.1, Math.Abs(speedMs)), MinHorizon, MaxHorizon);
+    public static double HorizonFor(double speedMs) => HorizonFor(speedMs, PlannerEffort.Default);
+
+    public static double HorizonFor(double speedMs, PlannerEffort effort) =>
+        Math.Clamp(effort.HorizonMetres / Math.Max(0.1, Math.Abs(speedMs)), MinHorizon, Math.Max(MinHorizon, effort.MaxHorizon));
 
     /// <summary>
     /// Plans from <paramref name="now"/> (the estimator's state: the tractor's rear axle, the bodies, the slips, the
@@ -187,14 +239,20 @@ public sealed class ImplementLinePlanner
         _hint = line.HintAt(line.Start);
         _pivotStation = line.Project(now.E, now.N, ref _hint, out _);
         _tractorRoll = double.IsFinite(now.TractorRoll) ? now.TractorRoll : 0;
-        _horizon = HorizonFor(v);
-        _steps = (int)Math.Round(_horizon / ModelStep);
-        int samples = _steps / 2;
-        _rows = 4 * samples + 3 + 3 * _k;
+        _horizon = HorizonFor(v, _effort);
+        _steps = (int)Math.Round(_horizon / _modelStep);
+        int samples = _steps / _costEvery;
+        _rowsOne = 4 * samples + 3 + 3 * _k;
+        _rows = _rowsOne * _scenarios;
         var st = _m.Steering;
-        _followEvery = Math.Max(1, (int)Math.Round((double.IsFinite(fixInterval) ? fixInterval : 0.1) / ModelStep));
-        _delaySteps = Math.Clamp((int)Math.Round(st.DelayS / ModelStep), 0, MaxDelaySteps);
-        _lagShare = st.LagS > 1e-3 ? 1 - Math.Exp(-ModelStep / st.LagS) : 1;
+        _followEvery = Math.Max(1, (int)Math.Round((double.IsFinite(fixInterval) ? fixInterval : 0.1) / _modelStep));
+        for (int i = 0; i < _scenarios; i++)
+        {
+            double f = i == 0 ? 1 : i == 1 ? 1 + _m.RobustShare : 1 / (1 + _m.RobustShare);
+            _scRate[i] = st.RateDegS / f;
+            _scDelay[i] = Math.Clamp((int)Math.Round(st.DelayS * f / _modelStep), 0, MaxDelaySteps);
+            _scLag[i] = st.LagS * f > 1e-3 ? 1 - Math.Exp(-_modelStep / (st.LagS * f)) : 1;
+        }
 
         // the knots: over the goal points Pure Pursuit takes in the horizon, from the look-ahead now to the
         // look-ahead past the horizon's end (before the first, the first's offset)
@@ -205,9 +263,19 @@ public sealed class ImplementLinePlanner
         double spacing = reach / (_k - 1);
         for (int i = 0; i < _k; i++)
         {
-            double s = first + i * spacing;
-            _stations[i] = s;
-            _x[i] = plan.Valid ? plan.OffsetAt(s) : 0;
+            if (_direct)
+            {
+                // the knots are instants from now; the last plan's angles moved on by the time since it was made
+                double t = i * _horizon / (_k - 1);
+                _stations[i] = t;
+                _x[i] = plan.Valid ? plan.OffsetAt(t + Math.Max(0, sinceLastPlan)) : _lastCommand;
+            }
+            else
+            {
+                double s = first + i * spacing;
+                _stations[i] = s;
+                _x[i] = plan.Valid ? plan.OffsetAt(s) : 0;
+            }
             _prev[i] = _x[i];
         }
         _wC = plan.Valid && sinceLastPlan > 1e-3 ? Math.Sqrt(_m.Weights.Change / Math.Min(1, sinceLastPlan)) : 0;
@@ -216,7 +284,7 @@ public sealed class ImplementLinePlanner
         int rollouts = 1, iterations = 0;
         if (!double.IsFinite(cost)) return false;
         double lambda = 1e-3;
-        for (int it = 0; it < MaxIterations; it++)
+        for (int it = 0; it < _effort.MaxIterations; it++)
         {
             iterations++;
             for (int j = 0; j < _k; j++)
@@ -246,7 +314,12 @@ public sealed class ImplementLinePlanner
             for (int tries = 0; tries < 3 && !better; tries++)
             {
                 if (!SolveDamped(lambda)) { lambda *= 10; continue; }
-                for (int j = 0; j < _k; j++) _trial[j] = _x[j] + Math.Clamp(_dx[j], -MaxMove, MaxMove);
+                double most = _direct ? MaxMoveDeg : MaxMove;
+                for (int j = 0; j < _k; j++)
+                {
+                    _trial[j] = _x[j] + Math.Clamp(_dx[j], -most, most);
+                    if (_direct) _trial[j] = Math.Clamp(_trial[j], -_m.MaxSteerDeg, _m.MaxSteerDeg);
+                }
                 double trialCost = Rollout(_trial, _rt, keep: false);
                 rollouts++;
                 if (double.IsFinite(trialCost) && trialCost < cost)
@@ -257,7 +330,7 @@ public sealed class ImplementLinePlanner
                     cost = trialCost;
                     lambda = Math.Max(1e-6, lambda * 0.3);
                     better = true;
-                    if (gain < 1e-3) it = MaxIterations; // converged
+                    if (gain < 1e-3) it = _effort.MaxIterations; // converged
                 }
                 else lambda *= 10;
             }
@@ -272,7 +345,7 @@ public sealed class ImplementLinePlanner
         Cost = cost;
         Iterations = iterations;
         Rollouts = rollouts;
-        ModelSteps = rollouts * _steps + _biases.LastSettleSteps;
+        ModelSteps = rollouts * _steps * _scenarios + _biases.LastSettleSteps;
         return true;
     }
 
@@ -358,20 +431,35 @@ public sealed class ImplementLinePlanner
     /// working point's predicted distance off its path.</summary>
     private double Rollout(double[] x, double[] r, bool keep)
     {
+        double cost = 0;
+        for (int sc = 0; sc < _scenarios; sc++) cost += RolloutOne(x, r, sc * _rowsOne, sc, keep && sc == 0);
+        return cost;
+    }
+
+    private static ChainSlips Scaled(ChainSlips k, double f)
+    {
+        static SlipCoefficients S(SlipCoefficients c, double f) => new(c.Gravity * f, c.Curve * f, c.Push * f, c.Rate);
+        return new ChainSlips(S(k.Tractor, f), S(k.Tank, f), S(k.Implement, f));
+    }
+
+    private double RolloutOne(double[] x, double[] r, int rowBase, int sc, bool keep)
+    {
         var g = _m.Geometry;
-        var k = _m.Slips;
+        var k = _scSlips[sc];
+        int delaySteps = _scDelay[sc];
+        double lagShare = _scLag[sc];
         var line = _line;
         var tuning = _m.PurePursuit;
-        double dt = ModelStep;
+        double dt = _modelStep;
         var s = _now;
         var mem = _follower;
         double wheel = s.WheelDeg;
-        double rate = _m.Steering.RateDegS * dt;
-        for (int i = 0; i <= _delaySteps; i++) _ring[i] = _lastCommand;
+        double rate = _scRate[sc] * dt;
+        for (int i = 0; i <= delaySteps; i++) _ring[i] = _lastCommand;
         int ringHead = 0;
         int pivotHint = _hint, workHint = _hint;
         double lastWheel = wheel;
-        int row = 0, sample = 0;
+        int row = rowBase, sample = 0;
         double cost = 0;
         double maxJoint = _m.MaxJointDeg > 0 ? _m.MaxJointDeg : double.PositiveInfinity;
         double workOff = 0;
@@ -379,8 +467,10 @@ public sealed class ImplementLinePlanner
         double command = _lastCommand;
         for (int step = 1; step <= _steps; step++)
         {
-            // Pure Pursuit on the tractor path, at each fix (the angle asked held between)
-            if ((step - 1) % _followEvery == 0)
+            // Pure Pursuit on the tractor path, at each fix (the angle asked held between); or the angle planned
+            if ((step - 1) % _followEvery == 0 && _direct)
+                command = Math.Clamp(LinePlan.OffsetAt(_stations, x, (step - 1) * dt), -_m.MaxSteerDeg, _m.MaxSteerDeg);
+            else if ((step - 1) % _followEvery == 0)
             {
                 double ps = line.Project(s.E, s.N, ref pivotHint, out double pivotLat);
                 double off = pivotLat - LinePlan.OffsetAt(_stations, x, ps);
@@ -392,10 +482,10 @@ public sealed class ImplementLinePlanner
 
             // the wheels: after the dead time, late, no faster than they turn
             _ring[ringHead] = command;
-            int delayed = (ringHead + 1) % (_delaySteps + 1);
-            double target = _ring[_delaySteps == 0 ? ringHead : delayed];
-            ringHead = (ringHead + 1) % (_delaySteps + 1);
-            double want = (target - wheel) * _lagShare;
+            int delayed = (ringHead + 1) % (delaySteps + 1);
+            double target = _ring[delaySteps == 0 ? ringHead : delayed];
+            ringHead = (ringHead + 1) % (delaySteps + 1);
+            double want = (target - wheel) * lagShare;
             wheel += Math.Clamp(want, -rate, rate);
             s.WheelDeg = wheel;
 
@@ -406,7 +496,7 @@ public sealed class ImplementLinePlanner
             s.ImplementRoll = double.IsFinite(roll) ? roll : (ws >= _pivotStation ? _tractorRoll : _now.ImplementRoll);
             ChainModel.Step(ref s, g, k, dt, dt);
 
-            if ((step & 1) == 0)
+            if (step % _costEvery == 0)
             {
                 wp = ChainModel.WorkingPoint(s, g);
                 line.Project(wp.E, wp.N, ref workHint, out workOff);
@@ -433,15 +523,16 @@ public sealed class ImplementLinePlanner
             r[row++] = _wH * Math.Sin(ChainModel.Wrap(wp.Heading - wh));
             r[row++] = _wH * Math.Sin(ChainModel.Wrap(s.Heading - ph));
         }
+        double u = _direct ? DegreeAsMetres : 1;
         for (int i = 0; i < _k; i++)
         {
-            r[row++] = _wD * x[i];
-            r[row++] = i == 0 || i == _k - 1 ? 0 : _wB * (x[i + 1] - 2 * x[i] + x[i - 1]);
-            r[row++] = _wC * (x[i] - _prev[i]);
+            r[row++] = _direct ? 0 : _wD * x[i];
+            r[row++] = i == 0 || i == _k - 1 ? 0 : _wB * u * (x[i + 1] - 2 * x[i] + x[i - 1]);
+            r[row++] = _wC * u * (x[i] - _prev[i]);
         }
-        for (int i = row; i < _rows; i++) r[i] = 0;
+        for (int i = row; i < rowBase + _rowsOne; i++) r[i] = 0;
         if (keep) PredictedCount = sample;
-        for (int i = 0; i < _rows; i++) cost += r[i] * r[i];
+        for (int i = rowBase; i < rowBase + _rowsOne; i++) cost += r[i] * r[i];
         return cost;
     }
 }

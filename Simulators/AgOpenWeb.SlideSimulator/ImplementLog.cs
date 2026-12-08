@@ -40,7 +40,7 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
 
     private readonly TextWriter _out;
     private readonly bool _own;
-    private readonly SlidingRig _rig;
+    private readonly IRig _rig;
     private readonly GuidePath _path;
     private bool _haveTractor;
     private TractorFix _tractor;
@@ -52,13 +52,13 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
 
     public long Rows { get; private set; }
 
-    public ImplementLogWriter(TextWriter output, SlidingRig rig, GuidePath path, bool ownWriter = false)
+    public ImplementLogWriter(TextWriter output, IRig rig, GuidePath path, bool ownWriter = false)
     {
         _out = output; _rig = rig; _path = path; _own = ownWriter;
         _out.WriteLine(Header);
     }
 
-    public static ImplementLogWriter ToFile(string file, SlidingRig rig, GuidePath path) =>
+    public static ImplementLogWriter ToFile(string file, IRig rig, GuidePath path) =>
         new(new StreamWriter(file, false, new UTF8Encoding(false)), rig, path, ownWriter: true);
 
     public void OnFrame(in SimFrame frame)
