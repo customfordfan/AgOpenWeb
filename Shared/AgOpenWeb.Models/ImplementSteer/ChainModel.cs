@@ -174,14 +174,10 @@ public static class ChainModel
 
     /// <summary>Move the chain on by <paramref name="dt"/> seconds with its inputs held, in steps of at most
     /// <see cref="MaxStep"/>.</summary>
-    public static void Step(ref ChainState s, ChainGeometry g, ChainSlips k, double dt) => Step(ref s, g, k, dt, MaxStep);
-
-    /// <summary>The same in steps of at most <paramref name="maxStep"/> seconds (the planner's rollouts take 0.05 s: the
-    /// bodies' turn in a step, v·h/b, stays under a tenth).</summary>
-    public static void Step(ref ChainState s, ChainGeometry g, ChainSlips k, double dt, double maxStep)
+    public static void Step(ref ChainState s, ChainGeometry g, ChainSlips k, double dt)
     {
         if (!(dt > 0)) return;
-        int n = Math.Max(1, (int)Math.Ceiling(dt / Math.Max(1e-4, maxStep)));
+        int n = Math.Max(1, (int)Math.Ceiling(dt / MaxStep));
         double h = dt / n;
         for (int i = 0; i < n; i++) StepOnce(ref s, g, k, h);
     }

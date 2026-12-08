@@ -82,21 +82,16 @@ public class ChainEstimatorTests
     }
 
     [Test]
-    public void The_steering_slip_is_read_while_the_wheels_keep_turning_with_the_yaw_answering_late()
+    public void The_steering_slip_is_not_read_while_the_wheels_are_still_turning()
     {
-        // the wheels never held: swung from side to side as a planner steers, the tractor's yaw answering them over
-        // the tyres' relaxation length
         var eta = new SteeringSlipEstimator();
-        double yaw = 0;
-        for (double t = 0; t < 30; t += 0.1)
+        for (double t = 0; t < 5; t += 0.1)
         {
-            double wheel = 8 * Math.Sin(t * 0.7);
-            double kin = 3 * Math.Tan(wheel * Deg) / 3 / Deg;
-            yaw += (0.6 * kin - yaw) * (1 - Math.Exp(-0.1 * 3 / SteeringSlipEstimator.YawLagMetres));
-            eta.Add(t, 3, wheel, yaw, 3);
+            double wheel = 2 + 2 * t;
+            eta.Add(t, 3, wheel, 0.5 * 3 * Math.Tan(wheel * Deg) / 3 / Deg, 3);
         }
-        Assert.That(eta.SecondsRead, Is.GreaterThan(10));
-        Assert.That(eta.Eta, Is.EqualTo(0.6).Within(0.01));
+        Assert.That(eta.SecondsRead, Is.Zero);
+        Assert.That(eta.Eta, Is.EqualTo(1.0));
     }
 
     [Test]

@@ -112,24 +112,3 @@ case is five seeds pooled. "On straights" is the path straight from 30 m behind 
 The slip coefficients (`SlipCoefficients`, fitted by the explicit `FitSlip`) and the filter's noises (`ChainTuning`,
 chosen with the explicit `Sweep`) are simulator-only values. `Report`, `Pooled`, `EtaLook` and `Look` are explicit
 looks at the numbers.
-
-## Phase 5: the planner on lines
-
-`ImplementSteerers.cs` holds the two steerers compared: `TractorOnlySteerer` (the operator's Pure Pursuit on the
-line, the baseline) and `ImplementLineSteerer` (the estimator on every fix, the tractor's track keeping its roll, the
-line read ahead with that roll, `ImplementLinePlanner` planning the tractor's path and the same Pure Pursuit
-following it; a solve that fails is bridged by the last plan once, a second in a row is counted as a stop).
-`MachineChain` gives the chain and the steering as the profiles and the Steer Wizard would. Both read only the
-simulated receivers, IMU and wheel angle sensor.
-
-`ImplementLineGateTests`:
-
-- **Beats tractor-only**: on the side hill, terrace curve, S-curve, slope that changes sides, sandy strip and the
-  SW Iowa terraces, three implements, 6, 10 and 12 mph, 10, 20 and 50 Hz, the implement's mean and 95th percentile
-  are both lower in every run, and no run stops.
-- **Flat**: no more than the estimator's 3 cm worse (there is nothing to win, only its noise to see).
-- **Under 2 ms**: four of the slowest runs one after the other on one thread, p99 of every solve.
-
-The weights (`PlannerWeights`) were chosen with the explicit `Sweep` (`SWEEP="R=1e-3;R=5e-4,B=2"`, `HZ`, `ONLY`):
-the wheels' rate weight is what keeps a trailed implement from swinging at 12 mph. `Trace` prints a run beside
-tractor-only (`COURSE`, `IMPL`, `MPH`). Every weight is simulator-only.

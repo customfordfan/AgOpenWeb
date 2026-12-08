@@ -15,10 +15,44 @@ namespace AgOpenWeb.SlideSimulator.Tests;
 public class EstimatorGateTests
 {
     /// <summary>The chain as the profiles would give it for a simulated machine.</summary>
-    internal static ChainGeometry Geometry(TractorSpec t, ImplementSpec i) => MachineChain.Geometry(t, i);
+    internal static ChainGeometry Geometry(TractorSpec t, ImplementSpec i)
+    {
+        var g = new ChainGeometry
+        {
+            Wheelbase = t.Wheelbase, AntennaAhead = t.AntennaAhead, AntennaRight = t.AntennaRight,
+            AntennaHeight = t.AntennaHeight,
+        };
+        AntennaPlace? a = i.Antenna is { } s ? new AntennaPlace(s.Behind, s.Right, s.Height) : null;
+        return i.Linkage switch
+        {
+            Linkage.RearMounted => g with
+            {
+                Kind = ChainKind.RearMounted, MountedAlong = -(t.ThreePointBehind + i.MountedReach),
+                ImplementAntenna = a is { } r ? r with { Behind = t.ThreePointBehind + r.Behind } : null,
+            },
+            Linkage.FrontMounted => g with
+            {
+                Kind = ChainKind.FrontMounted, MountedAlong = t.Wheelbase + t.FrontHitchAhead + i.MountedReach,
+                ImplementAntenna = a is { } f ? f with { Behind = -(t.Wheelbase + t.FrontHitchAhead + f.Behind) } : null,
+            },
+            Linkage.TowBetween => g with
+            {
+                Kind = ChainKind.TowBetween, PinBehind = t.DrawbarBehind,
+                TankToAxle = i.Tank!.ToAxle, TankToRearHitch = i.Tank.ToRearHitch,
+                ToolToAxle = i.Tool.ToAxle, ToolToWork = i.ToWork, ImplementAntenna = a,
+            },
+            _ => g with
+            {
+                Kind = ChainKind.Trailed,
+                PinBehind = i.Linkage == Linkage.SemiMounted ? t.ThreePointBehind : t.DrawbarBehind,
+                ToolToAxle = i.Tool.ToAxle, ToolToWork = i.ToWork, ImplementAntenna = a,
+            },
+        };
+    }
 
     /// <summary>The simulator's steering, as the Steer Wizard would have measured it.</summary>
-    internal static SteeringResponse Steering(TractorSpec t) => MachineChain.Steering(t);
+    internal static SteeringResponse Steering(TractorSpec t) =>
+        new(t.Steering.RateDegS, t.Steering.LagS, t.Steering.DelayS);
 
     /// <summary>One tractor fix's estimate, kept to be scored once the run is over.</summary>
     internal readonly record struct Kept(double T, ChainState State, Truth Truth, double Eta, bool Measuring,
