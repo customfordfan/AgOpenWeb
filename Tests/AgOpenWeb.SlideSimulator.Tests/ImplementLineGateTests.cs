@@ -494,7 +494,7 @@ public class ImplementLineGateTests
                 "S" => p with { SmoothSeconds = v }, "K" => p with { NoiseRatio = v }, "CF" => p with { CurveFloor = v },
                 "RF" => p with { RearFloor = v }, "IF" => p with { ImplementFloor = v }, "EF" => p with { EffectFloor = v },
                 "SB" => p with { ShownByBend = v }, 
-                "MS" => p with { MountedShownSeconds = v }, "LH" => p with { LevelHandsBack = v > 0 }, "SS" => p with { ShownBySlopeDeg = v }, "DZ" => p with { ShownDeadZone = v }, _ => throw new ArgumentException(kv[0]),
+                "MS" => p with { MountedShownSeconds = v }, "LH" => p with { LevelHandsBack = v > 0 }, "SS" => p with { ShownBySlopeDeg = v }, "DZ" => p with { ShownDeadZone = v }, "SL" => p with { SlopeSeconds = v }, _ => throw new ArgumentException(kv[0]),
             };
         }
         return p;

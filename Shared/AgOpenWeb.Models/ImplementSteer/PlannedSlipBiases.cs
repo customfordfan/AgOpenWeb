@@ -39,9 +39,18 @@ namespace AgOpenWeb.Models.ImplementSteer;
 /// before the plan is followed and the mounted slips smoothed quicker; past it the share rises as its square. Phase 5b:
 /// with none, the receivers' noise on level ground still moved the plan a little; at 0.25 level ground is steered as
 /// tractor-only steers it, to the millimetre on 8 seeds on both worlds.</param>
+/// <param name="SlopeSeconds">On a slope with the line ahead straight (the same roll and bend, each past its dead zone),
+/// every bias is smoothed over this long instead of <paramref name="SmoothSeconds"/>: the soil's grip wanders along the
+/// pass, and a 20 s mean lagged it (on the second world's 8° side hill at 12 mph the tow-between drifted 10 cm either
+/// side over 100 m). Phase 5b (8 Dec 2026), 4 seeds paired at 12 mph: the side hill's tow-between 6.3 to 3.4 cm p95 on
+/// the first world, 10.8 to 7.3 on the second 40 % off, the drawbar 7.9 to 5.0 there, the slope that changes sides
+/// 21.9 to 12.7; round bends it chased the slips (the S-curve's tow-between 4 cm worse), so not there. At 6 mph the
+/// trailed implements lose 2 to 4 mm p95 on the side hill, and gain 3.6 cm on the Iowa terraces; by distance instead
+/// of time it was the same.</param>
 public sealed record BiasDamping(double SmoothSeconds = 20, double NoiseRatio = 2, double CurveFloor = 0.0005,
     double RearFloor = 0.001, double ImplementFloor = 0.001, double EffectFloor = 0.03, double ShownByBend = 0.01,
-    double ShownBySlopeDeg = 2, double MountedShownSeconds = 5, bool LevelHandsBack = true, double ShownDeadZone = 0.25)
+    double ShownBySlopeDeg = 2, double MountedShownSeconds = 5, bool LevelHandsBack = true, double ShownDeadZone = 0.25,
+    double SlopeSeconds = 2.5)
 {
     public static readonly BiasDamping Default = new();
     /// <summary>Every bias as the estimator gives it.</summary>
@@ -109,6 +118,12 @@ public sealed class PlannedSlipBiases
         shown *= shown;
         // a mounted implement where the slip shows: the tractor's own slips smoothed over MountedShownSeconds
         double mountedShown = _g.Bodies == 0 ? shown : 0;
+        // on a slope every bias smoothed over SlopeSeconds instead (the soil's grip wanders along the pass)
+        double slope = Math.Min(1, Math.Max(Abs(now.TractorRoll), Abs(now.ImplementRoll)) / _d.ShownBySlopeDeg);
+        slope = _d.ShownDeadZone > 0 ? Math.Max(0, (slope - _d.ShownDeadZone) / (1 - _d.ShownDeadZone)) : slope;
+        slope *= slope;
+        // ...where the line ahead is straight: round a bend the slips change with the bend, and a quick mean chases them
+        slope *= 1 - Math.Min(1, BendAhead(line) / _d.ShownByBend);
         if (!running || !double.IsFinite(_curve))
         {
             _curve = now.CurveBias; _rear = now.RearBias; _tank = now.TankBias; _impl = now.ImplementBias;
@@ -118,8 +133,9 @@ public sealed class PlannedSlipBiases
         {
             double t = Math.Clamp(dt, 0, 1);
             _nCurve.Add(now.CurveBias, t); _nRear.Add(now.RearBias, t); _nImpl.Add(now.ImplementBias, t);
-            double a = 1 - Math.Exp(-t / _d.SmoothSeconds);
-            double tau = _d.SmoothSeconds + (_d.MountedShownSeconds - _d.SmoothSeconds) * mountedShown;
+            double tauAll = _d.SmoothSeconds + (_d.SlopeSeconds - _d.SmoothSeconds) * slope;
+            double a = tauAll > 0 ? 1 - Math.Exp(-t / tauAll) : 1;
+            double tau = tauAll + (_d.MountedShownSeconds - tauAll) * mountedShown;
             double aT = tau > 0 ? 1 - Math.Exp(-t / tau) : 1;
             _curve += (now.CurveBias - _curve) * aT;
             _rear += (now.RearBias - _rear) * aT;
