@@ -175,14 +175,21 @@ public sealed class TerraceField : ITerrain
     /// <summary>The first terrace's distance from the ridge line; the others every <see cref="Spacing"/> out.</summary>
     public double FirstTerrace { get; }
 
+    /// <summary>How much the sides' slope rises and falls along the spur, degrees (0: the same all along), and over how
+    /// many metres: a hillside steeper where a spur juts out and gentler in a cove between two.</summary>
+    public double SlopeWaveDeg { get; }
+    public double SlopeWaveLength { get; }
+
     private readonly double _tan;
     private readonly SoilMap _soil;
 
     public TerraceField(double slopeDeg = 8, double gradePercent = 1.5, double spacing = 36.6, double firstTerrace = 40 - 36.6 / 2,
-        double ridgeHeight = 0.45, double channelDepth = 0.3, double spurLength = 400, SoilMap? soil = null)
+        double ridgeHeight = 0.45, double channelDepth = 0.3, double spurLength = 400, SoilMap? soil = null,
+        double slopeWaveDeg = 0, double slopeWaveLength = 160)
     {
         SlopeDeg = slopeDeg; GradePercent = gradePercent; Spacing = spacing; FirstTerrace = firstTerrace;
         RidgeHeight = ridgeHeight; ChannelDepth = channelDepth; SpurLength = spurLength;
+        SlopeWaveDeg = slopeWaveDeg; SlopeWaveLength = slopeWaveLength;
         _tan = Math.Tan(slopeDeg * Math.PI / 180);
         _soil = soil ?? new SoilMap(1, 0, 0, 0.006, 51501,
             new SoilMap.Strip(0, 250, 90, 15, 0.6));
@@ -199,7 +206,9 @@ public sealed class TerraceField : ITerrain
     public double Height(double e, double n)
     {
         double rho = FromRidge(e, n);
-        double baseH = 300 - _tan * rho + GradePercent / 100 * Math.Clamp(n, -50, SpurLength + 50)
+        double tan = SlopeWaveDeg == 0 ? _tan
+            : Math.Tan((SlopeDeg + SlopeWaveDeg * Math.Sin(2 * Math.PI * Math.Clamp(n, 0, SpurLength) / SlopeWaveLength)) * Math.PI / 180);
+        double baseH = 300 - tan * rho + GradePercent / 100 * Math.Clamp(n, -50, SpurLength + 50)
             + 0.25 * Math.Sin(e / 70.0) * Math.Cos(n / 90.0);
         // the nearest terrace line and how far beyond it (+ downhill, away from the ridge line)
         double k = Math.Round((rho - FirstTerrace) / Spacing);
@@ -219,4 +228,16 @@ public sealed class TerraceField : ITerrain
         GuidePath.From(-fromRidge, SpurLength, 180).Straight(SpurLength).Arc(fromRidge, -180).Straight(SpurLength);
 
     private static double Sq(double x) => x * x;
+}
+
+/// <summary>The ground's slope as a body reads it, straight from a terrain's heights: the plane through the heights
+/// <see cref="HalfSpan"/> metres either way east and north (about a tractor's track and the map's fit). For the
+/// simulator's looks and its perfect map; never given to the planner as the truth in a gate.</summary>
+public static class TerrainSlope
+{
+    public const double HalfSpan = 1.5;
+
+    public static AgOpenWeb.Models.ImplementSteer.GroundGradient At(ITerrain t, double e, double n, double halfSpan = HalfSpan) =>
+        new((t.Height(e + halfSpan, n) - t.Height(e - halfSpan, n)) / (2 * halfSpan),
+            (t.Height(e, n + halfSpan) - t.Height(e, n - halfSpan)) / (2 * halfSpan));
 }

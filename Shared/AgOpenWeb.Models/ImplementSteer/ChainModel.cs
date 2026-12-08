@@ -124,6 +124,10 @@ public struct ChainState
     public double Speed, WheelDeg, Eta, YawRateIn;
     /// <summary>The ground: the tractor's roll and pitch, the implement's roll (degrees).</summary>
     public double TractorRoll, Pitch, ImplementRoll;
+    /// <summary>A tow-between tank's roll against the mean of the tractor's and the implement's, degrees (0: the mean, as
+    /// the estimator has it). The map preview (phase 6) sets it where the tank's own ground ahead is known: with the
+    /// tractor coming onto another slope, the tank is still on the old one.</summary>
+    public double TankRollShift;
 }
 
 /// <summary>
@@ -170,7 +174,7 @@ public static class ChainModel
     /// roll).</summary>
     public static double TankSlip(in ChainState s, ChainGeometry g, SlipCoefficients k) =>
         Math.Abs(s.Speed) < SlipSpeed ? 0
-        : k.Slip(0.5 * (s.TractorRoll + s.ImplementRoll), s.Pitch, s.Speed, Curvature(s, g)) + s.TankBias;
+        : k.Slip(0.5 * (s.TractorRoll + s.ImplementRoll) + s.TankRollShift, s.Pitch, s.Speed, Curvature(s, g)) + s.TankBias;
 
     /// <summary>Move the chain on by <paramref name="dt"/> seconds with its inputs held, in steps of at most
     /// <see cref="MaxStep"/>.</summary>

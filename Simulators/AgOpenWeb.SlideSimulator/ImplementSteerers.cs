@@ -192,6 +192,21 @@ public sealed class ImplementLineSteerer : ISteerer
     public LinePlan Plan => _plan;
     private double _lastPlanT = double.NegativeInfinity;
 
+    /// <summary>The map preview (phase 6): the field's terrain map, read along the line every fix. Null: phase 5.</summary>
+    public TerrainSurface? Map { get; set; }
+    /// <summary>For looks only: the true ground's slope at a point, instead of a map (what a perfect map would give).</summary>
+    public Func<double, double, GroundGradient>? TrueGround { get; set; }
+    /// <summary>How much the map is trusted: a fixed share (null: the live trust, <see cref="MapPreviewTrust"/>).</summary>
+    public double? FixedMapTrust { get; set; }
+    /// <summary>The live trust in the map, and phase 3's live check, which takes the cells the IMU disagrees with out of
+    /// <see cref="Map"/> as the app's terrain service does.</summary>
+    public MapPreviewTrust MapTrust { get; } = new();
+    private readonly TerrainMapCheck _mapCheck = new();
+    private readonly HashSet<long> _notUsed = new();
+    /// <summary>The trust each fix the planner was given, for looks.</summary>
+    public List<double> TrustSeen { get; } = new();
+    private readonly double _wheelbase;
+
     public ImplementLineSteerer(TractorSpec tractor, ImplementSpec implement, GuidePath path, PurePursuitTuning tuning,
         PlannerWeights? weights = null, BiasDamping? biases = null, bool sendsWheelAngles = false,
         PlannerEffort? effort = null, int knots = ImplementLinePlanner.DefaultKnots, Func<PlannerMachine, PlannerMachine>? machine = null)
@@ -208,6 +223,7 @@ public sealed class ImplementLineSteerer : ISteerer
             Effort = effort ?? PlannerEffort.Default,
         };
         Planner = new ImplementLinePlanner(machine is null ? m : machine(m), knots);
+        _wheelbase = tractor.Wheelbase;
         _follower = new LineFollower(tractor, tuning);
         _reader = new PathReader(path);
     }
@@ -221,6 +237,15 @@ public sealed class ImplementLineSteerer : ISteerer
                 f.RollDeg, f.PitchDeg, f.YawRateDegS, f.WheelDeg));
             var (pe, pn, h) = _follower.Pivot(f);
             _track.Add(pe, pn, f.AntennaUp, h, f.RollDeg, f.PitchDeg);
+            if (Map is not null)
+            {
+                double me = pe + Math.Sin(h) * _wheelbase / 2, mn = pn + Math.Cos(h) * _wheelbase / 2;
+                int before = _notUsed.Count;
+                if (_mapCheck.Look(Map, f.T, me, mn, h, f.RollDeg, f.PitchDeg, f.SpeedMs, _notUsed) == TerrainCheckOutcome.TakeOut
+                    && _notUsed.Count != before)
+                    Map = Map.WithNotUsed(new HashSet<long>(_notUsed));
+                MapTrust.Look(Map, pe, pn, h, f.RollDeg, f.PitchDeg, f.SpeedMs, _wheelbase);
+            }
         }
         if (frame.HasImplement)
         {
@@ -241,6 +266,11 @@ public sealed class ImplementLineSteerer : ISteerer
         var (e, n, _) = _follower.Pivot(fix);
         _reader.Fill(_line, e, n);
         _line.TakeRollFrom(_track);
+        if (Map is not null) _line.TakeGroundFrom(Map);
+        else if (TrueGround is not null)
+            for (int i = 0; i < _line.Count; i++) _line.SetGround(i, TrueGround(_line.E(i), _line.N(i)));
+        double mapTrust = Map is not null ? FixedMapTrust ?? MapTrust.Trust : TrueGround is not null ? FixedMapTrust ?? 1 : 0;
+        TrustSeen.Add(mapTrust);
         _follower.LineMoved();
 
         if (fix.T < SettleSeconds || !Estimator.Started)
@@ -255,7 +285,7 @@ public sealed class ImplementLineSteerer : ISteerer
         _clock.Restart();
         bool direct = Planner.Machine.SendsWheelAngles;
         bool solved = Planner.Solve(state, _line, _follower.Memory, direct ? _sent : _follower.LastCommand, _plan, since,
-            _fixInterval);
+            _fixInterval, mapTrust);
         _clock.Stop();
         SolveMs.Add(_clock.Elapsed.TotalMilliseconds);
         SolveSteps.Add(solved ? Planner.ModelSteps : 0);

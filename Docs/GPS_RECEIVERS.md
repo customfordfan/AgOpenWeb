@@ -322,6 +322,49 @@ wandering side pull) the planner is never worse than tractor-only: every impleme
 50 Hz, mean and 95th percentile both lower, 16 seeds pooled (a run's difference there is a millimetre or two, under
 the receivers' wander): 0.87 to 1.00 of tractor-only's mean at 10 Hz.
 
+## The map preview (fork only)
+
+Phase 6 of the passive implement steering plan: the planner (above) reads the ground ahead from the field's terrain
+map (*The ground ahead*), not only from the tractor's track and what it feels now. Phase 5 runs the chain model ahead
+with the tractor's roll and pitch held as they are; with the map the planner sees a terrace nose, a cove or a slope
+that changes sides before the tractor gets there. Like the planner it is the maths only, in `Models/ImplementSteer`,
+wired into the GPS cycle in phase 8; **it steers nothing yet**. Without a map, or with no trust in it, the planner is
+phase 5's to the bit (`Solve`'s `mapTrust` 0).
+
+- **What is read** (`LinePreview.TakeGroundFrom`, `GroundAt`): the map's slope (east and north) at every half metre of
+  the line ahead. In each step of a rollout the tractor's roll and pitch are the map's half a wheelbase ahead of the
+  pivot, at the heading the rollout has there; the implement's roll is the tractor's track first (where the tractor
+  drove), then the map, then held; a tow-between's tank reads its own place (`ChainState.TankRollShift`: it was the mean
+  of the tractor's and the implement's). A slope the map shows ahead counts as a slope under the tractor for the slips
+  planned with (`PlannedSlipBiases.Apply`'s `slopeAheadDeg`). All three of the robust plan's machines read it alike.
+- **The map put right by what the tractor feels**: the difference between what the IMU reads now and what the map says
+  under the tractor, as a slope on the ground (east and north, not roll and pitch), is added to the map everywhere
+  ahead (`PlannerMachine.MapAnchorMetres`, all the way by definition). A map tilted as a whole (its survey, its datum,
+  another year's tillage) is then right ahead whichever way the line turns: a map tilted 3° went from 12 % worse than
+  phase 5 (as roll and pitch, faded over 15 m) to 4 % better.
+- **How far it is trusted** (`MapPreviewTrust`, every value simulator-only): the same difference, measured fix by fix
+  under the tractor over the last 20 m of travel. None until 10 m are checked; full while its spread is at most 0.6°,
+  none from 1.2°, none while it is over 3° (a map that far off is not this ground). The planner blends from the ground
+  held to the map's by the trust. Another field's map is never trusted; a map set up 15 m off is trusted about two
+  thirds of the time and is still 4 % better than phase 5 on the whole. A stretch regraded since the map was logged is
+  only found when the tractor gets there: that is the cost of a wrong map (on the whole 2 % at most), paid where the
+  tractor first meets it, and phase 3's live check then takes those cells out.
+
+The gate (`MapPreviewGateTests`, category `MapPreview`, run by `slide-hardening.yml`, about an hour; the planner reads
+only the simulated receivers, IMU, wheel angle sensor and a map logged as the elevation log logs it: passes 3 m apart,
+four seasons' tillage, a receiver's noise): on a terraced field whose hillside steepens and eases along the contour
+(`Courses.IowaTerracesCoves`, coves and spurs, 6 to 12°), the map preview beats phase 5 on both simulated worlds, every
+implement at 6 and 12 mph, 4 seeds pooled: 0.90 and 0.94 of phase 5's mean, 0.95 and 0.92 of its 95th percentile.
+On every course (level ground on 16 seeds) it is never worse than tractor-only, and against phase 5 a case may be
+at most 2 mm worse on its mean and 1 cm on its 95th percentile (T, 8 Dec 2026: "If we lose a couple mm on an easy
+scenario, but gain a cm or two on a more difficult scenario that's ok"). The one case that uses it: the tow-between at
+6 mph where the slope changes sides, on the first world, 2 mm worse on its mean and 5 to 7 mm on its 95th percentile
+(the slips learnt on one side of the hill planned with across the change, as the plan now sees it coming; phase 5b's to
+look at). The SW Iowa terraces' contour pass gains only 1 to 3 %: its roll hardly changes along the pass, and its
+error is the sandy strip, which no map of slopes shows (phase 7). Wrong maps (`With_a_wrong_map_the_preview_is_no_worse`):
+set up 15 m off, tilted 3° as a whole, another field's, regraded over 200 m; never worse than tractor-only, and no
+more than 2 % worse than phase 5 on the whole.
+
 ## Setting up a receiver
 
 ### Bynav T1-FD / Unicore UM982, dual antenna

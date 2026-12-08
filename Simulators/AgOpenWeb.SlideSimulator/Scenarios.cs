@@ -68,6 +68,17 @@ public static class Courses
     public static SoilMap Sand(double e, double n, double headingDeg, double halfWidth, double grip = 0.6) =>
         new(1, 0, 0, 0, 1, new SoilMap.Strip(e, n, headingDeg, halfWidth, grip));
 
+    /// <summary>A terraced spur as most hillsides are: its sides 3° steeper where a spur juts out and 3° gentler in the
+    /// coves between (5 to 11°, a cove and a spur every 160 m), the same terraces, hidden side pull and contour pass 40 m
+    /// out as <see cref="IowaTerraces"/>, without its sandy strip (soil a slope map cannot see; <see cref="IowaTerraces"/>
+    /// and <see cref="SandyStrip"/> keep it). Along the pass the ground under the tractor tilts more and less, and the pass
+    /// climbs and falls: what a map of the field shows ahead and the tractor's own roll does not.</summary>
+    public static Course IowaTerracesCoves(double fromRidge = 40)
+    {
+        var field = new TerraceField(slopeWaveDeg: 3, soil: new SoilMap(1, 0, 0, 0.006, 51501));
+        return new($"terraced coves and spurs, contour {fromRidge:0} m", field, field.ContourPass(fromRidge));
+    }
+
     /// <summary>The south-west Iowa terraced spur, and its contour pass 40 m out (the 40 m terrace round the nose).</summary>
     public static Course IowaTerraces(double fromRidge = 40)
     {

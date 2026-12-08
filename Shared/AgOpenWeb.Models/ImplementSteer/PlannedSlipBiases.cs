@@ -94,12 +94,14 @@ public sealed class PlannedSlipBiases
     /// <summary>Puts the biases to plan with into <paramref name="now"/>. <paramref name="running"/>: a plan was made at
     /// the last fix (otherwise started afresh); <paramref name="dt"/>: seconds since; <paramref name="line"/>: the line
     /// read ahead.</summary>
-    public void Apply(ref ChainState now, bool running, double dt, LinePreview line)
+    /// <para><paramref name="slopeAheadDeg"/>: the steepest cross slope the map shows ahead (phase 6), counted as a roll
+    /// under the tractor; 0 without the map preview.</para>
+    public void Apply(ref ChainState now, bool running, double dt, LinePreview line, double slopeAheadDeg = 0)
     {
         LastSettleSteps = 0;
         if (!(_d.SmoothSeconds > 0)) return;
         double shown = Math.Min(1, Math.Max(BendAhead(line) / _d.ShownByBend,
-            Math.Max(Abs(now.TractorRoll), Abs(now.ImplementRoll)) / _d.ShownBySlopeDeg));
+            Math.Max(Math.Max(Abs(now.TractorRoll), Abs(now.ImplementRoll)), Abs(slopeAheadDeg)) / _d.ShownBySlopeDeg));
         shown = _d.ShownDeadZone > 0 ? Math.Max(0, (shown - _d.ShownDeadZone) / (1 - _d.ShownDeadZone)) : shown;
         shown *= shown;
         // a mounted implement where the slip shows: the tractor's own slips smoothed over MountedShownSeconds

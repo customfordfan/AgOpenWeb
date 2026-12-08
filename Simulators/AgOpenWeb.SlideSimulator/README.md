@@ -21,7 +21,8 @@ relaxation. Roll and pitch come from the terrain under each body's wheels.
 
 Ground (`Terrain.cs`): flat, a side hill, slopes laid along a path, loose (sandy) strips, a hidden
 soil bias that is steady or wanders, and `TerraceField`, a SW Iowa field of terraces 36.6 m apart on
-an 8° slope with a contour pass round a terrace's nose.
+an 8° slope with a contour pass round a terrace's nose; the same field with its hillside steepening and easing
+along the contour (coves and spurs, 6 to 12°, no sand: `Courses.IowaTerracesCoves`, phase 6's terraces).
 
 ## Receivers
 
@@ -143,3 +144,25 @@ the wheels' rate weight is what keeps a trailed implement from swinging at 12 mp
 tractor-only (`COURSE`, `IMPL`, `MPH`). Every weight is simulator-only. `Eval` (explicit; `HZ`, `SEEDS`, `ONLY`,
 `MPHS`) compares the two over every course pooled over seeds, and `BiasLook` (explicit) prints the slip biases as
 estimated and as planned with.
+
+## Phase 6: the map preview
+
+`ImplementLineSteerer` takes a terrain map (`Map`) and reads its slopes along the line at every fix; the planner runs
+the chain model ahead on them (`Docs/GPS_RECEIVERS.md`, *The map preview*). The steerer runs phase 3's live check and
+the map's trust (`MapPreviewTrust`) on the tractor's fixes, as the app will. `ElevationMaps` makes the maps the way the
+elevation log logs a field (passes 3 m apart, a row every 2.9 m, four seasons' tillage, a receiver's height and
+attitude noise) and the wrong ones: the field's plane set up 15 m off, tilted 3° as a whole, another field's (mirrored
+across the path), a stretch regraded since it was logged.
+
+`MapPreviewGateTests` (category `MapPreview`, about an hour, run by `slide-hardening.yml`):
+
+- **Beats phase 5 on the terraces**: on the coves and spurs, three implements, 6 and 12 mph, 4 seeds pooled, on both
+  worlds: the mean and 95th percentile under 0.97 of phase 5's (geometric mean), and no case worse.
+- **Never worse than tractor-only with a right map**: every course of phase 5's gate and the coves, level ground on
+  16 seeds; against phase 5 a case may be at most 2.5 mm worse on its mean and 1 cm on its 95th percentile (T's
+  allowance, 8 Dec 2026).
+- **No worse with a wrong map**: each wrong map on the sloped courses: never worse than tractor-only, and within 2 %
+  of phase 5 on the whole.
+
+`Look` (`MAP`, `ANCHOR`, `FT` a fixed trust, `ONLY`, `MPHS`, `SEEDS`), `Where` (where along a course the error comes
+from) and `LevelLook` are explicit looks.

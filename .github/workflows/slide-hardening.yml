@@ -3,8 +3,9 @@ name: Slide Simulator Hardening
 # Phase 5b's gates for passive implement steering (Tests/AgOpenWeb.SlideSimulator.Tests,
 # HardeningGateTests, category Hardening): the planner against tractor-only guidance on the second
 # simulated world, with the machine's physics off what the planner assumes, the steering's speed
-# measured wrong, late fixes and old ruts. About an hour of simulated passes, so the PR CI leaves
-# them out (build-and-release.yml) and they run here.
+# measured wrong, late fixes and old ruts; and phase 6's (MapPreviewGateTests, category MapPreview):
+# the map preview against phase 5 and tractor-only with right and wrong maps. About two hours of
+# simulated passes, so the PR CI leaves them out (build-and-release.yml) and they run here.
 #
 #   - nightly (dispatched with nightly=true): only when there is a commit from the last day;
 #   - manual dispatch: always, on the branch picked.
@@ -32,7 +33,7 @@ concurrency:
 jobs:
   hardening:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
 
@@ -56,3 +57,7 @@ jobs:
       - name: Run the hardening gates
         if: steps.fresh.outputs.run == 'true'
         run: dotnet test Tests/AgOpenWeb.SlideSimulator.Tests/ -c Release --verbosity normal --filter "TestCategory=Hardening" --logger "console;verbosity=detailed"
+
+      - name: Run the map preview gates
+        if: steps.fresh.outputs.run == 'true' && !cancelled()
+        run: dotnet test Tests/AgOpenWeb.SlideSimulator.Tests/ -c Release --verbosity normal --filter "TestCategory=MapPreview" --logger "console;verbosity=detailed"
