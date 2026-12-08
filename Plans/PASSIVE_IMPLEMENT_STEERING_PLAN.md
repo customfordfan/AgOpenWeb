@@ -1,17 +1,36 @@
 # Predictive passive implement steering
 
 **Status:** in progress (fork only): phases 1 to 5 built (clear the ground, the slide simulator, the ground
-ahead, the estimator, MPC on lines); phase 6, map preview, next. No Fork Extras switch (decided 7 Dec 2026).
+ahead, the estimator, MPC on lines); phase 5b, precision hardening, next (T, 8 Dec 2026), then phase 6, map preview. No Fork Extras switch (decided 7 Dec 2026).
 
 **Goal.** Steer the tractor so the implement's working point stays on the target path, for any implement and
 everywhere AutoSteer steers, by looking at the path and the ground ahead and learning the machine on the job.
 The whole plan, with its targets and requirements, is T's "Predictive passive implement steering plan of
 action" (6 Dec 2026); this file keeps its phases and where each stands.
 
-**Hosts.** The whole plan must still run on the hosts the official app is tested on (a Raspberry Pi 4B, an
-Arduino Uno Q, an x86 mini PC, a Galaxy Tab Active3): 1 ms of GPS-cycle work a fix on a PC (about 12 ms on the
-Uno Q), background work on a low-priority thread under 10 % of a core, under 100 MB for 200 ha, nothing
-allocated per fix. A slow host is told in the log; nothing is switched off for it (T, 7 Dec 2026).
+**Precision first** (T, 8 Dec 2026). The goal is the best precision this system can reach; build time, research
+and compute are not limits. It is never worse than tractor-only guidance (the same Pure Pursuit on the line) on
+implement error in any scenario, flat straights included: even a flat field has varying soil, old ruts and uneven
+downforce across a planter, so the flat courses carry a small slip of their own.
+
+**Hosts.** The budget kept so far (1 ms of GPS-cycle work a fix on a PC, background work on a low-priority thread
+under 10 % of a core, under 100 MB for 200 ha, nothing allocated per fix) is measured, not a limit: more compute,
+or a faster host than the official app is tested on (a Raspberry Pi 4B, an Arduino Uno Q, an x86 mini PC, a Galaxy
+Tab Active3), is used where it buys a substantial gain in precision, and the host it needs is stated. A slow host
+is told in the log; nothing is switched off for it (T, 7 Dec 2026).
+
+**Rules added after the plan** (T, 7 and 8 Dec 2026; they stand beside the plan's requirements):
+- No off-line limit: the app has none. The plan's stop for it is dropped; the stop when the implement's error keeps
+  growing stays.
+- The tractor's and the implement's receivers use one correction source (one base or NTRIP mount); two sources
+  is not a supported setup.
+- A plan is made at any speed AgOpenWeb steers at; there is no fall back to plain line guidance.
+- A wrong implement antenna height is the operator's to fix; nothing corrects it.
+- Elevation is logged from the tractor's receiver only.
+- A tow-between's pose comes from its implement GPS (Network IO › antenna behind the tool's hitch).
+- No Fork Extras switch; the work follows `Docs/UPSTREAM_GUIDELINES.md`.
+- Every phase ends with a review of the project against every rule, including ones added since, before the next
+  starts (the first: after phase 5, 8 Dec 2026).
 
 Each phase must pass its gate before the next starts. Phases 1 to 8 need no tractor time.
 
@@ -22,6 +41,7 @@ Each phase must pass its gate before the next starts. Phases 1 to 8 need no trac
 | 3 | Ground ahead | Terrain surface, tractor-track memory, live map check, borrowed roll | Map slope within 1° of the IMU on 90 % of a mapped field; borrowed-roll error matches the simulator | Built: 93 %, borrowed roll's error fix by fix within 5 mm of the predicted (`GroundAheadGateTests`; `Docs/GPS_RECEIVERS.md`, *The ground ahead*) |
 | 4 | Estimator | Kalman filter, joint angles from receivers, steering slip | Implement 1 s ahead within 3 cm on straights; η within 5 % in sand | Built: 1 s ahead within 3 cm on every course, implement, speed and fix rate, five runs pooled; η within 5 % in sand (4.3 % since phase 5 reads it with the wheels moving) (`EstimatorGateTests`; `Docs/GPS_RECEIVERS.md`, *The estimator*). Wired into the app in phase 8 |
 | 5 | MPC on lines | Solver, cost, Pure Pursuit model, curvature and tractor-track preview | Under 2 ms per solve; beats tractor-only guidance on implement error in every scenario and fix rate | Built: lower mean and 95th percentile in all 162 runs (6 courses, 3 implements, 6/10/12 mph, 10/20/50 Hz), the 95th percentile 0.16 to 0.18 of tractor-only's; flat within the estimator's 3 cm; p99 1.6 ms a solve, nothing allocated; no off-line limit (T) (`ImplementLineGateTests`; `Docs/GPS_RECEIVERS.md`, *The planner on lines*). Wired into the app in phase 8 |
+| 5b | Precision hardening | A second simulated world written apart from the planner's equations (nonlinear tyres that saturate, mass and yaw inertia, load transfer, hitch play, implement wheels pulled into old tracks, varying soil, receiver latency and jitter); the receivers' errors mostly shared (one correction source); flat courses with a small slip; the planner sending wheel angles directly, compared with Pure Pursuit following the plan; more compute tried where it may pay (solver steps, model step, horizon, a moving-horizon estimator) | Phases 4 and 5 pass on both worlds and with the physics 30 to 50 % off what the planner assumes; never worse than tractor-only in any case on many seeds, paired, flat included; the plan's targets met: 5 cm on the 8° side hill, 10 cm on the terrace curve, 15 cm at its entry and exit (95th percentile, 12 mph); extra compute kept only for a substantial gain | Not started |
 | 6 | Map preview | Map slopes in the prediction | Beats phase 5 on terraces; no worse with a wrong map | Not started |
 | 7 | Learning on the job | Online linear model, trust gate, scoring | Closes most of the gap to the hidden truth in one simulated field; a badly steering tractor leaves the implement model unchanged | Not started |
 | 8 | Integration on lines | Supervisor, every stop, setting, screen, full rig with the real GPS cycle and implement port | All simulator targets met; every stop triggered in a test | Not started |
