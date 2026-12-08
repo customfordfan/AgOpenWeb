@@ -160,7 +160,8 @@ jobs:
         run: dotnet test Tests/AgOpenWeb.RemoteServer.Tests/ --verbosity normal
 
       - name: Run Slide Simulator Tests
-        run: dotnet test Tests/AgOpenWeb.SlideSimulator.Tests/ --verbosity normal
+        # Release: the gates drive thousands of simulated passes (a Debug build runs them 2 to 3 times slower)
+        run: dotnet test Tests/AgOpenWeb.SlideSimulator.Tests/ -c Release --verbosity normal
 
       - name: Run Guidance Algorithm Tests
         run: dotnet run --project TestRunner/TestRunner.csproj
