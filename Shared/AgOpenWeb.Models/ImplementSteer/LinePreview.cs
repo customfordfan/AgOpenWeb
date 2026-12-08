@@ -1,0 +1,125 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+
+namespace AgOpenWeb.Models.ImplementSteer;
+
+/// <summary>
+/// The target path ahead, as the planner reads it (the plan's "read ahead"): a point every <see cref="Spacing"/> metres
+/// along it, from behind the implement to past the horizon and the look-ahead, each with the path's heading, its
+/// curvature, and the roll the tractor read where it drove over that point (the tractor-track preview,
+/// <see cref="TakeRollFrom"/>; NaN where it has not been). Filled by its caller every fix from the line steered, then
+/// read by the planner. Fixed capacity, nothing allocated after it is made; one thread (its caller's).
+/// </summary>
+public sealed class LinePreview
+{
+    /// <summary>The metres between two points (the plan's 0.5 m).</summary>
+    public const double Spacing = 0.5;
+
+    private readonly double[] _e, _n, _h, _k, _roll;
+    private int _count;
+
+    public LinePreview(int capacity = 400)
+    {
+        _e = new double[capacity]; _n = new double[capacity]; _h = new double[capacity];
+        _k = new double[capacity]; _roll = new double[capacity];
+    }
+
+    public int Capacity => _e.Length;
+    public int Count => _count;
+    /// <summary>The path's station of the first point, metres (the caller's own measure along the line).</summary>
+    public double Start { get; private set; }
+    public double End => Start + (_count - 1) * Spacing;
+
+    /// <summary>Starts again at <paramref name="startStation"/>.</summary>
+    public void Clear(double startStation)
+    {
+        _count = 0;
+        Start = startStation;
+    }
+
+    /// <summary>The next point, <see cref="Spacing"/> on from the last: east, north, heading (radians, 0 north,
+    /// clockwise), curvature (1/m, + a bend to the right). False when full.</summary>
+    public bool Add(double e, double n, double headingRad, double curvature)
+    {
+        if (_count >= _e.Length) return false;
+        _e[_count] = e; _n[_count] = n; _h[_count] = headingRad; _k[_count] = curvature; _roll[_count] = double.NaN;
+        _count++;
+        return true;
+    }
+
+    public double E(int i) => _e[i];
+    public double N(int i) => _n[i];
+    public double Heading(int i) => _h[i];
+    public double Curvature(int i) => _k[i];
+    /// <summary>The roll the tractor read over point <paramref name="i"/>, turned to the path's heading (degrees, + right
+    /// side down); NaN where it has not been.</summary>
+    public double Roll(int i) => _roll[i];
+
+    /// <summary>The tractor-track preview: each point within <see cref="BorrowedRoll.MaxFromTrackM"/> of the tractor's
+    /// track gets the roll the tractor read there. The ground the tractor has just driven is the ground the implement
+    /// comes to: a hitch length of preview, from the first metre of the first pass.</summary>
+    public void TakeRollFrom(TractorTrack track)
+    {
+        for (int i = 0; i < _count; i++)
+            _roll[i] = BorrowedRoll.TryAt(track, _e[i], _n[i], _h[i], out var r) && r.IsNear ? r.RollDeg : double.NaN;
+    }
+
+    /// <summary>The point at <paramref name="station"/> (held to the ends; past them the path runs on straight).</summary>
+    public void PointAt(double station, out double e, out double n, out double heading)
+    {
+        double x = (station - Start) / Spacing;
+        if (_count < 2) { e = _count == 1 ? _e[0] : 0; n = _count == 1 ? _n[0] : 0; heading = _count == 1 ? _h[0] : 0; return; }
+        int i = (int)Math.Floor(x);
+        if (i < 0) i = 0;
+        if (i > _count - 2) i = _count - 2;
+        double f = x - i;
+        // along the chord from point i to i + 1 (straight on past either end)
+        double ce = _e[i + 1] - _e[i], cn = _n[i + 1] - _n[i];
+        e = _e[i] + ce * f;
+        n = _n[i] + cn * f;
+        double ff = Math.Clamp(f, 0, 1);
+        heading = _h[i] + ChainModel.Wrap(_h[i + 1] - _h[i]) * ff;
+    }
+
+    /// <summary>The roll at <paramref name="station"/>, NaN where the tractor has not been.</summary>
+    public double RollAt(double station)
+    {
+        if (_count == 0) return double.NaN;
+        int i = (int)Math.Round((station - Start) / Spacing);
+        return i < 0 || i >= _count ? double.NaN : _roll[i];
+    }
+
+    /// <summary>
+    /// Where (<paramref name="e"/>, <paramref name="n"/>) lies against the path: its station and how far right of the path
+    /// it is. <paramref name="hint"/> is the segment the last answer was on (kept by the caller between calls for a point
+    /// that moves along the path); the search walks from it.
+    /// </summary>
+    public double Project(double e, double n, ref int hint, out double lateral)
+    {
+        if (_count < 2) { lateral = 0; return Start; }
+        int i = Math.Clamp(hint, 0, _count - 2);
+        double along = 0, len = Spacing;
+        for (int guard = 0; guard < _count; guard++)
+        {
+            double ce = _e[i + 1] - _e[i], cn = _n[i + 1] - _n[i];
+            len = Math.Sqrt(ce * ce + cn * cn);
+            if (len < 1e-9) len = 1e-9;
+            along = ((e - _e[i]) * ce + (n - _n[i]) * cn) / len;
+            if (along < 0 && i > 0) { i--; continue; }
+            if (along > len && i < _count - 2) { i++; continue; }
+            break;
+        }
+        hint = i;
+        double ue = (_e[i + 1] - _e[i]) / len, un = (_n[i + 1] - _n[i]) / len;
+        double de = e - _e[i], dn = n - _n[i];
+        lateral = de * un - dn * ue; // + right of the direction of travel
+        return Start + i * Spacing + along / len * Spacing;
+    }
+
+    /// <summary>The segment nearest <paramref name="station"/>, as a starting hint for <see cref="Project"/>.</summary>
+    public int HintAt(double station) =>
+        _count < 2 ? 0 : Math.Clamp((int)Math.Floor((station - Start) / Spacing), 0, _count - 2);
+}

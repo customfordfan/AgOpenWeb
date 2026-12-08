@@ -251,14 +251,18 @@ the controller that uses it (phases 5 to 7). **It steers nothing.**
   less, so 50 Hz is not over-trusted. An implement fix missing 0.3 s is a lost implement (`ImplementLost`); one
   missing fix is bridged by the model.
 - **The steering slip η** (`SteeringSlipEstimator`): the yaw rate against what the wheel angle sensor says (never
-  the angle asked), read only in a steady turn with the tractor turning at 1.5°/s or more; held on straights.
+  the angle asked), the wheels' yaw taken late by the tyres' relaxation length (0.6 m of travel), so a turn being
+  steered into or out of reads as a steady one and a tractor that is steered all the time (the planner's, below) is
+  read too; a regression over 1.5 s with the tractor turning at 1.5°/s or more; held on straights. It first read
+  only with the wheels held still for 1.5 s, and on the sandy strip under the planner it never read (phase 5).
 - **The prediction** (`ChainPredictor`): the chain run on through the model with the angles that will be asked,
   the wheels following them as the vehicle's calibrated steering does (speed, lag, dead time).
 
 The gate (`EstimatorGateTests`, the slide simulator): the implement predicted 1 s ahead within 3 cm on straights
 (the path straight from 30 m behind the tractor to 20 m ahead), five runs pooled, on flat ground, an 8° side hill,
 a slope that changes sides, a terrace curve in sand and a sandy strip, with a 3-point tool, a drawbar planter and a
-tow-between seeder, at 6, 10 and 12 mph and 10, 20 and 50 Hz; and η within 5 % in sand. A machine with no wheel
+tow-between seeder, at 6, 10 and 12 mph and 10, 20 and 50 Hz; and η within 5 % in sand (4.3 % at worst since it
+reads moving wheels, 3 % before). A machine with no wheel
 angle sensor, no implement roll sensor or no implement heading still holds 3 cm. Known limits: the tow-between's
 tool just after a curve in sand at 12 mph (the stretch 15 to 30 m past it) is 4 to 5 cm off; and an implement
 antenna height typed wrong puts the implement off by its lean (typed 0 with 2 m: 0.3 m on an 8° hill), which the
@@ -266,6 +270,38 @@ filter cannot see: a setup check must (phase 8). Every value (slip coefficients,
 real logs check it. Cost: about 25 µs a fix on a PC for the estimate and a 1 s prediction, nothing allocated
 (`ChainEstimatorTests`; the timing: `dotnet test Tests/AgOpenWeb.Models.Tests/ -c Release --filter
 FullyQualifiedName~ChainEstimatorTests.Timing`).
+
+## The planner on lines (fork only)
+
+Phase 5 of the passive implement steering plan
+([Plans/PASSIVE_IMPLEMENT_STEERING_PLAN.md](../Plans/PASSIVE_IMPLEMENT_STEERING_PLAN.md)): the tractor steered so the
+implement's working centre stays on the line, on slopes, curves and loose ground, by planning the tractor's path
+from what the estimator (above) says. Like the estimator it is the maths only, in `Models/ImplementSteer`, with no
+service, setting or screen: it is wired into the GPS cycle in phase 8, off by default. **It steers nothing yet.**
+
+- **What is planned** (`ImplementLinePlanner`, `LinePlan`): the tractor's path, as its offset to the right of the
+  line at 8 knots from the look-ahead on, over a horizon of 3 to 6 s (25 m of travel). The operator's own Pure
+  Pursuit follows that path, so what the operator tuned is what steers, and with no plan (stopped, the line too
+  short, two solves failed running) it follows the line itself. There is no limit on how far the path may be off
+  the line (T, 7 Dec 2026: the app has none).
+- **How** (Gauss-Newton with a Levenberg damping, at most 4 steps, warm-started from the last plan): each try is
+  the chain model (phase 4) run forward 0.05 s at a time with the wheels as the Steer Wizard measured them (dead
+  time, lag, rate) and a model of the app's Pure Pursuit on the path (`PurePursuitModel`, the same look-ahead as
+  `GoalLookAheadDistance` through `PurePursuitTuning`), the implement on the ground the tractor read: its roll from
+  the tractor's track (`LinePreview.TakeRollFrom`). The cost: the implement off the line (most of it), the tractor
+  off the line, the wheels' rate, a joint near its stop, the implement and both headings at the horizon's end, and
+  the path's offset, bend and change from the last plan (`PlannerWeights`, every one simulator-only).
+- **What it costs**: about 0.4 to 0.9 ms a solve on a PC (p50; p99 1.6 ms, the slowest 3.5 ms in the gate's runs),
+  nothing allocated (`ImplementLinePlannerTests`).
+
+The gate (`ImplementLineGateTests`, the slide simulator; the planner reads only the simulated receivers, IMU and
+wheel angle sensor): against tractor-only guidance (the same Pure Pursuit on the line) on an 8° side hill, the
+terrace curve, an S-curve, a slope that changes sides, the sandy strip and the SW Iowa terraces' contour pass, with
+the 3-point tool, the drawbar planter and the tow-between seeder, at 6, 10 and 12 mph and 10, 20 and 50 Hz, the
+implement's error is lower in every one of the 162 runs, mean and 95th percentile: the 95th percentile is 0.16 to
+0.18 of tractor-only's (geometric mean), 0.30 to 0.53 in the worst runs (tow-between seeder on curves). On a flat
+straight there is nothing to win and the planner adds what the estimator's error makes it see, 0.5 to 2.3 cm (95th
+percentile), within the estimator's own 3 cm. A solve: p99 under 2 ms.
 
 ## Setting up a receiver
 
