@@ -8,10 +8,29 @@ everywhere AutoSteer steers, by looking at the path and the ground ahead and lea
 The whole plan, with its targets and requirements, is T's "Predictive passive implement steering plan of
 action" (6 Dec 2026); this file keeps its phases and where each stands.
 
-**Hosts.** The whole plan must still run on the hosts the official app is tested on (a Raspberry Pi 4B, an
-Arduino Uno Q, an x86 mini PC, a Galaxy Tab Active3): 1 ms of GPS-cycle work a fix on a PC (about 12 ms on the
-Uno Q), background work on a low-priority thread under 10 % of a core, under 100 MB for 200 ha, nothing
-allocated per fix. A slow host is told in the log; nothing is switched off for it (T, 7 Dec 2026).
+**Precision first** (T, 8 Dec 2026). The goal is the best precision this system can reach; build time, research
+and compute are not limits. It is never worse than tractor-only guidance (the same Pure Pursuit on the line) on
+implement error in any scenario, flat straights included: even a flat field has varying soil, old ruts and uneven
+downforce across a planter, so the flat courses carry a small slip of their own.
+
+**Hosts.** The budget kept so far (1 ms of GPS-cycle work a fix on a PC, background work on a low-priority thread
+under 10 % of a core, under 100 MB for 200 ha, nothing allocated per fix) is measured, not a limit: more compute,
+or a faster host than the official app is tested on (a Raspberry Pi 4B, an Arduino Uno Q, an x86 mini PC, a Galaxy
+Tab Active3), is used where it buys a substantial gain in precision, and the host it needs is stated. A slow host
+is told in the log; nothing is switched off for it (T, 7 Dec 2026).
+
+**Rules added after the plan** (T, 7 and 8 Dec 2026; they stand beside the plan's requirements):
+- No off-line limit: the app has none. The plan's stop for it is dropped; the stop when the implement's error keeps
+  growing stays.
+- The tractor's and the implement's receivers use one correction source (one base or NTRIP mount); two sources
+  is not a supported setup.
+- A plan is made at any speed AgOpenWeb steers at; there is no fall back to plain line guidance.
+- A wrong implement antenna height is the operator's to fix; nothing corrects it.
+- Elevation is logged from the tractor's receiver only.
+- A tow-between's pose comes from its implement GPS (Network IO › antenna behind the tool's hitch).
+- No Fork Extras switch; the work follows `Docs/UPSTREAM_GUIDELINES.md`.
+- Every phase ends with a review of the project against every rule, including ones added since, before the next
+  starts (the first: after phase 5, 8 Dec 2026).
 
 Each phase must pass its gate before the next starts. Phases 1 to 8 need no tractor time.
 
