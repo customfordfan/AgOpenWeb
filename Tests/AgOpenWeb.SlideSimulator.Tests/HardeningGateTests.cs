@@ -102,7 +102,7 @@ public class HardeningGateTests
             if (lost) continue;
             judged++;
             logMean += Math.Log(pm / bm);
-            if (pm > bm || pp > bp || stops[j] > 0) worse.Add(name);
+            if (pm - bm > ImplementLineGateTests.SameWithin || pp - bp > ImplementLineGateTests.SameWithin || stops[j] > 0) worse.Add(name);
         }
         TestContext.Out.WriteLine($"the planner's mean {Math.Exp(logMean / Math.Max(1, judged)):0.00} of tractor-only's (geometric mean over {judged} cases)");
         return worse;

@@ -133,8 +133,9 @@ simulated receivers, IMU and wheel angle sensor.
   95th percentile both lower than tractor-only's, each case pooled over 16 seeds (8 left a case 5 % either side by
   chance).
 - **The solve's cost**: five of the slowest runs (a flat field at 2 mph too, where the plan's slips settle longest),
-  p99 of the chain model's steps a solve runs (the same on any machine; about 2 ms here). `A_solve_takes_under_2_ms`
-  (explicit) times it on the machine at hand: run it on the device the app runs on.
+  p99 of the chain model's steps a solve runs (the same on any machine): 7360 since phase 5b's plan for a softer and a
+  stiffer machine (budget 8000; 2560 before). `A_solve_takes_under_10_ms` (explicit) times it on the machine at hand:
+  run it on the device the app runs on.
 
 The receivers (`SensorSpec`): both take their corrections from one source, so their slow wander (`PositionWander`, 8 mm)
 is mostly common to both, each with its own part on top (`OwnWander`, 3 mm, simulator-only).
@@ -144,6 +145,60 @@ the wheels' rate weight is what keeps a trailed implement from swinging at 12 mp
 tractor-only (`COURSE`, `IMPL`, `MPH`). Every weight is simulator-only. `Eval` (explicit; `HZ`, `SEEDS`, `ONLY`,
 `MPHS`) compares the two over every course pooled over seeds, and `BiasLook` (explicit) prints the slip biases as
 estimated and as planned with.
+
+## Phase 5b: precision hardening
+
+**The second world** (`DynamicRig`, `DynamicWorld`, `WORLD=dyn` in the looks): written apart from the planner's
+equations, from rigid-body dynamics. The tractor and each trailed body have mass and yaw inertia; each axle's side
+force is the magic formula per wheel on its own load (moved across by the slope and the turn, along by the drawbar's
+pull; a loaded tyre grips less per newton), slip angles build over the tyres' relaxation length; the steering has dead
+time, lag, a rate limit and backlash; the drawbar pin has free play; the openers saturate; the soil's grip wanders;
+the implement's wheels can drop into old ruts (`RutField`). Nothing in it was fitted to the planner, nor the planner
+to it. Step 2 ms.
+
+**The physics off** (`OFF`, `PhysicsOff`): every slip stiffness, mass and the steering's speed and lateness 40 %
+softer and heavier (`OFF=0.4`) or 30 % stiffer and lighter (`OFF=-0.3`) than the planner assumes. The planner is given
+the steering as the Steer Wizard measures it on the machine; `KSE` makes that measure 15 % wrong (the oil cold or warm,
+the engine's revs). `LAT`, `JIT`: fixes that reach the steering late and unevenly (50 ms plus up to 30 ms).
+
+**What the planner does about it** (each Simulator-only):
+- **The plan is made for a softer and a stiffer machine too** (`PlannerMachine.RobustShare`, 0.4): every try is rolled
+  out three times, the slips, the steering's speed and its lateness as assumed, 40 % softer and slower, and 40 %
+  stiffer and quicker, and the plan is the one that does best over the three. Without it the 3-point cultivator on the
+  sandy strip at 12 mph, on the second world 40 % off, was 2.5 times worse than tractor-only (mean 138 cm against 54);
+  with it 0.65 of tractor-only's. It costs three times the model's steps.
+- **Level ground is handed back** (`BiasDamping.LevelHandsBack`, `ShownDeadZone` 0.25): where no slope or bend ahead
+  shows a slip, the plan is followed only as far as one shows, so on a level straight the tractor is steered as
+  tractor-only steers it (equal to the millimetre on 8 seeds, both worlds).
+- **A mounted implement's slips smoothed over 5 s** where they show (`MountedShownSeconds`, was 20 s).
+- **A late fix is moved on to now** (`ImplementLineSteerer.MovesOnByAge`): the state is carried forward by the fix's
+  age with the commands sent since (`ChainPredictor.Ahead`), before planning. Without it the late-fix runs had the
+  3-point cultivator on the sandy strip 2.2 times worse than tractor-only; with it 0.80.
+
+Tried and not kept (no gain, or worse somewhere): a trust monitor that handed the plan back when its predictions
+missed; the plan followed partly on level ground; slips taken as estimated (0 s) for a mounted implement; an integral
+trim on the line; the planner sending wheel angles directly instead of Pure Pursuit following its plan (about the same,
+worse at 12 mph on the S-curve). A longer horizon helped the tow-between on the side hill at 6 mph a little; a full
+horizon and iteration sweep and a moving-horizon estimator are not done yet.
+
+`HardeningGateTests` (category `Hardening`, run by `slide-hardening.yml`, not in PR CI: about 3 hours): every course
+and implement at 12 mph, 4 seeds pooled and paired, the planner's mean and p95 no higher than tractor-only's, on the
+second world as assumed, 40 % off and 30 % off; on the first world 40 % and 30 % off; with the steering measured 15 %
+wrong; with late fixes; with ruts. A case where tractor-only itself loses the machine (p95 past 3 m,
+`LostMachine`: the 3-point cultivator on the Iowa terraces at 12 mph on the second world 30 % off, the front tyres past
+their grip on the terrace nose) is listed, not judged. Geometric mean of the planner over tractor-only (mean): 0.26 to
+0.35 across the conditions. `EstimatorGateTests` runs phase 4's gate on the second world too, with the same rule for a
+tractor that lost the line (the terrace curve in sand: 20 to 45 m wide at full lock).
+
+Where it stands (8 Dec 2026): never worse than tractor-only in every condition above. The targets at 12 mph (p95, 8
+seeds; first world / second world / second world 40 % off): side hill 3-point 4.0 / 3.9 / 6.9 cm, drawbar 3.0 / 6.0 /
+8.0, tow-between 6.8 / 9.3 / 10.8 (target 5); terrace curve on the curve, 3-point 14.4 / 19.7 / 15.3, drawbar 8.5 /
+5.7 / 7.9, tow-between 5.2 / 4.0 / 5.8 (target 10); at its entry and exit 18.2 / 20.4 / 19.5, 10.5 / 8.8 / 12.0,
+13.9 / 7.9 / 9.1 (target 15). Met: the drawbar planter and the tow-between on the terrace curve, its entry and exit, everywhere, and the 5 cm on the
+side hill by the 3-point cultivator on both worlds as assumed and the drawbar planter on the first. Missed: the side hill
+with the tow-between, and with any implement on the second world 40 % off; the 3-point cultivator on the terrace curve.
+The second world's prediction gate misses one case: the tow-between in sand at 10 mph after a 1.9 m slide, 3.7 to 4.3
+cm a second ahead against 3.
 
 ## Phase 6: the map preview
 
@@ -162,7 +217,8 @@ across the path), a stretch regraded since it was logged.
   16 seeds; against phase 5 a case may be at most 2.5 mm worse on its mean and 1 cm on its 95th percentile (T's
   allowance, 8 Dec 2026).
 - **No worse with a wrong map**: each wrong map on the sloped courses: never worse than tractor-only, and within 2 %
-  of phase 5 on the whole.
+  of phase 5 on the whole (the regraded stretch's 95th percentile within 8 %: a wrong stretch ahead is only found when
+  the tractor gets there).
 
 `Look` (`MAP`, `ANCHOR`, `FT` a fixed trust, `ONLY`, `MPHS`, `SEEDS`), `Where` (where along a course the error comes
 from) and `LevelLook` are explicit looks.

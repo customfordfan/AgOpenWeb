@@ -24,16 +24,21 @@ namespace AgOpenWeb.Models.ImplementSteer;
 /// <param name="ShownByBend">A line ahead bent this tightly (1/m) or more shows the trailed bodies' slips as they are.</param>
 /// <param name="ShownBySlopeDeg">A roll of this many degrees or more shows the trailed bodies' slips as they are.</param>
 /// <param name="MountedShownSeconds">With a mounted implement (no trailed body), the tractor's own slips are smoothed
-/// over this long instead where the ground or the line shows them (the same bend and roll); the default is
-/// <paramref name="SmoothSeconds"/>'s 20 s. Phase 5b (8 Dec 2026) tried them as the estimator gives them (0 s, nor held to
-/// stand out of their noise): the 3-point cultivator 20 to 80 % nearer its path on the first world, and on the second
-/// world with the machine's physics 40 % off what the planner assumes it swung across the line by 3 to 6 m at 12 mph
-/// (the terrace, the sand, the Iowa terraces), where the smoothed slips kept it within 8 to 11 cm on average.</param>
+/// over this long instead of <paramref name="SmoothSeconds"/> where the ground or the line shows them (the same bend and
+/// roll). Phase 5b (8 Dec 2026) tried them as the estimator gives them (0 s, nor held to stand out of their noise): the
+/// 3-point cultivator 20 to 80 % nearer its path on the first world, but on the second world with the machine's physics
+/// 40 % off what the planner assumes it swung across the line by 3 to 6 m at 12 mph (the terrace, the sand, the Iowa
+/// terraces). 5 s holds it there once the plan is also made for a softer and a stiffer machine
+/// (<see cref="PlannerMachine.RobustShare"/>), and gains the most of the quicker slips on the side hill.</param>
 /// <param name="LevelHandsBack">Where nothing shows a slip to correct (level ground, a straight line, the trailed bodies'
 /// slips too small to move the working point), the plan is followed only as far as a slip shows (<see
 /// cref="PlannedSlipBiases.PlanShare"/>): the tractor is steered on its line, as tractor-only guidance steers it. Phase
 /// 5b (8 Dec 2026): on the second world's level ground the plan's corrections were the receivers' noise, chased through
 /// the steering's play and the implement's own weight, half a centimetre worse than tractor-only.</param>
+/// <param name="ShownDeadZone">How much of a slip's showing (0 to 1, by the bend ahead and the roll) counts for nothing
+/// before the plan is followed and the mounted slips smoothed quicker; past it the share rises as its square. Phase 5b:
+/// with none, the receivers' noise on level ground still moved the plan a little; at 0.25 level ground is steered as
+/// tractor-only steers it, to the millimetre on 8 seeds on both worlds.</param>
 public sealed record BiasDamping(double SmoothSeconds = 20, double NoiseRatio = 2, double CurveFloor = 0.0005,
     double RearFloor = 0.001, double ImplementFloor = 0.001, double EffectFloor = 0.03, double ShownByBend = 0.01,
     double ShownBySlopeDeg = 2, double MountedShownSeconds = 5, bool LevelHandsBack = true, double ShownDeadZone = 0.25)

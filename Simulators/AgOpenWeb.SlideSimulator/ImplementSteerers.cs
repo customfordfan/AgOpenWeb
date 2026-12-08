@@ -171,6 +171,10 @@ public sealed class ImplementLineSteerer : ISteerer
     private int _missed;
     private double _lastFixT = double.NaN, _fixInterval = 0.1;
     private double _sent;
+    // the angles sent and when (the fix's arrival): the state is moved on to the arrival over the fix's age with them
+    private readonly double[] _sentAt = new double[32], _sentDeg = new double[32];
+    private int _sentHead, _sentCount;
+    private readonly double[] _ahead = new double[64];
 
     public ChainEstimator Estimator { get; }
     public ImplementLinePlanner Planner { get; }
@@ -276,10 +280,13 @@ public sealed class ImplementLineSteerer : ISteerer
         if (fix.T < SettleSeconds || !Estimator.Started)
         {
             _straight.Zero(_line.Start, 1);
-            return _sent = _follower.Steer(fix, _line, _straight);
+            return Sent(double.IsFinite(frame.ArrivedAt) ? frame.ArrivedAt : fix.T, _follower.Steer(fix, _line, _straight));
         }
 
         var state = Estimator.State;
+        double arrived = double.IsFinite(frame.ArrivedAt) ? frame.ArrivedAt : fix.T;
+        double age = arrived - fix.T;
+        if (MovesOnByAge && age > 1e-3) state = MovedOn(state, fix.T, age);
         double since = fix.T - _lastPlanT;
         _lastPlanT = fix.T;
         _clock.Restart();
@@ -298,14 +305,49 @@ public sealed class ImplementLineSteerer : ISteerer
         if (!_plan.Valid)
         {
             _straight.Zero(_line.Start, 1);
-            return _sent = _follower.Steer(fix, _line, _straight);
+            return Sent(arrived, _follower.Steer(fix, _line, _straight));
         }
-        if (direct) return _sent = Planner.CommandNow;
+        if (direct) return Sent(arrived, Planner.CommandNow);
         // Pure Pursuit steers from the fix, the plan was made on the estimate: moved by the fix's error (FollowerShift)
         var est = Planner.PlannedFrom;
         double look = _follower.Tuning.LookAhead(fix.SpeedMs, _follower.Memory.LastOffPath);
         double share = Planner.Biases.PlanShare;
         _followed.CopyScaledShifted(_plan, share, share * FollowerShiftShare * ImplementLinePlanner.FollowerShift(_line, est.E, est.N, est.Heading, e, n, fix.HeadingDeg * Math.PI / 180, look));
-        return _follower.Steer(fix, _line, _followed);
+        return Sent(arrived, _follower.Steer(fix, _line, _followed));
+    }
+
+    /// <summary>The estimator's state moved on from the fix's time to its arrival (the receiver's solve and the link):
+    /// the chain model run on with the angles sent meanwhile. Phase 5b: with fixes 50 to 80 ms late, planned from where
+    /// the machine was, the plan swung the 3-point cultivator on the sandy strip at 12 mph twice as far off as
+    /// tractor-only.</summary>
+    public bool MovesOnByAge { get; init; } = true;
+
+    private ChainState MovedOn(in ChainState state, double fixT, double age)
+    {
+        const double step = 0.01;
+        int n = Math.Min(_ahead.Length, (int)Math.Ceiling(age / step));
+        for (int i = 0; i < n; i++) _ahead[i] = SentAt(fixT + i * step);
+        var m = Planner.Machine;
+        return ChainPredictor.Ahead(state, m.Geometry, m.Slips, m.Steering, _ahead.AsSpan(0, n), step, Math.Min(age, n * step));
+    }
+
+    private double SentAt(double t)
+    {
+        double cmd = _sent;
+        for (int k = _sentCount - 1; k >= 0; k--)
+        {
+            int i = (_sentHead + k) % _sentAt.Length;
+            cmd = _sentDeg[i];
+            if (_sentAt[i] <= t) return cmd;
+        }
+        return cmd;
+    }
+
+    private double Sent(double at, double cmd)
+    {
+        if (_sentCount == _sentAt.Length) { _sentHead = (_sentHead + 1) % _sentAt.Length; _sentCount--; }
+        int i = (_sentHead + _sentCount) % _sentAt.Length;
+        _sentAt[i] = at; _sentDeg[i] = cmd; _sentCount++;
+        return _sent = cmd;
     }
 }

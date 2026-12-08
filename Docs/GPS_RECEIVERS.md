@@ -306,9 +306,16 @@ service, setting or screen: it is wired into the GPS cycle in phase 8, off by de
   it settles behind a straight on level ground (3 cm), unless a bend ahead (1/100 m) or a slope (2°) shows them,
   where they hold the implement on the line however small; a single trailed body's also by its own noise. Over every
   course the implement's error is 10 % lower than with the biases as estimated, and flat is better than tractor-only.
-- **What it costs**: about 0.6 to 1.0 ms a solve on a PC (p50; p99 1.6 to 1.7 ms), nothing allocated
-  (`ImplementLinePlannerTests`). The gate counts its work the same on any machine: p99 2560 steps of the chain model
-  (budget 3000), the wall-clock check (`A_solve_takes_under_2_ms`) is run on the device the app runs on.
+- **Planned for a machine that is not quite as assumed** (phase 5b, 8 Dec 2026; `PlannerMachine.RobustShare`): every
+  try is rolled out three times, with the slips, the steering's speed and its lateness as assumed, 40 % softer and
+  slower, and 40 % stiffer and quicker, and the plan is the best over the three. The steering is the one the Steer
+  Wizard measures on the machine. Where no slope or bend shows a slip the plan is handed back to the line
+  (`BiasDamping.LevelHandsBack`, `ShownDeadZone`): on level ground the tractor is steered as tractor-only steers it. A
+  mounted implement's slips are smoothed over 5 s where they show (`MountedShownSeconds`). A fix that reaches the
+  steering late is carried forward to now by its age with the commands sent since, before the plan is made.
+- **What it costs**: three times phase 5's: p99 7360 steps of the chain model a solve (budget 8000; 2560 before the
+  three rollouts), about 5 ms on the cloud's PC, nothing allocated (`ImplementLinePlannerTests`). The wall-clock check
+  (`A_solve_takes_under_10_ms`) is run on the device the app runs on.
 
 The gate (`ImplementLineGateTests`, the slide simulator; the planner reads only the simulated receivers, IMU and
 wheel angle sensor): against tractor-only guidance (the same Pure Pursuit on the line) on an 8° side hill, the
@@ -321,6 +328,14 @@ and moves both runs alike. On level ground (a flat straight with no slip, and a 
 wandering side pull) the planner is never worse than tractor-only: every implement at 6 and 12 mph and 10, 20 and
 50 Hz, mean and 95th percentile both lower, 16 seeds pooled (a run's difference there is a millimetre or two, under
 the receivers' wander): 0.87 to 1.00 of tractor-only's mean at 10 Hz.
+
+Phase 5b (`HardeningGateTests`, nightly by hand: `slide-hardening.yml`): a second simulated world written apart from the
+planner's equations (tyres that saturate, mass and yaw inertia, load transfer, hitch and steering play, ruts), the
+machine's physics 40 % softer or 30 % stiffer than the planner assumes, the steering measured 15 % wrong, fixes 50 ms
+late with 30 ms of jitter: every course and implement at 12 mph, 4 seeds paired, the planner never worse than
+tractor-only (mean and 95th percentile); 0.26 to 0.35 of its mean (geometric mean). A run where tractor-only itself
+slides off past 3 m (the tractor's grip gone) is listed, not judged. The simulator README's *Phase 5b* has the targets
+met and missed.
 
 ## The map preview (fork only)
 
@@ -340,15 +355,16 @@ phase 5's to the bit (`Solve`'s `mapTrust` 0).
 - **The map put right by what the tractor feels**: the difference between what the IMU reads now and what the map says
   under the tractor, as a slope on the ground (east and north, not roll and pitch), is added to the map everywhere
   ahead (`PlannerMachine.MapAnchorMetres`, all the way by definition). A map tilted as a whole (its survey, its datum,
-  another year's tillage) is then right ahead whichever way the line turns: a map tilted 3° went from 12 % worse than
-  phase 5 (as roll and pitch, faded over 15 m) to 4 % better.
+  another year's tillage) is then right ahead whichever way the line turns: with a map tilted 3°, the slope that
+  changes sides and the two terraced fields went from 22 % worse than phase 5 on their mean (the difference taken as
+  roll and pitch, faded over 15 m) to 4 % better.
 - **How far it is trusted** (`MapPreviewTrust`, every value simulator-only): the same difference, measured fix by fix
   under the tractor over the last 20 m of travel. None until 10 m are checked; full while its spread is at most 0.6°,
   none from 1.2°, none while it is over 3° (a map that far off is not this ground). The planner blends from the ground
   held to the map's by the trust. Another field's map is never trusted; a map set up 15 m off is trusted about two
-  thirds of the time and is still 4 % better than phase 5 on the whole. A stretch regraded since the map was logged is
-  only found when the tractor gets there: that is the cost of a wrong map (on the whole 2 % at most), paid where the
-  tractor first meets it, and phase 3's live check then takes those cells out.
+  thirds of the time and is still 3 % better than phase 5 on the whole. A stretch regraded since the map was logged is
+  only found when the tractor gets there: that is the cost of a wrong map, paid where the tractor first meets it
+  (the next paragraph), and phase 3's live check then takes those cells out.
 
 The gate (`MapPreviewGateTests`, category `MapPreview`, run by `slide-hardening.yml`, about an hour; the planner reads
 only the simulated receivers, IMU, wheel angle sensor and a map logged as the elevation log logs it: passes 3 m apart,
@@ -356,14 +372,18 @@ four seasons' tillage, a receiver's noise): on a terraced field whose hillside s
 (`Courses.IowaTerracesCoves`, coves and spurs, 6 to 12°), the map preview beats phase 5 on both simulated worlds, every
 implement at 6 and 12 mph, 4 seeds pooled: 0.90 and 0.94 of phase 5's mean, 0.95 and 0.92 of its 95th percentile.
 On every course (level ground on 16 seeds) it is never worse than tractor-only, and against phase 5 a case may be
-at most 2 mm worse on its mean and 1 cm on its 95th percentile (T, 8 Dec 2026: "If we lose a couple mm on an easy
+at most 2.5 mm worse on its mean and 1 cm on its 95th percentile (T, 8 Dec 2026: "If we lose a couple mm on an easy
 scenario, but gain a cm or two on a more difficult scenario that's ok"). The one case that uses it: the tow-between at
-6 mph where the slope changes sides, on the first world, 2 mm worse on its mean and 5 to 7 mm on its 95th percentile
+6 mph where the slope changes sides, on the first world, 2.4 mm worse on its mean and 6 mm on its 95th percentile
 (the slips learnt on one side of the hill planned with across the change, as the plan now sees it coming; phase 5b's to
 look at). The SW Iowa terraces' contour pass gains only 1 to 3 %: its roll hardly changes along the pass, and its
 error is the sandy strip, which no map of slopes shows (phase 7). Wrong maps (`With_a_wrong_map_the_preview_is_no_worse`):
-set up 15 m off, tilted 3° as a whole, another field's, regraded over 200 m; never worse than tractor-only, and no
-more than 2 % worse than phase 5 on the whole.
+on the side hill, the terrace curve, the slope that changes sides and both terraced fields, never worse than
+tractor-only; against phase 5 (mean / 95th percentile, geometric mean) set up 15 m off 0.97 / 0.97, tilted 3° as a whole
+1.02 / 1.00, another field's 1.00 / 1.00 (never trusted). Regraded over 200 m since it was logged (the map level where
+the ground is not) 1.02 / 1.07: the tractor coming to the stretch plans for the level ground the map promises, the
+worst single case the 3-point cultivator on the side hill at 12 mph, 3.9 cm at its 95th percentile with phase 5, 6.5
+with the map, 13.7 with tractor-only.
 
 ## Setting up a receiver
 
