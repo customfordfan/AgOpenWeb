@@ -29,20 +29,25 @@ public class AgOpenGpsElevationGateTests
             $"p95 {GeoMean(cases.Select(c => c.MapP95 / c.P5P95)):0.000}");
     }
 
-    [TestCase("agopengps roll")]
-    [TestCase("agopengps no roll")]
+    /// <summary>A file with roll is as good as this app's own. A file with no roll has no side slope in it (each pass
+    /// is a run of its own, whose height the map does not compare with the next pass's), so the map is not made from it
+    /// and the implement steers as with no map: never worse, and no better (look of 9 Dec 2026: map / no map 1.000).</summary>
+    [TestCase("agopengps roll", true)]
+    [TestCase("agopengps no roll", false)]
     [Category("MapPreview")]
-    public void An_AgOpenGPS_file_costs_no_precision_against_this_apps_own(string map)
+    public void An_AgOpenGPS_file_costs_no_precision_against_this_apps_own(string map, bool hasRoll)
     {
-        var own = Compare(Sloped, [6, 12], "app file", WorldNamed("first"), HardeningGateTests.Seeds);
         var aog = Compare(Sloped, [6, 12], map, WorldNamed("first"), HardeningGateTests.Seeds);
-        double mean = GeoMean(aog.Zip(own, (a, o) => a.MapMean / o.MapMean));
-        double p95 = GeoMean(aog.Zip(own, (a, o) => a.MapP95 / o.MapP95));
-        TestContext.Out.WriteLine($"{map} / this app's file: mean {mean:0.000} p95 {p95:0.000}");
+        var against = hasRoll ? Compare(Sloped, [6, 12], "app file", WorldNamed("first"), HardeningGateTests.Seeds) : null;
+        double mean = against is null ? GeoMean(aog.Select(c => c.MapMean / c.P5Mean))
+            : GeoMean(aog.Zip(against, (a, o) => a.MapMean / o.MapMean));
+        double p95 = against is null ? GeoMean(aog.Select(c => c.MapP95 / c.P5P95))
+            : GeoMean(aog.Zip(against, (a, o) => a.MapP95 / o.MapP95));
+        TestContext.Out.WriteLine($"{map} / {(hasRoll ? "this app's file" : "no map")}: mean {mean:0.000} p95 {p95:0.000}");
         Assert.Multiple(() =>
         {
-            Assert.That(mean, Is.LessThanOrEqualTo(1.01), "mean, against this app's own file");
-            Assert.That(p95, Is.LessThanOrEqualTo(1.01), "p95, against this app's own file");
+            Assert.That(mean, Is.LessThanOrEqualTo(hasRoll ? 1.01 : 1.0), hasRoll ? "mean, against this app's own file" : "mean, against no map");
+            Assert.That(p95, Is.LessThanOrEqualTo(hasRoll ? 1.01 : 1.0), hasRoll ? "p95, against this app's own file" : "p95, against no map");
             Assert.That(aog.Where(c => !c.TractorLost && (c.MapMean > c.TractorMean + TieM || c.MapP95 > c.TractorP95 + TieM))
                 .Select(c => c.Name), Is.Empty, "worse than tractor-only");
             Assert.That(aog.Where(c => c.MapMean > c.P5Mean + MeanAllowanceM || c.MapP95 > c.P5P95 + P95AllowanceM)

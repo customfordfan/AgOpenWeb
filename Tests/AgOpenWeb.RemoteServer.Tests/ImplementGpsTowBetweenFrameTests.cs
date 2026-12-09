@@ -56,11 +56,11 @@ public class ImplementGpsTowBetweenFrameTests
         byte[] off = WireCodec.EncodeStatus(status);
         Assert.Multiple(() =>
         {
-            Assert.That(tbt[^6], Is.EqualTo(1));
-            Assert.That(BitConverter.ToSingle(tbt, tbt.Length - 5), Is.EqualTo(1.6f));
-            Assert.That(trailing[^6], Is.EqualTo(0));
-            Assert.That(off[^6], Is.EqualTo(0), "written with the implement GPS off too");
-            Assert.That(BitConverter.ToSingle(off, off.Length - 5), Is.EqualTo(0f));
+            Assert.That(tbt[^7], Is.EqualTo(1));
+            Assert.That(BitConverter.ToSingle(tbt, tbt.Length - 6), Is.EqualTo(1.6f));
+            Assert.That(trailing[^7], Is.EqualTo(0));
+            Assert.That(off[^7], Is.EqualTo(0), "written with the implement GPS off too");
+            Assert.That(BitConverter.ToSingle(off, off.Length - 6), Is.EqualTo(0f));
         });
     }
 
@@ -70,8 +70,9 @@ public class ImplementGpsTowBetweenFrameTests
         var status = Projector().BuildStatus();
         Assert.Multiple(() =>
         {
-            Assert.That(WireCodec.EncodeStatus(status with { SimRealistic = true })[^1], Is.EqualTo(1));
-            Assert.That(WireCodec.EncodeStatus(status)[^1], Is.EqualTo(0));
+            Assert.That(WireCodec.EncodeStatus(status with { SimRealistic = true })[^2], Is.EqualTo(1));
+            Assert.That(WireCodec.EncodeStatus(status)[^2], Is.EqualTo(0));
+            Assert.That(WireCodec.EncodeStatus(status)[^1], Is.EqualTo(0), "then no implement steering (phase 8)");
             string js = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js"));
             Assert.That(js, Does.Contain("const simRealistic = o < dv.byteLength && !!u8();"),
                 "read only when the frame has it: a host from before it still works");
@@ -115,5 +116,29 @@ public class ImplementGpsTowBetweenFrameTests
             dir = dir.Parent;
         Assert.That(dir, Is.Not.Null, "the repository root was not found above the test directory");
         return Path.Combine(dir!.FullName, "Shared", "AgOpenWeb.RemoteServer", "wwwroot");
+    }
+
+    [Test]
+    public void The_status_frame_ends_with_the_implement_steering_as_the_page_reads_it()
+    {
+        var status = Projector().BuildStatus() with
+        {
+            ImplementSteer = new ImplementSteerDto(1 | 2 | 8, "", 0.021, 0.018, 0.9, 0.7, 1.1, 1.6,
+                [10f, 11f], [20f, 21f]),
+        };
+        byte[] frame = WireCodec.EncodeStatus(status);
+        // from the end: n pairs of f32 (16), i32 n, six f32 (24), the why-not string (empty), u8 flags, u8 there
+        int pathAt = frame.Length - 16, nAt = pathAt - 4, floatsAt = nAt - 24;
+        Assert.Multiple(() =>
+        {
+            Assert.That(BitConverter.ToInt32(frame, nAt), Is.EqualTo(2));
+            Assert.That(BitConverter.ToSingle(frame, pathAt), Is.EqualTo(10f));
+            Assert.That(BitConverter.ToSingle(frame, pathAt + 4), Is.EqualTo(20f), "east then north");
+            Assert.That(BitConverter.ToSingle(frame, floatsAt), Is.EqualTo(0.021f), "the error now");
+            Assert.That(BitConverter.ToSingle(frame, floatsAt + 20), Is.EqualTo(1.6f), "the plan's time");
+            string js = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js"));
+            Assert.That(js, Does.Contain("if (o < dv.byteLength && u8()) {\n            const flags = u8(), whyNot = str();"),
+                "read only when the frame has it");
+        });
     }
 }

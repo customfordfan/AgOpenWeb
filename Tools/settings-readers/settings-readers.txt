@@ -21,6 +21,8 @@ autosteer.acquireFactor
   writes   GuidanceConfig.GoalPointAcquireFactor
   app      GoalLookAheadDistance.For
   app      LineTuneViewModel.Start
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
   app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> AcquireFactor
   page     SceneProjector.ConfigFingerprint
@@ -214,6 +216,7 @@ autosteer.isStanleyMode
   app      LineTuneViewModel.Accept  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Stanley  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Start  (via GuidanceConfig.IsStanley)
+  app      ProfileChain.WhyNot  (via GuidanceConfig.IsStanley)
   app      SteeringGainsStepViewModel.OnEntering  (via GuidanceConfig.IsStanley)
   app      UTurnSpeed.TractorOf  (via GuidanceConfig.IsStanley)
   page     SceneProjector.BuildAutoSteer -> IsStanleyMode  (via GuidanceConfig.IsStanley)
@@ -287,6 +290,10 @@ autosteer.maxSteerAngle
   app      MaxSteeringAngleStepViewModel.Keep
   app      MaxSteeringAngleStepViewModel.OnEntering
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   app      SteerSettingsLog.VehicleSettings
   app      UTurnSpeed.TractorOf
   app      YouTurnStateMachine (initializer)  (via VehicleConfig.MinTurningRadius)
@@ -502,6 +509,8 @@ autosteer.speedFactor
   app      GoalLookAheadDistance.For
   app      GuidanceStep.CalculateTrackGuidance
   app      LineTuneViewModel.Start
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
   app      UTurnSpeed.TractorOf
   page     SceneProjector.BuildAutoSteer -> SpeedFactor
   page     SceneProjector.ConfigFingerprint
@@ -557,6 +566,8 @@ autosteer.steerResponseHold
   app      GoalLookAheadDistance.For
   app      GuidanceStep.LookAheadHold
   app      LineTuneViewModel.Start
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
   app      UTurnSpeed.TractorOf
@@ -615,6 +626,10 @@ autosteer.wasOffset
 autosteer.wheelSpeed
   writes   AutoSteerConfig.WheelSpeedDegS
   app      GpsSimulationService.Tick
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   app      TuneSteeringStepViewModel (initializer)
   app      TuneSteeringStepViewModel.Accept
   app      TuneSteeringStepViewModel.RunTuningAsync
@@ -664,36 +679,54 @@ conn.gpsConfigured
 conn.implementGpsAntennaBehindHitch
   writes   ConnectionConfig.ImplementGpsAntennaBehindHitch
   app      ImplementGpsService.FittingNow
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      ProfileChain.WhyNot
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   save     ConfigurationService
 
 conn.implementGpsAntennaHeight
   writes   ConnectionConfig.ImplementGpsAntennaHeight
   app      ImplementGpsService.FittingNow
   app      ImplementGpsService.PublishView
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   save     ConfigurationService
 
 conn.implementGpsAntennaRight
   writes   ConnectionConfig.ImplementGpsAntennaRight
   app      ImplementGpsService.FittingNow
   app      ImplementGpsService.PublishView
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   save     ConfigurationService
 
 conn.implementGpsEnabled
   writes   ConnectionConfig.ImplementGpsEnabled
   app      ImplementGpsService.OwnsWorkSwitch
   app      ImplementGpsService.SyncListener
+  app      ProfileChain.WhyNot
   save     ConfigurationService
 
 conn.implementGpsRollInvert
   writes   ConnectionConfig.ImplementGpsRollInvert
   app      ImplementGpsService.FittingNow
   app      ImplementGpsService.PublishView
+  app      ImplementSteerService.Tick
+  app      RealisticSimulation.ImplementSentence
   save     ConfigurationService
 
 conn.implementGpsRollZero
   writes   ConnectionConfig.ImplementGpsRollZero
   app      ImplementGpsService.FittingNow
   app      ImplementGpsService.PublishView
+  app      ImplementSteerService.Tick
+  app      RealisticSimulation.ImplementSentence
   save     ConfigurationService
 
 conn.implementGpsWorkSwitch
@@ -778,7 +811,7 @@ display.elevationLogEnabled
   app      MainViewModel.OpenElevationLog
   page     SceneProjector.BuildDisplay -> ElevationLogEnabled
   page     SceneProjector.ConfigFingerprint
-  js       elevationLogEnabled: used by no script; shown in index.html
+  js       elevationLogEnabled: network.js; shown in index.html
   save     ConfigurationService
 
 display.extraGuidelines
@@ -1299,6 +1332,8 @@ tool.defaultSectionWidth
   app      PerImplementService.Offer  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
+  app      RealisticSimulation.Width  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      RealisticSimulation.Width  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.ImplementWidthAfter > VehicleToolLimits.Check)
   app      RenderPose.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1627,6 +1662,8 @@ tool.numSections
   app      PerImplementService.Offer  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      PerImplementService.Offer  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
+  app      RealisticSimulation.Width  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      RealisticSimulation.Width  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.ImplementWidthAfter > VehicleToolLimits.Check)
   app      RenderPose.OnRenderPullTick  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1960,6 +1997,9 @@ tool.pivotSide
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      RigGeometry.ToolBehindPivot
@@ -2019,6 +2059,7 @@ tool.sectionWidth
   app      PassEnds.RigSides  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PerImplementService.Offer  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
+  app      RealisticSimulation.Width  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RenderPose.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      SectionControlService.RecalculateSectionPositions  (via ToolConfig.GetSectionWidth)
@@ -2091,6 +2132,11 @@ tool.tankTrailingHitchLength
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      ProfileChain.WhyNot
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      RigGeometry.TrailedToolCentre
@@ -2109,6 +2155,11 @@ tool.trailingHitchLength
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      ProfileChain.WhyNot
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      RigGeometry.ToolBehindPivot
@@ -2125,6 +2176,10 @@ tool.trailingHitchLength
 
 tool.trailingMaxAngle
   writes   ToolConfig.TrailingMaxAngle
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   app      RigGeometry (initializer)
   app      RigGeometry.Stamp
   app      RigGeometry.TrailedMaxAngle
@@ -2140,6 +2195,9 @@ tool.trailingToolToPivotLength
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      RigGeometry.ToolBehindPivot
@@ -2172,6 +2230,8 @@ tool.type
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
   app      ProfilePicker.Apply
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   app      RemoteServerWiring.ApplyCheckedConfigSet
   app      RigGeometry.Mount
   app      RigGeometry.TrailedToolCentre
@@ -2191,6 +2251,9 @@ tool.workingPointFromHitch
   writes   ToolConfig.WorkingPointFromHitch
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   app      RigGeometry.AttachX
   app      RigGeometry.AxleToWorkingPoint
   page     SceneProjector.BuildConfig -> WorkingPointFromHitch
@@ -2223,7 +2286,7 @@ tram.display
   page     SceneProjector.BuildConfig -> Display
   page     SceneProjector.BuildTick
   page     SceneProjector.ConfigFingerprint
-  js       display: app-menu.js, bars.js, card-pane.js, core.js, fields.js, fps-test.js, hud-tools.js, map-draw.js, map-input.js, osk.js, overlays.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in config-panels.js, index.html, settings-panels.js
+  js       display: app-menu.js, bars.js, card-pane.js, core.js, fields.js, fps-test.js, hud-tools.js, map-draw.js, map-input.js, network.js, osk.js, overlays.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in config-panels.js, index.html, settings-panels.js
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 tram.line
@@ -2524,6 +2587,10 @@ vehicle.antennaHeight
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   app      TerrainSurfaceService.OnCycle
   app      TerrainSurfaceService.Tick
   page     SceneProjector.BuildConfig -> AntennaHeight
@@ -2541,6 +2608,10 @@ vehicle.antennaOffset
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   page     SceneProjector.BuildConfig -> AntennaOffset
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -2558,6 +2629,10 @@ vehicle.antennaPivot
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   page     SceneProjector.BuildConfig -> AntennaPivot
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -2573,6 +2648,10 @@ vehicle.antennaSide
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   page     SceneProjector.BuildConfig -> AntennaOffset
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -2619,6 +2698,10 @@ vehicle.frontHitchLength
   writes   VehicleConfig.FrontHitchLength
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   app      RigGeometry.AttachX
   app      RigGeometry.AxleToWorkingPoint
   page     SceneProjector.BuildConfig -> FrontHitchLength
@@ -2639,6 +2722,11 @@ vehicle.hitchLength
   app      GoAroundPasses.Margin
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      ProfileChain.WhyNot
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   app      RigGeometry.AttachX
   page     SceneProjector.BuildConfig -> HitchLength
   page     SceneProjector.ConfigFingerprint
@@ -2687,6 +2775,10 @@ vehicle.threePointHitchLength
   writes   VehicleConfig.ThreePointHitchLength
   app      JobRig.From
   app      MainViewModel.SteeringGeometry
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   app      RigGeometry.AttachX
   app      RigGeometry.AxleToWorkingPoint
   page     SceneProjector.BuildConfig -> ThreePointHitchLength
@@ -2707,6 +2799,8 @@ vehicle.trackWidth
   app      GpsPipelineService.UpdateHeadlandWay
   app      PassEnds.RigSides
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   app      TramLineService.DetectTramWheels
   app      TramLineService.GenerateBoundaryTramTracks
   app      TramLineService.GenerateConcentricTramLanes
@@ -2741,6 +2835,8 @@ vehicle.type
   app      MainViewModel.SteeringGeometry
   app      ObstacleDetour.TrailedCutIn
   app      ProfilePicker.Apply
+  app      RealisticSimulation.Implement
+  app      RealisticSimulation.MachineStamp
   app      RemoteServerWiring.ApplyCheckedConfigSet
   app      RigGeometry.Mount
   app      RigGeometry.TrailedToolCentre
@@ -2785,6 +2881,11 @@ vehicle.wheelbase
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
+  app      ProfileChain.From
+  app      ProfileChain.Stamp
+  app      ProfileChain.WhyNot
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.Tractor
   app      UTurnSpeed.TractorOf
   app      VehicleDimensionsStepViewModel.OnEntering
   app      VehicleDimensionsStepViewModel.ReloadFromStore

@@ -419,6 +419,62 @@ sandy strip, three passes in a row at 12 mph, the gain carried over, the learnin
 (20.6 to 17.4 cm, and 23.8 to 16.5 cm); a tractor whose steering is twice as slow as the planner is told learns the
 same gain within 0.5; never worse than tractor-only.
 
+## Steering the tractor for the implement (fork only)
+
+Phase 8 of the passive implement steering plan: what phases 3 to 7 built now steers the tractor, on lines. Network IO ›
+Implement GPS › *Steer the tractor for the implement* (`Connections.ImplementSteerEnabled`, `implementSteer.set|1|0`, in
+AppSettings, **off by default**). On, with AutoSteer on an AB line or a curve, going forward, the tractor's wheel angle is
+the planner's (the implement's working point held on its pass) instead of Pure Pursuit's for the tractor. U-turns, the
+way onto a pass, the S beside a fence, contour and recorded paths keep the app's own guidance (phase 9).
+
+- **One core, the simulator's.** `ImplementSteerCore` (`Models/ImplementSteer`) is the estimator, the planner, the map
+  preview, the ground's memory and the follower the slide simulator's gates passed; the simulator's steerers are thin
+  wrappers round it now, and its gates give the same numbers to the last digit. The GPS cycle runs it in
+  `ImplementSteerStep` (`Services/Pipeline/Cycle`), before the guidance step; `GuidanceStep` takes its wheel angle for
+  the line (`IImplementLineSteering.TrySteer`). The line steered is the pass as the cycle has it (offset, nudged, bent
+  round Go around obstacles), read round the tractor by `LineWindow`.
+- **The machine is the operator's profiles** (`ProfileChain`): the wheelbase, the antenna, the drawbar pin, the
+  implement's hitch lengths (a tow-between's cart too), a mounted implement's place, Network IO's implement antenna,
+  Max Steer Angle, the wheels' speed (Tune steering's, 15°/s when not measured) and its reaction (Tune steering's
+  `reactionS`, at most 0.4 s), Pure Pursuit's look-ahead settings. A measure it needs and does not have is a reason, said
+  on the card; nothing is guessed. **Pure Pursuit only**: with Stanley chosen it does not steer (the card says so).
+- **Switching it on is refused** (a toast) with AutoSteer on (either way: the steering never changes under the tractor),
+  with a measure missing, without a tractor fix in the last 2 s, without the tractor's roll (a dual antenna or an IMU)
+  or without RTK fixed (`ImplementSteerService.Set`). Before it goes on the page says what borrowed roll costs (an
+  implement with no roll sensor of its own) and reminds that the elevation log feeds the map preview.
+- **Every stop takes AutoSteer off**, with the alarm, a toast in words and an `[Implement steer]` block of the last 10 s
+  in the log (`SteerSupervisor`, `SteerStops`): the implement's fix lost, the implement or the tractor no longer RTK
+  fixed, the tractor's roll lost, a roll sensor on the implement gone silent (never swapped for borrowed roll), the
+  planner failing twice running, the wheels not following the angle asked for 2 s (`WheelFollowWatch`: a steering
+  fault), and the implement's distance from its line growing on and on (`GrowingErrorWatch`). It never falls back to
+  plain line guidance by itself. Each stop is triggered in `ImplementSteerStepTests`.
+- **The frame it works in** is the receivers' own: the tractor's fix less the Offset Fix and the RTK hold, so both
+  receivers are compared as they were measured. Their times are the receivers' centiseconds when both sentences carry
+  them (across midnight too), else the motion clock (the simulator).
+- **What a pair learned is kept** (T's note on phase 8): the ground's memory gain (`MemoryGainState`) of each vehicle and
+  tool profile pair in `<data folder>/ImplementSteer/<vehicle>+<tool>.json` (each name with `%XX` for a character a file
+  can't hold, `%` and `+`), saved every 30 s and at the stop, read back when the pair is used again
+  (`ImplementSteerService`, host loop, its own 5 Hz timer).
+- **The screen**: the card's line under the switch (steering, settled, map and learning in use, borrowed roll, the
+  error now and the one the plan expects, the planner's time) from the Status frame's last field (`ImplementSteerDto`),
+  and the working point's predicted path drawn on the map in cyan (`implementSteerPathSk` in `js/map-layers.js`).
+
+**AgOpenGPS's elevation files** (T, 9 Dec 2026: "make sure that elevation files logged with AgOpenGPS aren't causing us
+any issues accuracy-wise"). AgOpenGPS (`Position.designer.cs`) writes its fix already moved sideways by its roll, the
+antenna's altitude less the antenna height straight down, the heading in **radians** and 88888 for no roll, its easting
+and northing with thousands separators. They were read as this app's older rows: the place moved sideways a second time
+(0.45 m on an 8° side hill with a 3.2 m antenna), the roll laid across a heading read as degrees (every pass taken to
+point north), a receiver with no tilt sensor read as level everywhere, and every row more than 999.99 m from the field's
+origin left out. The import now marks its rows (`agopengps` in the pitch cell, `Docs/FIELD_FILE_FORMATS.md`) and reads
+them as written; older rows imported before the mark are told by their headings (`ElevationLogService.LooksLikeAgOpenGps`).
+The gate (`AgOpenGpsElevationGateTests`, category `MapPreview`) builds the same seasons' map through the files and the
+app's own import and reading three ways, this app's log, AgOpenGPS's with an IMU, AgOpenGPS's with no roll, and holds
+AgOpenGPS's to this app's and to no map.
+
+**The full rig** (`ImplementSteerFullRigTests`): the app's realistic simulator (phase 7b's physics, a trailed 6 m drill
+on an ordinary field) through the real GPS cycle and the implement receiver's parser, 500 m of pass: the drill 2.4 cm
+from its pass on average and 4.0 cm at the 95th percentile, against 5.8 and 8.9 cm with tractor-only guidance.
+
 ## Setting up a receiver
 
 ### Bynav T1-FD / Unicore UM982, dual antenna

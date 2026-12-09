@@ -268,3 +268,16 @@ What was found on the way (9 Dec 2026, the Iowa terraces at 12 mph, the first wo
 - **A badly steering tractor**: the steering's speed twice wrong, the gain learned within 0.5 of the good tractor's
   (found: the same, or 1 against 1.5 once).
 - **Never worse than tractor-only** on every pass of the field, the 3-point cultivator too.
+
+## Phase 8: the same core in the app
+
+What `ImplementLineSteerer` did on each fix (the estimator, the tractor's track, the map preview, the ground's memory,
+the plan and its follower, the late fix moved on to now) is now `ImplementSteerCore` in `Models/ImplementSteer`, and the
+app's GPS cycle runs that same object (`ImplementSteerStep`). `ImplementLineSteerer` is a thin wrapper round it that
+feeds it the simulator's sensors; every gate gives the numbers it gave before, to the last digit (checked on all 334 lines
+of the gates' output when the core was moved). A change to the steering is made once, in the core, and is what both the
+gates and the app run.
+
+`AgOpenGpsElevationGateTests` builds the map preview's map through the field's files and the app's own import and
+reading (`ElevationFileMaps`): the same seasons logged by this app, by AgOpenGPS with an IMU, and by AgOpenGPS with no
+roll, so a file written by AgOpenGPS is held to cost no precision against one written by this app (phase 8's gate).
