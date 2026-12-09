@@ -147,7 +147,7 @@ public class GroundAheadGateTests
 
     /// <summary>The implement's place from its antenna, solved as the app solves it (<see cref="ImplementGpsGeometry"/>)
     /// with the roll the sensor would give (the truth), with the roll borrowed from the tractor's track, and with none.</summary>
-    private sealed class BorrowedScore(SlidingRig rig) : ISimObserver
+    private sealed class BorrowedScore(IRig rig) : ISimObserver
     {
         private readonly TractorTrack _track = new(rig.Implement.Antenna!.Behind + rig.PinBehind + rig.Tractor.AntennaAhead);
         private double _pinE = double.NaN, _pinN;

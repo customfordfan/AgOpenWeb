@@ -31,7 +31,7 @@ namespace AgOpenWeb.SlideSimulator;
 /// <para>Each body's roll is the ground's under its own wheels: a wide implement on a terrace ridge rolls differently from
 /// the tractor beside it. Lengths are horizontal; heights are the terrain's. One thread; nothing allocated per step.</para>
 /// </summary>
-public sealed class SlidingRig
+public sealed class SlidingRig : IRig
 {
     public const double G = 9.81;
 

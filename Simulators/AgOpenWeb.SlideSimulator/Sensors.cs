@@ -42,6 +42,12 @@ public sealed record SensorSpec
     public (double From, double To)[] ImplementRollOutages { get; init; } = Array.Empty<(double, double)>();
 
     public int Seed { get; init; } = 1;
+    /// <summary>Seconds from a fix's instant to its arrival at the steering (the receiver's solve and the link); the fix
+    /// keeps its own instant and time of day. 0: at once.</summary>
+    public double LatencySeconds { get; init; }
+    /// <summary>Up to this many seconds more, at random for each fix (a link that holds packets back); fixes still
+    /// arrive in order.</summary>
+    public double JitterSeconds { get; init; }
 }
 
 /// <summary>Seeded noise, nothing allocated per draw.</summary>
@@ -50,6 +56,9 @@ public sealed class Noise(int seed)
     private readonly Random _rng = new(seed);
     private double _spare;
     private bool _hasSpare;
+
+    /// <summary>A uniform draw in [0, 1).</summary>
+    public double Uniform() => _rng.NextDouble();
 
     /// <summary>A normal draw, mean 0, standard deviation <paramref name="sigma"/>.</summary>
     public double Gauss(double sigma)

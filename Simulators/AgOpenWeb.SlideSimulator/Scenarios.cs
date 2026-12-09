@@ -80,10 +80,12 @@ public static class Courses
 public static class Sim
 {
     public static SlideSimulation On(Course course, ImplementSpec implement, double speedMs,
-        SensorSpec? sensors = null, TractorSpec? tractor = null, ISteerer? steerer = null, double realTimeFactor = 0)
+        SensorSpec? sensors = null, TractorSpec? tractor = null, ISteerer? steerer = null, double realTimeFactor = 0,
+        DynamicWorld? world = null)
     {
         var t = tractor ?? TractorSpec.RowCrop;
-        var rig = new SlidingRig(t, implement, course.Terrain);
+        if (world?.Ruts is { Path: null } ruts) world = world with { Ruts = ruts with { Path = course.Path } };
+        IRig rig = world is null ? new SlidingRig(t, implement, course.Terrain) : new DynamicRig(t, implement, course.Terrain, world);
         var sim = new SlideSimulation(rig, course.Path, sensors ?? new SensorSpec(), steerer) { RealTimeFactor = realTimeFactor };
         return sim.StartOnPath(speedMs);
     }

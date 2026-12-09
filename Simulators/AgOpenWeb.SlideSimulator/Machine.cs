@@ -48,6 +48,20 @@ public sealed record TractorSpec
 
     /// <summary>A 200 hp row-crop tractor with front-wheel assist.</summary>
     public static TractorSpec RowCrop => new();
+
+    /// <summary>The same tractor with its physics <paramref name="share"/> off what was measured (0.4: 40 %), the way a
+    /// planner set up from the specs would meet it: + softer tyres, more mass, slower steering; - the other way. The
+    /// lengths stay (they are measured with a tape). Simulator-only.</summary>
+    public TractorSpec PhysicsOff(double share)
+    {
+        double k = 1 + share;
+        return this with
+        {
+            FrontCornering = FrontCornering / k, RearCornering = RearCornering / k, Mass = Mass * k,
+            RelaxationLength = RelaxationLength * k,
+            Steering = Steering with { RateDegS = Steering.RateDegS / k, LagS = Steering.LagS * k, DelayS = Steering.DelayS * k },
+        };
+    }
 }
 
 /// <summary>The steering valve or motor at the wheels.</summary>
@@ -84,6 +98,18 @@ public sealed record TrailedSpec
     public double ToRearHitch { get; init; }
     /// <summary>The largest angle to the body ahead, degrees.</summary>
     public double MaxAngleDeg { get; init; } = 80;
+
+    /// <summary>The same body with its physics <paramref name="share"/> off (see <see cref="TractorSpec.PhysicsOff"/>):
+    /// + softer tyres and openers, more mass, draft and side pull.</summary>
+    public TrailedSpec PhysicsOff(double share)
+    {
+        double k = 1 + share;
+        return this with
+        {
+            Mass = Mass * k, Cornering = Cornering / k, OpenerStiffness = OpenerStiffness / k,
+            OpenerSidePull = OpenerSidePull * k, Draft = Draft * k, RollingResistance = RollingResistance * k,
+        };
+    }
 }
 
 /// <summary>The implement: its linkage, its working width and where it works, the trailed bodies of a trailed one, a
@@ -188,6 +214,18 @@ public sealed record ImplementSpec
         MountedMass = 900,
         Antenna = null,
     };
+
+    /// <summary>The same implement with its physics <paramref name="share"/> off (see <see cref="TractorSpec.PhysicsOff"/>).</summary>
+    public ImplementSpec PhysicsOff(double share)
+    {
+        double k = 1 + share;
+        return this with
+        {
+            Tool = Tool.PhysicsOff(share), Tank = Tank?.PhysicsOff(share),
+            MountedMass = MountedMass * k, MountedOpenerStiffness = MountedOpenerStiffness / k,
+            MountedOpenerSidePull = MountedOpenerSidePull * k,
+        };
+    }
 }
 
 /// <summary>An antenna on a body: <paramref name="Behind"/> its hitch point (forward of it for a front-mounted one),
