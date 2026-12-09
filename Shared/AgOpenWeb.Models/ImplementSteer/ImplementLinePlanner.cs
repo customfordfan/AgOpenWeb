@@ -71,6 +71,14 @@ public sealed record PlannerMachine(ChainGeometry Geometry, ChainSlips Slips, St
     /// stiffer and quicker, and the three costs are added: a plan that only works on the machine as modelled is not
     /// taken. 0: the machine as modelled only. Simulator-only value.</summary>
     public double RobustShare { get; init; } = 0.4;
+
+    /// <summary>The map preview (phase 6): the map's slope ahead is taken with the difference between what the IMU reads
+    /// now and what the map says here added to it, as a slope on the ground (east and north), carried this many metres
+    /// ahead before it fades (infinity: all the way). A map a little off as a whole (tilted by its survey, its datum, another
+    /// year's tillage) is then right ahead as near the tractor. Measured: all the way did as well as 15 m on a right map and
+    /// turned a map tilted 3° from 12 % worse than phase 5 to 4 % better. Simulator-only value.</summary>
+    public double MapAnchorMetres { get; init; } = double.PositiveInfinity;
+
 }
 
 /// <summary>
@@ -133,6 +141,9 @@ public sealed class ImplementLinePlanner
     private PurePursuitMemory _follower;
     private double _lastCommand, _pivotStation, _horizon, _tractorRoll;
     private double _wheel = double.NaN;
+    // the map preview: how much it is trusted, and the IMU's difference from the map now (the tractor's roll and pitch,
+    // the implement's roll), carried ahead and faded out
+    private double _mapTrust, _dE, _dN, _dImplRoll, _implStation, _tractorPitch;
 
     /// <summary>The state the last plan was made from: the estimator's, with the wheels and the slip biases as
     /// planned with.</summary>
@@ -215,8 +226,11 @@ public sealed class ImplementLinePlanner
     /// seconds since the plan given was made (the receivers' time between fixes). <paramref name="fixInterval"/>: the
     /// tractor receiver's time between fixes, how often Pure Pursuit takes a new goal.
     /// </summary>
+    /// <para><paramref name="mapTrust"/> (0 to 1): how much the map's slope ahead in <paramref name="line"/>
+    /// (<see cref="LinePreview.TakeGroundFrom"/>) is used for the ground the tractor and the implement come to, against
+    /// the ground held as it is now (phase 5's). 0, or no map in the line: phase 5's plan exactly.</para>
     public bool Solve(in ChainState now, LinePreview line, in PurePursuitMemory follower, double lastCommandDeg,
-        LinePlan plan, double sinceLastPlan = 0.1, double fixInterval = 0.1)
+        LinePlan plan, double sinceLastPlan = 0.1, double fixInterval = 0.1, double mapTrust = 0)
     {
         if (plan.Knots != _k) throw new ArgumentException("another number of knots", nameof(plan));
         double v = now.Speed;
@@ -231,7 +245,7 @@ public sealed class ImplementLinePlanner
             // (standing, a yaw rate says nothing of the wheels: straight)
             _now.WheelDeg = v > 0.1 ? Math.Atan(yaw / v * _m.Geometry.Wheelbase / eta) * 180 / Math.PI : 0;
         }
-        _biases.Apply(ref _now, plan.Valid, sinceLastPlan, line);
+        _biases.Apply(ref _now, plan.Valid, sinceLastPlan, line, SlopeAheadDeg(line, now, v, mapTrust));
         FilterWheel(plan.Valid, sinceLastPlan, lastCommandDeg);
         _line = line;
         _follower = follower;
@@ -239,6 +253,8 @@ public sealed class ImplementLinePlanner
         _hint = line.HintAt(line.Start);
         _pivotStation = line.Project(now.E, now.N, ref _hint, out _);
         _tractorRoll = double.IsFinite(now.TractorRoll) ? now.TractorRoll : 0;
+        _tractorPitch = double.IsFinite(now.Pitch) ? now.Pitch : 0;
+        SetUpMap(mapTrust);
         _horizon = HorizonFor(v, _effort);
         _steps = (int)Math.Round(_horizon / _modelStep);
         int samples = _steps / _costEvery;
@@ -369,6 +385,75 @@ public sealed class ImplementLinePlanner
         return double.IsFinite(shift) ? shift : 0;
     }
 
+    /// <summary>The map preview's start: the trust, and the IMU's difference from the map where the tractor and the
+    /// implement are now (none where the map has no slope there, or no roll is read).</summary>
+    private void SetUpMap(double trust)
+    {
+        _mapTrust = double.IsFinite(trust) && _line.GroundPoints > 0 ? Math.Clamp(trust, 0, 1) : 0;
+        _dE = _dN = _dImplRoll = 0;
+        if (_mapTrust == 0) return;
+        if (_line.GroundAt(_pivotStation + _m.Geometry.Wheelbase / 2, out var here))
+        {
+            // the difference as a slope on the ground, not as roll and pitch: a map tilted as a whole is then off by the
+            // same everywhere, whichever way the line turns ahead
+            var felt = GroundGradient.FromAttitude(_now.Heading, _tractorRoll, double.IsFinite(_tractorPitch) ? _tractorPitch : here.PitchDeg(_now.Heading));
+            _dE = felt.East - here.East;
+            _dN = felt.North - here.North;
+        }
+        var wp = ChainModel.WorkingPoint(_now, _m.Geometry);
+        int hint = _hint;
+        _implStation = _line.Project(wp.E, wp.N, ref hint, out _);
+        if (double.IsFinite(_now.ImplementRoll) && _line.GroundAt(_implStation, out var at))
+            _dImplRoll = _now.ImplementRoll - Corrected(at, Anchor(_implStation - _pivotStation)).RollDeg(wp.Heading);
+    }
+
+    /// <summary>The map's slope at a point with the IMU's difference from it carried there (<paramref name="carry"/>: the
+    /// share still carried).</summary>
+    private GroundGradient Corrected(GroundGradient map, double carry) => new(map.East + _dE * carry, map.North + _dN * carry);
+
+    /// <summary>The steepest cross slope the map shows on the line over the horizon ahead of the tractor, degrees, times
+    /// its trust (0 with no map): a slope the tractor is coming to shows the slips as a slope under it does.</summary>
+    private double SlopeAheadDeg(LinePreview line, in ChainState now, double v, double trust)
+    {
+        if (!(trust > 0) || line.GroundPoints == 0) return 0;
+        int hint = line.HintAt(line.Start);
+        double from = line.Project(now.E, now.N, ref hint, out _);
+        double to = from + Math.Max(v * HorizonFor(v, _effort), MinReach);
+        double most = 0;
+        for (double st = from; st <= to; st += LinePreview.Spacing)
+        {
+            if (!line.GroundAt(st, out var g)) continue;
+            line.PointAt(st, out _, out _, out double h);
+            double r = Corrected(g, Anchor(st - from)).RollDeg(h);
+            most = Math.Max(most, Math.Abs(r));
+        }
+        return most * Math.Clamp(trust, 0, 1);
+    }
+
+    /// <summary>A tow-between tank's ground in a rollout: where the tractor drove (the track), else the map's, else as the
+    /// tractor's and the implement's are taken (their mean).</summary>
+    private double TankRoll(in ChainState s, ref int hint)
+    {
+        var g = _m.Geometry;
+        var (pe, pn) = ChainModel.Pin(s, g);
+        double ae = pe - Math.Sin(s.Psi1) * g.TankToAxle, an = pn - Math.Cos(s.Psi1) * g.TankToAxle;
+        double st = _line.Project(ae, an, ref hint, out _);
+        double roll = _line.RollAt(st);
+        if (double.IsFinite(roll)) return roll;
+        double mean = 0.5 * (s.TractorRoll + s.ImplementRoll);
+        if (!_line.GroundAt(st, out var gr)) return mean;
+        double held = st >= _pivotStation ? _tractorRoll : mean;
+        return held + _mapTrust * (Corrected(gr, Anchor(st - _pivotStation)).RollDeg(s.Psi1) + _dImplRoll * Anchor(st - _implStation) - held);
+    }
+
+    /// <summary>The share of the IMU's difference from the map still carried <paramref name="metres"/> ahead.</summary>
+    private double Anchor(double metres)
+    {
+        double a = _m.MapAnchorMetres;
+        if (double.IsPositiveInfinity(a)) return 1;
+        return a > 1e-6 ? Math.Exp(-Math.Max(0, metres) / a) : 0;
+    }
+
     /// <summary>The wheels planned from: the steering run on with the angle last asked, pulled towards the sensor.</summary>
     private void FilterWheel(bool running, double dt, double command)
     {
@@ -444,8 +529,8 @@ public sealed class ImplementLinePlanner
 
     private double RolloutOne(double[] x, double[] r, int rowBase, int sc, bool keep)
     {
-        var g = _m.Geometry;
         var k = _scSlips[sc];
+        var g = _m.Geometry;
         int delaySteps = _scDelay[sc];
         double lagShare = _scLag[sc];
         var line = _line;
@@ -457,7 +542,7 @@ public sealed class ImplementLinePlanner
         double rate = _scRate[sc] * dt;
         for (int i = 0; i <= delaySteps; i++) _ring[i] = _lastCommand;
         int ringHead = 0;
-        int pivotHint = _hint, workHint = _hint;
+        int pivotHint = _hint, workHint = _hint, groundHint = _hint, tankHint = _hint;
         double lastWheel = wheel;
         int row = rowBase, sample = 0;
         double cost = 0;
@@ -489,11 +574,28 @@ public sealed class ImplementLinePlanner
             wheel += Math.Clamp(want, -rate, rate);
             s.WheelDeg = wheel;
 
-            // the implement's ground: where the tractor drove, else the tractor's roll now
+            // the tractor's ground: the map's ahead (phase 6), else as it is now
+            if (_mapTrust > 0)
+            {
+                double ts = line.Project(s.E, s.N, ref groundHint, out _);
+                if (line.GroundAt(ts + g.Wheelbase / 2, out var tg))
+                {
+                    var cg = Corrected(tg, Anchor(ts - _pivotStation));
+                    s.TractorRoll = _tractorRoll + _mapTrust * (cg.RollDeg(s.Heading) - _tractorRoll);
+                    s.Pitch = _tractorPitch + _mapTrust * (cg.PitchDeg(s.Heading) - _tractorPitch);
+                }
+                else { s.TractorRoll = _tractorRoll; s.Pitch = _tractorPitch; }
+            }
+
+            // the implement's ground: where the tractor drove, else the map's, else the tractor's roll now
             var wp = ChainModel.WorkingPoint(s, g);
             double ws = line.Project(wp.E, wp.N, ref workHint, out workOff);
             double roll = line.RollAt(ws);
-            s.ImplementRoll = double.IsFinite(roll) ? roll : (ws >= _pivotStation ? _tractorRoll : _now.ImplementRoll);
+            double held = ws >= _pivotStation ? _tractorRoll : _now.ImplementRoll;
+            if (!double.IsFinite(roll) && _mapTrust > 0 && line.GroundAt(ws, out var ig))
+                roll = held + _mapTrust * (Corrected(ig, Anchor(ws - _pivotStation)).RollDeg(wp.Heading) + _dImplRoll * Anchor(ws - _implStation) - held);
+            s.ImplementRoll = double.IsFinite(roll) ? roll : held;
+            if (_mapTrust > 0 && g.Bodies == 2) s.TankRollShift = TankRoll(s, ref tankHint) - 0.5 * (s.TractorRoll + s.ImplementRoll);
             ChainModel.Step(ref s, g, k, dt, dt);
 
             if (step % _costEvery == 0)

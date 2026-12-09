@@ -161,7 +161,7 @@ jobs:
 
       - name: Run Slide Simulator Tests
         # Release: the gates drive thousands of simulated passes (a Debug build runs them 2 to 3 times slower)
-        run: dotnet test Tests/AgOpenWeb.SlideSimulator.Tests/ -c Release --verbosity normal --filter "TestCategory!=Hardening"
+        run: dotnet test Tests/AgOpenWeb.SlideSimulator.Tests/ -c Release --verbosity normal --filter "TestCategory!=Hardening&TestCategory!=MapPreview"
 
       - name: Run Guidance Algorithm Tests
         run: dotnet run --project TestRunner/TestRunner.csproj

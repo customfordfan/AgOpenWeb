@@ -18,14 +18,18 @@ public sealed class LinePreview
     /// <summary>The metres between two points (the plan's 0.5 m).</summary>
     public const double Spacing = 0.5;
 
-    private readonly double[] _e, _n, _h, _k, _roll;
+    private readonly double[] _e, _n, _h, _k, _roll, _gE, _gN;
     private int _count;
 
     public LinePreview(int capacity = 400)
     {
         _e = new double[capacity]; _n = new double[capacity]; _h = new double[capacity];
         _k = new double[capacity]; _roll = new double[capacity];
+        _gE = new double[capacity]; _gN = new double[capacity];
     }
+
+    /// <summary>Points with the ground's slope from the map (<see cref="TakeGroundFrom"/>).</summary>
+    public int GroundPoints { get; private set; }
 
     public int Capacity => _e.Length;
     public int Count => _count;
@@ -37,6 +41,7 @@ public sealed class LinePreview
     public void Clear(double startStation)
     {
         _count = 0;
+        GroundPoints = 0;
         Start = startStation;
     }
 
@@ -46,6 +51,7 @@ public sealed class LinePreview
     {
         if (_count >= _e.Length) return false;
         _e[_count] = e; _n[_count] = n; _h[_count] = headingRad; _k[_count] = curvature; _roll[_count] = double.NaN;
+        _gE[_count] = double.NaN; _gN[_count] = double.NaN;
         _count++;
         return true;
     }
@@ -65,6 +71,40 @@ public sealed class LinePreview
     {
         for (int i = 0; i < _count; i++)
             _roll[i] = BorrowedRoll.TryAt(track, _e[i], _n[i], _h[i], out var r) && r.IsNear ? r.RollDeg : double.NaN;
+    }
+
+    /// <summary>The map preview (phase 6): each point gets the slope of the map's cell it lies in, where the map has a
+    /// plane fitted there and in use (<see cref="TerrainSurface.TryRead"/>); NaN elsewhere. The ground the tractor and the
+    /// implement come to over the whole horizon, where the field was driven before (earlier years' elevation logs, or
+    /// today's passes).</summary>
+    public void TakeGroundFrom(TerrainSurface map)
+    {
+        int n = 0;
+        for (int i = 0; i < _count; i++)
+        {
+            if (map.TryRead(_e[i], _n[i], out var c)) { _gE[i] = c.Gradient.East; _gN[i] = c.Gradient.North; n++; }
+            else { _gE[i] = double.NaN; _gN[i] = double.NaN; }
+        }
+        GroundPoints = n;
+    }
+
+    /// <summary>Sets point <paramref name="i"/>'s ground slope (NaN: none): for a map read another way (the simulator's
+    /// looks at the true ground).</summary>
+    public void SetGround(int i, GroundGradient g)
+    {
+        bool had = double.IsFinite(_gE[i]);
+        _gE[i] = g.East; _gN[i] = g.North;
+        bool has = double.IsFinite(g.East) && double.IsFinite(g.North);
+        GroundPoints += (has ? 1 : 0) - (had ? 1 : 0);
+    }
+
+    /// <summary>The map's slope at <paramref name="station"/> (the nearest point's); false where it has none.</summary>
+    public bool GroundAt(double station, out GroundGradient g)
+    {
+        int i = _count == 0 ? -1 : (int)Math.Round((station - Start) / Spacing);
+        if (i < 0 || i >= _count || !double.IsFinite(_gE[i])) { g = default; return false; }
+        g = new GroundGradient(_gE[i], _gN[i]);
+        return true;
     }
 
     /// <summary>The point at <paramref name="station"/> (held to the ends; past them the path runs on straight).</summary>
