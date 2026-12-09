@@ -469,7 +469,10 @@ origin left out. The import now marks its rows (`agopengps` in the pitch cell, `
 them as written; older rows imported before the mark are told by their headings (`ElevationLogService.LooksLikeAgOpenGps`).
 The gate (`AgOpenGpsElevationGateTests`, category `MapPreview`) builds the same seasons' map through the files and the
 app's own import and reading three ways, this app's log, AgOpenGPS's with an IMU, AgOpenGPS's with no roll, and holds
-AgOpenGPS's to this app's and to no map.
+AgOpenGPS's to this app's and to no map (9 Dec 2026, 4 sloped courses, 3 implements, 6 and 12 mph, 4 seeds): with roll
+1.001 of this app's own file on the mean and the 95th percentile and never worse than no map (before the fix, up to 1.6 cm
+worse than no map on the terrace curve); with no roll the file holds no side slope (each pass is a run of its own), so the
+map is not made from it and the implement steers exactly as with no map.
 
 **The full rig** (`ImplementSteerFullRigTests`): the app's realistic simulator (phase 7b's physics, a trailed 6 m drill
 on an ordinary field) through the real GPS cycle and the implement receiver's parser, 500 m of pass: the drill 2.4 cm
