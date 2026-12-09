@@ -18,14 +18,14 @@ public sealed class LinePreview
     /// <summary>The metres between two points (the plan's 0.5 m).</summary>
     public const double Spacing = 0.5;
 
-    private readonly double[] _e, _n, _h, _k, _roll, _gE, _gN;
+    private readonly double[] _e, _n, _h, _k, _roll, _gE, _gN, _memory;
     private int _count;
 
     public LinePreview(int capacity = 400)
     {
         _e = new double[capacity]; _n = new double[capacity]; _h = new double[capacity];
         _k = new double[capacity]; _roll = new double[capacity];
-        _gE = new double[capacity]; _gN = new double[capacity];
+        _gE = new double[capacity]; _gN = new double[capacity]; _memory = new double[capacity];
     }
 
     /// <summary>Points with the ground's slope from the map (<see cref="TakeGroundFrom"/>).</summary>
@@ -42,6 +42,7 @@ public sealed class LinePreview
     {
         _count = 0;
         GroundPoints = 0;
+        MemoryPoints = 0;
         Start = startStation;
     }
 
@@ -51,7 +52,7 @@ public sealed class LinePreview
     {
         if (_count >= _e.Length) return false;
         _e[_count] = e; _n[_count] = n; _h[_count] = headingRad; _k[_count] = curvature; _roll[_count] = double.NaN;
-        _gE[_count] = double.NaN; _gN[_count] = double.NaN;
+        _gE[_count] = double.NaN; _gN[_count] = double.NaN; _memory[_count] = double.NaN;
         _count++;
         return true;
     }
@@ -71,6 +72,33 @@ public sealed class LinePreview
     {
         for (int i = 0; i < _count; i++)
             _roll[i] = BorrowedRoll.TryAt(track, _e[i], _n[i], _h[i], out var r) && r.IsNear ? r.RollDeg : double.NaN;
+    }
+
+    /// <summary>The ground's memory along the line (phase 7): each point gets <paramref name="memory"/>'s extra slip
+    /// there for a body heading along the line (<see cref="SlipMemory.TryRead"/>); NaN where it has none. Past
+    /// <paramref name="tractorStation"/> (the ground the tractor has not reached) only from cells first read before
+    /// <paramref name="earlierThan"/>: earlier passes.</summary>
+    public void TakeMemoryFrom(SlipMemory memory, double tractorStation, double now, double earlierThan)
+    {
+        MemoryPoints = 0;
+        for (int i = 0; i < _count; i++)
+        {
+            double before = Start + i * Spacing > tractorStation ? earlierThan : double.PositiveInfinity;
+            if (memory.TryRead(_e[i], _n[i], _h[i], now, out double l, SlipMemory.ReachM, before)) { _memory[i] = l; MemoryPoints++; }
+            else _memory[i] = double.NaN;
+        }
+    }
+
+    /// <summary>Points with the ground's memory (<see cref="MemoryAt"/>).</summary>
+    public int MemoryPoints { get; private set; }
+
+    /// <summary>The ground's memory at <paramref name="station"/> (phase 7, <see cref="SlipMemory"/>): the extra slip a
+    /// body heading along the line gets there, radians; NaN where it is not known.</summary>
+    public double MemoryAt(double station)
+    {
+        if (_count == 0) return double.NaN;
+        int i = (int)Math.Round((station - Start) / Spacing);
+        return i < 0 || i >= _count ? double.NaN : _memory[i];
     }
 
     /// <summary>The map preview (phase 6): each point gets the slope of the map's cell it lies in, where the map has a

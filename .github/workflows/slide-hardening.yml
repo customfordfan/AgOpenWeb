@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        category: [Hardening, MapPreview]
+        category: [Hardening, MapPreview, Learning]
     name: ${{ matrix.category }} gates
     runs-on: ubuntu-latest
     timeout-minutes: 300

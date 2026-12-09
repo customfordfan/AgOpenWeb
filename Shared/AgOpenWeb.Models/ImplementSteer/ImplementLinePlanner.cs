@@ -144,10 +144,14 @@ public sealed class ImplementLinePlanner
     // the map preview: how much it is trusted, and the IMU's difference from the map now (the tractor's roll and pitch,
     // the implement's roll), carried ahead and faded out
     private double _mapTrust, _dE, _dN, _dImplRoll, _implStation, _tractorPitch;
+    // the ground's memory is read along the line in the rollouts (phase 7)
+    private bool _memory;
 
     /// <summary>The state the last plan was made from: the estimator's, with the wheels and the slip biases as
     /// planned with.</summary>
     public ChainState PlannedFrom => _now;
+    /// <summary>A plan has been made (<see cref="PlannedFrom"/> holds its state).</summary>
+    public bool HasPlannedFrom { get; private set; }
     /// <summary>The slip biases as planned with.</summary>
     public PlannedSlipBiases Biases => _biases;
     private int _steps, _rows, _hint, _followEvery;
@@ -194,6 +198,18 @@ public sealed class ImplementLinePlanner
     }
 
     public PlannerMachine Machine => _m;
+
+    /// <summary>The memory gains of the bodies' slips (phase 7, learned on the job, <see cref="MemoryGainLearner"/>), in
+    /// every scenario of the robust plan.</summary>
+    public void SetMemoryGains(double tractor, double tank, double implement)
+    {
+        for (int i = 0; i < _scSlips.Length; i++)
+        {
+            var k = _scSlips[i];
+            if (k.Tractor.Memory == tractor && k.Tank.Memory == tank && k.Implement.Memory == implement) continue;
+            _scSlips[i] = new ChainSlips(k.Tractor with { Memory = tractor }, k.Tank with { Memory = tank }, k.Implement with { Memory = implement });
+        }
+    }
     public int Knots => _k;
 
     /// <summary>The last solve: its cost, its iterations, the rollouts it ran, its horizon (seconds).</summary>
@@ -237,6 +253,7 @@ public sealed class ImplementLinePlanner
         if (!(v >= 0) || line.Count < 4 || !double.IsFinite(now.E + now.N + now.Heading)) return false;
 
         _now = now;
+        HasPlannedFrom = true;
         if (!double.IsFinite(_now.WheelDeg))
         {
             // no wheel angle sensor: the wheels from the yaw rate
@@ -255,6 +272,7 @@ public sealed class ImplementLinePlanner
         _tractorRoll = double.IsFinite(now.TractorRoll) ? now.TractorRoll : 0;
         _tractorPitch = double.IsFinite(now.Pitch) ? now.Pitch : 0;
         SetUpMap(mapTrust);
+        _memory = line.MemoryPoints > 0;
         _horizon = HorizonFor(v, _effort);
         _steps = (int)Math.Round(_horizon / _modelStep);
         int samples = _steps / _costEvery;
@@ -523,7 +541,8 @@ public sealed class ImplementLinePlanner
 
     private static ChainSlips Scaled(ChainSlips k, double f)
     {
-        static SlipCoefficients S(SlipCoefficients c, double f) => new(c.Gravity * f, c.Curve * f, c.Push * f, c.Rate);
+        static SlipCoefficients S(SlipCoefficients c, double f) =>
+            c with { Gravity = c.Gravity * f, Curve = c.Curve * f, Push = c.Push * f };
         return new ChainSlips(S(k.Tractor, f), S(k.Tank, f), S(k.Implement, f));
     }
 
@@ -542,7 +561,7 @@ public sealed class ImplementLinePlanner
         double rate = _scRate[sc] * dt;
         for (int i = 0; i <= delaySteps; i++) _ring[i] = _lastCommand;
         int ringHead = 0;
-        int pivotHint = _hint, workHint = _hint, groundHint = _hint, tankHint = _hint;
+        int pivotHint = _hint, workHint = _hint, groundHint = _hint, tankHint = _hint, memHint = _hint, tankLooseHint = _hint;
         double lastWheel = wheel;
         int row = rowBase, sample = 0;
         double cost = 0;
@@ -596,6 +615,21 @@ public sealed class ImplementLinePlanner
                 roll = held + _mapTrust * (Corrected(ig, Anchor(ws - _pivotStation)).RollDeg(wp.Heading) + _dImplRoll * Anchor(ws - _implStation) - held);
             s.ImplementRoll = double.IsFinite(roll) ? roll : held;
             if (_mapTrust > 0 && g.Bodies == 2) s.TankRollShift = TankRoll(s, ref tankHint) - 0.5 * (s.TractorRoll + s.ImplementRoll);
+            if (_memory)
+            {
+                // the ground's memory under each body (phase 7): held where it is not known
+                double li = line.MemoryAt(ws);
+                if (double.IsFinite(li)) s.ImplementMemory = li;
+                double lt = line.MemoryAt(line.Project(s.E, s.N, ref memHint, out _));
+                if (double.IsFinite(lt)) s.TractorMemory = lt;
+                if (g.Bodies == 2)
+                {
+                    var (pe, pn) = ChainModel.Pin(s, g);
+                    double tankSt = line.Project(pe - Math.Sin(s.Psi1) * g.TankToAxle, pn - Math.Cos(s.Psi1) * g.TankToAxle, ref tankLooseHint, out _);
+                    double ltk = line.MemoryAt(tankSt);
+                    if (double.IsFinite(ltk)) s.TankMemory = ltk;
+                }
+            }
             ChainModel.Step(ref s, g, k, dt, dt);
 
             if (step % _costEvery == 0)
