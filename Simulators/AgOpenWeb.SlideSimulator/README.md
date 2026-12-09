@@ -204,7 +204,9 @@ seeds; first world / second world / second world 40 % off): side hill 3-point 4.
 13.9 / 7.9 / 9.1 (target 15). Met: the side hill on the first world by every implement, on the second by the 3-point
 and the drawbar; the terrace curve, its entry and exit by the drawbar and the tow-between everywhere. Missed: the
 side hill with the tow-between on the second world and the 3-point 40 % off; the 3-point cultivator on the terrace
-curve, where the working point sits inside the curve and its bias settles slowly (5 to 17 cm over 60 m). The second
+curve, where the working point sits inside the curve and its bias settles slowly (5 to 17 cm over 60 m). That one is
+accepted (T, 9 Dec 2026): a 3-point implement is almost never used on more than a gentle curve, so no more work goes
+into the 3-point on sharp curves. The second
 world's prediction gate misses one case: the tow-between in sand at 10 mph after a 1.9 m slide, 3.7 to 4.3 cm a second
 ahead against 3. At 6 mph the slope's quick mean costs the trailed implements 2 to 4 mm p95 on the side hill and gains
 3.6 cm on the Iowa terraces (T: a few millimetres on an easy case for centimetres on a hard one is fine).
