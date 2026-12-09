@@ -114,7 +114,7 @@ public class ImplementLineGateTests
 
     internal static (Score Score, ImplementLineSteerer Steerer) RunPlanner(Course course, ImplementSpec implement, double mph,
         double hz, double from = 40, PlannerWeights? weights = null, SensorSpec? sensors = null, BiasDamping? biases = null,
-        Conditions? world = null, ISimObserver? also = null)
+        Conditions? world = null, ISimObserver? also = null, GroundLearning? ground = null, bool learns = true)
     {
         var w = world ?? Conditions.FromEnv;
         // the planner is given the steering as the Steer Wizard measures it on the machine (its wheel speed, how late it
@@ -125,6 +125,7 @@ public class ImplementLineGateTests
             machine: EnvMachine)
         {
             FollowerShiftShare = double.Parse(Environment.GetEnvironmentVariable("FS") ?? "1", System.Globalization.CultureInfo.InvariantCulture),
+            Ground = learns ? ground ?? new GroundLearning() : null,
         };
         var sim = Sim.On(course, implement.PhysicsOff(w.Off), Units.Mph(mph), sensors ?? Sensors(hz),
             tractor: TractorSpec.RowCrop.PhysicsOff(w.Off), steerer: steerer, world: w.World);
