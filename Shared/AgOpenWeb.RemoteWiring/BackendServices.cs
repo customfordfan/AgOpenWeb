@@ -188,6 +188,13 @@ public static class BackendServices
         // A GPS on a trailed implement, UDP 9990 (fork only; started and stopped by WebBackend, the port only opened
         // with its setting on).
         services.AddSingleton<AgOpenWeb.Services.Implement.ImplementGpsService>();
+        // Steering the tractor for the implement (fork only, phase 8 of the passive implement steering plan): joined to
+        // the GPS cycle and the implement's GPS by WebBackend.WireCrossServices, started and stopped by WebBackend.
+        services.AddSingleton(sp => new AgOpenWeb.Services.Implement.ImplementSteerService(
+            sp.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
+            sp.GetRequiredService<IUiDispatcher>(), sp.GetRequiredService<IUiTimerFactory>(),
+            sp.GetRequiredService<IGpsPipelineService>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
         services.AddSingleton<IGpsPipelineService, GpsPipelineService>();
 
         // No native map control in the web build — the browser/CanvasKit client renders the map.

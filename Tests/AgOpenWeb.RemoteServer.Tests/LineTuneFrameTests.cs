@@ -50,8 +50,9 @@ public class LineTuneFrameTests
 
     /// <summary>What the tail holds after "both ways compared": the job's two times, f64 each, then the implement
     /// GPS's tow-between flag (u8) and its antenna's place behind the cart's hitch (f32), then the sim bar's realistic
-    /// roll, pitch and side draft (u8).</summary>
-    private const int AfterBoth = 16 + 5 + 1;
+    /// roll, pitch and side draft (u8), then whether the tractor is steered for the implement (u8, 0 here: nothing
+    /// follows it then; phase 8).</summary>
+    private const int AfterBoth = 16 + 5 + 1 + 1;
 
     /// <summary>The tail's first byte: "both ways compared".</summary>
     private static int BothAt(byte[] frame) => frame.Length - 1 - AfterBoth;

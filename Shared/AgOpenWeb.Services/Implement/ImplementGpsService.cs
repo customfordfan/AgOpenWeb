@@ -126,6 +126,19 @@ public sealed class ImplementGpsService : IDisposable
         _statusTimer.Tick += (_, _) => StatusTick();
     }
 
+    private Action<ImplementGpsFix>? _steerHeard;
+
+    /// <summary>The steering for the implement (phase 8): each fix heard goes to its link as it comes, on the receiver's
+    /// thread, besides the queue this service drains. Set once by the backend before <see cref="Start"/>.</summary>
+    public ImplementSteerLink? SteerLink
+    {
+        set
+        {
+            _steerHeard = value is null ? null : value.Heard;
+            if (_receiver is { } r) r.Heard = _steerHeard;
+        }
+    }
+
     /// <summary>The implement GPS as the screens show it.</summary>
     public ImplementGpsView View => _view;
 
@@ -193,7 +206,7 @@ public sealed class ImplementGpsService : IDisposable
         }
         if (want && _receiver == null)
         {
-            var r = new ImplementGpsReceiver();
+            var r = new ImplementGpsReceiver { Heard = _steerHeard };
             bool open = r.Start();
             _receiver = r;
             _bindTriedMs = now;

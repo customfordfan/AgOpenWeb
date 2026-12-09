@@ -207,8 +207,11 @@ height through the roll and the pitch (`GroundPoint` in `Models/GPS`: + roll rig
 `AntennaToPivotTransform`; + pitch nose up; a roll or pitch over 45° or not a number is 0), its latitude, longitude,
 easting and northing too, with a `pitch` column last. It was the antenna's place less its height straight down: on an
 8° side hill with a 3.2 m antenna, 0.45 m beside the ground it stood over. The tractor's receiver only, never the
-implement GPS. Older rows (an empty pitch: written before the column, or AgOpenGPS's `Elevation.txt`) are read by
-`ElevationLogService.Read` corrected from their own roll, pitch 0, and marked `Older`; a file with the older header gets
+implement GPS. Older rows (an empty pitch: written before the column) are read by
+`ElevationLogService.Read` corrected from their own roll, pitch 0, and marked `Older`; AgOpenGPS's `Elevation.txt` rows are
+imported marked (`agopengps` in the pitch cell: its fix already moved sideways by the roll, its heading radians, 88888 no
+roll, its coordinates past 999.99 m with a thousands separator) and read as written, older ones imported before the mark
+told by their headings (`LooksLikeAgOpenGps`; phase 8, `AgOpenGpsElevationGateTests`); a file with the older header gets
 the column, empty on its rows, the first time rows are added. The reminder to switch elevation recording on with
 passive implement steering waits for that setting (phase 8). Docs/FIELD_FILE_FORMATS.md. Tests: `GroundPointTests`
 (Models), `ElevationLogServiceTests` (`Side_hill_points_land_under_the_wheels_within_2_cm`).
@@ -368,6 +371,28 @@ following the ground's height; the IMU roll and pitch are the rig's. A trailed o
 loopback: that opens the listener without Network IO's setting and lets it go 2 s after the last one, and at 10x the sentences
 are spaced 25 ms. Unticked, or with no profile, the simulator is CSim as before. Tests: `RealisticSimulatorTests`,
 `ImplementGpsServiceTests` (`The_simulators_implement_...`), `AverageFieldSignatureTests` (SlideSimulator), the frame tests.
+
+### Steering the tractor for the implement
+Network IO › Implement GPS › *Steer the tractor for the implement* (`Connections.ImplementSteerEnabled`,
+`implementSteer.set|1|0`, AppSettings, **off by default**; fork only, phase 8 of the passive implement steering plan). On
+an AB line or a curve, AutoSteer on, going forward, the wheel angle is the planner's, holding the implement's working
+point on its pass (`ImplementSteerCore` in `Models/ImplementSteer`, the slide simulator's validated core, which its
+steerers now wrap: the gates' numbers unchanged). The cycle runs it in `ImplementSteerStep` (`Services/Pipeline/Cycle`,
+step 10b before the guidance; its stop check, 11b, after) and `GuidanceStep` takes its angle through
+`IImplementLineSteering`; U-turns, ways onto a pass, the S, contour and recorded paths keep the app's guidance (phase 9).
+Pure Pursuit only. The machine is the profiles (`ProfileChain`; a measure missing is a reason, never a guess). Switching
+on is refused with AutoSteer on, a measure missing, no fresh tractor fix, no tractor roll or no RTK
+(`ImplementSteerService.Set`, `Services/Implement`, host loop, its own 5 Hz timer). Every stop (`SteerStop`: implement fix
+lost, implement or tractor not RTK, tractor roll lost, implement roll lost, planner failed twice, wheels not following for
+2 s, error growing) takes AutoSteer off with the alarm, a toast and an `[Implement steer]` block of the last 10 s; it never
+falls back to plain line guidance. The host loop and the cycle meet only through `ImplementSteerLink` (settings and view
+replaced whole, fixes and stops queued; the implement receiver hands it each fix as heard, `ImplementGpsReceiver.Heard`).
+What each vehicle and tool pair learned (`MemoryGainState`) is kept in `<data folder>/ImplementSteer/<vehicle>+<tool>.json`.
+The Status frame ends with `ImplementSteerDto` (after the simulator's realistic byte); the map draws the predicted path
+(`implementSteerPathSk`). AgOpenGPS's `Elevation.txt` rows are read as AgOpenGPS wrote them (*The elevation log is the
+ground under the tractor*). Docs/GPS_RECEIVERS.md. Tests: `ImplementSteerStepTests` (every stop), `ImplementSteerPipelineTests`,
+`ImplementSteerFullRigTests` (the realistic simulator through the real cycle: 2.4 cm mean against tractor-only's 5.8),
+`ImplementSteerServiceTests`, `ProfileChainTests`, `LineWindowTests` (Models), `AgOpenGpsElevationGateTests` (slide simulator).
 
 ### The simulator's 10x is a time-lapse
 The sim bar's 10x (`IsSimulatorSpeed10x`) runs time ten times faster at the speed shown, not the tractor

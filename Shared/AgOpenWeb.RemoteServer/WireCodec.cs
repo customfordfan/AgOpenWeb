@@ -1104,6 +1104,25 @@ public static class WireCodec
         w.Write((float)(ig?.AntennaBehindHitch ?? 0));
         // u8: the sim bar's "Add realistic roll, pitch and side draft" is ticked (phase 7b).
         w.Write((byte)(s.SimRealistic ? 1 : 0));
+        // Steering the tractor for the implement (phase 8): u8 there; then u8 flags, str why not, f32 the error now,
+        // f32 the error predicted, f32 the plan's share, f32 the map's trust, f32 the gain learned, f32 the plan's ms,
+        // i32 n and n pairs of f32 east, north (the predicted path).
+        var st = s.ImplementSteer;
+        w.Write((byte)(st != null ? 1 : 0));
+        if (st != null)
+        {
+            w.Write((byte)st.Flags);
+            WriteStr(w, st.WhyNot);
+            w.Write((float)st.MeasuredErrorM);
+            w.Write((float)st.PredictedErrorM);
+            w.Write((float)st.Confidence);
+            w.Write((float)st.MapTrust);
+            w.Write((float)st.LearnedGain);
+            w.Write((float)st.SolveMs);
+            int n = Math.Min(st.PathE.Length, st.PathN.Length);
+            w.Write(n);
+            for (int i = 0; i < n; i++) { w.Write(st.PathE[i]); w.Write(st.PathN[i]); }
+        }
         return ms.ToArray();
     }
 

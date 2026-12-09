@@ -98,6 +98,10 @@ public sealed class ImplementGpsReceiver : IDisposable
         }
     }
 
+    /// <summary>Each fix kept, as it is heard, on the receiver's thread (the steering for the implement's link, which
+    /// only queues it: <c>ImplementSteerLink.Heard</c>). Fork only, phase 8 of the passive implement steering plan.</summary>
+    public Action<ImplementGpsFix>? Heard { get; set; }
+
     /// <summary>One datagram: one sentence, or several, each on its own line. <paramref name="from"/> is who sent it
     /// (null: not looked at). Public for tests.</summary>
     public void Take(ReadOnlySpan<byte> datagram, long nowMs, IPAddress? from = null)
@@ -139,6 +143,7 @@ public sealed class ImplementGpsReceiver : IDisposable
                 continue;
             }
             _lastType = fix.IsPaogi ? "PAOGI" : "PANDA";
+            Heard?.Invoke(fix);   // the steering for the implement takes it as it comes (fork only, phase 8)
             _queue.Enqueue((fix, nowMs));
             // the host loop did not take them for 10 s: the oldest go, counted
             while (_queue.Count > MaxQueued && _queue.TryDequeue(out _)) Interlocked.Increment(ref _lost);

@@ -59,6 +59,10 @@ public class MapPreviewGateTests
         "tilted" => Built("tilted 3°", c => ElevationMaps.Logged(c, ElevationMaps.Tilted(c.Terrain, 3, 45))),
         "mirrored" => Built("another field", c => ElevationMaps.Logged(c, ElevationMaps.Mirrored(c))),
         "regraded" => Built("regraded 150-350 m", c => ElevationMaps.Logged(c, ElevationMaps.Regraded(c, 150, 350))),
+        // phase 8: the same seasons through the field's files and the app's own reading of them
+        "app file" => Built("this app's elevation.csv", c => ElevationFileMaps.Build(c, ElevationFileMaps.Writer.App)),
+        "agopengps roll" => Built("AgOpenGPS's Elevation.txt, IMU roll", c => ElevationFileMaps.Build(c, ElevationFileMaps.Writer.AgOpenGpsWithRoll)),
+        "agopengps no roll" => Built("AgOpenGPS's Elevation.txt, no roll", c => ElevationFileMaps.Build(c, ElevationFileMaps.Writer.AgOpenGpsNoRoll)),
         _ => throw new ArgumentException(name),
     };
 
@@ -165,7 +169,7 @@ public class MapPreviewGateTests
     internal const double P95AllowanceM = 0.01;
 
     /// <summary>The worlds the gates run on: the first (sliding rig) and the second (tyres, mass, play).</summary>
-    private static Conditions WorldNamed(string world) => world == "second" ? new Conditions(DynamicWorld.Default, 0) : new Conditions(null, 0);
+    internal static Conditions WorldNamed(string world) => world == "second" ? new Conditions(DynamicWorld.Default, 0) : new Conditions(null, 0);
 
     /// <summary>One case pooled over seeds: tractor-only, phase 5 and the map preview, means of the seeds' means and p95s.</summary>
     internal readonly record struct Compared(string Name, double TractorMean, double TractorP95, double P5Mean, double P5P95,

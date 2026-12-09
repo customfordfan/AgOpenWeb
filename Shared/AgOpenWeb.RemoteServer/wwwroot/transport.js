@@ -366,6 +366,19 @@ window.RemoteTransport = {
           }
           // The sim bar's "Add realistic roll, pitch and side draft" is ticked (phase 7b).
           const simRealistic = o < dv.byteLength && !!u8();
+          // Steering the tractor for the implement (phase 8): null with it off.
+          let implementSteer = null;
+          if (o < dv.byteLength && u8()) {
+            const flags = u8(), whyNot = str();
+            const measured = f32(), predicted = f32(), confidence = f32(), mapTrust = f32(), learnedGain = f32(), solveMs = f32();
+            const n = i32(); const path = new Array(n);
+            for (let k = 0; k < n; k++) { const e = f32(), nn = f32(); path[k] = [e, nn]; }
+            implementSteer = {
+              on: !!(flags & 1), steering: !!(flags & 2), settled: !!(flags & 4), mapUsed: !!(flags & 8),
+              learningUsed: !!(flags & 16), rollBorrowed: !!(flags & 32), tractorRoll: !!(flags & 64),
+              whyNot, measured, predicted, confidence, mapTrust, learnedGain, solveMs, path,
+            };
+          }
           handlers.onStatusBar && handlers.onStatusBar({
             fixQuality, fixText, age, sats, isMetric,
             gpsOk, imuOk, autoSteerOk, machineOk, imuIp, autoSteerIp, machineIp,
@@ -378,7 +391,7 @@ window.RemoteTransport = {
             simPanelVisible, driftEasting, driftNorthing, unsavedCoveragePrompt,
             devOverlay, gpsToPgnLatencyMs, gpsSentence, dualHeadingMissing, ntripRtcm, systemData,
             gpsLost, isobus, fieldData, sendCorrectedPosition, scanReplySubnet, ntripSession, simDrivesSteering, sprayer,
-            lineTune, onTwoLinks, secondLinks, dataQuality, implementGps, simRealistic,
+            lineTune, onTwoLinks, secondLinks, dataQuality, implementGps, simRealistic, implementSteer,
           });
           break;
         }

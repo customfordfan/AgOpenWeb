@@ -145,6 +145,16 @@ public class ConnectionConfig : ObservableObject
         set => SetProperty(ref _implementGpsWorkSwitch, value);
     }
 
+    // ... steer the tractor so the implement stays on the line (passive implement steering, phase 8; fork only): the
+    // implement's measured place drives the steering on AB lines and curves. Off by default; refused without the
+    // tractor's roll, RTK on both, or with Stanley (ImplementSteerService says why).
+    private bool _implementSteerEnabled;
+    public bool ImplementSteerEnabled
+    {
+        get => _implementSteerEnabled;
+        set => SetProperty(ref _implementSteerEnabled, value);
+    }
+
     // PGN 100, corrected position (Network IO, #337): sent on every fix to the module subnet
     // and to AgIO's loopback port, for seed monitors, rate controllers and GPS_Out. With it,
     // PGN 214 (speed, heading, fix quality) to AgIO's GPS loopback port for GPS_Out (#364).

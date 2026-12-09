@@ -300,6 +300,14 @@ public sealed class RemoteServerHost
     }
     private Func<ImplementGpsDto?>? _implementGpsProvider;
 
+    /// <summary>Steering the tractor for the implement, for the Status frame (phase 8; fork only).</summary>
+    public Func<ImplementSteerDto?>? ImplementSteerProvider
+    {
+        get => _broadcaster?.Projector.ImplementSteerProvider;
+        set { _implementSteerProvider = value; if (_broadcaster is not null) _broadcaster.Projector.ImplementSteerProvider = value; }
+    }
+    private Func<ImplementSteerDto?>? _implementSteerProvider;
+
     /// <summary>... and the real implement on the map, in every Tick.</summary>
     public Func<ImplementPoseDto?>? ImplementPoseProvider
     {
@@ -414,6 +422,7 @@ public sealed class RemoteServerHost
         _broadcaster.Projector.SystemDataProvider = _systemDataProvider;
         _broadcaster.Projector.DataQualityProvider = _dataQualityProvider;
         _broadcaster.Projector.ImplementGpsProvider = _implementGpsProvider;
+        _broadcaster.Projector.ImplementSteerProvider = _implementSteerProvider;
         _broadcaster.Projector.ImplementPoseProvider = _implementPoseProvider;
         _broadcaster.Projector.TramLinesProvider = _tramLinesProvider;
 

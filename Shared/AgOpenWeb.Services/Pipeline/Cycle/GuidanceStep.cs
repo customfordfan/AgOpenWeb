@@ -867,6 +867,11 @@ internal sealed class GuidanceStep
     /// Fork only.</summary>
     public bool FrontToolFollowerEnabled { get; set; } = true;
 
+    /// <summary>Steering the tractor so a trailed or mounted implement with its own GPS stays on the line (passive
+    /// implement steering, phase 8): given the line steered, it answers the wheels' angle. Null: not in this app.
+    /// Not with Stanley, reversing or in a U-turn: the line's own guidance then. Fork only.</summary>
+    public IImplementLineSteering? ImplementSteer { get; set; }
+
     private List<Vec3>? FrontToolSteered(Models.Track.Track track, double distAway, List<Vec3>? bent,
         Models.Track.Track steered, bool forward)
     {
@@ -1010,7 +1015,9 @@ internal sealed class GuidanceStep
         // Fork only; switched off on the Fork Extras page (only with AutoSteer off), the pivot
         // steers the pass itself and the follower below is not used, as official.
         bool frontMoved = false;
-        if (Models.Tool.RigGeometry.Mount(config.Tool) == Models.Tool.ToolMount.FrontFixed && currentTrack.Points.Count > 2
+        // Steered for the implement, the line is the implement's own: not moved for a front implement's reach.
+        bool forImplement = ImplementSteer is { Wants: true } && !LineStanley && !isReverse && !isYouTurnTriggered;
+        if (!forImplement && Models.Tool.RigGeometry.Mount(config.Tool) == Models.Tool.ToolMount.FrontFixed && currentTrack.Points.Count > 2
             && config.ForkExtras.IsOn(Models.ForkExtra.FrontImplementBends)
             && FrontToolSteered(track, distAway, bent, currentTrack, isHeadingSameWay) is { } frontLine)
         {
@@ -1072,11 +1079,23 @@ internal sealed class GuidanceStep
 
         var output = _trackGuidanceService.CalculateGuidance(input);
 
+        // Steered for the implement: the wheels are the planner's, which follows the implement's measured place and
+        // holds it on this line (the line's own Pure Pursuit, with the operator's tuning, drives the planner's model).
+        // The cross-track error shown is still the tractor's. No answer this cycle (settling, no fix yet, a line that
+        // can't be read): the line's own guidance, and the supervisor stops AutoSteer when that lasts.
+        bool implementSteered = false;
+        if (forImplement && ImplementSteer!.TrySteer(currentTrack.Points, currentTrack.IsClosed, isHeadingSameWay, out double implementDeg))
+        {
+            output.SteerAngle = Math.Clamp(implementDeg, -config.Vehicle.MaxSteerAngle, config.Vehicle.MaxSteerAngle);
+            output.GuidanceLineSteerAngle = (short)(output.SteerAngle * 100);
+            implementSteered = true;
+        }
+
         // On a front implement's line, near it, Pure Pursuit's early turn into a bend and out of it
         // is swung out by the implement's reach: the wheels follow the line's own bend there instead
         // (FrontToolFollower), blended in from Pure Pursuit as the tractor comes onto the line. Not
         // with Stanley, reversing or in a U-turn. Fork only.
-        if (frontMoved && FrontToolFollowerEnabled && !lineStanley && !isReverse && !isYouTurnTriggered
+        if (frontMoved && !implementSteered && FrontToolFollowerEnabled && !lineStanley && !isReverse && !isYouTurnTriggered
             && output.State != null
             && Track.FrontToolFollower.Steer(currentTrack.Points, currentTrack.IsClosed, output.CurrentLocationIndex,
                 output.State.IsHeadingSameWay, driftedEasting, driftedNorthing, headingRad,
