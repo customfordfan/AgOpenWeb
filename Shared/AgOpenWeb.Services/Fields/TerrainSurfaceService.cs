@@ -291,19 +291,8 @@ public sealed class TerrainSurfaceService
         {
             if (string.IsNullOrEmpty(dir)) return;
             var rows = ElevationLogService.Read(dir, antennaHeight);
-            int used = 0, run = 0;
-            double lastE = double.NaN, lastN = double.NaN;
-            foreach (var s in rows)
-            {
-                if (gen != Volatile.Read(ref _generation)) return;
-                double de = s.Easting - lastE, dn = s.Northing - lastN;
-                if (double.IsFinite(lastE) && de * de + dn * dn > RunBreakM * RunBreakM) run++;
-                lastE = s.Easting; lastN = s.Northing;
-                if (s.FixQuality != 4) continue;
-                builder.Add(new TerrainPoint(s.Easting, s.Northing, s.Elevation, s.Heading * Math.PI / 180.0,
-                    s.Roll, s.Older ? double.NaN : s.Pitch, (byte)Math.Min(run + 1, LiveSource - 1)));
-                used++;
-            }
+            if (!AddRows(builder, rows, () => gen == Volatile.Read(ref _generation), out int used, out int runs)) return;
+            int run = runs - 1;
             var surface = builder.Build();
             if (gen != Volatile.Read(ref _generation)) return;
             _surface = surface;
@@ -320,6 +309,31 @@ public sealed class TerrainSurfaceService
         {
             if (gen == Volatile.Read(ref _generation)) Volatile.Write(ref _building, 0);
         }
+    }
+
+    /// <summary>The elevation log's rows into <paramref name="builder"/> as the field's map takes them: RTK fixed rows
+    /// only, a run of rows (a source of its own) broken where a row is further than <see cref="RunBreakM"/> from the one
+    /// before, the heading in radians, a pitch only from a row that has one. False when <paramref name="goOn"/> said to
+    /// stop. Shared with the slide simulator's gate of AgOpenGPS's elevation files (phase 8).</summary>
+    public static bool AddRows(TerrainSurfaceBuilder builder, IReadOnlyList<ElevationLogService.GroundSample> rows,
+        Func<bool>? goOn, out int used, out int runs)
+    {
+        used = 0;
+        int run = 0;
+        double lastE = double.NaN, lastN = double.NaN;
+        foreach (var s in rows)
+        {
+            if (goOn is not null && !goOn()) { runs = run + 1; return false; }
+            double de = s.Easting - lastE, dn = s.Northing - lastN;
+            if (double.IsFinite(lastE) && de * de + dn * dn > RunBreakM * RunBreakM) run++;
+            lastE = s.Easting; lastN = s.Northing;
+            if (s.FixQuality != 4) continue;
+            builder.Add(new TerrainPoint(s.Easting, s.Northing, s.Elevation, s.Heading * Math.PI / 180.0,
+                s.Roll, s.Older ? double.NaN : s.Pitch, (byte)Math.Min(run + 1, LiveSource - 1)));
+            used++;
+        }
+        runs = run + 1;
+        return true;
     }
 
     private void BuildLive(TerrainSurfaceBuilder builder, List<TerrainPoint> batch, IReadOnlySet<long> notUsed, int gen)

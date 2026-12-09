@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using AgOpenWeb.Models.GPS;
@@ -77,7 +79,7 @@ public class ElevationLogServiceTests
         var lines = File.ReadAllLines(Csv);
         Assert.That(lines, Has.Length.EqualTo(3));
         Assert.That(lines[0], Is.EqualTo(ElevationLogService.Header));
-        Assert.That(lines[1], Does.EndWith(",0.000,"), "an empty pitch: read as an older row");
+        Assert.That(lines[1], Does.EndWith(",0,0," + ElevationLogService.AgOpenGpsMark), "marked as AgOpenGPS's");
         var read = ElevationLogService.Read(_dir, 3.0);
         Assert.That(read, Has.Count.EqualTo(2));
         Assert.That(read.All(p => p.Older), Is.True);
@@ -195,5 +197,101 @@ public class ElevationLogServiceTests
     {
         double l = Math.Sqrt(v.E * v.E + v.N * v.N + v.U * v.U);
         return (v.E / l, v.N / l, v.U / l);
+    }
+    // Phase 8 of the passive implement steering plan (T, 9 Dec 2026): AgOpenGPS's elevation files must cost the map nothing.
+    // AgOpenGPS (Position.designer.cs) writes its fix already moved sideways by the roll, the antenna's altitude less the
+    // antenna height straight down, the heading in radians ("N3") and the IMU's roll (88888 with none), its easting and
+    // northing with thousands separators ("N2").
+
+    private static string[] AgOpenGpsFile(params string[] rows) => new[]
+    {
+        "2026-December-09 10:00:00 AM", "$FieldDir", "Elevation", "$Offsets", "0,0", "Convergence", "0", "StartFix", "45,-93",
+        "Latitude,Longitude,Elevation,Quality,Easting,Northing,Heading,Roll",
+    }.Concat(rows).ToArray();
+
+    [Test]
+    public void AgOpenGPS_rows_are_marked_their_heading_in_degrees_and_no_roll_is_none()
+    {
+        File.WriteAllLines(Path.Combine(_dir, "Elevation.txt"), AgOpenGpsFile(
+            "45.0000000,-93.0000000,97.000,4,10.00,20.00,1.571,2.5",
+            "45.0000000,-93.0000000,97.000,4,13.00,20.00,3.142,88888"));
+        ElevationLogService.ImportAgOpenGpsFile(_dir);
+        var lines = File.ReadAllLines(Csv);
+        Assert.That(lines[1], Is.EqualTo("45.0000000,-93.0000000,97.000,4,10,20,90.012,2.5,agopengps"));
+        Assert.That(lines[2], Is.EqualTo("45.0000000,-93.0000000,97.000,4,13,20,180.023,NaN,agopengps"));
+    }
+
+    [Test]
+    public void AgOpenGPS_rows_past_a_kilometre_are_kept()
+    {
+        File.WriteAllLines(Path.Combine(_dir, "Elevation.txt"), AgOpenGpsFile(
+            "45.0000000,-93.0000000,97.000,4,-1,234.56,12,345.67,0.000,1.0",
+            "45.0000000,-93.0000000,97.000,4,999.99,1,000.00,0.000,1.0"));
+        ElevationLogService.ImportAgOpenGpsFile(_dir);
+        var read = ElevationLogService.Read(_dir, 3.0);
+        Assert.That(read, Has.Count.EqualTo(2), "every row more than a kilometre out was left out before");
+        Assert.That(read[0].Easting, Is.EqualTo(-1234.56));
+        Assert.That(read[0].Northing, Is.EqualTo(12345.67));
+        Assert.That(read[1].Easting, Is.EqualTo(999.99));
+        Assert.That(read[1].Northing, Is.EqualTo(1000.0));
+    }
+
+    [Test]
+    public void An_AgOpenGPS_row_on_a_side_hill_is_not_moved_sideways_a_second_time()
+    {
+        // heading east (π/2), right side down 8°, the antenna 3.2 m up: AgOpenGPS moved its fix 0.445 m left (north)
+        // already, from the antenna at (100, 0) to (100, 0.445)
+        double h = 3.2, roll = 8;
+        double side = h * Math.Sin(roll * Math.PI / 180);
+        string row = $"45.0000000,-93.0000000,{(50 + h - h).ToString(CultureInfo.InvariantCulture)},4,100.00," +
+            $"{side.ToString("0.00", CultureInfo.InvariantCulture)},{(Math.PI / 2).ToString("0.000", CultureInfo.InvariantCulture)},8";
+        File.WriteAllLines(Path.Combine(_dir, "Elevation.txt"), AgOpenGpsFile(row));
+        ElevationLogService.ImportAgOpenGpsFile(_dir);
+        var p = ElevationLogService.Read(_dir, h).Single();
+        Assert.That(p.Easting, Is.EqualTo(100).Within(0.01));
+        Assert.That(p.Northing, Is.EqualTo(side).Within(0.01), "AgOpenGPS's place, not moved again");
+        Assert.That(p.Heading, Is.EqualTo(90).Within(0.05), "degrees");
+        Assert.That(p.Roll, Is.EqualTo(8));
+        Assert.That(p.Elevation, Is.EqualTo(50 + h - h * Math.Cos(roll * Math.PI / 180)).Within(1e-3),
+            "the antenna less its height down the tilted axis");
+        Assert.That(p.Older, Is.True, "no pitch: the map takes none");
+    }
+
+    [Test]
+    public void An_AgOpenGPS_file_whose_every_roll_is_0_read_no_roll()
+    {
+        File.WriteAllLines(Path.Combine(_dir, "Elevation.txt"), AgOpenGpsFile(
+            "45.0000000,-93.0000000,97.000,4,10.00,20.00,0.000,0",
+            "45.0000000,-93.0000000,97.000,4,13.00,20.00,0.000,0"));
+        ElevationLogService.ImportAgOpenGpsFile(_dir);
+        Assert.That(ElevationLogService.Read(_dir, 3).All(p => double.IsNaN(p.Roll)), Is.True,
+            "a receiver with no tilt sensor said level everywhere: the map takes the slope from the heights");
+    }
+
+    private void OlderRows(Func<int, double> heading)
+    {
+        var rows = new List<string> { ElevationLogService.OlderHeader };
+        for (int i = 0; i < 30; i++)
+            rows.Add($"45.0000000,-93.0000000,97.000,4,{i * 3}.00,0.00,{heading(i).ToString("0.000", CultureInfo.InvariantCulture)},2");
+        File.WriteAllLines(Csv, rows);
+    }
+
+    [Test]
+    public void AgOpenGPS_rows_imported_before_they_were_marked_are_told_by_their_headings()
+    {
+        OlderRows(i => i < 15 ? 1.571 : 4.712);   // east, then back west: radians
+        var read = ElevationLogService.Read(_dir, 3.0);
+        Assert.That(read[0].Heading, Is.EqualTo(90).Within(0.05));
+        Assert.That(read[0].Northing, Is.EqualTo(0), "AgOpenGPS's place, not moved again");
+    }
+
+    [Test]
+    public void This_apps_older_rows_are_still_read_as_before()
+    {
+        OlderRows(i => i < 15 ? 90 : 270);   // degrees
+        var read = ElevationLogService.Read(_dir, 3.0);
+        Assert.That(read[0].Heading, Is.EqualTo(90));
+        Assert.That(read[0].Northing, Is.EqualTo(3.0 * Math.Sin(2 * Math.PI / 180)).Within(1e-6),
+            "the antenna's place, moved down its axis (left, north, of a tractor going east leaning right)");
     }
 }
