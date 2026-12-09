@@ -2,7 +2,10 @@
 
 A standalone simulator of a tractor and its implement on ground that makes them slide, written to
 produce implement GPS logs in the app's own format before the app is asked to steer by them. It is
-not part of the app: nothing in `Shared/` uses it, and it changes nothing the app does.
+not part of the app. Its physics (`IRig`, `DynamicRig`, `SlidingRig`, the machine, the terrain and the guide path)
+live in `Shared/AgOpenWeb.Models/SlideWorld` since phase 7b, so the app's own simulator drives the same machine when
+the sim bar's *Add realistic roll, pitch and side draft* is ticked (`RealisticSimulation`, on `AverageField`); the rest
+(the scenarios, the sensors, the logs, the command line) stays here.
 
 ## What slides
 

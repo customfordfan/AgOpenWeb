@@ -5,7 +5,7 @@
 namespace AgOpenWeb.SlideSimulator;
 
 /// <summary>
-/// A simulated tractor and implement on the ground: what the loop (<see cref="SlideSimulation"/>) steps, samples and
+/// A simulated tractor and implement on the ground: what the loop (<c>SlideSimulation</c> in the slide simulator) steps, samples and
 /// scores. Two worlds implement it: <see cref="SlidingRig"/> (phase 2's, quasi-static, linear tyres: the world the
 /// planner's slip coefficients were fitted on) and <see cref="DynamicRig"/> (phase 5b's, written apart from the
 /// planner's equations: masses and yaw inertia, tyres that saturate and lose grip with load, load transfer, hitch play,

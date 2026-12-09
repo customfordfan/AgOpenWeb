@@ -153,6 +153,13 @@ public static partial class RemoteServerWiring
                                     vm.IsSimulatorEnabled = !vm.IsSimulatorEnabled; return;
                                 case "sim.toggle10x":
                                     vm.IsSimulatorSpeed10x = !vm.IsSimulatorSpeed10x; return;
+                                case "sim.realistic": // arg = 1|0: the sim bar's "Add realistic roll, pitch and side
+                                {                     // draft" (phase 7b; fork only). Not saved; not hardware: the simulator's own.
+                                    var sim = services.GetRequiredService<IGpsSimulationService>();
+                                    sim.IsRealistic = arg == "1";
+                                    services.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>().Simulator.IsRealistic = sim.IsRealistic;
+                                    return;
+                                }
                                 case "sim.driveSteering": // arg = 1|0: the simulator moves the real
                                     // steering (a bench test). Not hardware-safe: only what is asked.
                                     vm.RequestSimulatorDrivesSteering(arg == "1"); return;

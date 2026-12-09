@@ -4,6 +4,7 @@
 
 using System;
 using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Simulation;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
@@ -121,6 +122,31 @@ namespace AgOpenWeb.Services
 
         public event EventHandler<GpsSimulationEventArgs>? GpsDataUpdated;
 
+        /// <inheritdoc/>
+        public event Action<string>? ImplementSentence;
+
+        // Realistic roll, pitch and side draft (phase 7b; fork only): the tractor driven by phase 5b's physics.
+        private RealisticSimulation? _realistic;
+        private bool _isRealistic;
+
+        /// <inheritdoc/>
+        /// <remarks>Only with a configuration (the app's simulator): a simulator built without one, a test's own, stays
+        /// CSim's. Ticked or unticked, the next step starts from where the tractor is.</remarks>
+        public bool IsRealistic
+        {
+            get => _isRealistic;
+            set
+            {
+                bool on = value && _config != null;
+                if (on == _isRealistic) return;
+                _isRealistic = on;
+                _realistic?.Unplace();
+            }
+        }
+
+        /// <summary>The realistic simulation (null until it first steps): for the tests that read its truth.</summary>
+        public RealisticSimulation? Realistic => _realistic;
+
         /// <summary>The point simulated: the rear axle's centre with a configuration (the fix sent is the antenna),
         /// the fix itself without one. <see cref="Initialize"/> places this point.</summary>
         public Wgs84 CurrentPosition => _currentPosition;
@@ -167,6 +193,7 @@ namespace AgOpenWeb.Services
 
         public void Initialize(Wgs84 startPosition)
         {
+            _realistic?.Unplace();
             _currentPosition = startPosition;
             _initialPosition = startPosition;
             _headingRadians = 0;
@@ -217,6 +244,12 @@ namespace AgOpenWeb.Services
             _steerAngle = _config == null
                 ? steerAngleDegrees
                 : LimitSteerAngle(steerAngleDegrees, _config.Vehicle.MaxSteerAngle);
+
+            if (_isRealistic && _config != null)
+            {
+                TickRealistic(dtSeconds);
+                return;
+            }
 
             if (_config == null)
             {
@@ -285,8 +318,45 @@ namespace AgOpenWeb.Services
             GpsDataUpdated?.Invoke(this, new GpsSimulationEventArgs(data));
         }
 
+        /// <summary>A step of the realistic simulation (phase 7b): the wheels, the tractor's travel and its attitude are the
+        /// rig's; the speed asked and the fix sent as without it.</summary>
+        private void TickRealistic(double dtSeconds)
+        {
+            _realistic ??= new RealisticSimulation(_config!);
+            double speedMs = _stepDistance / StepSeconds;
+            string? implement = _realistic.Step(_currentPosition, _headingRadians, _steerAngle, speedMs, dtSeconds);
+            _currentPosition = _realistic.Pivot;
+            _headingRadians = NormalizeHeading(_realistic.HeadingRadians);
+            _steerAngleAverage = _realistic.WheelDeg;
+            double speedKmh = Math.Round(4.0 * _stepDistance * 10.0, 2);
+            UpdateAcceleration();
+
+            var data = new SimulatedGpsData
+            {
+                Position = _realistic.Antenna,
+                LocalPosition = new GeoCoord(),
+                HeadingRadians = _headingRadians,
+                HeadingDegrees = ToDegrees(_headingRadians),
+                SpeedKmh = speedKmh,
+                SteerAngleDegrees = _steerAngleAverage,
+                Hdop = SimulatedHdop,
+                Altitude = RealisticAltitudeBase + _realistic.AntennaUp,
+                SatellitesTracked = SimulatedSatellites,
+                StepDistance = _stepDistance,
+                RollDegrees = _realistic.RollDeg,
+                PitchDegrees = _realistic.PitchDeg,
+            };
+            GpsDataUpdated?.Invoke(this, new GpsSimulationEventArgs(data));
+            if (implement != null) ImplementSentence?.Invoke(implement);
+        }
+
+        /// <summary>The fix's height over the sea where the realistic field's datum is, metres (its ground is about 100 m
+        /// over the datum: a field 300 m up).</summary>
+        public const double RealisticAltitudeBase = 200;
+
         public void Reset()
         {
+            _realistic?.Unplace();
             _currentPosition = _initialPosition;
             _headingRadians = 0;
             _steerAngle = 0;
@@ -301,7 +371,10 @@ namespace AgOpenWeb.Services
         {
             // A heading that is no number is not taken: the tractor keeps facing the way it does.
             if (double.IsFinite(headingRadians))
+            {
                 _headingRadians = NormalizeHeading(headingRadians);
+                _realistic?.Unplace();
+            }
         }
 
         /// <summary>The wheels moved towards <paramref name="target"/> by at most <paramref name="maxDegrees"/>.</summary>

@@ -151,13 +151,41 @@ public sealed class ImplementGpsService : IDisposable
     /// with the listener off. For tests.</summary>
     public void Hear(ReadOnlySpan<byte> datagram, long arrivedMs) => _receiver?.Take(datagram, arrivedMs);
 
+    /// <summary>How long the app's simulator's implement keeps the listener open after its last sentence, ms.</summary>
+    public const long SimulatorHoldMs = 2000;
+    /// <summary>The simulator's sentences are taken no closer than this, ms: at the time-lapse's 10x its implement sends
+    /// 100 a second, and the receiver refuses more than <see cref="ImplementGpsReceiver.MaxPerSecond"/>.</summary>
+    public const long SimulatorSpacingMs = 25;
+    private long _simulatorAtMs;
+    private readonly byte[] _simulatorBytes = new byte[256];
+
+    private bool SimulatorHeard(long now) => _simulatorAtMs != 0 && now - _simulatorAtMs < SimulatorHoldMs;
+
+    /// <summary>
+    /// The app's simulator's implement (the sim bar's realistic roll, pitch and side draft, phase 7b; fork only): its
+    /// board's sentence, taken as the board's on UDP 9990 is, from the loopback address. It opens the listener as the
+    /// setting does (Network IO › Implement GPS need not be on), and the listener closes again
+    /// <see cref="SimulatorHoldMs"/> after the simulator's last sentence. On the host loop (the simulator's thread).
+    /// </summary>
+    public void TakeSimulated(string sentence)
+    {
+        OwnerThread.Assert(_dispatcher, "The simulator's implement");
+        if (_stopping || string.IsNullOrEmpty(sentence) || sentence.Length > _simulatorBytes.Length) return;
+        long now = Environment.TickCount64;
+        if (_simulatorAtMs != 0 && now - _simulatorAtMs < SimulatorSpacingMs) return;
+        _simulatorAtMs = now;
+        if (_receiver == null) SyncListener();
+        int n = System.Text.Encoding.ASCII.GetBytes(sentence, _simulatorBytes);
+        _receiver?.Take(_simulatorBytes.AsSpan(0, n), now, System.Net.IPAddress.Loopback);
+    }
+
     /// <summary>Opens or closes UDP 9990 with the setting (looked at 5 times a second, so the setting's order of
     /// loading doesn't matter). A port that could not be opened (another program on it) is tried again every
     /// <see cref="BindRetryMs"/>, so it comes by itself once the port is free.</summary>
     private void SyncListener()
     {
-        bool want = _configStore.Connections.ImplementGpsEnabled && !_stopping;
         long now = Environment.TickCount64;
+        bool want = (_configStore.Connections.ImplementGpsEnabled || SimulatorHeard(now)) && !_stopping;
         if (want && _receiver is { Error: not null } failed && now - _bindTriedMs >= BindRetryMs)
         {
             failed.Dispose();

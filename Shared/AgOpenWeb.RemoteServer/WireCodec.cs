@@ -1102,6 +1102,8 @@ public static class WireCodec
         // (Network IO; 0 and 0 with the implement GPS off).
         w.Write((byte)(ig is { TowBetween: true } ? 1 : 0));
         w.Write((float)(ig?.AntennaBehindHitch ?? 0));
+        // u8: the sim bar's "Add realistic roll, pitch and side draft" is ticked (phase 7b).
+        w.Write((byte)(s.SimRealistic ? 1 : 0));
         return ms.ToArray();
     }
 

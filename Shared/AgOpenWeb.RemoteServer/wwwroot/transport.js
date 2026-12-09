@@ -364,6 +364,8 @@ window.RemoteTransport = {
             const towBetween = !!u8(), antennaBehindHitch = f32();
             if (implementGps) { implementGps.towBetween = towBetween; implementGps.antennaBehindHitch = antennaBehindHitch; }
           }
+          // The sim bar's "Add realistic roll, pitch and side draft" is ticked (phase 7b).
+          const simRealistic = o < dv.byteLength && !!u8();
           handlers.onStatusBar && handlers.onStatusBar({
             fixQuality, fixText, age, sats, isMetric,
             gpsOk, imuOk, autoSteerOk, machineOk, imuIp, autoSteerIp, machineIp,
@@ -376,7 +378,7 @@ window.RemoteTransport = {
             simPanelVisible, driftEasting, driftNorthing, unsavedCoveragePrompt,
             devOverlay, gpsToPgnLatencyMs, gpsSentence, dualHeadingMissing, ntripRtcm, systemData,
             gpsLost, isobus, fieldData, sendCorrectedPosition, scanReplySubnet, ntripSession, simDrivesSteering, sprayer,
-            lineTune, onTwoLinks, secondLinks, dataQuality, implementGps,
+            lineTune, onTwoLinks, secondLinks, dataQuality, implementGps, simRealistic,
           });
           break;
         }

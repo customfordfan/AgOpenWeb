@@ -14,6 +14,7 @@ const SIM = {
   steer: document.getElementById('sim-steer'), steerVal: document.getElementById('sim-steerval'),
   speedVal: document.getElementById('sim-speedval'), gps: document.getElementById('sim-gps'),
   drive: document.getElementById('sim-drive'),
+  real: document.querySelector('#sim-real input'),
 };
 let _steerDragging = false;     // suppress state→slider sync while the user drags
 // The steer slider stops at the tractor's lock (AutoSteer > Max Steer Angle), as the host's simulator does
@@ -76,3 +77,6 @@ document.getElementById('sim-close').addEventListener('pointerdown', e => {
 SIM.launch.addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation(); transport.send('sim.togglePanel');
 });
+// Realistic roll, pitch and side draft (phase 7b): the host keeps the choice (not saved, off at every start) and every
+// screen shows it from the Status frame.
+SIM.real.addEventListener('change', () => transport.send('sim.realistic|' + (SIM.real.checked ? 1 : 0)));

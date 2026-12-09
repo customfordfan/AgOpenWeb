@@ -158,7 +158,12 @@ public sealed class WebBackend
         }
         // The implement's GPS (fork only): its 5 Hz look at its setting, after the pipeline whose fixes it is put
         // beside and before the view model's own start, as when the view model's status tick did it.
-        sp.GetRequiredService<Services.Implement.ImplementGpsService>().Start();
+        var implementGps = sp.GetRequiredService<Services.Implement.ImplementGpsService>();
+        implementGps.Start();
+        // The simulator's implement (the sim bar's realistic roll, pitch and side draft, phase 7b; fork only): its board's
+        // sentences to the implement's GPS, as a board's on UDP 9990. A rig without the simulator has none.
+        var simulator = sp.GetService<IGpsSimulationService>();
+        if (simulator != null) simulator.ImplementSentence += implementGps.TakeSimulated;
         sp.GetService<Services.HandTests.HandTestService>()?.Start(); // reads the hand test pack and results (fork only; a rig without it has none)
         // The fork extras switched off on this computer (fork only): before the web server starts the virtual terminal
         // and greets a browser with the features it runs. A rig without it runs every extra.
@@ -182,7 +187,10 @@ public sealed class WebBackend
         vm.StopBackgroundLoops();
         sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Stop();
         sp.GetService<Services.Extras.ForkExtrasService>()?.Stop(); // no longer follows the store's choice (fork only)
-        sp.GetRequiredService<Services.Implement.ImplementGpsService>().Stop();
+        var implementGps = sp.GetRequiredService<Services.Implement.ImplementGpsService>();
+        var simulator = sp.GetService<IGpsSimulationService>();
+        if (simulator != null) simulator.ImplementSentence -= implementGps.TakeSimulated;
+        implementGps.Stop();
         sp.GetService<Services.Fields.FieldProgressService>()?.Stop(); // its 1 s timer (fork only)
         if (sp.GetService<Services.Headland.PerImplementService>() is { } perImplement)
         {   // let go of this view model, which StartServices joined it to
