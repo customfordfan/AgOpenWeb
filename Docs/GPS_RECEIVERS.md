@@ -371,19 +371,23 @@ The gate (`MapPreviewGateTests`, category `MapPreview`, run by `slide-hardening.
 only the simulated receivers, IMU, wheel angle sensor and a map logged as the elevation log logs it: passes 3 m apart,
 four seasons' tillage, a receiver's noise): on a terraced field whose hillside steepens and eases along the contour
 (`Courses.IowaTerracesCoves`, coves and spurs, 6 to 12°), the map preview beats phase 5 on both simulated worlds, every
-implement at 6 and 12 mph, 4 seeds pooled: 0.90 and 0.94 of phase 5's mean, 0.95 and 0.92 of its 95th percentile.
+implement at 6 and 12 mph, 4 seeds pooled: 0.91 and 0.95 of phase 5's mean, 0.97 and 0.95 of its 95th percentile
+(with phase 5b's quicker slope smoothing, which made phase 5 itself better there; before it 0.90 / 0.94 and 0.95 / 0.92).
+The tow-between at 6 mph is 7 to 9 mm worse than phase 5 at its 95th percentile there, its mean no worse (T accepted it,
+9 Dec 2026).
 On every course (level ground on 16 seeds) it is never worse than tractor-only, and against phase 5 a case may be
 at most 2.5 mm worse on its mean and 1 cm on its 95th percentile (T, 8 Dec 2026: "If we lose a couple mm on an easy
-scenario, but gain a cm or two on a more difficult scenario that's ok"). The one case that uses it: the tow-between at
-6 mph where the slope changes sides, on the first world, 2.4 mm worse on its mean and 6 mm on its 95th percentile
-(the slips learnt on one side of the hill planned with across the change, as the plan now sees it coming; phase 5b's to
-look at). The SW Iowa terraces' contour pass gains only 1 to 3 %: its roll hardly changes along the pass, and its
+scenario, but gain a cm or two on a more difficult scenario that's ok"). The tow-between at 6 mph where the slope changes sides, on the
+first world, uses it: 1.1 mm worse on its mean and 4 mm on its 95th percentile (2.4 and 6 mm before phase 5b's quicker
+slope smoothing; the slips learnt on one side of the hill planned with across the change, as the plan now sees it
+coming). The SW Iowa terraces' contour pass gains only 1 to 3 %: its roll hardly changes along the pass, and its
 error is the sandy strip, which no map of slopes shows (phase 7). Wrong maps (`With_a_wrong_map_the_preview_is_no_worse`):
 on the side hill, the terrace curve, the slope that changes sides and both terraced fields, never worse than
-tractor-only; against phase 5 (mean / 95th percentile, geometric mean) set up 15 m off 0.97 / 0.97, tilted 3° as a whole
-1.02 / 1.00, another field's 1.00 / 1.00 (never trusted). Regraded over 200 m since it was logged (the map level where
-the ground is not) 1.02 / 1.07: the tractor coming to the stretch plans for the level ground the map promises, the
-worst single case the 3-point cultivator on the side hill at 12 mph, 3.9 cm at its 95th percentile with phase 5, 6.5
+tractor-only; against phase 5 (mean / 95th percentile, geometric mean) set up 15 m off 0.97 / 0.96, tilted 3° as a whole
+1.01 / 0.99, another field's 1.00 / 1.00 (never trusted). Regraded over 200 m since it was logged (the map level where
+the ground is not) 1.03 / 1.10 (1.02 / 1.07 before phase 5b's quicker slope smoothing; T: regraded ground is an edge
+case, 8 and 9 Dec 2026): the tractor coming to the stretch plans for the level ground the map promises, the
+worst single case on 8 Dec the 3-point cultivator on the side hill at 12 mph, 3.9 cm at its 95th percentile with phase 5, 6.5
 with the map, 13.7 with tractor-only.
 
 ## Setting up a receiver

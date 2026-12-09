@@ -221,12 +221,13 @@ across the path), a stretch regraded since it was logged.
 `MapPreviewGateTests` (category `MapPreview`, about an hour, run by `slide-hardening.yml`):
 
 - **Beats phase 5 on the terraces**: on the coves and spurs, three implements, 6 and 12 mph, 4 seeds pooled, on both
-  worlds: the mean and 95th percentile under 0.97 of phase 5's (geometric mean), and no case worse.
+  worlds: the mean under 0.97 of phase 5's and the 95th percentile under 0.98 (geometric mean), and no case worse past
+  T's allowance (below; since phase 5b's quicker slope smoothing the tow-between at 6 mph is 7 to 9 mm worse at its p95).
 - **Never worse than tractor-only with a right map**: every course of phase 5's gate and the coves, level ground on
   16 seeds; against phase 5 a case may be at most 2.5 mm worse on its mean and 1 cm on its 95th percentile (T's
   allowance, 8 Dec 2026).
 - **No worse with a wrong map**: each wrong map on the sloped courses: never worse than tractor-only, and within 2 %
-  of phase 5 on the whole (the regraded stretch's 95th percentile within 8 %: a wrong stretch ahead is only found when
+  of phase 5 on the whole (the regraded stretch within 3 % on its mean and 11 % at its 95th percentile: a wrong stretch ahead is only found when
   the tractor gets there).
 
 `Look` (`MAP`, `ANCHOR`, `FT` a fixed trust, `ONLY`, `MPHS`, `SEEDS`), `Where` (where along a course the error comes

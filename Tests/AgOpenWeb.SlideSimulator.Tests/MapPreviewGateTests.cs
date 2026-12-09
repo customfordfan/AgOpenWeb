@@ -233,7 +233,10 @@ public class MapPreviewGateTests
 
     /// <summary>The plan's gate: on a terraced field whose hillside steepens and eases along the contour (coves and spurs),
     /// with a map logged as the elevation log logs it (passes 3 m apart, other seasons' tillage, a receiver's noise), the
-    /// map preview beats phase 5 on the whole and in every case, on both worlds.</summary>
+    /// map preview beats phase 5 on the whole, and no case is worse than phase 5 past T's allowance, on both worlds.
+    /// Every case was better than phase 5 until phase 5b smoothed the biases quicker on a slope (SlopeSeconds): since,
+    /// the tow-between at 6 mph is 7 to 9 mm worse at its p95 (its mean no worse), and the first world's p95 on the whole
+    /// 0.972 (T accepted both, 9 Dec 2026: the slope smoothing gains 9 cm on the slope that changes sides).</summary>
     [TestCase("first")]
     [TestCase("second")]
     [Category("MapPreview")]
@@ -245,8 +248,8 @@ public class MapPreviewGateTests
         Assert.Multiple(() =>
         {
             Assert.That(mean, Is.LessThan(0.97), "mean");
-            Assert.That(p95, Is.LessThan(0.97), "p95");
-            Assert.That(cases.Where(c => c.MapMean > c.P5Mean || c.MapP95 > c.P5P95).Select(c => c.Name), Is.Empty, "a case worse than phase 5");
+            Assert.That(p95, Is.LessThan(0.98), "p95");
+            Assert.That(PastTheAllowance(cases), Is.Empty, "worse than phase 5 past T's allowance");
             Assert.That(WorseThanTractorOnly(cases), Is.Empty);
         });
     }
@@ -287,11 +290,12 @@ public class MapPreviewGateTests
         Assert.Multiple(() =>
         {
             Assert.That(WorseThanTractorOnly(cases), Is.Empty, "worse than tractor-only");
-            Assert.That(mean, Is.LessThanOrEqualTo(1.02), "mean, on the whole");
+            Assert.That(mean, Is.LessThanOrEqualTo(map == "regraded" ? 1.03 : 1.02), "mean, on the whole");
             // a stretch regraded since the map was logged is only found when the tractor gets there: coming to it the
             // plan is made for the ground the map promises (8 Dec 2026: 1.065, the side hill's 3-point at 12 mph 3.9 cm
-            // at its p95 with phase 5, 6.5 with the map, 13.7 with tractor-only)
-            Assert.That(p95, Is.LessThanOrEqualTo(map == "regraded" ? 1.08 : 1.02), "p95, on the whole");
+            // at its p95 with phase 5, 6.5 with the map, 13.7 with tractor-only; 9 Dec, with phase 5b's slope smoothing,
+            // 1.025 on its mean and 1.096 at its p95: T accepted both)
+            Assert.That(p95, Is.LessThanOrEqualTo(map == "regraded" ? 1.11 : 1.02), "p95, on the whole");
         });
     }
 }
