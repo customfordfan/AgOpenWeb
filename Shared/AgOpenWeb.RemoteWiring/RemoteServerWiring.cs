@@ -128,6 +128,9 @@ public static partial class RemoteServerWiring
                                         vm.IsSimulatorDrivingSteering = false;
                                     }
                                     return;
+                                case "implementSteer.set": // Network IO › Implement GPS › Steer the tractor for the implement (fork only)
+                                    services.GetService<AgOpenWeb.Services.Implement.ImplementSteerService>()?.Set(arg == "1");
+                                    return;
                                 case "buttons.hide": // the Bar Buttons page (fork only)
                                     forkExtras?.SetButton(arg);
                                     return;
@@ -1332,6 +1335,18 @@ public static partial class RemoteServerWiring
                             v.Lost, v.Repeated, v.OtherSender ?? "", v.FromOthers,
                             (int)v.WorkInput, (int)v.WorkUse, v.TowBetween, v.AntennaBehindHitch);
                     };
+                    // Steering the tractor for the implement (fork only, phase 8): its card's numbers and the predicted path.
+                    if (services.GetService<AgOpenWeb.Services.Implement.ImplementSteerService>() is { } implementSteer)
+                        server.ImplementSteerProvider = () =>
+                        {
+                            var v = implementSteer.View;
+                            if (!v.On) return null;
+                            int flags = 1 | (v.Steering ? 2 : 0) | (v.Settled ? 4 : 0) | (v.MapUsed ? 8 : 0)
+                                | (v.LearningUsed ? 16 : 0) | (v.RollBorrowed ? 32 : 0) | (v.TractorRoll ? 64 : 0);
+                            return new AgOpenWeb.RemoteServer.ImplementSteerDto(flags, v.WhyNot ?? "", v.MeasuredErrorM,
+                                v.PredictedErrorM, v.Confidence, v.MapTrust, v.LearnedGain, v.SolveMs,
+                                v.PathE ?? System.Array.Empty<float>(), v.PathN ?? System.Array.Empty<float>());
+                        };
                     server.ImplementPoseProvider = () =>
                     {
                         var v = implementGps.View;

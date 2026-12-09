@@ -724,6 +724,21 @@ function toolFootprintSk(canvas) {
 // model's), so it is drawn from the model's implement as drawn and moves with it. A dashed magenta line where it
 // really works, as wide as the tool, its centre line to the tractor's pin, and the antenna. Paler when the fix was not
 // of the tractor's instant; not drawn once the fix is 2 s old.
+// Steering the tractor for the implement (phase 8; fork only): where the plan expects the implement's working centre over
+// its next seconds, a thin cyan line ahead of it, from the Status frame (5 a second).
+function implementSteerPathSk(canvas) {
+  const st = statusBar && statusBar.implementSteer;
+  if (!st || !st.steering || !st.path || st.path.length < 2) return;
+  if (!SKP.implSteer) {
+    SKP.implSteer = new CK.Paint();
+    SKP.implSteer.setStyle(CK.PaintStyle.Stroke);
+    SKP.implSteer.setAntiAlias(true);
+    SKP.implSteer.setStrokeCap(CK.StrokeCap.Round);
+    SKP.implSteer.setStrokeWidth(3);
+    SKP.implSteer.setColor(ckColor('#22D3EE'));
+  }
+  strokePtsSk(canvas, st.path.map(p => ({ e: p[0], n: p[1] })), false, SKP.implSteer);
+}
 function implementGpsSk(canvas) {
   const ip = tick && tick.implementPose, t = renderTool();
   if (!ip || !t || !(ip.age < 2) || (!t.e && !t.n)) return;

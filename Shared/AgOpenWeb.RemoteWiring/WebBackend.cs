@@ -160,6 +160,11 @@ public sealed class WebBackend
         // beside and before the view model's own start, as when the view model's status tick did it.
         var implementGps = sp.GetRequiredService<Services.Implement.ImplementGpsService>();
         implementGps.Start();
+        if (sp.GetService<Services.Implement.ImplementSteerService>() is { } implementSteer)
+        {   // steering for the implement (fork only, phase 8): its settings to the GPS cycle, its stops told as toasts
+            implementSteer.Notice += vm.ReportFailure;
+            implementSteer.Start();
+        }
         // The simulator's implement (the sim bar's realistic roll, pitch and side draft, phase 7b; fork only): its board's
         // sentences to the implement's GPS, as a board's on UDP 9990. A rig without the simulator has none.
         var simulator = sp.GetService<IGpsSimulationService>();
@@ -187,6 +192,11 @@ public sealed class WebBackend
         vm.StopBackgroundLoops();
         sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Stop();
         sp.GetService<Services.Extras.ForkExtrasService>()?.Stop(); // no longer follows the store's choice (fork only)
+        if (sp.GetService<Services.Implement.ImplementSteerService>() is { } implementSteer)
+        {   // its timer stopped, what was learned saved, its toasts let go of this view model
+            implementSteer.Stop();
+            implementSteer.Notice -= vm.ReportFailure;
+        }
         var implementGps = sp.GetRequiredService<Services.Implement.ImplementGpsService>();
         var simulator = sp.GetService<IGpsSimulationService>();
         if (simulator != null) simulator.ImplementSentence -= implementGps.TakeSimulated;
@@ -239,6 +249,16 @@ public sealed class WebBackend
             // interface (it's an internal-tuning concern, not a contract).
             if (sp.GetRequiredService<ISectionControlService>() is Services.Section.SectionControlService scsConcrete)
                 scsConcrete.TickHz = controlLoop.FrequencyHz;
+        }
+        // Steering the tractor for the implement (fork only, phase 8): its link to the GPS cycle, the implement's
+        // fixes as they are heard, and the ground map ahead. Joined before the first fix. A rig without it has none.
+        if (sp.GetService<Services.Implement.ImplementSteerService>() is { } implementSteer)
+        {
+            if (sp.GetRequiredService<IGpsPipelineService>() is Services.Pipeline.GpsPipelineService pipeline)
+                pipeline.ImplementSteer = implementSteer.Link;
+            sp.GetRequiredService<Services.Implement.ImplementGpsService>().SteerLink = implementSteer.Link;
+            if (sp.GetService<Services.Fields.TerrainSurfaceService>() is { } terrain)
+                implementSteer.Link.Map = () => terrain.Surface;
         }
     }
 }

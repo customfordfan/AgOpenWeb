@@ -69,6 +69,8 @@ public sealed class SceneProjector : System.IDisposable
     public System.Func<IReadOnlyList<DataStreamDto>?>? DataQualityProvider { get; set; }
     // A GPS on a trailed implement (fork only): Network IO's numbers, and the Tick's real implement.
     public System.Func<ImplementGpsDto?>? ImplementGpsProvider { get; set; }
+    /// <summary>Steering the tractor for the implement (phase 8; fork only); null with it off.</summary>
+    public System.Func<ImplementSteerDto?>? ImplementSteerProvider { get; set; }
     public System.Func<ImplementPoseDto?>? ImplementPoseProvider { get; set; }
 
     /// <summary>Host-supplied projector for the generated tram lines (ITramLineService's
@@ -588,7 +590,8 @@ public sealed class SceneProjector : System.IDisposable
             c.IsOnTwoLinks,
             DataQualityProvider?.Invoke(),
             ImplementGpsProvider?.Invoke(),
-            _state.Simulator.IsRealistic);
+            _state.Simulator.IsRealistic,
+            ImplementSteerProvider?.Invoke());
     }
 
     // The NTRIP session for the Network IO card, read live for every status frame.

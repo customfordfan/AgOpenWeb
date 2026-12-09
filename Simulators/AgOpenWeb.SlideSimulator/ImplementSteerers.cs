@@ -154,224 +154,94 @@ public sealed class TractorOnlySteerer : ISteerer
 }
 
 /// <summary>
-/// Phase 5 in the simulator: at every tractor fix the estimator (phase 4) takes both receivers, the tractor's track
-/// keeps its roll, the line is read ahead with the roll the tractor read over it, the planner plans the tractor path,
-/// and the operator's Pure Pursuit follows it. A solve that fails is bridged by the last plan once; a second in a row is
-/// counted (<see cref="Stops"/>: where the app turns AutoSteer off) and the tractor follows the line until a plan is
-/// made again. Reads only the fixes in the frame, never its truth.
+/// Phase 5 in the simulator: the app's own <see cref="ImplementSteerCore"/> (the same code the GPS cycle runs, phase 8)
+/// given the simulator's fixes, with the line read from the <see cref="GuidePath"/>. Reads only the fixes in the frame,
+/// never its truth (but for <see cref="OracleMemory"/>, a look).
 /// </summary>
 public sealed class ImplementLineSteerer : ISteerer
 {
-    private readonly LineFollower _follower;
+    private readonly ImplementSteerCore _core;
     private readonly PathReader _reader;
     private readonly LinePreview _line = new();
-    private readonly LinePlan _plan, _straight, _followed;
-    private readonly TractorTrack _track = new();
-    private readonly Stopwatch _clock = new();
-    private int _missed;
-    private double _lastFixT = double.NaN, _fixInterval = 0.1;
-    private double _sent;
-    // the angles sent and when (the fix's arrival): the state is moved on to the arrival over the fix's age with them
-    private readonly double[] _sentAt = new double[32], _sentDeg = new double[32];
-    private int _sentHead, _sentCount;
-    private readonly double[] _ahead = new double[64];
+    private Truth _truth;
 
-    public ChainEstimator Estimator { get; }
-    public ImplementLinePlanner Planner { get; }
+    public ImplementSteerCore Core => _core;
+    public ChainEstimator Estimator => _core.Estimator;
+    public ImplementLinePlanner Planner => _core.Planner;
 
     /// <summary>Seconds of driving before the planner steers (the estimator settles on tractor-only guidance first).</summary>
-    public double SettleSeconds { get; init; } = 3;
+    public double SettleSeconds { get => _core.SettleSeconds; init => _core.SettleSeconds = value; }
 
-    /// <summary>How much of <see cref="ImplementLinePlanner.FollowerShift"/> moves the plan Pure Pursuit follows (1 all: the
-    /// tractor steered on the estimator's pose; 0 none: on its own fix).</summary>
-    public double FollowerShiftShare { get; init; } = 1;
+    /// <summary>How much of <see cref="ImplementLinePlanner.FollowerShift"/> moves the plan Pure Pursuit follows.</summary>
+    public double FollowerShiftShare { get => _core.FollowerShiftShare; init => _core.FollowerShiftShare = value; }
 
-    /// <summary>Every solve's time, milliseconds, its work (<see cref="ImplementLinePlanner.ModelSteps"/>), and how many
-    /// failed.</summary>
-    public List<double> SolveMs { get; } = new();
-    public List<int> SolveSteps { get; } = new();
-    public int Failed { get; private set; }
+    /// <summary>The estimator's state moved on from the fix's time to its arrival (the receiver's solve and the link):
+    /// phase 5b, with fixes 50 to 80 ms late.</summary>
+    public bool MovesOnByAge { get => _core.MovesOnByAge; init => _core.MovesOnByAge = value; }
+
+    public List<double> SolveMs => _core.SolveMs;
+    public List<int> SolveSteps => _core.SolveSteps;
+    public int Failed => _core.Failed;
     /// <summary>Two solves failed running: where the app turns AutoSteer off.</summary>
-    public int Stops { get; private set; }
-    public LinePlan Plan => _plan;
-    private double _lastPlanT = double.NegativeInfinity;
+    public int Stops => _core.Stops;
+    public LinePlan Plan => _core.Plan;
 
-    /// <summary>The map preview (phase 6): the field's terrain map, read along the line every fix. Null: phase 5.</summary>
-    public TerrainSurface? Map { get; set; }
-    /// <summary>For looks only: the true ground's slope at a point, instead of a map (what a perfect map would give).</summary>
-    public Func<double, double, GroundGradient>? TrueGround { get; set; }
-    /// <summary>How much the map is trusted: a fixed share (null: the live trust, <see cref="MapPreviewTrust"/>).</summary>
-    public double? FixedMapTrust { get; set; }
-    /// <summary>The live trust in the map, and phase 3's live check, which takes the cells the IMU disagrees with out of
-    /// <see cref="Map"/> as the app's terrain service does.</summary>
-    public MapPreviewTrust MapTrust { get; } = new();
-    private readonly TerrainMapCheck _mapCheck = new();
-    private readonly HashSet<long> _notUsed = new();
+    public TerrainSurface? Map { get => _core.Map; set => _core.Map = value; }
+    public Func<double, double, GroundGradient>? TrueGround { get => _core.TrueGround; set => _core.TrueGround = value; }
+    public double? FixedMapTrust { get => _core.FixedMapTrust; set => _core.FixedMapTrust = value; }
+    public MapPreviewTrust MapTrust => _core.MapTrust;
     /// <summary>The trust each fix the planner was given, for looks.</summary>
     public List<double> TrustSeen { get; } = new();
-    private readonly double _wheelbase;
 
     public ImplementLineSteerer(TractorSpec tractor, ImplementSpec implement, GuidePath path, PurePursuitTuning tuning,
         PlannerWeights? weights = null, BiasDamping? biases = null, bool sendsWheelAngles = false,
         PlannerEffort? effort = null, int knots = ImplementLinePlanner.DefaultKnots, Func<PlannerMachine, PlannerMachine>? machine = null,
         ChainSlips? slips = null)
     {
-        _plan = new LinePlan(knots); _straight = new LinePlan(knots); _followed = new LinePlan(knots);
-        var g = MachineChain.Geometry(tractor, implement);
-        Estimator = new ChainEstimator(g, slips);
-        var m = new PlannerMachine(g, Estimator.Slips, MachineChain.Steering(tractor), tuning,
-            tractor.MaxSteerDeg, MachineChain.MaxJointDeg(implement))
+        _core = new ImplementSteerCore(MachineChain.Geometry(tractor, implement), MachineChain.Steering(tractor), tuning,
+            tractor.MaxSteerDeg, MachineChain.MaxJointDeg(implement), weights, biases, sendsWheelAngles, effort, knots, machine,
+            slips)
         {
-            Weights = weights ?? PlannerWeights.Default,
-            Biases = biases ?? BiasDamping.Default,
-            SendsWheelAngles = sendsWheelAngles,
-            Effort = effort ?? PlannerEffort.Default,
+            KeepTimes = true,
         };
-        Planner = new ImplementLinePlanner(machine is null ? m : machine(m), knots);
-        _wheelbase = tractor.Wheelbase;
-        _maxSteer = tractor.MaxSteerDeg;
-        _follower = new LineFollower(tractor, tuning);
         _reader = new PathReader(path);
     }
 
-    private double _maxSteer;
-    private int _memoryHint;
+    /// <summary>Learning the ground on the job (phase 7, <see cref="GroundLearning"/>); null: not learnt.</summary>
+    public GroundLearning? Ground { get => _core.Ground; init => _core.Ground = value; }
+    /// <summary>For looks only: the ground's memory written from the simulator's truth (a perfect reading).</summary>
+    public bool OracleMemory
+    {
+        get => _core.BeforeGround is not null;
+        init => _core.BeforeGround = value ? WriteTruth : null;
+    }
+
+    private void WriteTruth(double t, double pe, double pn, double h)
+    {
+        var tr = _truth; var k = Estimator.Slips.Tractor;
+        double kap = tr.Speed > 0.5 ? tr.YawRate / tr.Speed : 0;
+        Ground!.Memory.Add(pe, pn, h, tr.RearSlip - (k.Slip(tr.RollDeg, tr.PitchDeg, tr.Speed, kap) + k.Rate * kap), t);
+        Ground.ReadsTractor = false;
+    }
+
+    private static SteerTractorFix Fix(in TractorFix f) => new(f.T, f.AntennaE, f.AntennaN, f.AntennaUp, f.SpeedMs,
+        f.HeadingDeg, f.RollDeg, f.PitchDeg, f.YawRateDegS, f.WheelDeg);
 
     public double Steer(in SimFrame frame)
     {
-        if (frame.HasTractor)
-        {
-            var f = frame.Tractor;
-            Estimator.AddTractor(new TractorReading(f.T, f.AntennaE, f.AntennaN, f.SpeedMs, f.HeadingDeg,
-                f.RollDeg, f.PitchDeg, f.YawRateDegS, f.WheelDeg));
-            var (pe, pn, h) = _follower.Pivot(f);
-            _track.Add(pe, pn, f.AntennaUp, h, f.RollDeg, f.PitchDeg);
-            if (Ground is not null && Estimator.Started)
-            {
-                // learning the ground (phase 7): the tractor's own slip, and the memory under each body
-                if (OracleMemory)
-                {
-                    var t = frame.Truth; var k = Estimator.Slips.Tractor;
-                    double kap = t.Speed > 0.5 ? t.YawRate / t.Speed : 0;
-                    Ground.Memory.Add(pe, pn, h, t.RearSlip - (k.Slip(t.RollDeg, t.PitchDeg, t.Speed, kap) + k.Rate * kap), f.T);
-                    Ground.ReadsTractor = false;
-                }
-                Ground.Update(Estimator, Planner, f.T, pe, pn, h, f.RollDeg, f.PitchDeg, f.SpeedMs, f.WheelDeg, fixGood: true,
-                    wheelsFree: !double.IsFinite(f.WheelDeg) || Math.Abs(f.WheelDeg) < 0.9 * _maxSteer, _follower.Memory.LastOffPath);
-            }
-            if (Map is not null)
-            {
-                double me = pe + Math.Sin(h) * _wheelbase / 2, mn = pn + Math.Cos(h) * _wheelbase / 2;
-                int before = _notUsed.Count;
-                if (_mapCheck.Look(Map, f.T, me, mn, h, f.RollDeg, f.PitchDeg, f.SpeedMs, _notUsed) == TerrainCheckOutcome.TakeOut
-                    && _notUsed.Count != before)
-                    Map = Map.WithNotUsed(new HashSet<long>(_notUsed));
-                MapTrust.Look(Map, pe, pn, h, f.RollDeg, f.PitchDeg, f.SpeedMs, _wheelbase);
-            }
-        }
+        _truth = frame.Truth;
+        if (frame.HasTractor) _core.AddTractor(Fix(frame.Tractor));
         if (frame.HasImplement)
         {
             var i = frame.Implement;
-            double roll = i.RollDeg;
-            if (!double.IsFinite(roll) && Estimator.Started)
-            {
-                double ih = Estimator.State.Heading + Estimator.HitchAngle;
-                roll = BorrowedRoll.TryAt(_track, i.AntennaE, i.AntennaN, ih, out var b) && b.IsNear ? b.RollDeg : double.NaN;
-            }
-            Estimator.AddImplement(new ImplementReading(i.T, i.AntennaE, i.AntennaN, roll, i.HeadingDeg));
+            _core.AddImplement(new SteerImplementFix(i.T, i.AntennaE, i.AntennaN, i.RollDeg, i.HeadingDeg));
         }
-        if (!frame.HasTractor) return _follower.LastCommand;
-
-        var fix = frame.Tractor;
-        if (double.IsFinite(_lastFixT) && fix.T > _lastFixT) _fixInterval = fix.T - _lastFixT;
-        _lastFixT = fix.T;
-        var (e, n, _) = _follower.Pivot(fix);
+        if (!frame.HasTractor) return _core.LastCommand;
+        var fix = Fix(frame.Tractor);
+        var (e, n, _) = _core.Pivot(fix);
         _reader.Fill(_line, e, n);
-        _line.TakeRollFrom(_track);
-        if (Ground is not null) Ground.Fill(_line, _line.Project(e, n, ref _memoryHint, out _), fix.T);
-        if (Map is not null) _line.TakeGroundFrom(Map);
-        else if (TrueGround is not null)
-            for (int i = 0; i < _line.Count; i++) _line.SetGround(i, TrueGround(_line.E(i), _line.N(i)));
-        double mapTrust = Map is not null ? FixedMapTrust ?? MapTrust.Trust : TrueGround is not null ? FixedMapTrust ?? 1 : 0;
-        TrustSeen.Add(mapTrust);
-        _follower.LineMoved();
-
-        if (fix.T < SettleSeconds || !Estimator.Started)
-        {
-            _straight.Zero(_line.Start, 1);
-            return Sent(double.IsFinite(frame.ArrivedAt) ? frame.ArrivedAt : fix.T, _follower.Steer(fix, _line, _straight));
-        }
-
-        var state = Estimator.State;
-        double arrived = double.IsFinite(frame.ArrivedAt) ? frame.ArrivedAt : fix.T;
-        double age = arrived - fix.T;
-        if (MovesOnByAge && age > 1e-3) state = MovedOn(state, fix.T, age);
-        double since = fix.T - _lastPlanT;
-        _lastPlanT = fix.T;
-        _clock.Restart();
-        bool direct = Planner.Machine.SendsWheelAngles;
-        bool solved = Planner.Solve(state, _line, _follower.Memory, direct ? _sent : _follower.LastCommand, _plan, since,
-            _fixInterval, mapTrust);
-        _clock.Stop();
-        SolveMs.Add(_clock.Elapsed.TotalMilliseconds);
-        SolveSteps.Add(solved ? Planner.ModelSteps : 0);
-        if (solved) _missed = 0;
-        else
-        {
-            Failed++;
-            if (++_missed == 2) { Stops++; _plan.Valid = false; }
-        }
-        if (!_plan.Valid)
-        {
-            _straight.Zero(_line.Start, 1);
-            return Sent(arrived, _follower.Steer(fix, _line, _straight));
-        }
-        if (direct) return Sent(arrived, Planner.CommandNow);
-        // Pure Pursuit steers from the fix, the plan was made on the estimate: moved by the fix's error (FollowerShift)
-        var est = Planner.PlannedFrom;
-        double look = _follower.Tuning.LookAhead(fix.SpeedMs, _follower.Memory.LastOffPath);
-        double share = Planner.Biases.PlanShare;
-        _followed.CopyScaledShifted(_plan, share, share * FollowerShiftShare * ImplementLinePlanner.FollowerShift(_line, est.E, est.N, est.Heading, e, n, fix.HeadingDeg * Math.PI / 180, look));
-        return Sent(arrived, _follower.Steer(fix, _line, _followed));
-    }
-
-    /// <summary>The estimator's state moved on from the fix's time to its arrival (the receiver's solve and the link):
-    /// the chain model run on with the angles sent meanwhile. Phase 5b: with fixes 50 to 80 ms late, planned from where
-    /// the machine was, the plan swung the 3-point cultivator on the sandy strip at 12 mph twice as far off as
-    /// tractor-only.</summary>
-    public bool MovesOnByAge { get; init; } = true;
-
-    /// <summary>Learning the ground on the job (phase 7, <see cref="GroundLearning"/>); null: not learnt.</summary>
-    public GroundLearning? Ground { get; init; } = new();
-    /// <summary>For looks only: the ground's memory written from the simulator's truth (a perfect reading).</summary>
-    public bool OracleMemory { get; init; }
-
-    private ChainState MovedOn(in ChainState state, double fixT, double age)
-    {
-        const double step = 0.01;
-        int n = Math.Min(_ahead.Length, (int)Math.Ceiling(age / step));
-        for (int i = 0; i < n; i++) _ahead[i] = SentAt(fixT + i * step);
-        var m = Planner.Machine;
-        return ChainPredictor.Ahead(state, m.Geometry, m.Slips, m.Steering, _ahead.AsSpan(0, n), step, Math.Min(age, n * step));
-    }
-
-    private double SentAt(double t)
-    {
-        double cmd = _sent;
-        for (int k = _sentCount - 1; k >= 0; k--)
-        {
-            int i = (_sentHead + k) % _sentAt.Length;
-            cmd = _sentDeg[i];
-            if (_sentAt[i] <= t) return cmd;
-        }
+        double cmd = _core.Steer(fix, frame.ArrivedAt, _line);
+        TrustSeen.Add(_core.LastMapTrust);
         return cmd;
-    }
-
-    private double Sent(double at, double cmd)
-    {
-        if (_sentCount == _sentAt.Length) { _sentHead = (_sentHead + 1) % _sentAt.Length; _sentCount--; }
-        int i = (_sentHead + _sentCount) % _sentAt.Length;
-        _sentAt[i] = at; _sentDeg[i] = cmd; _sentCount++;
-        return _sent = cmd;
     }
 }

@@ -9,7 +9,7 @@
 #dialoghost.open { display: flex; }
 #dialoghost .dlg-backdrop { position: absolute; inset: 0; background: transparent; }
 .dlg-msg { color: var(--text-2); font: 500 14px system-ui, sans-serif; line-height: 1.5;
-  text-align: center; margin-bottom: 4px; }
+  text-align: center; margin-bottom: 4px; white-space: pre-line; }
 .dlg-card { position: relative; margin-top: 60px; min-width: 320px; max-width: 380px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
   box-shadow: 0 10px 40px rgba(0,0,0,0.6); display: none; flex-direction: column; }

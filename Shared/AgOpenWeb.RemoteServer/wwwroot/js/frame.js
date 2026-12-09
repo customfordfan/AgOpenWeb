@@ -73,6 +73,7 @@ function renderSkia(canvas, rp) {
   if (!implementPictureSk(canvas)) drawHitchSk(canvas); // the implement's picture, else its hitch line (under the tool footprint)
   toolFootprintSk(canvas);
   implementGpsSk(canvas); // the real implement from its own GPS, beside the model's (fork)
+  implementSteerPathSk(canvas); // the implement's predicted path while the tractor is steered for it (fork, phase 8)
   if (rp) { vehicleSk(canvas, rp); svennArrowSk(canvas, rp); }
   drawGoalSk(canvas); // #95 — Pure Pursuit target (over the vehicle)
   lightbarSk(canvas); // screen-space overlay, still inside the dpr scale

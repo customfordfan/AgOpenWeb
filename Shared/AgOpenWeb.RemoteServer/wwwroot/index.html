@@ -1051,9 +1051,10 @@
       <button id="nio-svc-switch" class="cfg-act rn-gated" hidden></button>
     </div>
     <!-- A GPS on a trailed implement (fork only): an AiO board in its Implement role sends its positions to UDP 9990.
-         Drawn beside the model and written to a file; it steers only by moving the line, with its own option below. -->
+         Drawn beside the model and written to a file; with "Steer the tractor for the implement" (below) the tractor is
+         steered so the implement stays on the line. -->
     <hr class="nio-rule">
-    <label class="nio-bcrow" title="Listen on UDP 9990 for an AiO board on a trailed implement, set to its Implement role. Its position is drawn beside the model and written to a file. It steers only with the option below that moves the line.">
+    <label class="nio-bcrow" title="Listen on UDP 9990 for an AiO board on a trailed implement, set to its Implement role. Its position is drawn beside the model and written to a file. It steers only with the option Steer the tractor for the implement, below.">
       <input type="checkbox" class="nio-chk" id="nio-impl-on" data-key="conn.implementGpsEnabled">
       <span class="nio-mod" style="font-weight:700">Implement GPS</span>
       <span class="nio-dot" id="nio-impl-dot"></span>
@@ -1071,7 +1072,7 @@
         <div class="nio-row2">
           <div class="nio-fld"><label>Antenna behind the tool's hitch (m)</label><input class="cfg-num nio-tx" id="nio-impl-b" type="number" step="0.01" min="0" max="30"></div>
         </div>
-        <div class="sa-hint">A tow-between tool: from the tool's hitch on the cart back to the antenna, along the tool's centre line. With the cart's length (Tool › Hitch) it places the cart and the tool.</div>
+        <div class="sa-hint" id="nio-impl-b-hint">A tow-between tool: from the tool's hitch on the cart back to the antenna, along the tool's centre line. With the cart's length (Tool › Hitch) it places the cart and the tool.</div>
       </div>
       <label class="nio-bcrow" title="When the roll shown is to the wrong side on a slope">
         <input type="checkbox" class="nio-chk" id="nio-impl-inv" data-key="conn.implementGpsRollInvert">
@@ -1086,6 +1087,16 @@
       </label>
       <div class="sa-hint">The sections go on and off with the implement's own sensor, as Tool › Switches › Work switch is set. The tractor module's work switch is then not used. With the board silent it reads as not in work.</div>
       <div class="nio-warn" id="nio-impl-workwarn" hidden></div>
+      <!-- Steering the tractor for the implement (phase 8 of the passive implement steering plan; fork only). -->
+      <hr class="nio-rule">
+      <label class="nio-bcrow" title="AutoSteer steers the tractor so the implement, measured by its own GPS, stays on the line (AB lines and curves). Needs RTK on both and the tractor's roll.">
+        <input type="checkbox" id="nio-impl-steer">
+        <span class="nio-mod" style="font-weight:700">Steer the tractor for the implement</span>
+        <span class="nio-dot" id="nio-impl-steer-dot"></span>
+      </label>
+      <div class="sa-hint">On AB lines and curves AutoSteer keeps the implement on the line, not the tractor. U-turns, the way onto a pass, contour and recorded paths are steered as before. Any fault takes AutoSteer off with the alarm. Pure Pursuit only. Switched only with AutoSteer off.</div>
+      <div class="nio-warn" id="nio-impl-steer-why" hidden></div>
+      <div class="sa-hint" id="nio-impl-steer-lines" style="white-space:pre-line;margin:4px 0 8px" hidden></div>
     </div>
   </div>
   <!-- NTRIP Settings — chain sub-panel of Network IO, opened from its NTRIP line: the connection in

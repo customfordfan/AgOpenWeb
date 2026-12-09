@@ -147,6 +147,21 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private readonly YouTurnStateMachine _youTurnStateMachine;
     // The guidance: its working state, the steering's memory and the lines shown, its own (GuidanceStep).
     private readonly GuidanceStep _guidance;
+    private ImplementSteerStep? _implementSteer; // fork only: steering for the implement (phase 8)
+
+    /// <summary>
+    /// Steering the tractor for an implement with its own GPS (passive implement steering, fork only): the link the
+    /// cycle shares with <c>ImplementSteerService</c> (its settings in, the implement's fixes, the view, the stops and
+    /// what was learned out). Set once, before the first fix, by the backend; null: not in this app.
+    /// </summary>
+    public Implement.ImplementSteerLink? ImplementSteer
+    {
+        set
+        {
+            _implementSteer = value is null ? null : new ImplementSteerStep(value);
+            _guidance.ImplementSteer = _implementSteer;
+        }
+    }
 
     // ── Joining a new line at the start of the pass (fork only) ─────────
     // GuidanceConfig.LineEntryMode: the way through the headland to the start of the pass, driven
@@ -1326,6 +1341,19 @@ public sealed class GpsPipelineService : IGpsPipelineService
             contourSteer = _contourStep.ProcessContour(contourOn, hasActiveField, driftedEasting, driftedNorthing,
                 headingRad, antennaE, antennaN, pos.Speed * 3.6, autoSteerEngaged, _poseStep.IsReverse, _poseStep.Roll, out contourDisplay);
 
+        // ── (10b) Steering for the implement (fork only, phase 8): this fix and the implement's to its model,
+        // before the guidance, which asks it for the wheels on a line. The antenna and the lines without the Offset
+        // Fix and the RTK hold (the implement's fixes have neither).
+        if (_implementSteer is { } implementSteer)
+        {
+            var hold = _poseStep.RtkHold;
+            var steerData = _autoSteerService.LastSteerData;
+            bool wheelFresh = (DateTime.UtcNow - _autoSteerService.LastSteerDataUtc).TotalSeconds < 0.5;
+            implementSteer.OnFix(data, pos, antennaE, antennaN, driftE + hold.OffsetE, driftN + hold.OffsetN,
+                _poseStep.Roll, headingPlane ?? committedLocalPlane, autoSteerEngaged, _poseStep.IsReverse,
+                wheelFresh ? steerData.ActualSteerAngle : double.NaN, hold.IsHolding);
+        }
+
         // ── Step 11: the guidance (GuidanceStep): the line shown, the steering, free drive ──
         bool engagedBeforeGuidance = autoSteerEngaged;
         _guidance.Run(pos, track, hasTrack, noPassOffset, driftedEasting, driftedNorthing, headingRad,
@@ -1345,6 +1373,21 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // the host loop's flag too, as the rules above do. Only then: written again otherwise, an
         // engage on the host loop since the rules' write would be lost.
         if (engagedBeforeGuidance && !autoSteerEngaged) lock (_stateLock) _autoSteerEngaged = false;
+
+        // ── (11b) The implement steering's supervisor (fork only): a stop takes AutoSteer off with the alarm; never a
+        // fall back to the line's own guidance. Its toast and its log block go out through the link.
+        if (_implementSteer is { } supervised)
+        {
+            var stop = supervised.StopNow(out string? stopDetail);
+            if (stop != Models.ImplementSteer.SteerStop.None && autoSteerEngaged)
+            {
+                autoSteerEngaged = false;
+                autoSteerDisengaged = true;
+                disengageReason = Models.ImplementSteer.SteerStops.Text(stop, stopDetail);
+                lock (_stateLock) _autoSteerEngaged = false;
+                _audioService.Play(SoundEffect.UTurnTooClose);
+            }
+        }
 
         // ── Step 12: the sections, the headland and the lift, the machine state ──
         // SectionControlService.Update is now driven by the host control

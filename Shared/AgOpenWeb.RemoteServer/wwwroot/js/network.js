@@ -200,7 +200,12 @@ function renderImplementGps(s) {
   document.getElementById('nio-impl-lines').textContent = lines.join('\n');
   if (document.activeElement !== nioImplH) nioImplH.value = num(g.antennaHeight, 2);
   if (document.activeElement !== nioImplR) nioImplR.value = num(g.antennaRight, 2);
-  document.getElementById('nio-impl-tbt').hidden = !g.towBetween;
+  // the antenna's place behind the tool's hitch: a tow-between tool's, and a trailed one's (steering for the implement)
+  document.getElementById('nio-impl-tbt').hidden = !g.towBetween && !g.trailed;
+  document.getElementById('nio-impl-b-hint').textContent = g.towBetween
+    ? tr('A tow-between tool: from the tool\'s hitch on the cart back to the antenna, along the tool\'s centre line. With the cart\'s length (Tool › Hitch) it places the cart and the tool.')
+    : tr('A trailed tool: from its hitch pin back to the antenna, along its centre line. Steering for the implement needs it.');
+  renderImplementSteer(s, g);
   if (document.activeElement !== nioImplB) nioImplB.value = num(g.antennaBehindHitch, 2);
   const inv = document.getElementById('nio-impl-inv');
   if (document.activeElement !== inv) inv.checked = !!g.rollInvert;
@@ -214,6 +219,52 @@ function renderImplementGps(s) {
     : '';
   ww.hidden = !wwText;
   ww.textContent = wwText;
+}
+// Steering the tractor for the implement (phase 8; fork only): the switch, why it can't steer, and what it does now.
+const nioImplSteer = document.getElementById('nio-impl-steer');
+nioImplSteer.addEventListener('change', () => {
+  const want = nioImplSteer.checked;
+  nioImplSteer.checked = !want;          // the host's answer sets it
+  if (!iHoldControl) return;
+  if (!want) { transport.send('implementSteer.set|0'); return; }
+  const g = statusBar && statusBar.implementGps;
+  const lines = [tr('AutoSteer will steer the tractor so the implement stays on the line. Every fault (the implement\'s GPS lost or not RTK, the tractor\'s roll lost, the steering not following, an error that keeps growing) takes AutoSteer off with the alarm.')];
+  if (!g || !Number.isFinite(g.rollRaw)) lines.push(implSteerBorrowedText(g ? g.antennaHeight : NaN));
+  if (!(config && config.display && config.display.elevationLogEnabled))
+    lines.push(tr('Turn the Elevation Log on (File › App Settings): the ground map it builds lets the steering see side hills before the implement gets there.'));
+  showConfirm(tr('Steer the tractor for the implement?'), lines.join('\n\n'), () => transport.send('implementSteer.set|1'));
+});
+// What borrowing the tractor's roll can cost (BorrowedRoll.CostText on the host): the antenna's height times the roll's error.
+function implSteerBorrowedText(h) {
+  const height = Number.isFinite(h) && h > 0 ? h : 2;
+  const cm = deg => Math.round(height * Math.sin(deg * Math.PI / 180) * 100);
+  return tr('No roll sensor on the implement: the tractor\'s roll is borrowed. Wherever the implement\'s wheels stand on other ground than the tractor\'s (a terrace ridge, ridged ground, wheels spaced differently) its antenna, {h} m high, is placed {cm2} cm wrong for each 2° of roll difference and {cm5} cm for 5°.',
+    { h: height.toFixed(1), cm2: cm(2), cm5: cm(5) });
+}
+function renderImplementSteer(s, g) {
+  const st = s.implementSteer, on = !!st;
+  if (document.activeElement !== nioImplSteer) nioImplSteer.checked = on;
+  const dot = document.getElementById('nio-impl-steer-dot');
+  dot.style.background = !on ? '#6b7280' : st.whyNot ? '#ef4444' : st.steering ? '#22c55e' : '#eab308';
+  const why = document.getElementById('nio-impl-steer-why');
+  const whyText = on && st.whyNot ? tr('Can\'t steer for the implement: {why}', { why: st.whyNot })
+    : on && !st.tractorRoll ? tr('The tractor has no roll reading: AutoSteer will not engage for the implement.') : '';
+  why.hidden = !whyText;
+  why.textContent = whyText;
+  const el = document.getElementById('nio-impl-steer-lines');
+  el.hidden = !on || !!st.whyNot;
+  if (el.hidden) return;
+  const cm = v => Number.isFinite(v) ? implGpsSide(v) : '—';
+  const mode = !st.mapUsed && !st.learningUsed ? tr('No map, no learning') : !st.mapUsed ? tr('No map')
+    : !st.learningUsed ? tr('No learning yet') : tr('Full');
+  const lines = [
+    st.steering ? tr('Steering for the implement: {mode}', { mode }) : st.settled ? tr('Ready: engage AutoSteer on a line') : tr('Waiting for both GPS to settle'),
+    tr('Implement now {now}; predicted at most {pred}', { now: cm(st.measured), pred: cm(st.predicted) }),
+    tr('Plan used {p} %, ground map trusted {m} %, learned gain {g}', {
+      p: Math.round(st.confidence * 100), m: Math.round(st.mapTrust * 100), g: Number.isFinite(st.learnedGain) ? st.learnedGain.toFixed(2) : '—' }),
+  ];
+  if (st.rollBorrowed) lines.push(tr('Roll borrowed from the tractor\'s track (no roll sensor on the implement)'));
+  el.textContent = lines.join('\n');
 }
 // The board's WORK input on its last sentence heard, with a position or without one (0 not known, 1 open, 2 closed to
 // ground), and with the option on what it means for the sections (2 in work, 3 not in work)
