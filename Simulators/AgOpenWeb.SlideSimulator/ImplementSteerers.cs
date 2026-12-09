@@ -213,11 +213,12 @@ public sealed class ImplementLineSteerer : ISteerer
 
     public ImplementLineSteerer(TractorSpec tractor, ImplementSpec implement, GuidePath path, PurePursuitTuning tuning,
         PlannerWeights? weights = null, BiasDamping? biases = null, bool sendsWheelAngles = false,
-        PlannerEffort? effort = null, int knots = ImplementLinePlanner.DefaultKnots, Func<PlannerMachine, PlannerMachine>? machine = null)
+        PlannerEffort? effort = null, int knots = ImplementLinePlanner.DefaultKnots, Func<PlannerMachine, PlannerMachine>? machine = null,
+        ChainSlips? slips = null)
     {
         _plan = new LinePlan(knots); _straight = new LinePlan(knots); _followed = new LinePlan(knots);
         var g = MachineChain.Geometry(tractor, implement);
-        Estimator = new ChainEstimator(g);
+        Estimator = new ChainEstimator(g, slips);
         var m = new PlannerMachine(g, Estimator.Slips, MachineChain.Steering(tractor), tuning,
             tractor.MaxSteerDeg, MachineChain.MaxJointDeg(implement))
         {
@@ -228,9 +229,13 @@ public sealed class ImplementLineSteerer : ISteerer
         };
         Planner = new ImplementLinePlanner(machine is null ? m : machine(m), knots);
         _wheelbase = tractor.Wheelbase;
+        _maxSteer = tractor.MaxSteerDeg;
         _follower = new LineFollower(tractor, tuning);
         _reader = new PathReader(path);
     }
+
+    private double _maxSteer;
+    private int _memoryHint;
 
     public double Steer(in SimFrame frame)
     {
@@ -241,6 +246,19 @@ public sealed class ImplementLineSteerer : ISteerer
                 f.RollDeg, f.PitchDeg, f.YawRateDegS, f.WheelDeg));
             var (pe, pn, h) = _follower.Pivot(f);
             _track.Add(pe, pn, f.AntennaUp, h, f.RollDeg, f.PitchDeg);
+            if (Ground is not null && Estimator.Started)
+            {
+                // learning the ground (phase 7): the tractor's own slip, and the memory under each body
+                if (OracleMemory)
+                {
+                    var t = frame.Truth; var k = Estimator.Slips.Tractor;
+                    double kap = t.Speed > 0.5 ? t.YawRate / t.Speed : 0;
+                    Ground.Memory.Add(pe, pn, h, t.RearSlip - (k.Slip(t.RollDeg, t.PitchDeg, t.Speed, kap) + k.Rate * kap), f.T);
+                    Ground.ReadsTractor = false;
+                }
+                Ground.Update(Estimator, Planner, f.T, pe, pn, h, f.RollDeg, f.PitchDeg, f.SpeedMs, f.WheelDeg, fixGood: true,
+                    wheelsFree: !double.IsFinite(f.WheelDeg) || Math.Abs(f.WheelDeg) < 0.9 * _maxSteer, _follower.Memory.LastOffPath);
+            }
             if (Map is not null)
             {
                 double me = pe + Math.Sin(h) * _wheelbase / 2, mn = pn + Math.Cos(h) * _wheelbase / 2;
@@ -270,6 +288,7 @@ public sealed class ImplementLineSteerer : ISteerer
         var (e, n, _) = _follower.Pivot(fix);
         _reader.Fill(_line, e, n);
         _line.TakeRollFrom(_track);
+        if (Ground is not null) Ground.Fill(_line, _line.Project(e, n, ref _memoryHint, out _), fix.T);
         if (Map is not null) _line.TakeGroundFrom(Map);
         else if (TrueGround is not null)
             for (int i = 0; i < _line.Count; i++) _line.SetGround(i, TrueGround(_line.E(i), _line.N(i)));
@@ -321,6 +340,11 @@ public sealed class ImplementLineSteerer : ISteerer
     /// the machine was, the plan swung the 3-point cultivator on the sandy strip at 12 mph twice as far off as
     /// tractor-only.</summary>
     public bool MovesOnByAge { get; init; } = true;
+
+    /// <summary>Learning the ground on the job (phase 7, <see cref="GroundLearning"/>); null: not learnt.</summary>
+    public GroundLearning? Ground { get; init; } = new();
+    /// <summary>For looks only: the ground's memory written from the simulator's truth (a perfect reading).</summary>
+    public bool OracleMemory { get; init; }
 
     private ChainState MovedOn(in ChainState state, double fixT, double age)
     {

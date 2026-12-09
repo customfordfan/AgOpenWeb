@@ -390,6 +390,35 @@ case, 8 and 9 Dec 2026): the tractor coming to the stretch plans for the level g
 worst single case on 8 Dec the 3-point cultivator on the side hill at 12 mph, 3.9 cm at its 95th percentile with phase 5, 6.5
 with the map, 13.7 with tractor-only.
 
+## Learning on the job (fork only)
+
+Phase 7 of the passive implement steering plan: the planner learns the ground as the tractor works it. Maths only, in
+`Models/ImplementSteer`, wired into the GPS cycle in phase 8; **it steers nothing yet**.
+
+- **The ground's memory** (`GroundLearning`, `SlipMemory`): every fix the tractor's rear axle's slip is read over the
+  last second (`TractorSlipReader`: its travel against its heading, from its own fixes), less what physics gives and
+  less its slow part (a 30 s mean: a side pull, a bias of the model), and kept where it was as a push on the field (1 m
+  cells; read by a pass the other way with its own right, so a push downhill stays downhill). Readings are taken only
+  with a good fix, the wheels off their lock, forward above 1 m/s and not in the first second of a turn. Soil changes:
+  a reading's weight halves every 6 hours and it is not read after 20 (T, 8 Dec 2026: "It could rain overnight, and the
+  next day conditions would be completely different"; one setting, `SlipMemory.HalfLifeHours`, to give it more weight
+  if field testing shows it pays). The estimator and the planner's rollouts get the push under each trailed body (the
+  implement, a tow-between's tank); ahead of the tractor only from earlier passes (cells first read 15 s ago or more).
+  It is learned from what the tractor felt, never from the line or a map: a tractor steering badly still slid as it slid.
+- **How much the implement feels it** (`MemoryGainLearner`): a gain per tractor and implement, from 0 (physics with the
+  live bias). Every half second the estimator's state is kept, and 2 s later seven gains (0 to 3) are replayed from it
+  along the tractor's actual path and scored against where the estimator, with the implement's GPS, puts the working
+  point. A gain replaces the one in use only after beating it by 10 % for 30 s of replays (simulator-only values).
+  `MemoryGainState` is what phase 8 keeps with the pair.
+- **The trust gate**: what the memory adds to a body's slip is held to 3° (`ChainModel.MaxMemorySlip`); a gain is only
+  taken after it beats physics; mounted implements learn nothing yet.
+
+The gate (`LearningGateTests`, category `Learning`, run by `slide-hardening.yml`): on the SW Iowa terraces with their
+sandy strip, three passes in a row at 12 mph, the gain carried over, the learning closes 55 % (drawbar planter) and
+81 % (tow-between) of the gap between phase 6 and the gain set to the truth at the 95th percentile on passes 2 and 3
+(20.6 to 17.4 cm, and 23.8 to 16.5 cm); a tractor whose steering is twice as slow as the planner is told learns the
+same gain within 0.5; never worse than tractor-only.
+
 ## Setting up a receiver
 
 ### Bynav T1-FD / Unicore UM982, dual antenna

@@ -67,7 +67,10 @@ public sealed record ChainGeometry
 /// <param name="Curve">k_c: radians of slip per m/s² of the pull in a curve (v² κ).</param>
 /// <param name="Push">k_p: radians of slip per unit of sin(downhill grade) × sin(cross slope).</param>
 /// <param name="Rate">k_r: metres; slip per unit of the body's yaw rate over its speed (1/m).</param>
-public readonly record struct SlipCoefficients(double Gravity, double Curve, double Push, double Rate = 0)
+/// <param name="Memory">How much of the ground's memory (phase 7, <see cref="SlipMemory"/>: the tractor's extra slip
+/// where the body is) the body slides: 1 as much as the tractor's rear axle did there. Learned on the job
+/// (<see cref="MemoryGainLearner"/>).</param>
+public readonly record struct SlipCoefficients(double Gravity, double Curve, double Push, double Rate = 0, double Memory = 1)
 {
     /// <summary>A trailed implement on typical tyres with its openers in the ground. Simulator-only values: a least
     /// squares fit of the slide simulator's drawbar planter, semi-mounted drill and tow-between seeder's tool on 5 and 8°
@@ -124,6 +127,10 @@ public struct ChainState
     public double Speed, WheelDeg, Eta, YawRateIn;
     /// <summary>The ground: the tractor's roll and pitch, the implement's roll (degrees).</summary>
     public double TractorRoll, Pitch, ImplementRoll;
+    /// <summary>The ground's memory under the tractor's rear axle, a tow-between's tank and the implement (phase 7,
+    /// <see cref="SlipMemory"/>): how much more than physics the tractor slid there (radians, + right of the body; 0
+    /// where it is not known). Ground the tractor found soft is ground the implement comes to.</summary>
+    public double TractorMemory, TankMemory, ImplementMemory;
     /// <summary>A tow-between tank's roll against the mean of the tractor's and the implement's, degrees (0: the mean, as
     /// the estimator has it). The map preview (phase 6) sets it where the tank's own ground ahead is known: with the
     /// tractor coming onto another slope, the tank is still on the old one.</summary>
@@ -138,6 +145,13 @@ public struct ChainState
 /// </summary>
 public static class ChainModel
 {
+    /// <summary>The most the ground's memory moves a body's slip, radians (3°): the trust gate's bound (phase 7). What
+    /// is learned can shift the model this far and no further.</summary>
+    public const double MaxMemorySlip = 0.052;
+
+    /// <summary>A body's slip from the ground's memory: its gain times the memory, held to <see cref="MaxMemorySlip"/>.</summary>
+    public static double MemorySlip(double gain, double memory) => Math.Clamp(gain * memory, -MaxMemorySlip, MaxMemorySlip);
+
     /// <summary>Under this speed nothing slips: the kinematic bicycle (the slide simulator's walking pace).</summary>
     public const double SlipSpeed = 0.3;
 
@@ -163,18 +177,19 @@ public static class ChainModel
     {
         if (Math.Abs(s.Speed) < SlipSpeed) return 0;
         double kappa = Curvature(s, g);
-        return k.Slip(s.TractorRoll, s.Pitch, s.Speed, kappa) + k.Rate * kappa + s.RearBias;
+        return k.Slip(s.TractorRoll, s.Pitch, s.Speed, kappa) + k.Rate * kappa + MemorySlip(k.Memory, s.TractorMemory) + s.RearBias;
     }
 
     public static double ImplementSlip(in ChainState s, ChainGeometry g, SlipCoefficients k) =>
         Math.Abs(s.Speed) < SlipSpeed ? 0
-        : k.Slip(s.ImplementRoll, s.Pitch, s.Speed, Curvature(s, g)) + s.ImplementBias;
+        : k.Slip(s.ImplementRoll, s.Pitch, s.Speed, Curvature(s, g)) + MemorySlip(k.Memory, s.ImplementMemory) + s.ImplementBias;
 
     /// <summary>A tow-between tank's slip (it rides on the ground between the tractor's and the implement's: their mean
     /// roll).</summary>
     public static double TankSlip(in ChainState s, ChainGeometry g, SlipCoefficients k) =>
         Math.Abs(s.Speed) < SlipSpeed ? 0
-        : k.Slip(0.5 * (s.TractorRoll + s.ImplementRoll) + s.TankRollShift, s.Pitch, s.Speed, Curvature(s, g)) + s.TankBias;
+        : k.Slip(0.5 * (s.TractorRoll + s.ImplementRoll) + s.TankRollShift, s.Pitch, s.Speed, Curvature(s, g))
+          + MemorySlip(k.Memory, s.TankMemory) + s.TankBias;
 
     /// <summary>Move the chain on by <paramref name="dt"/> seconds with its inputs held, in steps of at most
     /// <see cref="MaxStep"/>.</summary>
@@ -229,7 +244,7 @@ public static class ChainModel
     /// to its heading, β the slip without the rate term. With tan(β + x) ≈ tan β + x (1 + tan² β) that is
     /// ψ̇ = (w − u tan β) / (b + k_r (1 + tan² β)): the rate term as a longer or shorter body (never under a fifth of
     /// it).</summary>
-    private static double BodyRate(double psi, double pinVe, double pinVn, double b, double beta, double rate)
+    public static double BodyRate(double psi, double pinVe, double pinVn, double b, double beta, double rate)
     {
         if (!(b > 0.1)) return 0;
         var f = Fwd(psi); var r = Rgt(psi);

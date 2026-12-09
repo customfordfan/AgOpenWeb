@@ -237,3 +237,34 @@ across the path), a stretch regraded since it was logged.
 
 `Look` (`MAP`, `ANCHOR`, `FT` a fixed trust, `ONLY`, `MPHS`, `SEEDS`), `Where` (where along a course the error comes
 from) and `LevelLook` are explicit looks.
+
+## Phase 7: learning on the job
+
+`ImplementLineSteerer.Ground` (a `GroundLearning`, on by default; null turns it off) reads the tractor's rear slip a
+moment after each place it drives (`TractorSlipReader`: its travel over a second against its heading), keeps what
+physics does not explain as a push on the field (`SlipMemory`), gives the estimator and the planner's rollouts the push
+under each trailed body, and learns how much of it the implement feels (`MemoryGainLearner`). The steerer passes
+`OracleMemory` (for looks only) to write the memory from the simulator's truth instead.
+
+What was found on the way (9 Dec 2026, the Iowa terraces at 12 mph, the first world):
+- **Looseness as a share of physics** (the soil's grip, multiplying every slip) was the first idea and gained next to
+  nothing even from the truth (the drawbar 17.4 to 16.0 cm p95): what the implement feels in the sand is not the
+  physics scaled. The extra slip itself, as a push, gains 17.4 to 12.4 from the truth with a gain of 2.
+- **A gain per implement**: the fit of the true extra slip against the memory is 2.7 for the drawbar planter, 1.2 for
+  the tow-between on the Iowa terraces, and near 0 or below on the side hill and the S-curve, where a fixed gain of 1
+  made the tow-between worse (3.1 to 4.3 cm p95 on the side hill). So it is learned, from 0.
+- **The replays start from the biases as planned with** (smoothed, `PlannedSlipBiases`), not the estimator's: from the
+  estimator's the 2 s predictions favoured 0 everywhere while the drives favoured 2 on the Iowa field; from the planned
+  ones they agree (the planner sees a slip coming only from the memory).
+- **No first second of a turn by the wheels**: wheels moving faster than 2°/s refused nine readings in ten on the
+  terraces; it is the path's curvature changing faster than 0.05 /m per second.
+- **A noise floor** (0.15°): under it the memory reads nothing.
+
+`LearningGateTests` (category `Learning`, about four minutes, run by `slide-hardening.yml`):
+- **Closes most of the gap**: the Iowa field's passes 28, 40 and 52 m from the ridge, the learner's state carried from
+  pass to pass, 2 seeds: on passes 2 and 3 the learned gain closes at least half the 95th percentile's gap between phase
+  6 and the gain set to the truth (2), its mean no worse than phase 6's by more than 2.5 mm. Found: the drawbar 55 %
+  (20.6 / 17.4 / 14.7 cm), the tow-between 81 % (23.8 / 16.5 / 14.8).
+- **A badly steering tractor**: the steering's speed twice wrong, the gain learned within 0.5 of the good tractor's
+  (found: the same, or 1 against 1.5 once).
+- **Never worse than tractor-only** on every pass of the field, the 3-point cultivator too.

@@ -86,7 +86,7 @@ public sealed class ChainEstimator
 
     private const int MaxStates = 16;
     private readonly ChainGeometry _g;
-    private readonly ChainSlips _k;
+    private ChainSlips _k;
     private readonly ChainTuning _tune;
     private readonly int _n, _iPsi1, _iPsi2, _iCurve, _iRear, _iTank, _iImpl, _iHdg, _iWt, _iWi;
     // each receiver's wander, east and north (not part of the chain: the model never moves it)
@@ -166,6 +166,19 @@ public sealed class ChainEstimator
         _wtE = _wtN = _wiE = _wiN = 0;
         SteeringSlip.Reset();
     }
+
+    /// <summary>The ground's memory under each body now (phase 7, <see cref="ChainState.ImplementMemory"/>), held until
+    /// set again. NaN: not known (0).</summary>
+    public void SetGroundMemory(double tractor, double tank, double implement)
+    {
+        _s.TractorMemory = double.IsFinite(tractor) ? tractor : 0;
+        _s.TankMemory = double.IsFinite(tank) ? tank : 0;
+        _s.ImplementMemory = double.IsFinite(implement) ? implement : 0;
+    }
+
+    /// <summary>The slips with their memory gains replaced (phase 7, the gains learned on the job).</summary>
+    public void SetMemoryGains(double tractor, double tank, double implement) =>
+        _k = new ChainSlips(_k.Tractor with { Memory = tractor }, _k.Tank with { Memory = tank }, _k.Implement with { Memory = implement });
 
     /// <summary>A tractor fix.</summary>
     public void AddTractor(in TractorReading r)
