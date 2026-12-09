@@ -23,9 +23,34 @@ namespace AgOpenWeb.Models.ImplementSteer;
 /// they move the working point about this far (metres) or more where it settles.</param>
 /// <param name="ShownByBend">A line ahead bent this tightly (1/m) or more shows the trailed bodies' slips as they are.</param>
 /// <param name="ShownBySlopeDeg">A roll of this many degrees or more shows the trailed bodies' slips as they are.</param>
+/// <param name="MountedShownSeconds">With a mounted implement (no trailed body), the tractor's own slips are smoothed
+/// over this long instead of <paramref name="SmoothSeconds"/> where the ground or the line shows them (the same bend and
+/// roll). Phase 5b (8 Dec 2026) tried them as the estimator gives them (0 s, nor held to stand out of their noise): the
+/// 3-point cultivator 20 to 80 % nearer its path on the first world, but on the second world with the machine's physics
+/// 40 % off what the planner assumes it swung across the line by 3 to 6 m at 12 mph (the terrace, the sand, the Iowa
+/// terraces). 5 s holds it there once the plan is also made for a softer and a stiffer machine
+/// (<see cref="PlannerMachine.RobustShare"/>), and gains the most of the quicker slips on the side hill.</param>
+/// <param name="LevelHandsBack">Where nothing shows a slip to correct (level ground, a straight line, the trailed bodies'
+/// slips too small to move the working point), the plan is followed only as far as a slip shows (<see
+/// cref="PlannedSlipBiases.PlanShare"/>): the tractor is steered on its line, as tractor-only guidance steers it. Phase
+/// 5b (8 Dec 2026): on the second world's level ground the plan's corrections were the receivers' noise, chased through
+/// the steering's play and the implement's own weight, half a centimetre worse than tractor-only.</param>
+/// <param name="ShownDeadZone">How much of a slip's showing (0 to 1, by the bend ahead and the roll) counts for nothing
+/// before the plan is followed and the mounted slips smoothed quicker; past it the share rises as its square. Phase 5b:
+/// with none, the receivers' noise on level ground still moved the plan a little; at 0.25 level ground is steered as
+/// tractor-only steers it, to the millimetre on 8 seeds on both worlds.</param>
+/// <param name="SlopeSeconds">On a slope with the line ahead straight (the same roll and bend, each past its dead zone),
+/// every bias is smoothed over this long instead of <paramref name="SmoothSeconds"/>: the soil's grip wanders along the
+/// pass, and a 20 s mean lagged it (on the second world's 8° side hill at 12 mph the tow-between drifted 10 cm either
+/// side over 100 m). Phase 5b (8 Dec 2026), 4 seeds paired at 12 mph: the side hill's tow-between 6.3 to 3.4 cm p95 on
+/// the first world, 10.8 to 7.3 on the second 40 % off, the drawbar 7.9 to 5.0 there, the slope that changes sides
+/// 21.9 to 12.7; round bends it chased the slips (the S-curve's tow-between 4 cm worse), so not there. At 6 mph the
+/// trailed implements lose 2 to 4 mm p95 on the side hill, and gain 3.6 cm on the Iowa terraces; by distance instead
+/// of time it was the same.</param>
 public sealed record BiasDamping(double SmoothSeconds = 20, double NoiseRatio = 2, double CurveFloor = 0.0005,
     double RearFloor = 0.001, double ImplementFloor = 0.001, double EffectFloor = 0.03, double ShownByBend = 0.01,
-    double ShownBySlopeDeg = 2)
+    double ShownBySlopeDeg = 2, double MountedShownSeconds = 5, bool LevelHandsBack = true, double ShownDeadZone = 0.25,
+    double SlopeSeconds = 2.5)
 {
     public static readonly BiasDamping Default = new();
     /// <summary>Every bias as the estimator gives it.</summary>
@@ -71,6 +96,9 @@ public sealed class PlannedSlipBiases
 
     /// <summary>The share of the trailed bodies' biases last planned with (0 to 1).</summary>
     public double TrailedShare { get; private set; } = 1;
+    /// <summary>How far the plan is followed (<see cref="BiasDamping.LevelHandsBack"/>): 1 where a slip shows (a slope, a
+    /// bend ahead, trailed slips that move the working point), 0 on level, straight ground with none.</summary>
+    public double PlanShare { get; private set; } = 1;
     /// <summary>How far the trailed bodies' smoothed biases move the working point where it settles (metres, + right).</summary>
     public double TrailedEffect { get; private set; }
 
@@ -84,6 +112,18 @@ public sealed class PlannedSlipBiases
     {
         LastSettleSteps = 0;
         if (!(_d.SmoothSeconds > 0)) return;
+        double shown = Math.Min(1, Math.Max(BendAhead(line) / _d.ShownByBend,
+            Math.Max(Abs(now.TractorRoll), Abs(now.ImplementRoll)) / _d.ShownBySlopeDeg));
+        shown = _d.ShownDeadZone > 0 ? Math.Max(0, (shown - _d.ShownDeadZone) / (1 - _d.ShownDeadZone)) : shown;
+        shown *= shown;
+        // a mounted implement where the slip shows: the tractor's own slips smoothed over MountedShownSeconds
+        double mountedShown = _g.Bodies == 0 ? shown : 0;
+        // on a slope every bias smoothed over SlopeSeconds instead (the soil's grip wanders along the pass)
+        double slope = Math.Min(1, Math.Max(Abs(now.TractorRoll), Abs(now.ImplementRoll)) / _d.ShownBySlopeDeg);
+        slope = _d.ShownDeadZone > 0 ? Math.Max(0, (slope - _d.ShownDeadZone) / (1 - _d.ShownDeadZone)) : slope;
+        slope *= slope;
+        // ...where the line ahead is straight: round a bend the slips change with the bend, and a quick mean chases them
+        slope *= 1 - Math.Min(1, BendAhead(line) / _d.ShownByBend);
         if (!running || !double.IsFinite(_curve))
         {
             _curve = now.CurveBias; _rear = now.RearBias; _tank = now.TankBias; _impl = now.ImplementBias;
@@ -93,9 +133,12 @@ public sealed class PlannedSlipBiases
         {
             double t = Math.Clamp(dt, 0, 1);
             _nCurve.Add(now.CurveBias, t); _nRear.Add(now.RearBias, t); _nImpl.Add(now.ImplementBias, t);
-            double a = 1 - Math.Exp(-t / _d.SmoothSeconds);
-            _curve += (now.CurveBias - _curve) * a;
-            _rear += (now.RearBias - _rear) * a;
+            double tauAll = _d.SmoothSeconds + (_d.SlopeSeconds - _d.SmoothSeconds) * slope;
+            double a = tauAll > 0 ? 1 - Math.Exp(-t / tauAll) : 1;
+            double tau = tauAll + (_d.MountedShownSeconds - tauAll) * mountedShown;
+            double aT = tau > 0 ? 1 - Math.Exp(-t / tau) : 1;
+            _curve += (now.CurveBias - _curve) * aT;
+            _rear += (now.RearBias - _rear) * aT;
             _tank += (now.TankBias - _tank) * a;
             _impl += (now.ImplementBias - _impl) * a;
         }
@@ -109,14 +152,12 @@ public sealed class PlannedSlipBiases
         double effect = Settled(now, withBias: true) - Settled(now, withBias: false);
         double r = Clear(effect, 0, _d.EffectFloor);
         double share = Sharp(r);
-        double shown = Math.Min(1, Math.Max(BendAhead(line) / _d.ShownByBend,
-            Math.Max(Abs(now.TractorRoll), Abs(now.ImplementRoll)) / _d.ShownBySlopeDeg));
-        shown *= shown;
         share += (1 - share) * shown;
         if (_g.Bodies < 2) share *= Soft(Clear(_impl, k2 * _nImpl.Var, _d.ImplementFloor));
         now.TankBias = _tank * share;
         now.ImplementBias = _impl * share;
         TrailedShare = share;
+        PlanShare = _d.LevelHandsBack ? shown : 1;
         TrailedEffect = effect;
     }
 

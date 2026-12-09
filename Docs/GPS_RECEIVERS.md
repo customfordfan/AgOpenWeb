@@ -306,9 +306,17 @@ service, setting or screen: it is wired into the GPS cycle in phase 8, off by de
   it settles behind a straight on level ground (3 cm), unless a bend ahead (1/100 m) or a slope (2°) shows them,
   where they hold the implement on the line however small; a single trailed body's also by its own noise. Over every
   course the implement's error is 10 % lower than with the biases as estimated, and flat is better than tractor-only.
-- **What it costs**: about 0.6 to 1.0 ms a solve on a PC (p50; p99 1.6 to 1.7 ms), nothing allocated
-  (`ImplementLinePlannerTests`). The gate counts its work the same on any machine: p99 2560 steps of the chain model
-  (budget 3000), the wall-clock check (`A_solve_takes_under_2_ms`) is run on the device the app runs on.
+- **Planned for a machine that is not quite as assumed** (phase 5b, 8 Dec 2026; `PlannerMachine.RobustShare`): every
+  try is rolled out three times, with the slips, the steering's speed and its lateness as assumed, 40 % softer and
+  slower, and 40 % stiffer and quicker, and the plan is the best over the three. The steering is the one the Steer
+  Wizard measures on the machine. Where no slope or bend shows a slip the plan is handed back to the line
+  (`BiasDamping.LevelHandsBack`, `ShownDeadZone`): on level ground the tractor is steered as tractor-only steers it. A
+  mounted implement's slips are smoothed over 5 s where they show (`MountedShownSeconds`), and every slip over 2.5 s on
+  a slope with the line ahead straight (`SlopeSeconds`: the soil's grip wanders along a side hill). A fix that reaches the
+  steering late is carried forward to now by its age with the commands sent since, before the plan is made.
+- **What it costs**: three times phase 5's: p99 7360 steps of the chain model a solve (budget 8000; 2560 before the
+  three rollouts), about 5 ms on the cloud's PC, nothing allocated (`ImplementLinePlannerTests`). The wall-clock check
+  (`A_solve_takes_under_10_ms`) is run on the device the app runs on.
 
 The gate (`ImplementLineGateTests`, the slide simulator; the planner reads only the simulated receivers, IMU and
 wheel angle sensor): against tractor-only guidance (the same Pure Pursuit on the line) on an 8° side hill, the
@@ -321,6 +329,14 @@ and moves both runs alike. On level ground (a flat straight with no slip, and a 
 wandering side pull) the planner is never worse than tractor-only: every implement at 6 and 12 mph and 10, 20 and
 50 Hz, mean and 95th percentile both lower, 16 seeds pooled (a run's difference there is a millimetre or two, under
 the receivers' wander): 0.87 to 1.00 of tractor-only's mean at 10 Hz.
+
+Phase 5b (`HardeningGateTests`, nightly by hand: `slide-hardening.yml`): a second simulated world written apart from the
+planner's equations (tyres that saturate, mass and yaw inertia, load transfer, hitch and steering play, ruts), the
+machine's physics 40 % softer or 30 % stiffer than the planner assumes, the steering measured 15 % wrong, fixes 50 ms
+late with 30 ms of jitter: every course and implement at 12 mph, 4 seeds paired, the planner never worse than
+tractor-only (mean and 95th percentile); 0.26 to 0.35 of its mean (geometric mean). A run where tractor-only itself
+slides off past 3 m (the tractor's grip gone) is listed, not judged. The simulator README's *Phase 5b* has the targets
+met and missed.
 
 ## Setting up a receiver
 
