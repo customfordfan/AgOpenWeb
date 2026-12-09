@@ -4,7 +4,8 @@ name: Slide Simulator Hardening
 # HardeningGateTests, category Hardening): the planner against tractor-only guidance on the second
 # simulated world, with the machine's physics off what the planner assumes, the steering's speed
 # measured wrong, late fixes and old ruts; and phase 6's (MapPreviewGateTests, category MapPreview):
-# the map preview against phase 5 and tractor-only with right and wrong maps. About three hours and
+# the map preview against phase 5 and tractor-only with right and wrong maps; and phase 7's (LearningGateTests,
+# category Learning): learning on the job on a field of passes. About three hours and
 # one hour of simulated passes, side by side, so the PR CI leaves them out (build-and-release.yml)
 # and they run here.
 #
