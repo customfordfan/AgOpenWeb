@@ -109,6 +109,45 @@ public class ImplementGpsServiceTests
         Assert.That(PortIsFree(), Is.True);
     }
 
+    // the simulator's implement board (phase 7b): a $PANDA with no time, as RealisticSimulation writes it
+    private static string SimulatedBoardSentence()
+    {
+        const string body = "PANDA,,3907.2345678,N,00851.6789012,W,4,14,0.7,85.1,1.0,3.9,65535,12,,,W1";
+        byte sum = 0;
+        foreach (char ch in body) sum ^= (byte)ch;
+        return "$" + body + "*" + sum.ToString("X2", CultureInfo.InvariantCulture) + "\r\n";
+    }
+
+    [Test]
+    public void The_simulators_implement_opens_the_listener_without_the_setting_and_lets_it_go_when_it_stops()
+    {
+        Assume.That(PortIsFree(), Is.True, "another program holds UDP 9990");
+        Assume.That(_config.Connections.ImplementGpsEnabled, Is.False);
+
+        _service.TakeSimulated(SimulatedBoardSentence());
+        _service.StatusTick();
+        Assert.That(_service.View.Enabled, Is.True, "the sim bar's tick box alone: the card shows the implement");
+        Assert.That(_service.View.Listening, Is.True, _service.View.Error);
+        Assert.That(_service.View.Heard, Is.True);
+        Assert.That(_service.View.Sentence, Is.EqualTo("PANDA"));
+        Assert.That(PortIsFree(), Is.False);
+
+        Thread.Sleep((int)ImplementGpsService.SimulatorHoldMs + 150);   // the simulator unticked: nothing more comes
+        _service.StatusTick();
+        Assert.That(_service.View, Is.SameAs(ImplementGpsView.Off));
+        Assert.That(PortIsFree(), Is.True, "let go once the simulator's sentences stop");
+    }
+
+    [Test]
+    public void The_simulators_implement_is_not_taken_after_the_backend_stopped()
+    {
+        _service.Start();
+        _service.Stop();
+        _service.TakeSimulated(SimulatedBoardSentence());
+        Assert.That(PortIsFree(), Is.True);
+        Assert.That(_service.View, Is.SameAs(ImplementGpsView.Off));
+    }
+
     [Test]
     public void The_backend_stopping_closes_the_port_at_once_and_it_is_not_opened_again()
     {

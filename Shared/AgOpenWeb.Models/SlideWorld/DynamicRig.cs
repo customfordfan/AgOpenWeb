@@ -38,7 +38,7 @@ public sealed record DynamicWorld(double Friction = 0.7, double Shape = 1.3, dou
 /// <summary>
 /// Old wheel tracks laid along a path: lines <paramref name="Spacing"/> apart across it, the first <paramref name="Offset"/>
 /// right of it. A wheel within a rut's <paramref name="HalfWidth"/> is pulled to its middle, at most
-/// <paramref name="Pull"/> of the wheel's load. <paramref name="Path"/> null: the course's own (<see cref="Sim.On"/>).
+/// <paramref name="Pull"/> of the wheel's load. <paramref name="Path"/> null: the course's own (the slide simulator's <c>Sim.On</c>).
 /// </summary>
 public sealed record RutField(double Spacing = 1.52, double Offset = 0.3, double HalfWidth = 0.12, double Pull = 0.04,
     GuidePath? Path = null)

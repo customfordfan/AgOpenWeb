@@ -2040,6 +2040,10 @@
       <button id="sim-speedup" class="sim-btn" data-cmd="sim.speedUp" title="Faster (+0.5 km/h)">▲</button>
       <button id="sim-stop" class="sim-btn sim-stopbtn" data-cmd="sim.stop" title="Stop">Stop</button>
       <button id="sim-10x" class="sim-toggle" data-cmd="sim.toggle10x" title="10× time: the simulation runs ten times faster, at the speed shown">10x</button>
+      <!-- Realistic roll, pitch and side draft (phase 7b of the passive implement steering plan): the ground
+           rolls and pitches, the tyres slip and the implement is pulled to one side, as on an ordinary field.
+           One tick box, nothing to set; off at every start. -->
+      <label id="sim-real" class="sim-real" title="The ground rolls and pitches, the tyres slip and the implement is pulled to one side, as on an ordinary field"><input type="checkbox"><span>Add realistic roll, pitch and side draft</span></label>
       <!-- Bench test: on, AutoSteer on the simulator makes the steer module steer. Off (the
            default), the module is never asked to steer on the simulator. Shown only with the
            simulator on and a steer module answering; asked before it goes on. -->

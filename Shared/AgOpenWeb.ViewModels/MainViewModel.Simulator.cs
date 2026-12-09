@@ -174,7 +174,7 @@ public partial class MainViewModel
             // up: the tractor kept facing the old way and drove in reverse. Give the sim an
             // IMU that reports its true heading, so Flip turns it and reverse speed reverses it.
             ImuHeading = simulatedData.HeadingDegrees,
-            ImuValid = true,
+            ImuValid = true, ImuRoll = simulatedData.RollDegrees, ImuPitch = simulatedData.PitchDegrees, // realistic roll (7b)
             SentenceType = AgOpenWeb.Models.GpsSentenceType.Simulator,
             Timestamp = Models.Timing.Clock.Current.Now,
             // The time-lapse's fixes carry the instant they stand for (fork only).

@@ -3,7 +3,8 @@
   <!-- The simulator that slides (phase 2 of the plan for steering a passive implement): the tractor and every
        implement type sliding on real ground, receivers at any rate, and a standalone loop that runs 100 times
        faster than real time. Not under Shared/ and not in any head: it is the "truth" the later phases (estimator,
-       predictive controller, learning) are tested against, and a shipped app has no use for it. Plain library with a
+       predictive controller, learning) are tested against. Its physics are in Shared/AgOpenWeb.Models/SlideWorld (phase 7b:
+       the app's simulator drives them too); the scenarios, sensors and logs stay here. Plain library with a
        small command line (Program.cs): tests reference it, and `dotnet run` drives a scenario to a CSV. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

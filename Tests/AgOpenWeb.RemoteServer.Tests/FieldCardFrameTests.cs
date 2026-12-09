@@ -50,8 +50,9 @@ public class FieldCardFrameTests
     private static readonly StatusDto Base = Make().Projector.BuildStatus();
 
     /// <summary>What the tail holds after the two times: the implement GPS's tow-between flag (u8) and its antenna's
-    /// place behind the cart's hitch (f32), <see cref="ImplementGpsTowBetweenFrameTests"/>.</summary>
-    private const int AfterTimes = 5;
+    /// place behind the cart's hitch (f32), <see cref="ImplementGpsTowBetweenFrameTests"/>, then the sim bar's
+    /// realistic roll, pitch and side draft (u8).</summary>
+    private const int AfterTimes = 5 + 1;
 
     private static FieldDataDto Card(double workSeconds, double sectionsOnSeconds) =>
         new(120_000, 30_000, 30_000, 4_200, 3.1, 28_000, 92_000, 2.9, 11_400,
@@ -158,9 +159,11 @@ public class FieldCardFrameTests
 
         var status = codec[codec.IndexOf("public static byte[] EncodeStatus(", StringComparison.Ordinal)..];
         status = status[..status.IndexOf("return ms.ToArray();", StringComparison.Ordinal)].TrimEnd();
-        Assert.That(status, Does.EndWith(
-                "w.Write((byte)(ig is { TowBetween: true } ? 1 : 0));\n        w.Write((float)(ig?.AntennaBehindHitch ?? 0));"),
-            "the Status frame ends with the tow-between tool's two fields");
+        Assert.That(status, Does.EndWith("w.Write((byte)(s.SimRealistic ? 1 : 0));"),
+            "the Status frame ends with the sim bar's realistic roll, pitch and side draft");
+        Assert.That(status, Does.Contain(
+                "w.Write((byte)(ig is { TowBetween: true } ? 1 : 0));\n        w.Write((float)(ig?.AntennaBehindHitch ?? 0));\n"),
+            "... after the tow-between tool's two fields");
         Assert.That(status, Does.Contain(
                 "w.Write(fd?.WorkSeconds ?? double.NaN);\n        w.Write(fd?.SectionsOnSeconds ?? double.NaN);\n"),
             "... after the two times");

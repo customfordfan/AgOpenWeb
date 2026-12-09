@@ -95,5 +95,19 @@ namespace AgOpenWeb.Services.Interfaces
         /// </summary>
         /// <param name="headingRadians">New heading in radians</param>
         void SetHeading(double headingRadians);
+
+        /// <summary>
+        /// The sim bar's "Add realistic roll, pitch and side draft" (phase 7b; fork only): the tractor and its implement
+        /// driven by phase 5b's physics on an ordinary field (average side hills, small bumps, tyre slip, the implement
+        /// pulled to one side). Not saved: off at every start. Off, the simulator is as it always was.
+        /// </summary>
+        bool IsRealistic { get; set; }
+
+        /// <summary>
+        /// The simulated implement's receiver, with <see cref="IsRealistic"/> on and a trailed implement: its board's
+        /// <c>$PANDA</c>, at 10 Hz of the simulated time, for the implement GPS to take as it takes a board's on UDP 9990.
+        /// Raised on the simulator's thread, after the tractor's fix of the same step.
+        /// </summary>
+        event Action<string>? ImplementSentence;
     }
 }

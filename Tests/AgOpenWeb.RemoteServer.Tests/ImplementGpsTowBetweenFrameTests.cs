@@ -17,7 +17,8 @@ namespace AgOpenWeb.RemoteServer.Tests;
 /// <summary>
 /// A GPS on a tow-between tool (fork only): the Status frame's tail ends with the tool being a tow-between one (u8) and
 /// its antenna's place behind the cart's hitch (f32), and the Tick ends, after the implement part, with the cart's hitch
-/// against the model's working centre (f32 across, f32 along; NaN otherwise). A page reads each only when the frame has
+/// against the model's working centre (f32 across, f32 along; NaN otherwise). The Status frame's last byte after them is the
+/// sim bar's realistic roll, pitch and side draft (phase 7b). A page reads each only when the frame has
 /// it, so a page and a host of either side of the change still read each other.
 /// </summary>
 [TestFixture]
@@ -55,11 +56,25 @@ public class ImplementGpsTowBetweenFrameTests
         byte[] off = WireCodec.EncodeStatus(status);
         Assert.Multiple(() =>
         {
-            Assert.That(tbt[^5], Is.EqualTo(1));
-            Assert.That(BitConverter.ToSingle(tbt, tbt.Length - 4), Is.EqualTo(1.6f));
-            Assert.That(trailing[^5], Is.EqualTo(0));
-            Assert.That(off[^5], Is.EqualTo(0), "written with the implement GPS off too");
-            Assert.That(BitConverter.ToSingle(off, off.Length - 4), Is.EqualTo(0f));
+            Assert.That(tbt[^6], Is.EqualTo(1));
+            Assert.That(BitConverter.ToSingle(tbt, tbt.Length - 5), Is.EqualTo(1.6f));
+            Assert.That(trailing[^6], Is.EqualTo(0));
+            Assert.That(off[^6], Is.EqualTo(0), "written with the implement GPS off too");
+            Assert.That(BitConverter.ToSingle(off, off.Length - 5), Is.EqualTo(0f));
+        });
+    }
+
+    [Test]
+    public void The_status_frame_ends_with_the_sim_bars_realistic_roll_pitch_and_side_draft()
+    {
+        var status = Projector().BuildStatus();
+        Assert.Multiple(() =>
+        {
+            Assert.That(WireCodec.EncodeStatus(status with { SimRealistic = true })[^1], Is.EqualTo(1));
+            Assert.That(WireCodec.EncodeStatus(status)[^1], Is.EqualTo(0));
+            string js = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js"));
+            Assert.That(js, Does.Contain("const simRealistic = o < dv.byteLength && !!u8();"),
+                "read only when the frame has it: a host from before it still works");
         });
     }
 

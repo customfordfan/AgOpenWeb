@@ -67,5 +67,12 @@ namespace AgOpenWeb.Models.GPS
             Position = new Wgs84();
             LocalPosition = new GeoCoord();
         }
+
+        /// <summary>The tractor's roll, degrees, + right side down: 0 but with the sim bar's realistic roll, pitch and
+        /// side draft on (phase 7b; fork only).</summary>
+        public double RollDegrees { get; set; }
+
+        /// <summary>The tractor's pitch, degrees, + nose up: 0 but with realistic roll, pitch and side draft on.</summary>
+        public double PitchDegrees { get; set; }
     }
 }

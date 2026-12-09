@@ -366,7 +366,9 @@ public record StatusDto(
     // the first judgement. Last in the fork's frame, after the fork's own fields.
     IReadOnlyList<DataStreamDto>? DataQuality = null,
     // A GPS on a trailed implement, UDP 9990, for Network IO (fork only); null with it off. After DataQuality.
-    ImplementGpsDto? ImplementGps = null);
+    ImplementGpsDto? ImplementGps = null,
+    // The sim bar's "Add realistic roll, pitch and side draft" is ticked (phase 7b; fork only). In the frame's tail.
+    bool SimRealistic = false);
 
 /// <summary>A GPS on a trailed implement, for Network IO › Implement GPS (fork only, <c>ImplementGpsView</c>).</summary>
 /// <param name="Why">Why no implement is drawn, as a short name the page puts into words ("no_fix", "silent" ...); "" when one is.</param>
