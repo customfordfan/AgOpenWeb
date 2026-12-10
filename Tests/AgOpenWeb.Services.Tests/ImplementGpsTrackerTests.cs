@@ -324,8 +324,9 @@ public class ImplementGpsTrackerTests
                 ImplementGpsLog.Row(DateTime.UtcNow, s with { Fix = s.Fix with { WorkInput = w } }, Fitting).Split(',')[Array.IndexOf(cols, "impl_work_input")];
             Assert.That(Work(ImplementWorkInput.Closed), Is.EqualTo("1"));
             Assert.That(Work(ImplementWorkInput.Open), Is.EqualTo("0"));
-            Assert.That(cols[^7..], Is.EqualTo(new[] { "impl_work_input", "tow_between", "tank_to_hitch", "antenna_behind_hitch",
-                "hitch_e", "hitch_n", "tank_heading" }), "a new column goes at the end: the ones before keep their place");
+            Assert.That(cols[^14..], Is.EqualTo(new[] { "impl_work_input", "tow_between", "tank_to_hitch", "antenna_behind_hitch",
+                "hitch_e", "hitch_n", "tank_heading", "impl_xte_cm", "impl_steer", "impl_steer_est_cm", "impl_steer_pred_cm",
+                "profiles", "autosteer_off", "told" }), "a new column goes at the end: the ones before keep their place");
             Assert.That(V("tow_between"), Is.EqualTo("0"));
             Assert.That(V("hitch_e"), Is.Empty, "a single trailing tool: no cart's hitch");
 

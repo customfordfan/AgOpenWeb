@@ -281,3 +281,27 @@ gates and the app run.
 `AgOpenGpsElevationGateTests` builds the map preview's map through the field's files and the app's own import and
 reading (`ElevationFileMaps`): the same seasons logged by this app, by AgOpenGPS with an IMU, and by AgOpenGPS with no
 roll, so a file written by AgOpenGPS is held to cost no precision against one written by this app (phase 8's gate).
+
+## Phase 10: field trials
+
+A day of trials is one implement GPS file (`<data folder>/ImplementGps/ImplementGps_yyyy-MM-dd.csv`): its last columns
+say how far the implement's working centre was from its own pass, how it was steered (`impl_steer`: `off` tractor-only,
+`steering` for the implement), the profiles, why AutoSteer went off and what the operator was told (`Docs/GPS_RECEIVERS.md`).
+`FieldTrial.From` (`FieldTrial.cs`) cuts the day into stretches: AutoSteer on, one pass, one way of steering, moving,
+no gap over 1 s, at least 50 m after the first 30 m (the settling). For each it measures the implement's error (mean,
+95th percentile, worst, the side it leans) and the tractor's, the speed, the roll, and whether it curved. A stretch is
+then driven again (`TrialReplay`): its line rebuilt from the points the implement was measured against (a straight
+fitted, or arcs that follow the smoothed headings and are pulled back onto the measured points), the ground across it
+from the tractor's roll, the same speed and fix rate, on the second world (`DynamicRig`), three seeds. `TrialJudge`:
+- **Matches the simulator**: the field's 95th percentile and mean within half the simulator's (never under 2 cm) plus
+  the spread of the seeds. Much better in the field than the simulator is a failure too: a measure in the profiles is
+  likely wrong.
+- **Never worse than tractor-only** (T's first rule): a pass driven both ways of steering, the same way along it, the
+  implement's 95th percentile and mean no worse when steered for it, with no allowance.
+- **No stop without a clear reason**: every time AutoSteer went off while steering for the implement, the file must
+  say why within 2 s (the app's reason or what it told the operator). The operator's own button leaves no reason:
+  the report says to check the notes.
+
+`--trial day.csv [more.csv ...] --implement planter|tbt|semi|...` prints the report and exits 1 when a check fails;
+`FieldTrialTests` hold it on days the simulator drove itself. Turns and contour wait for phase 9. Only trailed and
+tow-between implements are driven again; a tool offset to the side is not.

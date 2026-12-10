@@ -394,6 +394,18 @@ ground under the tractor*). Docs/GPS_RECEIVERS.md. Tests: `ImplementSteerStepTes
 `ImplementSteerFullRigTests` (the realistic simulator through the real cycle: 2.4 cm mean against tractor-only's 5.8),
 `ImplementSteerServiceTests`, `ProfileChainTests`, `LineWindowTests` (Models), `AgOpenGpsElevationGateTests` (slide simulator).
 
+### Field trials of steering for the implement
+Phase 10 of the passive implement steering plan (fork only). The implement GPS day file ends with the columns a trial is
+judged by (`ImplementGpsLog.Header`: `impl_xte_cm`, the working centre against its own pass, `PassLateral.RightOf` on
+`GuidanceSnapshot.ToolPass`; `impl_steer`, `impl_steer_est_cm`, `impl_steer_pred_cm` from `ImplementSteerLink`;
+`profiles`; `autosteer_off`, the cycle's `DisengageReason`, and `told`, the `[Screen]` lines through
+`ImplementGpsService.Told`, each on one row only: `ImplementTrialColumns`). The slide simulator reads a day
+(`FieldTrial.cs`: `FieldTrial.From`, `TrialReplay`, `TrialJudge`; `--trial day.csv`), drives each stretch again on the
+ground the tractor's roll gives and judges it: matches the simulator, never worse than tractor-only on the same pass,
+every stop with a reason. Tests: `PassLateralTests` (Models), `ImplementGpsTrackerTests`
+(`The_file_measures_the_implement_against_its_pass...`), `ImplementGpsServiceTests` (`The_days_file_says_how...`),
+`FieldTrialTests` (SlideSimulator).
+
 ### The simulator's 10x is a time-lapse
 The sim bar's 10x (`IsSimulatorSpeed10x`) runs time ten times faster at the speed shown, not the tractor
 ten times faster: at 100-250 km/h the look-ahead, the U-turn trigger and the simulator's steering failed,
