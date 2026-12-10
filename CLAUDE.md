@@ -371,6 +371,14 @@ following the ground's height; the IMU roll and pitch are the rig's. A trailed o
 loopback: that opens the listener without Network IO's setting and lets it go 2 s after the last one, and at 10x the sentences
 are spaced 25 ms. Unticked, or with no profile, the simulator is CSim as before. Tests: `RealisticSimulatorTests`,
 `ImplementGpsServiceTests` (`The_simulators_implement_...`), `AverageFieldSignatureTests` (SlideSimulator), the frame tests.
+**The simulator's turn and its wheels** (10 Dec 2026): each simulator fix carries the tractor's yaw rate
+(`SimulatedGpsData.YawRateDegS`, the heading's own turn over the step; the rig's with the tick box) as the IMU's
+(`GpsData.ImuYawRate`), and its front wheels as `GpsData.SimulatorWheelDeg`, which the steering for the implement takes in
+place of the steer module's wheel angle (`GpsPipelineService`, step 10b; a module answering with the simulator on reads a
+parked tractor's wheels). It had a yaw rate of 0 and no wheels, and the implement's model drove every bend as a straight:
+T saw the simulator miss the precision reported, a 6 m drill 15 cm off a 60 m bend against tractor-only's 6, 29 against
+19 on a 25 m one; with both, 0.9 and 3.3 cm. Tests: `ImplementSteerFullRigTests` (`Round_a_bend_...`),
+`RealisticSimulatorTests` (`Each_fix_says_how_fast_the_tractor_turns_...`).
 
 ### Steering the tractor for the implement
 Network IO › Implement GPS › *Steer the tractor for the implement* (`Connections.ImplementSteerEnabled`,

@@ -96,6 +96,26 @@ public class ImplementSteerFullRigTests
         }, passNumber: 0, nudgeOffset: 0);
     }
 
+    /// <summary>A curve: 300 m north from (0, -400), an arc of <paramref name="radius"/> through 170° to the left
+    /// (<paramref name="turn"/> 1) or the right (-1) from (0, -100), then 200 m straight on.</summary>
+    private void UseCurve(double radius, int turn)
+    {
+        var pts = new List<Vec3>();
+        for (double n = -400; n < -100; n += 2) pts.Add(new Vec3(0, n, 0));
+        double cE = -turn * radius;
+        for (int i = 0; i <= 170; i++)
+        {
+            double a = i * Math.PI / 180;
+            pts.Add(new Vec3(cE + turn * radius * Math.Cos(a), -100 + radius * Math.Sin(a), 0));
+        }
+        double end = 170 * Math.PI / 180, e0 = cE + turn * radius * Math.Cos(end), n0 = -100 + radius * Math.Sin(end);
+        for (int k = 2; k <= 200; k += 2) pts.Add(new Vec3(e0 - turn * Math.Sin(end) * k, n0 + Math.Cos(end) * k, 0));
+        _pipeline.SetActiveTrack(new Models.Track.Track
+        {
+            Name = "Curve", Points = Models.Guidance.CurveProcessing.CalculateHeadings(pts), Type = Models.Track.TrackType.Curve,
+        }, passNumber: 0, nudgeOffset: 0);
+    }
+
     [TearDown]
     public void TearDown()
     {
@@ -108,14 +128,15 @@ public class ImplementSteerFullRigTests
 
     /// <summary><paramref name="metres"/> along the AB line's pass 0 from a standing start on it, AutoSteer on, the
     /// steering for the implement <paramref name="on"/>; the drill's working point against its pass from 80 m on.</summary>
-    private Run Drive(bool on, double metres)
+    private Run Drive(bool on, double metres, double radius = 0, int turn = 1)
     {
+        if (radius > 0) UseCurve(radius, turn);
         var c = ConfigurationStore.Instance;
         _link.Settings = new ImplementSteerSettings(on,
             ProfileChain.From(c.Vehicle, c.Tool, c.Connections, c.Guidance, c.AutoSteer), null, 1, "rig", false, 0, null);
         var sim = new GpsSimulationService(c) { IsRealistic = true };
         // the pass lies half the implement's width right of the line: start the tractor there, facing north
-        var at = _plane.ConvertGeoCoordToWgs84(new GeoCoord(-100, ToolWidth / 2));
+        var at = _plane.ConvertGeoCoordToWgs84(new GeoCoord(radius > 0 ? -400 : -100, ToolWidth / 2));
         sim.Initialize(at);
         sim.SetHeading(0);
         sim.StepDistance = Kmh / 40.0;
@@ -130,7 +151,7 @@ public class ImplementSteerFullRigTests
         int steered = 0, fixes = 0;
         string? stopped = null;
         double travelled = 0;
-        double lastN = double.NaN;
+        double lastN = double.NaN, lastE = double.NaN;
         while (travelled < metres && stopped == null)
         {
             _clock.AdvanceSeconds(Dt);
@@ -145,14 +166,24 @@ public class ImplementSteerFullRigTests
             var rig = sim.Realistic!.Rig!;
             var w = rig.WorkingPoint;
             var wp = _plane.ConvertWgs84ToGeoCoord(sim.Realistic.Plane!.ConvertGeoCoordToWgs84(new GeoCoord(w.N, w.E)));
-            if (double.IsFinite(lastN)) travelled += Math.Abs(wp.Northing - lastN);
-            lastN = wp.Northing;
-            if (travelled > 80) off.Add(Math.Abs(wp.Easting - ToolWidth / 2));
+            if (double.IsFinite(lastN)) travelled += Math.Sqrt(Sq(wp.Northing - lastN) + Sq(wp.Easting - lastE));
+            lastN = wp.Northing; lastE = wp.Easting;
+            if (radius > 0)
+            {
+                // on the arc, from 20° in to 150°: the working point against the pass, which runs half the implement's
+                // width right of the curve (outside a left arc, inside a right one)
+                double dE = wp.Easting + turn * radius, dN = wp.Northing + 100;
+                double along = Math.Atan2(dN, turn * dE) * 180 / Math.PI;
+                if (along > 20 && along < 150) off.Add(Math.Abs(Math.Sqrt(dE * dE + dN * dN) - (radius + turn * ToolWidth / 2)));
+            }
+            else if (travelled > 80) off.Add(Math.Abs(wp.Easting - ToolWidth / 2));
         }
         off.Sort();
         return new Run(off.Count == 0 ? double.NaN : off.Average(), off.Count == 0 ? double.NaN : off[(int)(0.95 * (off.Count - 1))],
             steered, fixes, stopped);
     }
+
+    private static double Sq(double x) => x * x;
 
     // The simulator's fix as the app gives it to the GPS service (MainViewModel.OnSimulatorGpsDataUpdated), stamped with
     // the motion clock as the app's are (no receiver time on the simulator's fixes or its board's sentences)
@@ -165,7 +196,7 @@ public class ImplementSteerFullRigTests
         },
         FixQuality = 4, SatellitesInUse = fix.SatellitesTracked, Hdop = fix.Hdop,
         HasDualHeading = true, ImuHeading = fix.HeadingDegrees, ImuValid = true,
-        ImuRoll = fix.RollDegrees, ImuPitch = fix.PitchDegrees,
+        ImuRoll = fix.RollDegrees, ImuPitch = fix.PitchDegrees, ImuYawRate = fix.YawRateDegS, SimulatorWheelDeg = fix.SteerAngleDegrees,
         SentenceType = GpsSentenceType.Simulator, IsValid = true,
         Timestamp = Clock.Current.Now, MotionTimestamp = Clock.Current.GetTimestamp(),
     });
@@ -186,6 +217,32 @@ public class ImplementSteerFullRigTests
             Assert.That(forImplement.Steered, Is.GreaterThan(forImplement.Fixes * 0.9));
             Assert.That(forImplement.MeanM, Is.LessThanOrEqualTo(tractorOnly.MeanM), "mean: never worse than tractor-only");
             Assert.That(forImplement.P95M, Is.LessThanOrEqualTo(tractorOnly.P95M), "p95: never worse than tractor-only");
+        });
+    }
+
+    // T saw the app's simulator miss the precision reported (10 Dec 2026): on a bend it held the drill 10 to 30 cm off,
+    // further than tractor-only. The simulator gave the app neither a yaw rate (0, read as "not turning") nor a wheel
+    // angle (no steer module), and the implement's model drove every bend as a straight. Measured before the fix in this
+    // rig at 30 ticks a second, 9 km/h, mean (p95): a 60 m arc left 15.4 (18.1) cm against tractor-only's 5.9 (9.6), right 15.5 (19.0) against
+    // 13.5 (19.2), a 25 m arc left 29.2 (33.6) against 18.6 (22.9).
+    [TestCase(60, 1)]
+    [TestCase(60, -1)]
+    [TestCase(25, 1)]
+    public void Round_a_bend_the_drill_is_held_closer_to_its_pass_than_by_tractor_only(double radius, int turn)
+    {
+        double metres = 300 + radius * Math.PI * 170 / 180 + 60;
+        var tractorOnly = Drive(false, metres, radius, turn);
+        TearDown(); SetUp();
+        var forImplement = Drive(true, metres, radius, turn);
+        TestContext.Out.WriteLine($"R {radius} turn {turn}: tractor-only mean {tractorOnly.MeanM * 100:F2} cm, p95 {tractorOnly.P95M * 100:F2} cm; " +
+            $"for the implement mean {forImplement.MeanM * 100:F2} cm, p95 {forImplement.P95M * 100:F2} cm");
+        Assert.Multiple(() =>
+        {
+            Assert.That(tractorOnly.Stopped, Is.Null);
+            Assert.That(forImplement.Stopped, Is.Null, "no stop on the bend");
+            Assert.That(forImplement.MeanM, Is.LessThanOrEqualTo(tractorOnly.MeanM), "mean: never worse than tractor-only");
+            Assert.That(forImplement.P95M, Is.LessThanOrEqualTo(tractorOnly.P95M), "p95: never worse than tractor-only");
+            Assert.That(forImplement.MeanM, Is.LessThan(0.05), "within 5 cm on average round the bend");
         });
     }
 }
