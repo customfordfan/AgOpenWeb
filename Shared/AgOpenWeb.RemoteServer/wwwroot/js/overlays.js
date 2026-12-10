@@ -112,7 +112,8 @@ lbCore.className = 'lb-core';
 const lbArrow = lbCore.appendChild(document.createElement('span'));
 const lbText = lbCore.appendChild(document.createElement('span'));
 // Light bar style: AgOpenGPS's small yellow figure, a slow average of the error that shows
-// while it stays under 15 cm. Beside the distance, not under it: the pass HUD is there.
+// while it stays under 15 cm, labelled "avg" (T, 10 Dec 2026: it read as a second distance).
+// Beside the distance, not under it: the pass HUD is there.
 const lbAvg = lbCore.appendChild(document.createElement('span'));
 lbAvg.className = 'lb-avg';
 // The widest readout (three digits and the average), so the cells keep their place (#479).
@@ -150,7 +151,7 @@ function updateLightbarText() {
   else {
     // Once per tick (AgOpenGPS: once per GPS fix), not per frame.
     if (tick !== lbAvgTick) { lbAvgTick = tick; lbAvgM = Math.min(lbAvgM * 0.98 + Math.abs(xte) * 0.02, 0.15); }
-    lbAvg.textContent = fmtUnit(lbAvgM * 100, 'cm', 1);
+    lbAvg.textContent = tr('avg {d}', { d: fmtUnit(lbAvgM * 100, 'cm', 1) });
     lbAvg.style.display = lbAvgM < 0.15 ? 'inline' : 'none';
   }
   lbEl.style.display = 'block';
@@ -162,7 +163,7 @@ function updateLightbarText() {
   if (key !== lbProbeKey) {
     lbProbeKey = key;
     lbProbeCore.textContent = '▶ ' + fmtUnit(888, 'cm', 0);
-    lbProbeAvg.textContent = fmtUnit(14.9, 'cm', 1);
+    lbProbeAvg.textContent = tr('avg {d}', { d: fmtUnit(14.9, 'cm', 1) });
     lbProbeHalfW = zoomRect(lbProbeCore).width / 2 + 10 * hudK + zoomRect(lbProbeAvg).width;
   }
   const liveHalfW = zoomRect(lbCore).width / 2 + Math.max(lbAvg.style.display === 'none' ? 0 : 10 * hudK + zoomRect(lbAvg).width,
