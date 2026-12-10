@@ -84,6 +84,34 @@ public class RealisticSimulatorTests
         return a[(int)(0.95 * (a.Length - 1))];
     }
 
+    // The steering for the implement reads the tractor's turn from its IMU's yaw rate and its wheel angle sensor; the
+    // simulator gave it a yaw rate of 0 and no wheels, and every bend was a straight to it (T, 10 Dec 2026).
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Each_fix_says_how_fast_the_tractor_turns_and_where_its_wheels_are(bool realistic)
+    {
+        var c = Machine();
+        var sim = new GpsSimulationService(c) { IsRealistic = realistic };
+        sim.Initialize(Start);
+        sim.StepDistance = 9 / 40.0;
+        var fixes = new List<SimulatedGpsData>();
+        sim.GpsDataUpdated += (_, e) => fixes.Add(e.Data);
+        for (int i = 0; i < 600; i++) sim.Tick(-6, Dt);   // wheels 6° left: a steady turn left
+        var settled = fixes.Skip(300).ToList();
+        // the turn the yaw rate says against the heading's own change, fix to fix
+        double said = settled.Average(f => f.YawRateDegS);
+        double turned = 0;
+        for (int i = 1; i < settled.Count; i++)
+            turned += Math.IEEERemainder(settled[i].HeadingDegrees - settled[i - 1].HeadingDegrees, 360);
+        double measured = turned / ((settled.Count - 1) * Dt);
+        Assert.Multiple(() =>
+        {
+            Assert.That(said, Is.LessThan(-3), "turning left at 2.5 m/s on 6° of lock: several degrees a second");
+            Assert.That(said, Is.EqualTo(measured).Within(Math.Abs(measured) * 0.02), "the heading turns as fast as the yaw rate says");
+            Assert.That(settled.Average(f => f.SteerAngleDegrees), Is.EqualTo(-6).Within(0.2), "the wheels where they were asked");
+        });
+    }
+
     [Test]
     public void Unticked_the_simulator_never_rolls_or_pitches()
     {

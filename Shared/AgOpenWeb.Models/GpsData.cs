@@ -91,6 +91,14 @@ public class GpsData
     public int FixTimeCentiseconds { get; set; } = -1;
 
     /// <summary>
+    /// The app's simulator's front wheels, degrees (+ right), on its own fixes only; not a number otherwise. The
+    /// simulated tractor's wheels are not the steer module's: with the simulator on, the module (if one answers)
+    /// reads a parked tractor's wheels, and with none there is no wheel angle at all. The steering for the implement
+    /// takes this one in their place, as it takes the module's on a tractor. Fork only.
+    /// </summary>
+    public double SimulatorWheelDeg { get; set; } = double.NaN;
+
+    /// <summary>
     /// Whether GPS data is currently valid (can be overridden by parser for quality filtering)
     /// </summary>
     private bool? _isValidOverride;

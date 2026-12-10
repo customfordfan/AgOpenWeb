@@ -277,6 +277,8 @@ namespace AgOpenWeb.Services
             // A turn that is no number (CSim's wheels asked an angle that is none) is no turn.
             if (double.IsFinite(headingChange))
                 _headingRadians = NormalizeHeading(_headingRadians + headingChange);
+            // what an IMU on the tractor reads: the turn over the step's time
+            double yawRateDegS = dtSeconds > 0 && double.IsFinite(headingChange) ? headingChange / dtSeconds * 180.0 / Math.PI : 0;
 
             // Calculate speed (km/h) from step distance (the speed SETTING, not the
             // time-scaled step — reported speed stays steady for the dead-reckoner).
@@ -308,6 +310,7 @@ namespace AgOpenWeb.Services
                 HeadingDegrees = ToDegrees(_headingRadians),
                 SpeedKmh = speedKmh,
                 SteerAngleDegrees = _steerAngleAverage,
+                YawRateDegS = yawRateDegS,
                 Hdop = SimulatedHdop,
                 Altitude = altitude,
                 SatellitesTracked = SimulatedSatellites,
@@ -339,6 +342,7 @@ namespace AgOpenWeb.Services
                 HeadingDegrees = ToDegrees(_headingRadians),
                 SpeedKmh = speedKmh,
                 SteerAngleDegrees = _steerAngleAverage,
+                YawRateDegS = _realistic.YawRateDegS,
                 Hdop = SimulatedHdop,
                 Altitude = RealisticAltitudeBase + _realistic.AntennaUp,
                 SatellitesTracked = SimulatedSatellites,

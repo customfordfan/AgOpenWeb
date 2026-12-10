@@ -64,6 +64,8 @@ public sealed class RealisticSimulation
     public double AntennaUp { get; private set; }
     public double HeadingRadians { get; private set; }
     public double WheelDeg { get; private set; }
+    /// <summary>The tractor's yaw rate after the last step, degrees a second, + turning right: what its IMU reads.</summary>
+    public double YawRateDegS { get; private set; }
     /// <summary>The tractor's roll, degrees, + right side down (as <c>AntennaToPivotTransform</c> takes it).</summary>
     public double RollDeg { get; private set; }
     /// <summary>The tractor's pitch, degrees, + nose up.</summary>
@@ -118,6 +120,7 @@ public sealed class RealisticSimulation
         AntennaUp = a.Up;
         HeadingRadians = _rig.Heading;
         WheelDeg = _rig.WheelDeg;
+        YawRateDegS = _rig.YawRate * 180 / Math.PI;
         (RollDeg, PitchDeg) = _rig.TractorAttitude;
 
         if (steps == 0) return null;

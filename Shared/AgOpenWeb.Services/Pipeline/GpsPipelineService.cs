@@ -1353,9 +1353,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
             var hold = _poseStep.RtkHold;
             var steerData = _autoSteerService.LastSteerData;
             bool wheelFresh = (DateTime.UtcNow - _autoSteerService.LastSteerDataUtc).TotalSeconds < 0.5;
+            // the app's simulator's own wheels on its fixes: a steer module answering then reads a parked tractor's
+            double wheel = double.IsFinite(data.SimulatorWheelDeg) ? data.SimulatorWheelDeg
+                : wheelFresh ? steerData.ActualSteerAngle : double.NaN;
             implementSteer.OnFix(data, pos, antennaE, antennaN, driftE + hold.OffsetE, driftN + hold.OffsetN,
                 _poseStep.Roll, headingPlane ?? committedLocalPlane, autoSteerEngaged, _poseStep.IsReverse,
-                wheelFresh ? steerData.ActualSteerAngle : double.NaN, hold.IsHolding);
+                wheel, hold.IsHolding);
         }
 
         // ── Step 11: the guidance (GuidanceStep): the line shown, the steering, free drive ──

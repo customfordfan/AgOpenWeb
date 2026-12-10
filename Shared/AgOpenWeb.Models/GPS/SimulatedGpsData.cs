@@ -72,6 +72,10 @@ namespace AgOpenWeb.Models.GPS
         /// side draft on (phase 7b; fork only).</summary>
         public double RollDegrees { get; set; }
 
+        /// <summary>The tractor's yaw rate, degrees a second, + turning right (clockwise): what an IMU on it reads. Fork
+        /// only: given so the steering for the implement knows the simulated tractor turns, as a real IMU tells it.</summary>
+        public double YawRateDegS { get; set; }
+
         /// <summary>The tractor's pitch, degrees, + nose up: 0 but with realistic roll, pitch and side draft on.</summary>
         public double PitchDegrees { get; set; }
     }
