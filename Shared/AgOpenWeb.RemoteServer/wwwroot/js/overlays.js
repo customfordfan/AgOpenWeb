@@ -112,7 +112,8 @@ lbCore.className = 'lb-core';
 const lbArrow = lbCore.appendChild(document.createElement('span'));
 const lbText = lbCore.appendChild(document.createElement('span'));
 // Light bar style: AgOpenGPS's small yellow figure, a slow average of the error that shows
-// while it stays under 15 cm. Beside the distance, not under it: the pass HUD is there.
+// while it stays under 15 cm, labelled "avg" (T, 10 Dec 2026: it read as a second distance).
+// Beside the distance, not under it: the pass HUD is there.
 const lbAvg = lbCore.appendChild(document.createElement('span'));
 lbAvg.className = 'lb-avg';
 // The widest readout (three digits and the average), so the cells keep their place (#479).
@@ -139,6 +140,7 @@ function updateLightbarText() {
   // The steer bar is drawn into #lb-steer's slot under the readout; open it only for that style.
   const steerH = shown && cfg.steerBarEnabled ? Math.round(24 * hudScale) : 0;
   if (steerH !== lbSteerH) { lbSteerH = steerH; lbSteer.style.height = steerH + 'px'; }
+  updateImplementLine(shown);
   if (!shown) { lbEl.style.display = 'none'; lbAvgTick = null; lbAvgM = 0.15; return; }
   const xte = tick.crossTrackError || 0;
   const onLine = Math.abs(xte) < 0.05;
@@ -149,7 +151,7 @@ function updateLightbarText() {
   else {
     // Once per tick (AgOpenGPS: once per GPS fix), not per frame.
     if (tick !== lbAvgTick) { lbAvgTick = tick; lbAvgM = Math.min(lbAvgM * 0.98 + Math.abs(xte) * 0.02, 0.15); }
-    lbAvg.textContent = fmtUnit(lbAvgM * 100, 'cm', 1);
+    lbAvg.textContent = tr('avg {d}', { d: fmtUnit(lbAvgM * 100, 'cm', 1) });
     lbAvg.style.display = lbAvgM < 0.15 ? 'inline' : 'none';
   }
   lbEl.style.display = 'block';
@@ -161,14 +163,45 @@ function updateLightbarText() {
   if (key !== lbProbeKey) {
     lbProbeKey = key;
     lbProbeCore.textContent = '▶ ' + fmtUnit(888, 'cm', 0);
-    lbProbeAvg.textContent = fmtUnit(14.9, 'cm', 1);
+    lbProbeAvg.textContent = tr('avg {d}', { d: fmtUnit(14.9, 'cm', 1) });
     lbProbeHalfW = zoomRect(lbProbeCore).width / 2 + 10 * hudK + zoomRect(lbProbeAvg).width;
   }
-  const liveHalfW = zoomRect(lbCore).width / 2 + (lbAvg.style.display === 'none' ? 0 : 10 * hudK + zoomRect(lbAvg).width);
+  const liveHalfW = zoomRect(lbCore).width / 2 + Math.max(lbAvg.style.display === 'none' ? 0 : 10 * hudK + zoomRect(lbAvg).width,
+    lbWho.style.display === 'inline' ? 10 * hudK + zoomRect(lbWho).width : 0);   // "Tractor" on the left (fork only)
   lbHalfW = Math.max(lbProbeHalfW, liveHalfW);
   const row = zoomRect(lbEl);
   lbCy = row.top + row.height / 2;
   if (steerH) { const st = zoomRect(lbSteer); steerCy = st.top + st.height / 2; }
+}
+
+// Steering the tractor for the implement (fork only): two distances from the line, so each says whose it is. The big
+// readout above stays the tractor's (its arrow the way to steer, as ever) and gets a small "Tractor" beside it; under
+// it, in the cyan of the implement's predicted path, the implement's own distance from the line ("Implement: ◀ 3 cm",
+// its arrow as the readout's), from the Status frame. Shown with the guidance bar, while the option is on and the implement's place
+// against the line is known; otherwise neither, and the readout is as before.
+const lbImpl = document.getElementById('lb-impl');
+const lbWho = lbCore.insertBefore(document.createElement('span'), lbArrow);
+lbWho.className = 'lb-who';
+function implementOffLine() {
+  const st = statusBar && statusBar.implementSteer;
+  return st && st.on && !st.whyNot && Number.isFinite(st.measured) ? st.measured : null;
+}
+function updateImplementLine(shown) {
+  const m = shown ? implementOffLine() : null;
+  if (m === null) {
+    if (lbImpl.style.display !== 'none') { lbImpl.style.display = 'none'; lbWho.style.display = 'none'; lbText.style.color = ''; lbText.style.fontWeight = ''; lbText.style.fontSize = lbArrow.style.fontSize = ''; }
+    return;
+  }
+  lbWho.textContent = tr('Tractor');
+  lbWho.style.display = 'inline';
+  // The tractor's line one size, its label's (T, 10 Dec 2026), a little over the implement's line; its distance in the
+  // label's green and weight, the average yellow as it was.
+  lbText.style.color = '#2ECC71'; lbText.style.fontWeight = '700';
+  lbText.style.fontSize = lbArrow.style.fontSize = 'calc(17px * var(--hud-s))';
+  // As short as the tractor's readout (T, 10 Dec 2026: no "right of the line"): its arrow the same way, the way to steer.
+  const cm = Math.abs(m) * 100, arrow = cm < 0.5 ? '●' : m > 0 ? '◀' : '▶';
+  lbImpl.textContent = tr('Implement: {arrow} {d}', { arrow, d: fmtUnit(cm, 'cm', 0) });
+  lbImpl.style.display = 'block';
 }
 
 // Tram lights (#451): AgOpenGPS's two dots, left and right of the light bar. The host sends

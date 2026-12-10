@@ -157,7 +157,7 @@ function renderImplementGps(s) {
   if (!on) return;
   st.textContent = !g.listening ? tr('Port 9990 not open')
     : !g.heard ? (g.workInput ? tr('Heard, with no position') : tr('Listening on UDP 9990'))
-    : g.hasPose ? tr('Implement {side} of the model', { side: implGpsSide(g.across) })
+    : g.hasPose ? tr('Implement {side} of where the app expects it (not its distance from the line)', { side: implGpsSide(g.across) })
     : tr('Heard, not drawn');
   const why = document.getElementById('nio-impl-why');
   const whyText = g.error || (g.heard && !g.hasPose ? implGpsWhy(g.why) : '');
@@ -174,7 +174,10 @@ function renderImplementGps(s) {
     } else lines.push(g.paired ? tr('Same instant as the tractor\'s fix')
       : !Number.isFinite(g.timeDiffS) ? tr('The tractor\'s fix carries no time (the simulator): its latest one is used')
       : tr('Not the same instant as the tractor\'s fix ({s} s apart): the nearest one is used', { s: num(g.timeDiffS, 2) }));
-    lines.push(tr('Roll {raw}° as sent, {used}° used. Its own heading {h}°', { raw: num(g.rollRaw, 1), used: num(g.rollUsed, 1), h: num(g.receiverHeading, 1) }));
+    lines.push(Number.isFinite(g.rollRaw)
+      ? tr('Implement roll {used}° (tractor {tractor}°); {raw}° as sent. Its own heading {h}°', {
+        used: num(g.rollUsed, 1), tractor: num(tick && tick.roll, 1), raw: num(g.rollRaw, 1), h: num(g.receiverHeading, 1) })
+      : tr('No roll sent by the implement\'s board. Its own heading {h}°', { h: num(g.receiverHeading, 1) }));
     lines.push(implGpsWorkLine(g));
     if (g.hasPose) {
       lines.push(tr('Working centre {side}, {along} cm ahead, {deg}° off the model\'s heading', {
@@ -259,7 +262,10 @@ function renderImplementSteer(s, g) {
     : !st.learningUsed ? tr('No learning yet') : tr('Full');
   const lines = [
     st.steering ? tr('Steering for the implement: {mode}', { mode }) : st.settled ? tr('Ready: engage AutoSteer on a line') : tr('Waiting for both GPS to settle'),
-    tr('Implement now {now}; predicted at most {pred}', { now: cm(st.measured), pred: cm(st.predicted) }),
+    // two distances from the line, each named: the light bar's big number is the tractor's
+    tr('Distance from the line: implement {impl}, tractor {tractor}', {
+      impl: cm(st.measured), tractor: tick && tick.guidanceActive ? cm(tick.crossTrackError) : '—' }),
+    tr('Implement predicted at most {pred} from the line', { pred: cm(st.predicted) }),
     tr('Plan used {p} %, ground map trusted {m} %, learned gain {g}', {
       p: Math.round(st.confidence * 100), m: Math.round(st.mapTrust * 100), g: Number.isFinite(st.learnedGain) ? st.learnedGain.toFixed(2) : '—' }),
   ];
