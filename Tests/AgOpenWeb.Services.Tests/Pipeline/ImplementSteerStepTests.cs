@@ -40,6 +40,7 @@ public class ImplementSteerStepTests
         public int Cs;
         public double Cmd;
         public bool FollowCommand = true;
+        public bool InvertCommand;              // the wheels turn the other way from the angle asked
         public bool TractorRtk = true, TractorRoll = true, ImplementRtk = true, SendImplement = true;
         public double ImplementRoll = 0;
         public double Roll;                     // the ground's roll under both (+ right side down), degrees
@@ -118,7 +119,7 @@ public class ImplementSteerStepTests
 
         private void Move()
         {
-            double want = FollowCommand ? Cmd : 0;
+            double want = FollowCommand ? (InvertCommand ? -Cmd : Cmd) : 0;
             double step = 30 * Dt;
             Wheel += Math.Clamp(want - Wheel, -step, step);
             double hRate = Speed / Wheelbase * Math.Tan(Wheel * Math.PI / 180);
@@ -271,6 +272,22 @@ public class ImplementSteerStepTests
         rig.WheelReading = double.NaN;
         rig.SlipLeft = 0.5;
         Assert.That(rig.Run(10), Is.EqualTo(SteerStop.GrowingError));
+    }
+
+    [Test]
+    // Coming onto a line the growing error is judged against the plan's own forecast (a drill swung out by a turn by
+    // hand goes on further off for seconds, as planned): a plan that has given up, its forecast following the drill
+    // away, still stops it once the drill is further out than the rig and the tractor's turn can explain
+    public void A_steering_that_turns_the_wrong_way_while_coming_onto_the_line_still_stops_it()
+    {
+        var rig = new Rig { E = -4, H = 45 * Math.PI / 180, Psi = 80 * Math.PI / 180 };
+        Assert.That(rig.Run(4), Is.EqualTo(SteerStop.None));
+        // still on its way to the line: the wheels turn the other way from the angle asked, with no wheel angle sensor
+        // to tell
+        Assert.That(Math.Abs(rig.ImplementAt(ToolToAxle).E), Is.GreaterThan(0.5), "still coming onto the line");
+        rig.InvertCommand = true;
+        rig.WheelReading = double.NaN;
+        Assert.That(rig.Run(20), Is.EqualTo(SteerStop.GrowingError));
     }
 
     [Test]
