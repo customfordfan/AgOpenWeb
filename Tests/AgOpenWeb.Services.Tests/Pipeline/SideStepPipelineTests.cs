@@ -286,4 +286,24 @@ public class SideStepPipelineTests
             Assert.That(d.E, Is.EqualTo(-22).Within(0.2));
         });
     }
+
+    [Test]
+    public void Steered_for_the_implement_the_S_keeps_the_apps_own_steering()
+    {
+        // Phase 9: the S is planned for the implement already; held to the working point's path behind it, a trailed
+        // drill swung further over the fence than with the app's own steering. The implement steering is not asked.
+        Open(pass: 1);
+        var d = DriveNorth(-38, -120, 80, i => { if (i == 50) _intents.RequestGuidanceSnap(left: true); });
+        Assert.That(d.Last.LineEntryPath, Is.Not.Null.And.Not.Empty, "the S is driven");
+        var own = Cycle(d.E, d.N, d.H).Guidance!.SteerAngle;
+        var spy = new ImplementSteerSpy();
+        _pipeline.ImplementSteeringForTests = spy;
+        var r = Cycle(d.E, d.N, d.H);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.LineEntryPath, Is.Not.Null.And.Not.Empty, "still on the S");
+            Assert.That(spy.PathCalls, Is.Zero);
+            Assert.That(r.Guidance!.SteerAngle, Is.EqualTo(own).Within(1e-9), "the S's own angle");
+        });
+    }
 }
