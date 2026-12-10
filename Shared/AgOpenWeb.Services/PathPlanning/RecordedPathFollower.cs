@@ -104,6 +104,11 @@ public sealed class RecordedRouteGuide
         _current = _onRoute ? new RecordedPathFollower(route, routeStartIndex, approach: false) : new RecordedPathFollower(approach!, 0, approach: true);
     }
 
+    /// <summary>The path followed now: the approach, then the route.</summary>
+    public IReadOnlyList<Vec3> CurrentPath => _current.Path;
+    /// <summary>On the Dubins approach (a path planned for the tractor), not yet on the route.</summary>
+    public bool OnApproach => !_onRoute;
+
     /// <summary>The steer along the approach or the route; null at the route's end.</summary>
     public RecordedPathFollower.Steer? Follow(double e, double n, double headingRad, double wheelbase, double maxSteerDegrees)
     {
