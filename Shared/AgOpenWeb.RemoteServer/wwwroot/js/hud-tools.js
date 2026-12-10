@@ -7,10 +7,37 @@
 // ---- Lower-right cluster: roll gauge + camera/mode pad + clock ----
 const rollBar = document.getElementById('roll-bar');
 const rollDeg = document.getElementById('roll-deg');
+// The implement's own roll (fork only): a GPS on the implement whose board has a roll sensor (Network IO › Implement
+// GPS, its roll after Invert and Zero). Then a cyan bar under the tractor's green one, and a line under the gauge saying
+// which is which, the gauge made taller for it (and the corner laid out again). No sensor (the roll borrowed from the
+// tractor's track), the board not heard, or the option off: the gauge as before, the tractor's only.
+const rollBarImpl = document.getElementById('roll-bar-impl');
+const rollLegend = document.getElementById('roll-legend');
+const rollLegendT = document.getElementById('roll-legend-t'), rollLegendI = document.getElementById('roll-legend-i');
+const rollGauge = document.getElementById('rollgauge');
+let rollImplShown = null;
+function implementRollNow() {
+  const g = statusBar && statusBar.implementGps;
+  return g && g.heard && Number.isFinite(g.rollUsed) ? g.rollUsed : null;
+}
 function renderRoll() {
   const r = (tick && typeof tick.roll === 'number') ? tick.roll : 0;
   if (rollBar) rollBar.setAttribute('transform', 'rotate(' + r.toFixed(2) + ' 100 40)');
   if (rollDeg) rollDeg.textContent = r.toFixed(1);
+  if (!rollBarImpl || !rollLegend || !rollGauge) return;
+  const ri = implementRollNow(), shown = ri !== null;
+  if (shown !== rollImplShown) {
+    rollImplShown = shown;
+    rollBarImpl.setAttribute('visibility', shown ? 'visible' : 'hidden');
+    rollLegend.setAttribute('visibility', shown ? 'visible' : 'hidden');
+    rollGauge.setAttribute('height', shown ? '112' : '80');
+    rollGauge.setAttribute('viewBox', shown ? '0 0 200 112' : '0 0 200 80');
+    placeCorner();
+  }
+  if (!shown) return;
+  rollBarImpl.setAttribute('transform', 'rotate(' + ri.toFixed(2) + ' 100 40)');
+  rollLegendT.textContent = tr('Tractor {deg}°', { deg: r.toFixed(1) });
+  rollLegendI.textContent = tr('Implement {deg}°', { deg: ri.toFixed(1) });
 }
 const cpMode = document.getElementById('cp-mode');
 function camModeLabel() { return cameraMode === 1 ? 'H' : cameraMode === 0 ? 'N' : cameraMode === 3 ? 'M' : 'C'; }

@@ -142,6 +142,12 @@ body.fs-on #sb-role { margin-left: 75px; }
 #lb .lb-avg { display: none; position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
   margin-left: calc(10px * var(--hud-s)); white-space: nowrap; color: #f2f366; font: 600 calc(12px * var(--hud-s)) system-ui, sans-serif; }
 #lb .lb-probe { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; }
+/* Steering for the implement (fork only): "Tractor" hangs off the readout's left, as the average off its right, so the
+   distance stays centred; the implement's own distance is a line of its own under the readout, in the implement's cyan. */
+#lb .lb-who { display: none; position: absolute; right: 100%; top: 50%; transform: translateY(-50%);
+  margin-right: calc(10px * var(--hud-s)); white-space: nowrap; color: #2ECC71; font: 600 calc(12px * var(--hud-s)) system-ui, sans-serif; }
+#lb-impl { display: none; text-align: center; color: #22D3EE; font: 700 calc(15px * var(--hud-s)) system-ui, sans-serif;
+  text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 #lb .lb-probe .lb-avg { display: inline; position: static; transform: none; margin: 0; }
 /* Guidance bar (#479), as AgOpenGPS. Light bar: the cells either side of the readout, on
    its row (lightbarSk), the pass under them. Steer bar: the readout, then the bar
