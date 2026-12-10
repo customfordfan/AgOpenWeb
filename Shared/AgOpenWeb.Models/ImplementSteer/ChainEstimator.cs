@@ -56,6 +56,16 @@ public sealed record ChainTuning
     /// <summary>The part of each receiver's wander that is its own (one axis, metres): the implement's fix wanders from
     /// the tractor's by √2 of it. Simulator-only value.</summary>
     public double ReceiverOwnWander { get; init; } = 0.003;
+    /// <summary>Turning tighter than this radius (metres), the receivers' wander is held as it is (phase 9): in a U-turn
+    /// the model's slips are furthest from the ground's, and the filter put what it could not explain into the slow
+    /// wander, which then held the implement 13 cm beside where it was for the first 30 m of the next pass (the U-turn
+    /// rig: the drill 31 cm off its line there, where tractor-only was 8). Held, the wander's estimate and its
+    /// uncertainty are left as they were (a Schmidt update) and the rest of the state takes the fix as before. A line
+    /// or a field curve is never turned that tight, so nothing changes there. Infinity or 0: never held.</summary>
+    public double HoldWanderRadius { get; init; } = 30;
+    /// <summary>The wander is held on for this many metres after a tight turn: the implement settles behind the
+    /// tractor over a few of its lengths. Simulator-only value.</summary>
+    public double HoldWanderAfterMetres { get; init; } = 30;
 
     public static readonly ChainTuning Default = new();
 }
@@ -98,6 +108,8 @@ public sealed class ChainEstimator
     private double _hdgOffset;
     private bool _hdgSeen;
     private bool _started, _bodiesPlaced;
+    // turning tighter than ChainTuning.HoldWanderRadius at the last tractor fix: the wander is not updated
+    private bool _holdWander;
 
     public ChainEstimator(ChainGeometry geometry, ChainSlips? slips = null, ChainTuning? tuning = null)
     {
@@ -164,6 +176,9 @@ public sealed class ChainEstimator
         _s = default;
         _s.Eta = 1;
         _wtE = _wtN = _wiE = _wiN = 0;
+        _holdWander = false;
+        _ringHead = _ringCount = 0;
+        _lastHeading = double.NaN; _turnCurvature = 0; _sinceTight = double.PositiveInfinity;
         SteeringSlip.Reset();
     }
 
@@ -198,6 +213,10 @@ public sealed class ChainEstimator
         Predict(dtFix);
         _t = r.T;
         SetInputs(r);
+        bool hold = TurningTight(r, heading, dtFix);
+        if (hold && !_holdWander) TakeBackTurnEntry();
+        _holdWander = hold;
+        if (!hold) KeepForTurnEntry(r.T);
         // the antenna's place, then the heading
         UpdatePosition(ge, gn, tractor: true, dtFix);
         UpdateHeading(heading);
@@ -428,6 +447,75 @@ public sealed class ChainEstimator
         }
     }
 
+    // the turn's curvature from the heading's change between fixes over the distance (smoothed over about half a
+    // second: the heading's noise), so a yaw rate that reads 0 with no IMU does not hide a turn
+    private bool TurningTight(in TractorReading r, double heading, double dt)
+    {
+        double radius = _tune.HoldWanderRadius;
+        bool was = double.IsFinite(_lastHeading);
+        double last = _lastHeading;
+        _lastHeading = heading;
+        if (!(radius > 0) || double.IsPositiveInfinity(radius) || _iWt < 0 || !was || !(dt > 0)) return false;
+        double v = Math.Abs(r.SpeedMs);
+        if (!(v > 0.3)) { _turnCurvature = 0; return false; }
+        double k = ChainModel.Wrap(heading - last) / (v * dt);
+        if (!double.IsFinite(k)) return false;
+        double share = 1 - Math.Exp(-dt / TurnSmoothSeconds);
+        _turnCurvature += (k - _turnCurvature) * share;
+        // and on until the implement has settled behind the tractor after it
+        if (Math.Abs(_turnCurvature) > 1 / radius) _sinceTight = 0;
+        else _sinceTight += v * dt;
+        return _sinceTight < _tune.HoldWanderAfterMetres;
+    }
+
+    /// <summary>The turn's curvature is smoothed over this many seconds before it is held against the radius.</summary>
+    private const double TurnSmoothSeconds = 0.5;
+    private double _lastHeading = double.NaN, _turnCurvature, _sinceTight = double.PositiveInfinity;
+
+    // The held states as they were over the last few seconds (one entry per tractor fix while not held), so a hold that
+    // starts once the turn is tight enough takes back what the turn's entry put into them.
+    private const int EntryRing = 64;
+    /// <summary>A hold takes the held states back to what they were this many seconds before it started (the turn's
+    /// entry, before the curvature smoothed over half a second reached the radius). Simulator-only value.</summary>
+    private const double EntrySeconds = 2.0;
+    private readonly double[] _ringT = new double[EntryRing];
+    private readonly double[] _ringV = new double[EntryRing * 8];
+    private int _ringHead, _ringCount;
+
+    private void KeepForTurnEntry(double t)
+    {
+        int i = _ringHead;
+        _ringT[i] = t;
+        int o = i * 8;
+        _ringV[o] = _s.CurveBias; _ringV[o + 1] = _s.RearBias; _ringV[o + 2] = _s.TankBias; _ringV[o + 3] = _s.ImplementBias;
+        _ringV[o + 4] = _wtE; _ringV[o + 5] = _wtN; _ringV[o + 6] = _wiE; _ringV[o + 7] = _wiN;
+        _ringHead = (i + 1) % EntryRing;
+        if (_ringCount < EntryRing) _ringCount++;
+    }
+
+    private void TakeBackTurnEntry()
+    {
+        if (_ringCount == 0) return;
+        // the newest entry at least EntrySeconds old, else the oldest kept
+        int pick = -1;
+        for (int k = 1; k <= _ringCount; k++)
+        {
+            int i = (_ringHead - k + EntryRing) % EntryRing;
+            pick = i;
+            if (_t - _ringT[i] >= EntrySeconds) break;
+        }
+        int o = pick * 8;
+        _s.CurveBias = _ringV[o]; _s.RearBias = _ringV[o + 1];
+        if (_iTank >= 0) _s.TankBias = _ringV[o + 2];
+        if (_iImpl >= 0) _s.ImplementBias = _ringV[o + 3];
+        if (_iWt >= 0) { _wtE = _ringV[o + 4]; _wtN = _ringV[o + 5]; }
+        if (_iWi >= 0) { _wiE = _ringV[o + 6]; _wiN = _ringV[o + 7]; }
+    }
+
+    // a state the update leaves as it is: the wander while turning tight
+    private bool Held(int i) => _holdWander && (IsWander(i) || IsBias(i));
+    private bool IsBias(int i) => i == _iCurve || i == _iRear || i == _iTank || i == _iImpl;
+
     private bool IsWander(int i) => (_iWt >= 0 && (i == _iWt || i == _iWt + 1)) || (_iWi >= 0 && (i == _iWi || i == _iWi + 1));
 
     private void AddQ(int i, double sigmaPerRootS, double dt) => _p[i * _n + i] += sigmaPerRootS * sigmaPerRootS * dt;
@@ -503,10 +591,11 @@ public sealed class ChainEstimator
         }
         if (!(s > 0)) return;
         ToVector(_s, _x);
-        for (int i = 0; i < n; i++) _x[i] += ph[i] / s * innovation;
+        for (int i = 0; i < n; i++) if (!Held(i)) _x[i] += ph[i] / s * innovation;
+        // a held state keeps its own uncertainty (the Schmidt update: its gain is 0, the others' as before)
         for (int i = 0; i < n; i++)
             for (int j = 0; j < n; j++)
-                _p[i * n + j] -= ph[i] * ph[j] / s;
+                if (!(Held(i) && Held(j))) _p[i * n + j] -= ph[i] * ph[j] / s;
         FromVector(_x, ref _s);
     }
 
@@ -540,11 +629,12 @@ public sealed class ChainEstimator
             k1[i] = ph0[i] * i01 + ph1[i] * i11;
         }
         ToVector(_s, _x);
-        for (int i = 0; i < n; i++) _x[i] += k0[i] * ie + k1[i] * inn;
-        // P = P − K (H P), with H P = (P Hᵀ)ᵀ as P is symmetric
+        for (int i = 0; i < n; i++) if (!Held(i)) _x[i] += k0[i] * ie + k1[i] * inn;
+        // P = P − K (H P), with H P = (P Hᵀ)ᵀ as P is symmetric; a held state keeps its own uncertainty (the Schmidt
+        // update: its gain is 0, the others' as before, and the block between two held states stays)
         for (int i = 0; i < n; i++)
             for (int j = 0; j < n; j++)
-                _p[i * n + j] -= k0[i] * ph0[j] + k1[i] * ph1[j];
+                if (!(Held(i) && Held(j))) _p[i * n + j] -= k0[i] * ph0[j] + k1[i] * ph1[j];
         // keep it symmetric
         for (int i = 0; i < n; i++)
             for (int j = i + 1; j < n; j++)

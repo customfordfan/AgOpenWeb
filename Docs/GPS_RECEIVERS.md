@@ -424,8 +424,9 @@ same gain within 0.5; never worse than tractor-only.
 Phase 8 of the passive implement steering plan: what phases 3 to 7 built now steers the tractor, on lines. Network IO ›
 Implement GPS › *Steer the tractor for the implement* (`Connections.ImplementSteerEnabled`, `implementSteer.set|1|0`, in
 AppSettings, **off by default**). On, with AutoSteer on an AB line or a curve, going forward, the tractor's wheel angle is
-the planner's (the implement's working point held on its pass) instead of Pure Pursuit's for the tractor. U-turns, the
-way onto a pass, the S beside a fence, contour and recorded paths keep the app's own guidance (phase 9).
+the planner's (the implement's working point held on its pass) instead of Pure Pursuit's for the tractor. Since phase 9
+the rest is steered for the implement too: U-turns, the way onto a pass, the S beside a fence, contour and recorded paths
+(below, *Everywhere else*).
 
 - **One core, the simulator's.** `ImplementSteerCore` (`Models/ImplementSteer`) is the estimator, the planner, the map
   preview, the ground's memory and the follower the slide simulator's gates passed; the simulator's steerers are thin
@@ -477,6 +478,17 @@ map is not made from it and the implement steers exactly as with no map.
 **The full rig** (`ImplementSteerFullRigTests`): the app's realistic simulator (phase 7b's physics, a trailed 6 m drill
 on an ordinary field) through the real GPS cycle and the implement receiver's parser, 500 m of pass: the drill 2.4 cm
 from its pass on average and 4.0 cm at the 95th percentile, against 5.8 and 8.9 cm with tractor-only guidance.
+
+**Everywhere else** (phase 9, 10 Dec 2026). The contour pass and a recorded route are the working point's own line,
+steered as a pass is. A path planned for the tractor (a U-turn, the way onto a pass, the S beside a fence, the way to a
+recorded route) is not where the implement goes: a trailed implement cuts inside every bend. So the path the working point
+draws behind the tractor driving it is worked out once (`PlannedPathTarget`) and the planner holds the implement on that,
+the path's own guidance still deciding where it ends and the guards reading the angle steered. On a straight that path is
+the path itself, and the planner reads it exactly as a line. In a turn tighter than 30 m (and for 30 m after it) the
+estimator stops learning the receivers' wander and its biases, taken back to just before the turn: the turn's error is the
+model's, and learned as wander it was carried onto the next pass. On the turn rig (`ImplementSteerTurnRigTests`, a keyhole
+U-turn, the 6 m drill): 34 cm mean from the planned path in the turn against tractor-only's 37, and on the next pass
+4.7 cm at the 95th percentile against 7.8. Lines and curves give phase 8's numbers to the last digit.
 
 ## Setting up a receiver
 

@@ -286,4 +286,25 @@ public class SideStepPipelineTests
             Assert.That(d.E, Is.EqualTo(-22).Within(0.2));
         });
     }
+
+    [Test]
+    public void Steered_for_the_implement_the_S_is_given_to_it_as_a_planned_path()
+    {
+        // Phase 9: once the S is driven, the implement steering is asked with the S as a path planned for the
+        // tractor, and its angle is the one steered.
+        Open(pass: 1);
+        var d = DriveNorth(-38, -120, 80, i => { if (i == 50) _intents.RequestGuidanceSnap(left: true); });
+        Assert.That(d.Last.LineEntryPath, Is.Not.Null.And.Not.Empty, "the S is driven");
+        var spy = new ImplementSteerSpy();
+        _pipeline.ImplementSteeringForTests = spy;
+        var r = Cycle(d.E, d.N, d.H);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.LineEntryPath, Is.Not.Null.And.Not.Empty, "still on the S");
+            Assert.That(spy.PathCalls, Is.EqualTo(1));
+            Assert.That(spy.LastPlanned, Is.True);
+            Assert.That(spy.LastPath![^1].Easting, Is.EqualTo(r.LineEntryPath![^1].Easting).Within(1e-9), "the S driven");
+            Assert.That(r.Guidance!.SteerAngle, Is.EqualTo(spy.PathDeg).Within(1e-9));
+        });
+    }
 }

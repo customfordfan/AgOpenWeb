@@ -216,4 +216,46 @@ public class ChainEstimatorTests
         sw.Stop();
         TestContext.Out.WriteLine($"{sw.Elapsed.TotalMilliseconds * 1000 / (n / 2):0.0} µs a fix (estimate and a 1 s prediction) {predict:0}");
     }
+
+    // Phase 9: in a turn tighter than ChainTuning.HoldWanderRadius the receivers' wander and the biases are held (a
+    // Schmidt update: still weighed, never moved), as a U-turn's error is the model's, not the receiver's. On anything
+    // wider, the lines and the field's curves of phase 8, the estimator is the same to the last digit.
+    private static ChainEstimator DriveCircle(double radius, ChainTuning tuning)
+    {
+        var g = Trailed;
+        double wheel = Math.Atan(g.Wheelbase / radius) / Deg;
+        var est = new ChainEstimator(g, NoSlip, tuning);
+        var truth = Driving(3, 0);
+        var rnd = new Random(7);
+        for (int i = 0; i < 600; i++)
+        {
+            double t = i * 0.1;
+            truth.WheelDeg = i < 100 ? 0 : wheel;
+            if (i > 0) ChainModel.Step(ref truth, g, NoSlip, 0.1);
+            var (ae, an) = ChainModel.TractorAntennaGround(truth, g);
+            var (ie, inn, ih) = ChainModel.ImplementAntennaGround(truth, g);
+            est.AddTractor(new TractorReading(t, ae + 0.03 + 0.01 * rnd.NextDouble(), an + 0.01 * rnd.NextDouble(), 3,
+                truth.Heading / Deg, 0, 0, 0, double.NaN));
+            est.AddImplement(new ImplementReading(t, ie - 0.02 + 0.01 * rnd.NextDouble(), inn, 0, ih / Deg));
+        }
+        return est;
+    }
+
+    [TestCase(50.0)]
+    [TestCase(200.0)]
+    public void On_a_bend_wider_than_the_hold_the_estimate_is_the_same_as_without_it(double radius)
+    {
+        var with = DriveCircle(radius, ChainTuning.Default);
+        var without = DriveCircle(radius, ChainTuning.Default with { HoldWanderRadius = 0 });
+        Assert.That(with.WorkingPoint, Is.EqualTo(without.WorkingPoint), "to the last digit");
+        Assert.That(with.State.CurveBias, Is.EqualTo(without.State.CurveBias));
+    }
+
+    [Test]
+    public void In_a_tight_turn_the_wander_and_biases_are_held()
+    {
+        var with = DriveCircle(6, ChainTuning.Default);
+        var without = DriveCircle(6, ChainTuning.Default with { HoldWanderRadius = 0 });
+        Assert.That(with.WorkingPoint, Is.Not.EqualTo(without.WorkingPoint), "held in the turn");
+    }
 }
