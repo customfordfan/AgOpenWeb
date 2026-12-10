@@ -189,11 +189,12 @@ function implementOffLine() {
 function updateImplementLine(shown) {
   const m = shown ? implementOffLine() : null;
   if (m === null) {
-    if (lbImpl.style.display !== 'none') { lbImpl.style.display = 'none'; lbWho.style.display = 'none'; }
+    if (lbImpl.style.display !== 'none') { lbImpl.style.display = 'none'; lbWho.style.display = 'none'; lbText.style.color = ''; }
     return;
   }
   lbWho.textContent = tr('Tractor');
   lbWho.style.display = 'inline';
+  lbText.style.color = '#2ECC71'; // the tractor's distance in its label's green (T, 10 Dec 2026); the average stays yellow
   // As short as the tractor's readout (T, 10 Dec 2026: no "right of the line"): its arrow the same way, the way to steer.
   const cm = Math.abs(m) * 100, arrow = cm < 0.5 ? '●' : m > 0 ? '◀' : '▶';
   lbImpl.textContent = tr('Implement: {arrow} {d}', { arrow, d: fmtUnit(cm, 'cm', 0) });
