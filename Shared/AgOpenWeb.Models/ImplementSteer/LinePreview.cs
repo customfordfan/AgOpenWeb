@@ -18,7 +18,8 @@ public sealed class LinePreview
     /// <summary>The metres between two points (the plan's 0.5 m).</summary>
     public const double Spacing = 0.5;
 
-    private readonly double[] _e, _n, _h, _k, _roll, _gE, _gN, _memory;
+    private readonly double[] _e, _n, _h, _k, _roll, _gE, _gN, _memory, _learned;
+    private readonly double[] _fx = new double[SlipFeatures.Count];
     private int _count;
 
     public LinePreview(int capacity = 400)
@@ -26,6 +27,7 @@ public sealed class LinePreview
         _e = new double[capacity]; _n = new double[capacity]; _h = new double[capacity];
         _k = new double[capacity]; _roll = new double[capacity];
         _gE = new double[capacity]; _gN = new double[capacity]; _memory = new double[capacity];
+        _learned = new double[capacity];
     }
 
     /// <summary>Points with the ground's slope from the map (<see cref="TakeGroundFrom"/>).</summary>
@@ -43,6 +45,7 @@ public sealed class LinePreview
         _count = 0;
         GroundPoints = 0;
         MemoryPoints = 0;
+        LearnedPoints = 0;
         Start = startStation;
     }
 
@@ -53,6 +56,7 @@ public sealed class LinePreview
         if (_count >= _e.Length) return false;
         _e[_count] = e; _n[_count] = n; _h[_count] = headingRad; _k[_count] = curvature; _roll[_count] = double.NaN;
         _gE[_count] = double.NaN; _gN[_count] = double.NaN; _memory[_count] = double.NaN;
+        _learned[_count] = 0;
         _count++;
         return true;
     }
@@ -99,6 +103,85 @@ public sealed class LinePreview
         if (_count == 0) return double.NaN;
         int i = (int)Math.Round((station - Start) / Spacing);
         return i < 0 || i >= _count ? double.NaN : _memory[i];
+    }
+
+    /// <summary>Points where the stronger learning changes the implement's live bias (<see cref="LearnedAt"/>).</summary>
+    public int LearnedPoints { get; private set; }
+
+    /// <summary>How far ahead of the implement the stronger learning is read: the seconds of travel it learned over (its
+    /// replays are 2 s) and a little more, never more than <see cref="LearnedReachM"/> metres; past it the plan is phase
+    /// 7's. Read over the whole horizon the planner leaned on what the model had never been scored on: the terrace curve's
+    /// tow-between seeder steered 1.2 cm worse (p95) than phase 7, read over 2.5 s 0.3 cm (Simulator-only value).</summary>
+    public const double LearnedReachSeconds = 2.5;
+    public const double LearnedReachM = 60;
+
+    /// <summary>The stronger learning's change of the implement's live bias at <paramref name="station"/> (phase 11): 0
+    /// where it says nothing.</summary>
+    public double LearnedAt(double station)
+    {
+        if (_count == 0 || LearnedPoints == 0) return 0;
+        int i = (int)Math.Round((station - Start) / Spacing);
+        return i < 0 || i >= _count ? 0 : _learned[i];
+    }
+
+    public void ClearLearned()
+    {
+        if (LearnedPoints == 0) return;
+        Array.Clear(_learned, 0, _count);
+        LearnedPoints = 0;
+    }
+
+    /// <summary>
+    /// The stronger learning along the line (phase 11, <see cref="LearnedSlip"/>): each point from the implement's on
+    /// gets the change of the implement's live bias the model in use gives from the conditions where the implement is now
+    /// to those when it is there, where it is used. The conditions there: the roll the tractor read over the point (else
+    /// the implement's now behind the tractor, the tractor's ahead of it), the pitch and the speed and η as now, the
+    /// roll's change from the roll read along the line, and the curve the line has a tractor's length ahead of the point
+    /// (where the tractor is while the implement is there).
+    /// </summary>
+    public void TakeLearnedFrom(LearnedSlip slip, double implementStation, double tractorStation, double implementRollDeg,
+        double tractorRollDeg, double pitchDeg, double speed, double eta)
+    {
+        ClearLearned();
+        if (slip.InUse is not { } g || _count == 0) return;
+        double lead = Math.Max(0, tractorStation - implementStation);
+        int from = Math.Max(0, (int)Math.Floor((implementStation - Start) / Spacing));
+        double reach = Math.Min(LearnedReachM, Math.Max(1, double.IsFinite(speed) ? speed : 0) * LearnedReachSeconds);
+        int to = Math.Min(_count - 1, (int)Math.Ceiling((implementStation + reach - Start) / Spacing));
+        if (from > to) return;
+        Features(from, lead, tractorStation, implementRollDeg, tractorRollDeg, pitchDeg, speed, eta);
+        double refMean = g.Predict(_fx, out _);
+        int n = 0;
+        for (int i = from; i <= to; i++)
+        {
+            Features(i, lead, tractorStation, implementRollDeg, tractorRollDeg, pitchDeg, speed, eta);
+            double d = slip.UsedChange(_fx, refMean);
+            _learned[i] = d;
+            if (d != 0) n++;
+        }
+        LearnedPoints = n;
+    }
+
+    /// <summary>The part of the field (<see cref="SlipFeatures.Region"/>) the implement is in at
+    /// <paramref name="implementStation"/>, by the conditions <see cref="TakeLearnedFrom"/> reads there.</summary>
+    public int LearnedRegion(double implementStation, double tractorStation, double implementRollDeg, double tractorRollDeg,
+        double pitchDeg, double speed, double eta)
+    {
+        if (_count == 0) return -1;
+        double lead = Math.Max(0, tractorStation - implementStation);
+        int i = Math.Clamp((int)Math.Floor((implementStation - Start) / Spacing), 0, _count - 1);
+        Features(i, lead, tractorStation, implementRollDeg, tractorRollDeg, pitchDeg, speed, eta);
+        return SlipFeatures.Region(_fx);
+    }
+
+    private void Features(int i, double lead, double tractorStation, double implementRollDeg, double tractorRollDeg,
+        double pitchDeg, double speed, double eta)
+    {
+        double st = Start + i * Spacing;
+        double held = st >= tractorStation ? tractorRollDeg : implementRollDeg;
+        double roll = double.IsFinite(_roll[i]) ? _roll[i] : held;
+        int ki = Math.Clamp((int)Math.Round((st + lead - Start) / Spacing), 0, _count - 1);
+        SlipFeatures.Fill(_fx, roll, pitchDeg, _k[ki], speed, eta);
     }
 
     /// <summary>The map preview (phase 6): each point gets the slope of the map's cell it lies in, where the map has a

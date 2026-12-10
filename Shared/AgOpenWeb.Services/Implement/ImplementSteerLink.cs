@@ -79,6 +79,16 @@ public sealed class ImplementSteerLink
         set => Volatile.Write(ref _view, value);
     }
 
+    private ISlipModelTrainer? _trainer;
+
+    /// <summary>Trains the stronger learning's model away from the cycle (phase 11, <see cref="ImplementModelTrainer"/>);
+    /// joined once by <c>WebBackend</c> before the first fix. Null (a rig without it): trained in the cycle.</summary>
+    public ISlipModelTrainer? Trainer
+    {
+        get => Volatile.Read(ref _trainer);
+        set => Volatile.Write(ref _trainer, value);
+    }
+
     /// <summary>The ground map the cycle reads (the terrain service's snapshot); null: none.</summary>
     public Func<TerrainSurface>? Map { get; set; }
 

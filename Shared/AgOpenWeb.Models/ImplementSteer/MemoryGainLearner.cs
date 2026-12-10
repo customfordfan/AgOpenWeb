@@ -8,7 +8,11 @@ namespace AgOpenWeb.Models.ImplementSteer;
 
 /// <summary>What a <see cref="MemoryGainLearner"/> has learned for one tractor and implement: the gain in use and each
 /// candidate's score. Saved with the pair (phase 8) and given back to <see cref="MemoryGainLearner.Restore"/>.</summary>
-public sealed record MemoryGainState(double Gain, double[] Scores, int Replays);
+public sealed record MemoryGainState(double Gain, double[] Scores, int Replays)
+{
+    /// <summary>The stronger learning's model and record (phase 11, <see cref="LearnedSlip"/>); null: none yet.</summary>
+    public LearnedSlipState? Slip { get; init; }
+}
 
 /// <summary>
 /// How much of the ground's memory the implement slides (phase 7, learning on the job): the gain on
@@ -56,7 +60,8 @@ public sealed class MemoryGainLearner
 
     private const int Ring = 64;
     private readonly double[] _t = new double[Ring], _e = new double[Ring], _n = new double[Ring], _h = new double[Ring],
-        _v = new double[Ring], _tr = new double[Ring], _pi = new double[Ring], _ir = new double[Ring];
+        _v = new double[Ring], _tr = new double[Ring], _pi = new double[Ring], _ir = new double[Ring],
+        _eta = new double[Ring];
     private readonly bool[] _ok = new bool[Ring];
     private int _head = -1, _count;
 
@@ -67,7 +72,7 @@ public sealed class MemoryGainLearner
     private double _nextStart = double.NegativeInfinity;
 
     private readonly double[] _scores = new double[Candidates.Length];
-    private readonly double[] _err = new double[Candidates.Length];
+    private readonly double[] _err = new double[Candidates.Length], _miss = new double[Candidates.Length];
     private int _replays;
     private double _beating;
     private int _beatingIndex = -1;
@@ -90,7 +95,10 @@ public sealed class MemoryGainLearner
     /// <summary>Times the gain in use changed.</summary>
     public int Changes { get; private set; }
 
-    public MemoryGainState Save() => new(Gain, (double[])_scores.Clone(), _replays);
+    /// <summary>The stronger learning (phase 11), scored on the same replays; null: none.</summary>
+    public LearnedSlip? Slip { get; set; }
+
+    public MemoryGainState Save() => new(Gain, (double[])_scores.Clone(), _replays) { Slip = Slip?.Save() };
 
     public void Restore(MemoryGainState state)
     {
@@ -98,6 +106,7 @@ public sealed class MemoryGainLearner
         Gain = double.IsFinite(state.Gain) ? Math.Clamp(state.Gain, Candidates[0], Candidates[^1]) : PriorGain;
         Array.Copy(state.Scores, _scores, _scores.Length);
         _replays = Math.Max(0, state.Replays);
+        Slip?.Restore(state.Slip);
     }
 
     /// <summary>A fix: the estimator's state after it (its rear axle where the receiver put it), the time, whether the
@@ -112,6 +121,7 @@ public sealed class MemoryGainLearner
         if (_count < Ring) _count++;
         _t[_head] = t; _e[_head] = s.E; _n[_head] = s.N; _h[_head] = s.Heading; _v[_head] = s.Speed;
         _tr[_head] = s.TractorRoll; _pi[_head] = s.Pitch; _ir[_head] = s.ImplementRoll;
+        _eta[_head] = s.Eta;
         _ok[_head] = gatesOpen && s.Speed > TractorSlipReader.MinSpeed && !(Math.Abs(offPlanM) > MaxOffPlanM);
 
         // the replays due
@@ -163,6 +173,32 @@ public sealed class MemoryGainLearner
             var wp = ChainModel.WorkingPoint(s, _g);
             double miss = (wp.E - target.E) * re + (wp.N - target.N) * rn;
             _err[c] = miss * miss;
+            _miss[c] = miss;
+        }
+        // the stronger learning (phase 11): what this replay teaches it (the miss with the gain in use, and how much a
+        // little more slip in each part of the replay moves it), then each model in hand scored on it
+        if (Slip is { } slip)
+        {
+            int inUseIndex = Array.IndexOf(Candidates, Gain);
+            double miss0 = _miss[inUseIndex];
+            int n0 = (_head - (first - 1) + Ring) % Ring;
+            Features((n0 - 1 + Ring) % Ring, n0, _fx);
+            int region = SlipFeatures.Region(_fx);
+            _fx.CopyTo(_window, 0);
+            for (int b = 0; b < LearnedSlip.Blocks; b++)
+            {
+                int mid = first - 1 - (2 * b + 1) * first / (2 * LearnedSlip.Blocks);
+                int km = (_head - Math.Max(0, mid) + Ring) % Ring;
+                Features((km - 1 + Ring) % Ring, km, _window.AsSpan((b + 1) * SlipFeatures.Count, SlipFeatures.Count));
+                _sens[b] = (ReplayMiss(s0, first, target, null, b, LearnedSlip.Probe, memory, t) - miss0) / LearnedSlip.Probe;
+            }
+            slip.AddWindow(miss0, _sens, _window);
+            if (slip.InUse is not null || slip.Candidate is not null)
+            {
+                double inUseErr = slip.InUse is { } ga ? Sq(ReplayMiss(s0, first, target, ga, -1, 0, memory, t)) : double.NaN;
+                double cand = slip.Candidate is { } gb ? Sq(ReplayMiss(s0, first, target, gb, -1, 0, memory, t)) : double.NaN;
+                slip.Replayed(region, _err[inUseIndex], inUseErr, cand);
+            }
         }
         if (reach < MinMemory) return;
         _replays++;
@@ -186,6 +222,55 @@ public sealed class MemoryGainLearner
             }
         }
         else { _beatingIndex = -1; _beating = 0; }
+    }
+
+    private readonly double[] _fx = new double[SlipFeatures.Count];
+    private readonly double[] _window = new double[(LearnedSlip.Blocks + 1) * SlipFeatures.Count];
+    private readonly double[] _sens = new double[LearnedSlip.Blocks];
+
+    private static double Sq(double v) => v * v;
+
+    // the features at fix k (the curve from the heading's change since fix kp)
+    private void Features(int kp, int k, Span<double> x)
+    {
+        // the curve over the last half second (a fix's own heading change is mostly the receiver's noise)
+        int back = Math.Min(_count - 1, 5), kb = (k - back + Ring) % Ring;
+        double ds = 0;
+        for (int j = 0; j < back; j++)
+        {
+            int a = (kb + j) % Ring, b = (a + 1) % Ring;
+            ds += Math.Max(0, _v[b]) * (_t[b] - _t[a]);
+        }
+        double kappa = ds > 0.5 ? ChainModel.Wrap(_h[k] - _h[kb]) / ds : 0;
+        SlipFeatures.Fill(x, _ir[k], _pi[k], kappa, _v[k], _eta[k]);
+    }
+
+    // a replay with the gain in use: the live bias moved by model g along it (null: not), or by probe in one block of
+    // it (-1: none); the working point's signed miss
+    private double ReplayMiss(in ChainState s0, int first, (double E, double N, double Heading) target, SparseGp? g,
+        int block, double probe, SlipMemory memory, double t)
+    {
+        var s = s0;
+        double startBias = s0.ImplementBias, refMean = double.NaN;
+        for (int i = first - 1; i >= 0; i--)
+        {
+            int k = (_head - i + Ring) % Ring, kp = (k - 1 + Ring) % Ring;
+            double dt = _t[k] - _t[kp];
+            if (!(dt > 0)) continue;
+            double bias = startBias;
+            if (g is not null)
+            {
+                Features(kp, k, _fx);
+                if (double.IsNaN(refMean)) refMean = g.Predict(_fx, out _);
+                bias += LearnedSlip.Change(g, _fx, refMean);
+            }
+            if (block >= 0 && (first - 1 - i) * LearnedSlip.Blocks / first == block) bias += probe;
+            s.ImplementBias = bias;
+            Step(ref s, _e[kp], _n[kp], _h[kp], _e[k], _n[k], _h[k], dt, _v[k], _tr[k], _pi[k], _ir[k], Gain, memory, t);
+        }
+        var wp = ChainModel.WorkingPoint(s, _g);
+        double re = Math.Cos(target.Heading), rn = -Math.Sin(target.Heading);
+        return (wp.E - target.E) * re + (wp.N - target.N) * rn;
     }
 
     // the trailed bodies moved on from one fix to the next behind the tractor's actual rear axle; returns the memory's

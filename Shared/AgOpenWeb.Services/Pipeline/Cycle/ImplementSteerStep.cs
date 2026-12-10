@@ -316,7 +316,8 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _core = new ImplementSteerCore(c.Geometry, c.Steering, c.Tuning, c.MaxSteerDeg, c.MaxJointDeg)
         {
             ChecksMap = false,
-            Ground = new GroundLearning { StartFrom = s.Learned },
+            // the stronger learning (phase 11) trains on the link's trainer, away from the cycle
+            Ground = new GroundLearning { StartFrom = s.Learned, Slip = new LearnedSlip { Trainer = _link.Trainer } },
         };
         _coreStamp = s.Stamp;
         _pair = s.Pair;
