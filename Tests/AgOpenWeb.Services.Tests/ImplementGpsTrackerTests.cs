@@ -846,4 +846,63 @@ public class ImplementGpsTrackerTests
         var apart = ImplementGpsTracker.Solve(Implement(1000), Tractor(1000), true, 0, tbt with { TankToHitch = 0.5 }, Plane);
         Assert.That(ImplementGpsLog.NoPoseName(apart.NoPose), Is.EqualTo("chain_apart"), "1.8 m of chain for 3.3 m");
     }
+
+    // a CSV line's fields, a quoted one with its doubled quotes
+    private static List<string> CsvFields(string line)
+    {
+        var fields = new List<string>();
+        var sb = new StringBuilder();
+        bool quoted = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (quoted)
+            {
+                if (c == '"' && i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                else if (c == '"') quoted = false;
+                else sb.Append(c);
+            }
+            else if (c == '"') quoted = true;
+            else if (c == ',') { fields.Add(sb.ToString()); sb.Clear(); }
+            else sb.Append(c);
+        }
+        fields.Add(sb.ToString());
+        return fields;
+    }
+
+    [Test]
+    public void The_file_measures_the_implement_against_its_pass_and_says_how_it_was_steered()
+    {
+        // the pass the implement works runs north half a metre west of the tractor's line (phase 10: impl_xte_cm)
+        var pass = new List<AgOpenWeb.Models.Base.Vec3> { new(-0.5, -100, 0), new(-0.5, 400, 0) };
+        var s = ImplementGpsTracker.Solve(Implement(1000, slideE: 0.12), Tractor(1000) with { ToolPass = pass }, true, 0, Fitting, Plane);
+        Assert.That(s.Pose, Is.Not.Null);
+        var trial = new ImplementTrialColumns("steering", 0.031, -0.044, "Puma+Drill", "Implement fix lost", "Toast: AutoSteer off, a \"quote\"");
+        string[] cols = ImplementGpsLog.Header.Split(',');
+        var vals = CsvFields(ImplementGpsLog.Row(DateTime.UtcNow, s, Fitting, trial));
+        string V(string name) => vals[Array.IndexOf(cols, name)];
+        double expected = (s.Pose!.Value.WorkE + 0.5) * 100;
+        Assert.Multiple(() =>
+        {
+            Assert.That(vals, Has.Count.EqualTo(cols.Length));
+            Assert.That(double.Parse(V("impl_xte_cm"), CultureInfo.InvariantCulture), Is.EqualTo(expected).Within(0.05),
+                "the working point east (right) of the pass, driven north");
+            Assert.That(expected, Is.GreaterThan(0));
+            Assert.That(V("impl_steer"), Is.EqualTo("steering"));
+            Assert.That(V("impl_steer_est_cm"), Is.EqualTo("3.1"));
+            Assert.That(V("impl_steer_pred_cm"), Is.EqualTo("-4.4"));
+            Assert.That(V("profiles"), Is.EqualTo("Puma+Drill"));
+            Assert.That(V("autosteer_off"), Is.EqualTo("Implement fix lost"));
+            Assert.That(V("told"), Is.EqualTo("Toast: AutoSteer off, a \"quote\""));
+        });
+
+        // no line: no measure; no trial columns given: all empty
+        string[] bare = ImplementGpsLog.Row(DateTime.UtcNow, ImplementGpsTracker.Solve(Implement(1000), Tractor(1000), true, 0, Fitting, Plane), Fitting).Split(',');
+        Assert.Multiple(() =>
+        {
+            Assert.That(bare, Has.Length.EqualTo(cols.Length));
+            foreach (var c in new[] { "impl_xte_cm", "impl_steer", "impl_steer_est_cm", "impl_steer_pred_cm", "profiles", "autosteer_off", "told" })
+                Assert.That(bare[Array.IndexOf(cols, c)], Is.Empty, c);
+        });
+    }
 }
