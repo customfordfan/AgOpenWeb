@@ -393,11 +393,16 @@ on is refused with AutoSteer on, a measure missing, no fresh tractor fix, no tra
 (`ImplementSteerService.Set`, `Services/Implement`, host loop, its own 5 Hz timer). Every stop (`SteerStop`: implement fix
 lost, implement or tractor not RTK, tractor roll lost, implement roll lost, planner failed twice, wheels not following for
 2 s, error growing) takes AutoSteer off with the alarm, a toast and an `[Implement steer]` block of the last 10 s; it never
-falls back to plain line guidance. The host loop and the cycle meet only through `ImplementSteerLink` (settings and view
+falls back to plain line guidance. Coming onto a line (AutoSteer on, another pass, a planned path
+ended) *error growing* is judged against the plan's forecast made 2 s before for now, and against the nearest the implement has
+been plus the tractor's turning radius and the rig's length, until the implement is within 0.3 m and expected to stay there
+(`ImplementSteerStep.GrowingMeasure`): a drill swung round by a turn by hand goes on further off for seconds as planned, and it
+took AutoSteer off 10 to 12 m after it went on (T, 10 Dec 2026). Tests: `ImplementSteerFullRigTests`
+(`AutoSteer_put_on_after_a_turn_by_hand_...`), `ImplementSteerStepTests` (`A_steering_that_turns_the_wrong_way_...`). The host loop and the cycle meet only through `ImplementSteerLink` (settings and view
 replaced whole, fixes and stops queued; the implement receiver hands it each fix as heard, `ImplementGpsReceiver.Heard`).
 What each vehicle and tool pair learned (`MemoryGainState`) is kept in `<data folder>/ImplementSteer/<vehicle>+<tool>.json`.
 The Status frame ends with `ImplementSteerDto` (after the simulator's realistic byte); the map draws the predicted path
-(`implementSteerPathSk`). AgOpenGPS's `Elevation.txt` rows are read as AgOpenGPS wrote them (*The elevation log is the
+(`implementSteerPathSk`). **Which distance is whose** (10 Dec 2026, T: "how do I know which number is the implement's and which the tractor's"): with it on and the implement's distance from the line known, the light bar's big readout gets a small green *Tractor* on its left (`lb-who`) and, under it, the implement's own distance in the predicted path's cyan (`#lb-impl`, "Implement: ◀ 3 cm", its arrow the way to steer as the big readout's; `updateImplementLine` in `js/overlays.js`); Network IO names both. **The implement's roll** on the roll gauge: with a board that sends roll, a cyan bar under the tractor's green one and the implement's degrees under the gauge (the gauge's own number is the tractor's) (`renderRoll` in `js/hud-tools.js`, from `implementGps.rollUsed`); no roll sensor, the gauge as before. AgOpenGPS's `Elevation.txt` rows are read as AgOpenGPS wrote them (*The elevation log is the
 ground under the tractor*). Docs/GPS_RECEIVERS.md. Tests: `ImplementSteerStepTests` (every stop), `ImplementSteerPipelineTests`,
 `ImplementSteerFullRigTests` (the realistic simulator through the real cycle: 2.4 cm mean against tractor-only's 5.8),
 `ImplementSteerServiceTests`, `ProfileChainTests`, `LineWindowTests` (Models), `AgOpenGpsElevationGateTests` (slide simulator).

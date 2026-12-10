@@ -145,6 +145,8 @@
   <div id="hud-top">
     <div id="lb-row"><div id="lb"></div><div id="tram-lights"><button class="tram-dot" id="tram-l" title="Left tram: tap to force on"></button><button class="tram-dot" id="tram-r" title="Right tram: tap to force on"></button></div></div>
     <div id="lb-steer"></div>
+    <!-- Steering for the implement (fork only): the implement's own distance from the line, under the tractor's. -->
+    <div id="lb-impl"></div>
     <div id="pass-hud"></div>
     <div id="headland-hud"></div>
     <div id="contour-ahead-hud"></div>
@@ -2008,9 +2010,15 @@
             d="M 70,12 A 22,28 0 0 0 70,68 M 59,20 L 51,20 M 52,30 L 44,30 M 48,40 L 40,40 M 52,50 L 44,50 M 59,60 L 51,60"/>
       <path fill="none" stroke="#E91E90" stroke-width="2.5" stroke-linecap="round"
             d="M 130,12 A 22,28 0 0 1 130,68 M 141,20 L 149,20 M 148,30 L 156,30 M 152,40 L 160,40 M 148,50 L 156,50 M 141,60 L 149,60"/>
+      <!-- The implement's own roll (fork only: a GPS on the implement with a roll sensor), cyan, under the tractor's. -->
+      <rect id="roll-bar-impl" x="50" y="38.5" width="100" height="3" rx="1.5" fill="#22D3EE" visibility="hidden"/>
       <rect id="roll-bar" x="50" y="38" width="100" height="4" rx="2" fill="#2ECC71"/>
-      <circle cx="100" cy="40" r="3" fill="#fff"/>
+      <circle id="roll-dot" cx="100" cy="40" r="3" fill="#fff"/>
       <text id="roll-deg" x="100" y="32" text-anchor="middle" fill="#fff" font-size="24" font-weight="bold" font-family="system-ui,sans-serif">0.0</text>
+      <!-- Shown only with the implement's roll known: the cyan bar's degrees (the big number is the tractor's). -->
+      <g id="roll-legend" visibility="hidden" font-size="18" font-weight="bold" font-family="system-ui,sans-serif" text-anchor="middle">
+        <text id="roll-legend-i" x="96" y="98" fill="#22D3EE">Implement</text>
+      </g>
     </svg>
     <div id="campad">
       <button class="cp-up" id="cp-tiltup" title="Tilt toward overhead (2D)">▲</button>

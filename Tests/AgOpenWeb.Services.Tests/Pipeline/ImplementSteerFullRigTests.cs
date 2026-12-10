@@ -128,7 +128,8 @@ public class ImplementSteerFullRigTests
 
     /// <summary><paramref name="metres"/> along the AB line's pass 0 from a standing start on it, AutoSteer on, the
     /// steering for the implement <paramref name="on"/>; the drill's working point against its pass from 80 m on.</summary>
-    private Run Drive(bool on, double metres, double radius = 0, int turn = 1)
+    private Run Drive(bool on, double metres, double startRight = 0, double startHeading = 0, double handSteer = 0,
+        double handSeconds = 0, double radius = 0, int turn = 1)
     {
         if (radius > 0) UseCurve(radius, turn);
         var c = ConfigurationStore.Instance;
@@ -136,15 +137,16 @@ public class ImplementSteerFullRigTests
             ProfileChain.From(c.Vehicle, c.Tool, c.Connections, c.Guidance, c.AutoSteer), null, 1, "rig", false, 0, null);
         var sim = new GpsSimulationService(c) { IsRealistic = true };
         // the pass lies half the implement's width right of the line: start the tractor there, facing north
-        var at = _plane.ConvertGeoCoordToWgs84(new GeoCoord(radius > 0 ? -400 : -100, ToolWidth / 2));
+        var at = _plane.ConvertGeoCoordToWgs84(new GeoCoord(radius > 0 ? -400 : -100, ToolWidth / 2 + startRight));
         sim.Initialize(at);
-        sim.SetHeading(0);
+        sim.SetHeading(startHeading);
         sim.StepDistance = Kmh / 40.0;
         sim.GpsDataUpdated += (_, e) => Feed(e.Data);
         sim.ImplementSentence += s =>
         {
             if (ImplementGpsSentence.TryParse(Encoding.ASCII.GetBytes(s), out var fix)) _link.Heard(fix);
         };
+        for (double h = 0; h < handSeconds; h += Dt) { _clock.AdvanceSeconds(Dt); sim.Tick(handSteer, Dt); }
         _pipeline.SetAutoSteerEngaged(true);
         var off = new List<double>();
         double steer = 0;
@@ -160,23 +162,28 @@ public class ImplementSteerFullRigTests
             if (_results.Count == before) continue;
             var r = _results[^1];
             fixes++;
-            if (r.AutoSteerDisengagedThisCycle) stopped = r.DisengageReason;
+            if (r.AutoSteerDisengagedThisCycle) stopped = $"{r.DisengageReason} after {travelled:F0} m";
             steer = r.IsAutoSteerEngaged ? r.Guidance?.SteerAngle ?? 0 : 0;
             if (_link.View.Steering) steered++;
             var rig = sim.Realistic!.Rig!;
             var w = rig.WorkingPoint;
             var wp = _plane.ConvertWgs84ToGeoCoord(sim.Realistic.Plane!.ConvertGeoCoordToWgs84(new GeoCoord(w.N, w.E)));
-            if (double.IsFinite(lastN)) travelled += Math.Sqrt(Sq(wp.Northing - lastN) + Sq(wp.Easting - lastE));
-            lastN = wp.Northing; lastE = wp.Easting;
             if (radius > 0)
             {
+                if (double.IsFinite(lastN)) travelled += Math.Sqrt(Sq(wp.Northing - lastN) + Sq(wp.Easting - lastE));
+                lastN = wp.Northing; lastE = wp.Easting;
                 // on the arc, from 20° in to 150°: the working point against the pass, which runs half the implement's
                 // width right of the curve (outside a left arc, inside a right one)
                 double dE = wp.Easting + turn * radius, dN = wp.Northing + 100;
                 double along = Math.Atan2(dN, turn * dE) * 180 / Math.PI;
                 if (along > 20 && along < 150) off.Add(Math.Abs(Math.Sqrt(dE * dE + dN * dN) - (radius + turn * ToolWidth / 2)));
+                continue;
             }
-            else if (travelled > 80) off.Add(Math.Abs(wp.Easting - ToolWidth / 2));
+            if (double.IsFinite(lastN)) travelled += Math.Abs(wp.Northing - lastN);
+            lastN = wp.Northing;
+            // against the nearest pass (coming onto the line from the side, the tractor may take another pass)
+            double d = wp.Easting - ToolWidth / 2;
+            if (travelled > 80) off.Add(Math.Abs(d - ToolWidth * Math.Round(d / ToolWidth)));
         }
         off.Sort();
         return new Run(off.Count == 0 ? double.NaN : off.Average(), off.Count == 0 ? double.NaN : off[(int)(0.95 * (off.Count - 1))],
@@ -231,9 +238,9 @@ public class ImplementSteerFullRigTests
     public void Round_a_bend_the_drill_is_held_closer_to_its_pass_than_by_tractor_only(double radius, int turn)
     {
         double metres = 300 + radius * Math.PI * 170 / 180 + 60;
-        var tractorOnly = Drive(false, metres, radius, turn);
+        var tractorOnly = Drive(false, metres, radius: radius, turn: turn);
         TearDown(); SetUp();
-        var forImplement = Drive(true, metres, radius, turn);
+        var forImplement = Drive(true, metres, radius: radius, turn: turn);
         TestContext.Out.WriteLine($"R {radius} turn {turn}: tractor-only mean {tractorOnly.MeanM * 100:F2} cm, p95 {tractorOnly.P95M * 100:F2} cm; " +
             $"for the implement mean {forImplement.MeanM * 100:F2} cm, p95 {forImplement.P95M * 100:F2} cm");
         Assert.Multiple(() =>
@@ -243,6 +250,27 @@ public class ImplementSteerFullRigTests
             Assert.That(forImplement.MeanM, Is.LessThanOrEqualTo(tractorOnly.MeanM), "mean: never worse than tractor-only");
             Assert.That(forImplement.P95M, Is.LessThanOrEqualTo(tractorOnly.P95M), "p95: never worse than tractor-only");
             Assert.That(forImplement.MeanM, Is.LessThan(0.05), "within 5 cm on average round the bend");
+        });
+    }
+
+    // T, 10 Dec 2026: "I keep getting warnings that turn off the AutoSteer while I'm still acquiring the line". AutoSteer
+    // put on after a turn by hand, the drill still swung round behind the tractor: as the tractor turns onto the line
+    // the drill goes on further off it for seconds, as the plan expects, and "the implement kept moving further off its
+    // line" took AutoSteer off 10 to 12 m after it went on
+    [TestCase(-15, 60, -15, 6)]
+    [TestCase(-10, 180, 30, 8)]
+    [TestCase(-20, 90, -30, 5)]
+    [TestCase(-8, 180, 35, 7)]
+    [TestCase(2, 0, 25, 2)]
+    public void AutoSteer_put_on_after_a_turn_by_hand_comes_onto_the_line_without_a_stop(double right, double heading,
+        double handSteer, double handSeconds)
+    {
+        var r = Drive(true, 150, right, heading, handSteer, handSeconds);
+        TestContext.Out.WriteLine($"stopped {r.Stopped ?? "no"}, mean {r.MeanM * 100:F1} cm, p95 {r.P95M * 100:F1} cm");
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Stopped, Is.Null);
+            Assert.That(r.P95M, Is.LessThan(0.05), "the drill is on its pass");
         });
     }
 }
