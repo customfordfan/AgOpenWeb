@@ -189,4 +189,37 @@ public class HardFenceGuardPipelineTests
         TestContext.Out.WriteLine($"driven {gone:F0} m, the boom's end at most {worstOut:F2} m over the fence");
         Assert.That(worstOut, Is.LessThan(HardFenceGuard.Margin));
     }
+
+    // Steered for the implement (phases 8 and 9), the guard reads the angle steered: an implement steering that pulls
+    // the boom towards the fence is stopped as the line's own steering would be.
+    [Test]
+    public void Steered_for_the_implement_towards_the_fence_the_guard_still_stops_it()
+    {
+        const double radius = 45;
+        Open(radius);
+        _pipeline.ImplementSteeringForTests = new ImplementSteerSpy { LineDeg = -20, PathDeg = -20 };
+        double lap = radius - Reach;
+        double rp = Math.Sqrt(lap * lap - Hitch * Hitch);
+        double a = Math.PI / 2 - Math.Atan2(Hitch, rp);
+        double e = -rp * Math.Cos(a), n = rp * Math.Sin(a), h = a;
+        double step = SpeedKmh / 3.6 * 0.1, worstOut = 0;
+        string? reason = null;
+        for (int i = 0; i < 300 && reason == null; i++)
+        {
+            var r = Cycle(e, n, h);
+            if (r.AutoSteerDisengagedThisCycle) { reason = r.DisengageReason; break; }
+            double steer = r.Guidance!.SteerAngle * Math.PI / 180.0;
+            h += step / Wheelbase * Math.Tan(steer);
+            e += Math.Sin(h) * step;
+            n += Math.Cos(h) * step;
+            double oe = e + Math.Sin(h) * Hitch - Math.Cos(h) * Reach;
+            double on = n + Math.Cos(h) * Hitch + Math.Sin(h) * Reach;
+            worstOut = Math.Max(worstOut, Math.Sqrt(oe * oe + on * on) - radius);
+        }
+        Assert.Multiple(() =>
+        {
+            Assert.That(reason, Is.Not.Null, "AutoSteer off");
+            Assert.That(worstOut, Is.LessThan(HardFenceGuard.Margin), "before the boom is over the fence");
+        });
+    }
 }

@@ -24,6 +24,13 @@ public interface IImplementLineSteering
     /// cycle's drifted plane, driven in its points' order when <paramref name="sameWay"/>). False: none (a stop follows
     /// in the same cycle, <see cref="ImplementSteerStep.StopNow"/>).</summary>
     bool TrySteer(IReadOnlyList<Vec3> line, bool closed, bool sameWay, out double steerDeg);
+
+    /// <summary>Phase 9: the angle that keeps the implement where <paramref name="path"/> puts it.
+    /// <paramref name="planned"/>: a path planned for the tractor's rear axle (a U-turn, a way onto a pass, an S beside
+    /// a fence, the way to a recorded path), driven in its points' order: the working point is held on the path it draws
+    /// behind the tractor driving that path (<see cref="PlannedPathTarget"/>). Not planned: a line for the working point
+    /// itself (a recorded path, the contour pass), as <see cref="TrySteer(IReadOnlyList{Vec3}, bool, bool, out double)"/>.</summary>
+    bool TrySteerPath(IReadOnlyList<Vec3> path, bool planned, bool sameWay, out double steerDeg);
 }
 
 /// <summary>
@@ -35,8 +42,10 @@ public interface IImplementLineSteering
 /// it; after the guidance <see cref="StopNow"/> says whether AutoSteer must go off and why (every stop of the plan: the
 /// implement fix lost or not RTK fixed, the tractor's roll correction or a fitted implement roll sensor lost, the solver
 /// failing twice, the wheels not following, an error that keeps growing). Never a fallback to plain line guidance:
-/// what it can't steer turns AutoSteer off. Not in reverse, a U-turn, a way onto a pass, contour or a recorded path
-/// (phase 9).
+/// what it can't steer turns AutoSteer off. Not in reverse. Phase 9: everywhere else AutoSteer steers forward too, on
+/// a U-turn, a way onto a pass, an S beside a fence and the way to a recorded path (<see cref="TrySteerPath"/>: the
+/// working point held where the path planned for the tractor puts it, <see cref="PlannedPathTarget"/>), and on a
+/// recorded path and the contour pass (the working point on them, as on a line).
 ///
 /// <para>Works in the field's plane less the Offset Fix (the ground map's frame): the line is moved by the drift and
 /// the angle, which depends on no translation, is the same.</para>
@@ -65,10 +74,14 @@ public sealed class ImplementSteerStep : IImplementLineSteering
     private readonly LineWindow _window = new();
     private readonly WheelFollowWatch _wheels = new();
     private readonly GrowingErrorWatch _growing = new();
+    private readonly PlannedPathTarget _target = new();
 
     // this cycle
     private SteerTractorFix _fix;
     private bool _haveFix, _engaged, _reverse, _onLine, _tractorRoll, _tractorRtk, _steered;
+    // this cycle's path is one planned for the tractor (phase 9), and the last cycle's: the growing error is judged
+    // against what the plan expects there, and its count starts again when that changes
+    private bool _planned, _plannedBefore;
     private double _driftE, _driftN, _arrived, _wheelDeg;
     private SteerStop _stop;
     private string? _stopDetail;
@@ -116,7 +129,7 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         double rollDeg, LocalPlane? plane, bool autoSteerEngaged, bool isReverse, double wheelDeg, bool rtkHeld)
     {
         _stop = SteerStop.None; _stopDetail = null;
-        _onLine = false; _steered = false;
+        _onLine = false; _steered = false; _planned = false;
         _haveFix = false;
         var s = _link.Settings;
         _link.SawTractorFix(data.ImuValid || data.HasDualHeading, data.FixQuality == 4);
@@ -239,14 +252,35 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         }
     }
 
-    public bool TrySteer(IReadOnlyList<Vec3> line, bool closed, bool sameWay, out double steerDeg)
+    public bool TrySteer(IReadOnlyList<Vec3> line, bool closed, bool sameWay, out double steerDeg) =>
+        Steer(line, closed, sameWay, planned: false, out steerDeg);
+
+    public bool TrySteerPath(IReadOnlyList<Vec3> path, bool planned, bool sameWay, out double steerDeg) =>
+        Steer(path, closed: false, sameWay, planned, out steerDeg);
+
+    private bool Steer(IReadOnlyList<Vec3> line, bool closed, bool sameWay, bool planned, out double steerDeg)
     {
         steerDeg = 0;
         _onLine = true;
+        _planned = planned;
         var core = _core;
         if (!Wants || core is null) return false;
         var (pe, pn, _) = core.Pivot(_fix);
         if (!_window.Fill(line, closed, sameWay, -_driftE, -_driftN, pe, pn, _line, out bool moved)) return false;
+        if (planned)
+        {
+            // the working point's path behind the tractor driving this path, made once for it (a cut of it keeps it)
+            if (!_target.Matches(line, -_driftE, -_driftN))
+            {
+                var now = core.Estimator.Started ? core.Estimator.State : new ChainState { Psi1 = double.NaN, Psi2 = double.NaN };
+                if (!core.Estimator.Started) { now.E = pe; now.N = pn; }
+                _target.Build(line, -_driftE, -_driftN, now, core.Planner.Machine.Geometry);
+            }
+            _target.Fill(_line);
+        }
+        // after a path planned for the tractor, on the line it ends on: the working point's settling onto it, the path's
+        // run-on (never on a line not after such a path: phase 8's lines are read as before)
+        else if (_target.Ready && !_target.FillOnto(_line)) _target.Forget();
         double cmd = core.Steer(_fix, _arrived, _line, moved);
         if (core.LastOutcome == SteerOutcome.Failed) return false;
         steerDeg = cmd;
@@ -282,10 +316,17 @@ public sealed class ImplementSteerStep : IImplementLineSteering
             {
                 if (_wheels.Add(t, _lastCmd, _wheelDeg, _fix.SpeedMs, core.Planner.Machine.Steering, core.Planner.Machine.MaxSteerDeg))
                     _stop = SteerStop.SteeringFault;
-                else if (_growing.Add(t, _measured)) _stop = SteerStop.GrowingError;
+                else
+                {
+                    if (_planned != _plannedBefore) _growing.Reset();
+                    if (_growing.Add(t, GrowingMeasure())) _stop = SteerStop.GrowingError;
+                }
             }
         }
         if (!(_onLine && _engaged && _steered)) { _wheels.Reset(); _growing.Reset(); }
+        _plannedBefore = _planned;
+        // the estimator holds the receivers' wander on a path planned for the tractor and just after (phase 9)
+        core.Estimator.OnPlannedPath = _planned && _onLine && _engaged && _steered;
         Keep(core);
         if (t - _lastLearnedT >= LearnedEvery && core.Ground?.Learner is { } learner)
         {
@@ -335,6 +376,20 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _wheels.Reset(); _growing.Reset();
         _measured = double.NaN; _predicted = double.NaN;
         _workHint = 0;
+        _target.Forget();
+    }
+
+    /// <summary>What the growing-error watch is given. On a line, the working point's distance off it. On a path planned
+    /// for the tractor (phase 9) the working point's own path there is the zero-slip one, which a raw way onto a pass (a
+    /// Dubins path, its bends changing at once) asks more of than the wheels can give: the planner says how far off it
+    /// will be, and only what goes past that grows (a fault, a sign wrong, is far past it). Judged against the path alone,
+    /// the way onto a pass in the realistic rig stopped AutoSteer with the planner expecting the 0.8 m it got.</summary>
+    private double GrowingMeasure()
+    {
+        if (!_planned) return _measured;
+        if (!double.IsFinite(_measured)) return double.NaN;
+        double expected = double.IsFinite(_predicted) ? Math.Abs(_predicted) : 0;
+        return Math.Max(0, Math.Abs(_measured) - expected);
     }
 
     private void UpdateMeasures(ImplementSteerCore core)
@@ -342,9 +397,9 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _measured = double.NaN; _predicted = double.NaN;
         if (!_steered || !core.Estimator.Started || _line.Count < 4) return;
         var w = core.Estimator.WorkingPoint;
-        _workHint = _line.HintAt(_line.Start);
-        _line.Project(w.E, w.N, ref _workHint, out double lateral);
-        _measured = lateral;
+        _workHint = _line.AnchorHint;
+        double ws = _line.Project(w.E, w.N, ref _workHint, out double lateral);
+        _measured = lateral - _line.TargetAt(ws);
         var p = core.Planner;
         if (core.LastOutcome is SteerOutcome.Planned or SteerOutcome.Bridged && p.PredictedCount > 0)
         {
@@ -397,7 +452,7 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         {
             // the working point's predicted path: along the line at the speed, its predicted distance off, every 0.5 s
             var w = core.Estimator.WorkingPoint;
-            int hint = _line.HintAt(_line.Start);
+            int hint = _line.AnchorHint;
             double ws = _line.Project(w.E, w.N, ref hint, out _);
             int n = (p.PredictedCount + 4) / 5;
             pe = new float[n]; pn = new float[n];
@@ -406,7 +461,7 @@ public sealed class ImplementSteerStep : IImplementLineSteering
                 int i = Math.Min(p.PredictedCount - 1, k * 5);
                 double st = ws + Math.Max(0, _fix.SpeedMs) * ImplementLinePlanner.CostStep * i;
                 _line.PointAt(st, out double e, out double no, out double h);
-                double off = p.PredictedOff(i);
+                double off = p.PredictedOff(i) + _line.TargetAt(st);
                 pe[k] = (float)(e + Math.Cos(h) * off + _driftE);
                 pn[k] = (float)(no - Math.Sin(h) * off + _driftN);
             }

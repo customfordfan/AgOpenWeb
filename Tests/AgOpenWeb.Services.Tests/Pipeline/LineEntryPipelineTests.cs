@@ -761,4 +761,97 @@ public class LineEntryPipelineTests
         }
         return track;
     }
+
+    // ---- Phase 9 of the plan for steering a passive implement: every path the guidance steers by goes to the
+    // implement steering, and its angle is the one steered. (The U-turn: ImplementSteerTurnRigTests.)
+
+    private static List<Vec3> North(double e, double fromN, double toN)
+    {
+        var line = new List<Vec3>();
+        for (double n = fromN; n <= toN; n += 2) line.Add(new Vec3(e, n, 0));
+        return line;
+    }
+
+    [Test]
+    public void Steered_for_the_implement_the_way_onto_the_pass_is_given_to_it_as_a_planned_path()
+    {
+        OpenField(LineEntryMode.PassStart);
+        var spy = new ImplementSteerSpy();
+        _pipeline.ImplementSteeringForTests = spy;
+        var r = Cycle(0, 0, 70 * Math.PI / 180);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.LineEntryPath, Is.Not.Null, "the way is driven");
+            Assert.That(spy.PathCalls, Is.EqualTo(1));
+            Assert.That(spy.LastPlanned, Is.True, "planned for the tractor");
+            Assert.That(spy.LastPath![^1].Easting, Is.EqualTo(r.LineEntryPath![^1].Easting).Within(1e-9), "the way driven");
+            Assert.That(r.Guidance!.SteerAngle, Is.EqualTo(spy.PathDeg).Within(1e-9), "its angle steered");
+            Assert.That(spy.LineCalls, Is.Zero, "not the line");
+        });
+    }
+
+    [Test]
+    public void Steered_for_the_implement_a_recorded_path_is_its_line_and_the_way_to_it_a_planned_path()
+    {
+        OpenField(LineEntryMode.Nearest);
+        var spy = new ImplementSteerSpy();
+        _pipeline.ImplementSteeringForTests = spy;
+
+        // On the route: a line for the working point itself.
+        _pipeline.SetRecordedPathGuidance(null, North(30, 20, 200), 0);
+        var onRoute = Cycle(30.3, 40, 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(spy.PathCalls, Is.EqualTo(1));
+            Assert.That(spy.LastPlanned, Is.False, "the route is the implement's line");
+            Assert.That(onRoute.Guidance!.SteerAngle, Is.EqualTo(spy.PathDeg).Within(1e-9));
+        });
+
+        // On the way to it: planned for the tractor.
+        var approach = new List<Vec3> { new(10, 20, 0), new(10, 30, 0), new(20, 40, 0), new(30, 50, 0) };
+        _pipeline.SetRecordedPathGuidance(approach, North(30, 50, 200), 0);
+        var onWay = Cycle(10.2, 21, 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(spy.PathCalls, Is.EqualTo(2));
+            Assert.That(spy.LastPlanned, Is.True, "the approach is the tractor's");
+            Assert.That(onWay.Guidance!.SteerAngle, Is.EqualTo(spy.PathDeg).Within(1e-9));
+        });
+    }
+
+    [Test]
+    public void Steered_for_the_implement_the_contour_pass_is_its_line()
+    {
+        OpenField(LineEntryMode.Nearest);
+        _pipeline.SetHasActiveField(true);
+        _pipeline.LoadContours(new[] { North(36, 20, 200) });
+        _pipeline.SetContourMode(true);
+        var spy = new ImplementSteerSpy();
+        _pipeline.ImplementSteeringForTests = spy;
+        GpsCycleResult r = null!;
+        for (int i = 0; i < 5; i++) r = Cycle(30, 40 + i * 0.22, 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(spy.PathCalls, Is.GreaterThan(0), "the contour pass handed over");
+            Assert.That(spy.LastPlanned, Is.False, "a line for the working point");
+            Assert.That(r.Guidance!.SteerAngle, Is.EqualTo(spy.PathDeg).Within(1e-9));
+            Assert.That(spy.LineCalls, Is.Zero);
+        });
+    }
+
+    [Test]
+    public void With_Stanley_the_way_onto_the_pass_is_not_steered_for_the_implement()
+    {
+        _config.Guidance.IsPurePursuit = false;
+        OpenField(LineEntryMode.PassStart);
+        var spy = new ImplementSteerSpy();
+        _pipeline.ImplementSteeringForTests = spy;
+        var r = Cycle(0, 0, 70 * Math.PI / 180);
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.LineEntryPath, Is.Not.Null);
+            Assert.That(spy.PathCalls, Is.Zero, "Stanley is not steered for the implement");
+            Assert.That(r.Guidance!.SteerAngle, Is.Not.EqualTo(spy.PathDeg));
+        });
+    }
 }

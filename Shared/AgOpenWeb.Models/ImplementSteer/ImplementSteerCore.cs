@@ -295,7 +295,7 @@ public sealed class ImplementSteerCore
     private double Follow(in SteerTractorFix f, LinePreview line, LinePlan plan)
     {
         var (pe, pn, h) = Pivot(f);
-        if (_hint == 0) _hint = line.HintAt(line.Start);
+        if (_hint == 0) _hint = line.AnchorHint;
         double station = line.Project(pe, pn, ref _hint, out double lateral);
         double off = lateral - plan.OffsetAt(station);
         double look = _tuning.LookAhead(f.SpeedMs, _memory.LastOffPath);

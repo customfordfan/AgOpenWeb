@@ -18,7 +18,7 @@ public sealed class LinePreview
     /// <summary>The metres between two points (the plan's 0.5 m).</summary>
     public const double Spacing = 0.5;
 
-    private readonly double[] _e, _n, _h, _k, _roll, _gE, _gN, _memory, _learned;
+    private readonly double[] _e, _n, _h, _k, _roll, _gE, _gN, _memory, _learned, _target, _targetH;
     private readonly double[] _fx = new double[SlipFeatures.Count];
     private int _count;
 
@@ -28,6 +28,7 @@ public sealed class LinePreview
         _k = new double[capacity]; _roll = new double[capacity];
         _gE = new double[capacity]; _gN = new double[capacity]; _memory = new double[capacity];
         _learned = new double[capacity];
+        _target = new double[capacity]; _targetH = new double[capacity];
     }
 
     /// <summary>Points with the ground's slope from the map (<see cref="TakeGroundFrom"/>).</summary>
@@ -46,8 +47,18 @@ public sealed class LinePreview
         GroundPoints = 0;
         MemoryPoints = 0;
         LearnedPoints = 0;
+        HasTarget = false;
         Start = startStation;
+        Anchor = startStation;
     }
+
+    /// <summary>The station the rear axle was at when the preview was filled (its start when nobody said): where a walk
+    /// along the preview for a point near the tractor starts. Started at the preview's start, the walk could stop on
+    /// the other leg of a U-turn, which runs back beside the first.</summary>
+    public double Anchor { get; set; }
+
+    /// <summary>The segment at <see cref="Anchor"/>, as a starting hint for <see cref="Project"/>.</summary>
+    public int AnchorHint => HintAt(Anchor);
 
     /// <summary>The next point, <see cref="Spacing"/> on from the last: east, north, heading (radians, 0 north,
     /// clockwise), curvature (1/m, + a bend to the right). False when full.</summary>
@@ -57,6 +68,7 @@ public sealed class LinePreview
         _e[_count] = e; _n[_count] = n; _h[_count] = headingRad; _k[_count] = curvature; _roll[_count] = double.NaN;
         _gE[_count] = double.NaN; _gN[_count] = double.NaN; _memory[_count] = double.NaN;
         _learned[_count] = 0;
+        _target[_count] = 0; _targetH[_count] = 0;
         _count++;
         return true;
     }
@@ -216,6 +228,39 @@ public sealed class LinePreview
         if (i < 0 || i >= _count || !double.IsFinite(_gE[i])) { g = default; return false; }
         g = new GroundGradient(_gE[i], _gN[i]);
         return true;
+    }
+
+    /// <summary>The working point's target is not on the path itself (phase 9: a U-turn, a way onto a pass or an S
+    /// planned for the tractor, where the implement follows inside the bends): <see cref="SetTarget"/> was called.</summary>
+    public bool HasTarget { get; private set; }
+
+    /// <summary>Point <paramref name="i"/>'s target for the working point: <paramref name="lateral"/> metres right of the
+    /// path, its heading <paramref name="headingOff"/> radians off the path's (+ clockwise). 0 and 0 on a line.</summary>
+    public void SetTarget(int i, double lateral, double headingOff)
+    {
+        _target[i] = lateral; _targetH[i] = headingOff;
+        if (lateral != 0 || headingOff != 0) HasTarget = true;
+    }
+
+    /// <summary>The working point's target at <paramref name="station"/>: metres right of the path (between the two
+    /// nearest points; held past the ends). 0 on a line.</summary>
+    public double TargetAt(double station)
+    {
+        if (!HasTarget || _count == 0) return 0;
+        double x = (station - Start) / Spacing;
+        if (x <= 0) return _target[0];
+        if (x >= _count - 1) return _target[_count - 1];
+        int i = (int)x;
+        double f = x - i;
+        return _target[i] + (_target[i + 1] - _target[i]) * f;
+    }
+
+    /// <summary>The working point's target heading off the path's at <paramref name="station"/>, radians. 0 on a line.</summary>
+    public double TargetHeadingAt(double station)
+    {
+        if (!HasTarget || _count == 0) return 0;
+        int i = Math.Clamp((int)Math.Round((station - Start) / Spacing), 0, _count - 1);
+        return _targetH[i];
     }
 
     /// <summary>The point at <paramref name="station"/> (held to the ends; past them the path runs on straight).</summary>

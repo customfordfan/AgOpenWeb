@@ -178,7 +178,7 @@ public sealed class GroundLearning
         int hint = line.HintAt(line.Start);
         double implStation = line.Project(wp.E, wp.N, ref hint, out double lateral);
         int region = line.LearnedRegion(implStation, tractorStation, s.ImplementRoll, s.TractorRoll, s.Pitch, s.Speed, s.Eta);
-        Slip.Steered(t, region, lateral);
+        Slip.Steered(t, region, lateral - line.TargetAt(implStation));
         if (!Slip.SteersAnywhere) { line.ClearLearned(); return; }
         line.TakeLearnedFrom(Slip, implStation, tractorStation, s.ImplementRoll, s.TractorRoll, s.Pitch, s.Speed, s.Eta);
     }

@@ -267,7 +267,7 @@ public sealed class ImplementLinePlanner
         _line = line;
         _follower = follower;
         _lastCommand = double.IsFinite(lastCommandDeg) ? lastCommandDeg : _now.WheelDeg;
-        _hint = line.HintAt(line.Start);
+        _hint = line.AnchorHint;
         _pivotStation = line.Project(now.E, now.N, ref _hint, out _);
         _tractorRoll = double.IsFinite(now.TractorRoll) ? now.TractorRoll : 0;
         _tractorPitch = double.IsFinite(now.Pitch) ? now.Pitch : 0;
@@ -394,9 +394,9 @@ public sealed class ImplementLinePlanner
     public static double FollowerShift(LinePreview line, double estE, double estN, double estHeading, double fixE,
         double fixN, double fixHeading, double lookAhead)
     {
-        int hint = line.HintAt(line.Start);
+        int hint = line.AnchorHint;
         line.Project(estE, estN, ref hint, out double estLat);
-        hint = line.HintAt(line.Start);
+        hint = line.AnchorHint;
         line.Project(fixE, fixN, ref hint, out double fixLat);
         double turn = ChainModel.Wrap(fixHeading - estHeading);
         double shift = fixLat - estLat + lookAhead * Math.Sin(turn);
@@ -434,7 +434,7 @@ public sealed class ImplementLinePlanner
     private double SlopeAheadDeg(LinePreview line, in ChainState now, double v, double trust)
     {
         if (!(trust > 0) || line.GroundPoints == 0) return 0;
-        int hint = line.HintAt(line.Start);
+        int hint = line.AnchorHint;
         double from = line.Project(now.E, now.N, ref hint, out _);
         double to = from + Math.Max(v * HorizonFor(v, _effort), MinReach);
         double most = 0;
@@ -611,6 +611,7 @@ public sealed class ImplementLinePlanner
             // the implement's ground: where the tractor drove, else the map's, else the tractor's roll now
             var wp = ChainModel.WorkingPoint(s, g);
             double ws = line.Project(wp.E, wp.N, ref workHint, out workOff);
+            if (line.HasTarget) workOff -= line.TargetAt(ws);
             double roll = line.RollAt(ws);
             double held = ws >= _pivotStation ? _tractorRoll : _now.ImplementRoll;
             if (!double.IsFinite(roll) && _mapTrust > 0 && line.GroundAt(ws, out var ig))
@@ -639,7 +640,8 @@ public sealed class ImplementLinePlanner
             if (step % _costEvery == 0)
             {
                 wp = ChainModel.WorkingPoint(s, g);
-                line.Project(wp.E, wp.N, ref workHint, out workOff);
+                double wst = line.Project(wp.E, wp.N, ref workHint, out workOff);
+                if (line.HasTarget) workOff -= line.TargetAt(wst);
                 line.Project(s.E, s.N, ref pivotHint, out double tractorOff);
                 double wheelRate = (wheel - lastWheel) / CostStep;
                 lastWheel = wheel;
@@ -658,6 +660,7 @@ public sealed class ImplementLinePlanner
             var wp = ChainModel.WorkingPoint(s, g);
             double ws = line.Project(wp.E, wp.N, ref workHint, out _);
             line.PointAt(ws, out _, out _, out double wh);
+            if (line.HasTarget) wh += line.TargetHeadingAt(ws);
             double ps = line.Project(s.E, s.N, ref pivotHint, out _);
             line.PointAt(ps, out _, out _, out double ph);
             r[row++] = _wH * Math.Sin(ChainModel.Wrap(wp.Heading - wh));

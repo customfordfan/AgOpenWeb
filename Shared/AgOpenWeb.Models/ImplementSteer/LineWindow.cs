@@ -104,6 +104,7 @@ public sealed class LineWindow
 
         double from = Math.Floor((s - Behind) / LinePreview.Spacing) * LinePreview.Spacing;
         line.Clear(from);
+        line.Anchor = s;
         int count = Math.Min(line.Capacity, (int)((Behind + Ahead) / LinePreview.Spacing));
         for (int i = 0; i < count; i++)
         {

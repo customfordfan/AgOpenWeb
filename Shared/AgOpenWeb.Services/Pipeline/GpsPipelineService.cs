@@ -163,6 +163,10 @@ public sealed class GpsPipelineService : IGpsPipelineService
         }
     }
 
+    /// <summary>Tests only: the guidance asks this for the implement's angle instead of the link's step (phase 9's
+    /// tests of which path each kind of guidance hands it).</summary>
+    internal IImplementLineSteering? ImplementSteeringForTests { set => _guidance.ImplementSteer = value; }
+
     // ── Joining a new line at the start of the pass (fork only) ─────────
     // GuidanceConfig.LineEntryMode: the way through the headland to the start of the pass, driven
     // (_lineEntryPath, for the pass and nudge it was planned on) or offered to the operator
