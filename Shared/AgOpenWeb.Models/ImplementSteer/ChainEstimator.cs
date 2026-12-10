@@ -56,15 +56,9 @@ public sealed record ChainTuning
     /// <summary>The part of each receiver's wander that is its own (one axis, metres): the implement's fix wanders from
     /// the tractor's by √2 of it. Simulator-only value.</summary>
     public double ReceiverOwnWander { get; init; } = 0.003;
-    /// <summary>Turning tighter than this radius (metres), the receivers' wander is held as it is (phase 9): in a U-turn
-    /// the model's slips are furthest from the ground's, and the filter put what it could not explain into the slow
-    /// wander, which then held the implement 13 cm beside where it was for the first 30 m of the next pass (the U-turn
-    /// rig: the drill 31 cm off its line there, where tractor-only was 8). Held, the wander's estimate and its
-    /// uncertainty are left as they were (a Schmidt update) and the rest of the state takes the fix as before. A line
-    /// or a field curve is never turned that tight, so nothing changes there. Infinity or 0: never held.</summary>
-    public double HoldWanderRadius { get; init; } = 30;
-    /// <summary>The wander is held on for this many metres after a tight turn: the implement settles behind the
-    /// tractor over a few of its lengths. Simulator-only value.</summary>
+    /// <summary>The wander is held on for this many metres after a path planned for the tractor
+    /// (<see cref="ChainEstimator.OnPlannedPath"/>): the implement settles behind the tractor over a few of its lengths.
+    /// 0: never held. Simulator-only value.</summary>
     public double HoldWanderAfterMetres { get; init; } = 30;
 
     public static readonly ChainTuning Default = new();
@@ -108,8 +102,22 @@ public sealed class ChainEstimator
     private double _hdgOffset;
     private bool _hdgSeen;
     private bool _started, _bodiesPlaced;
-    // turning tighter than ChainTuning.HoldWanderRadius at the last tractor fix: the wander is not updated
+    // on a path planned for the tractor, or within ChainTuning.HoldWanderAfterMetres after it, at the last tractor fix:
+    // the wander and the biases are not updated
     private bool _holdWander;
+    private double _sincePlanned = double.PositiveInfinity;
+
+    /// <summary>
+    /// The tractor drives a path planned for it (a U-turn, a way onto a pass, an S: phase 9), set by the steering each
+    /// fix. There, and for <see cref="ChainTuning.HoldWanderAfterMetres"/> after, the receivers' wander and the biases are
+    /// held as they were (a Schmidt update: still weighed, never moved), taken back to what they were
+    /// <see cref="EntrySeconds"/> before: in a U-turn the model's slips are furthest from the ground's, and the filter
+    /// put what it could not explain into the slow wander, which then held the implement 13 cm beside where it was for
+    /// the first 30 m of the next pass (the U-turn rig: the drill 31 cm off its line there, where tractor-only was 8).
+    /// Never on a line or a curve: a hold judged by how tight the tractor turned also caught the gates' 25 m S-curves
+    /// (the tractor, steered for a tow-between seeder, turns tighter than the curve) and moved them by up to 1.9 cm.
+    /// </summary>
+    public bool OnPlannedPath { get; set; }
 
     public ChainEstimator(ChainGeometry geometry, ChainSlips? slips = null, ChainTuning? tuning = null)
     {
@@ -178,7 +186,7 @@ public sealed class ChainEstimator
         _wtE = _wtN = _wiE = _wiN = 0;
         _holdWander = false;
         _ringHead = _ringCount = 0;
-        _lastHeading = double.NaN; _turnCurvature = 0; _sinceTight = double.PositiveInfinity;
+        _sincePlanned = double.PositiveInfinity;
         SteeringSlip.Reset();
     }
 
@@ -213,7 +221,7 @@ public sealed class ChainEstimator
         Predict(dtFix);
         _t = r.T;
         SetInputs(r);
-        bool hold = TurningTight(r, heading, dtFix);
+        bool hold = HoldingAfterPath(r, dtFix);
         if (hold && !_holdWander) TakeBackTurnEntry();
         _holdWander = hold;
         if (!hold) KeepForTurnEntry(r.T);
@@ -447,30 +455,14 @@ public sealed class ChainEstimator
         }
     }
 
-    // the turn's curvature from the heading's change between fixes over the distance (smoothed over about half a
-    // second: the heading's noise), so a yaw rate that reads 0 with no IMU does not hide a turn
-    private bool TurningTight(in TractorReading r, double heading, double dt)
+    // on a planned path and for the metres after it (the implement settling behind the tractor)
+    private bool HoldingAfterPath(in TractorReading r, double dt)
     {
-        double radius = _tune.HoldWanderRadius;
-        bool was = double.IsFinite(_lastHeading);
-        double last = _lastHeading;
-        _lastHeading = heading;
-        if (!(radius > 0) || double.IsPositiveInfinity(radius) || _iWt < 0 || !was || !(dt > 0)) return false;
-        double v = Math.Abs(r.SpeedMs);
-        if (!(v > 0.3)) { _turnCurvature = 0; return false; }
-        double k = ChainModel.Wrap(heading - last) / (v * dt);
-        if (!double.IsFinite(k)) return false;
-        double share = 1 - Math.Exp(-dt / TurnSmoothSeconds);
-        _turnCurvature += (k - _turnCurvature) * share;
-        // and on until the implement has settled behind the tractor after it
-        if (Math.Abs(_turnCurvature) > 1 / radius) _sinceTight = 0;
-        else _sinceTight += v * dt;
-        return _sinceTight < _tune.HoldWanderAfterMetres;
+        if (!(_tune.HoldWanderAfterMetres > 0) || _iWt < 0) return false;
+        if (OnPlannedPath) _sincePlanned = 0;
+        else if (dt > 0 && double.IsFinite(r.SpeedMs)) _sincePlanned += Math.Abs(r.SpeedMs) * dt;
+        return _sincePlanned < _tune.HoldWanderAfterMetres;
     }
-
-    /// <summary>The turn's curvature is smoothed over this many seconds before it is held against the radius.</summary>
-    private const double TurnSmoothSeconds = 0.5;
-    private double _lastHeading = double.NaN, _turnCurvature, _sinceTight = double.PositiveInfinity;
 
     // The held states as they were over the last few seconds (one entry per tractor fix while not held), so a hold that
     // starts once the turn is tight enough takes back what the turn's entry put into them.

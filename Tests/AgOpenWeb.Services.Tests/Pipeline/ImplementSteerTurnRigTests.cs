@@ -38,8 +38,8 @@ namespace AgOpenWeb.Services.Tests.Pipeline;
 /// precise, never at the cost of the lines. So what holds: the turn is never worse than the app's own turn guidance
 /// (tractor-only), mean and 95th percentile, and on the next pass the drill is never worse either. The turn here is a
 /// keyhole (passes 6 m apart, radius 7 m): where it swings from right to left no tractor follows the path exactly (the
-/// wheels turn 25°/s), so both stay some decimetres off it there. Measured (9 Dec 2026): in the turn 34 cm mean, 71 cm
-/// p95 against tractor-only's 37 and 88; the next pass 4.7 cm p95 against 7.8.
+/// wheels turn 25°/s), so both stay some decimetres off it there. Measured (10 Dec 2026): in the turn 34 cm mean, 71 cm
+/// p95 against tractor-only's 37 and 88; the next pass 1.7 cm p95 against 7.8.
 /// </summary>
 [TestFixture, NonParallelizable] // ConfigurationStore and the clock are statics
 public class ImplementSteerTurnRigTests
@@ -53,6 +53,7 @@ public class ImplementSteerTurnRigTests
     private ImplementSteerLink _link = null!;
     private List<GpsCycleResult> _results = null!;
     private TestClock _clock = null!;
+    private PipelineIntents _intents = null!;
 
     [SetUp]
     public void SetUp()
@@ -86,7 +87,7 @@ public class ImplementSteerTurnRigTests
                 new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, new Geometry.PolygonOffsetService(), c),
                 new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, c),
                 NullLogger<YouTurnStateMachine>.Instance, c),
-            Substitute.For<IAudioService>(), new PipelineIntents(), new GpsHeadingFusionService(c),
+            Substitute.For<IAudioService>(), _intents = new PipelineIntents(), new GpsHeadingFusionService(c),
             NullLogger<GpsPipelineService>.Instance, c, new PositionEstimator());
         _plane = new LocalPlane(Start, new SharedFieldProperties());
         _pipeline.SetLocalPlane(_plane);
@@ -255,6 +256,205 @@ public class ImplementSteerTurnRigTests
             Assert.That(forImplement.MeanM, Is.LessThanOrEqualTo(tractorOnly.MeanM), "mean: never worse than tractor-only");
             Assert.That(forImplement.P95M, Is.LessThanOrEqualTo(tractorOnly.P95M), "p95: never worse than tractor-only");
             Assert.That(forImplement.AfterP95M, Is.LessThanOrEqualTo(tractorOnly.AfterP95M), "on the next pass: never worse");
+        });
+    }
+
+    // the passes' working lines lie every drill width from x = ToolWidth / 2
+    private static double OffNearestPass(double e)
+    {
+        double k = Math.Round((e - ToolWidth / 2) / ToolWidth);
+        return Math.Abs(e - ToolWidth / 2 - k * ToolWidth);
+    }
+
+    private sealed record EntryRun(double MeanM, double P95M, int WayFixes, int Steered, bool OnPass, string? Stopped);
+
+    /// <summary>AutoSteer engaged in the headland, slanting towards pass 0, with *Start of the pass*: the way onto the
+    /// pass driven, then the pass. What counts is where the work starts: the drill's working point off its pass over the
+    /// first 40 m of crop.</summary>
+    private EntryRun DriveOnto(bool on)
+    {
+        var c = ConfigurationStore.Instance;
+        c.Guidance.LineEntryMode = LineEntryMode.PassStart;
+        _pipeline.SetYouTurnEnabled(false);
+        var chain = ProfileChain.From(c.Vehicle, c.Tool, c.Connections, c.Guidance, c.AutoSteer);
+        _link.Settings = new ImplementSteerSettings(on, chain, null, 1, "rig", false, 0, null);
+        var sim = new GpsSimulationService(c) { IsRealistic = true };
+        sim.Initialize(_plane.ConvertGeoCoordToWgs84(new GeoCoord(-145, -25)));
+        sim.SetHeading(55 * Math.PI / 180);
+        sim.StepDistance = Kmh / 40.0;
+        sim.GpsDataUpdated += (_, e) => Feed(e.Data);
+        sim.ImplementSentence += s =>
+        {
+            if (ImplementGpsSentence.TryParse(Encoding.ASCII.GetBytes(s), out var fix)) _link.Heard(fix);
+        };
+        // a few fixes standing to settle the estimator, then AutoSteer on
+        double steer = 0;
+        for (int k = 0; k < 20; k++) { _clock.AdvanceSeconds(Dt); sim.Tick(0, Dt); }
+        _pipeline.SetAutoSteerEngaged(true);
+
+        var off = new List<double>();
+        int wayFixes = 0, steered = 0;
+        bool sawWay = false;
+        string? stopped = null;
+        for (double t = 0; t < 200 && stopped == null; t += Dt)
+        {
+            _clock.AdvanceSeconds(Dt);
+            int before = _results.Count;
+            sim.Tick(steer, Dt);
+            if (_results.Count == before) continue;
+            var r = _results[^1];
+            if (r.AutoSteerDisengagedThisCycle)
+            {
+                stopped = r.DisengageReason;
+            }
+            steer = r.IsAutoSteerEngaged ? r.Guidance?.SteerAngle ?? 0 : 0;
+            if (r.LineEntryPath is { Count: > 1 })
+            {
+                sawWay = true; wayFixes++;
+                if (_link.View.Steering) steered++;
+            }
+            var w = sim.Realistic!.Rig!.WorkingPoint;
+            var wp = _plane.ConvertWgs84ToGeoCoord(sim.Realistic.Plane!.ConvertGeoCoordToWgs84(new GeoCoord(w.N, w.E)));
+            if (wp.Northing > -HeadlandLine && wp.Northing < -HeadlandLine + 40) off.Add(OffNearestPass(wp.Easting));
+            if (wp.Northing > -HeadlandLine + 40) break;
+        }
+        off.Sort();
+        return new EntryRun(off.Count == 0 ? double.NaN : off.Average(),
+            off.Count == 0 ? double.NaN : off[(int)(0.95 * (off.Count - 1))], wayFixes, steered, sawWay && off.Count > 20, stopped);
+    }
+
+    [Test]
+    public void Onto_a_pass_from_the_headland_the_drill_starts_its_work_on_the_pass()
+    {
+        var tractorOnly = DriveOnto(false);
+        TearDown(); SetUp();
+        var forImplement = DriveOnto(true);
+        void Say(string name, EntryRun r) => TestContext.Out.WriteLine(
+            $"{name}: first 40 m of crop mean {r.MeanM * 100:F1} cm, p95 {r.P95M * 100:F1} cm " +
+            $"({r.WayFixes} fixes on the way, {r.Steered} steered for the implement); on the pass {r.OnPass}, stopped: {r.Stopped ?? "no"}");
+        Say("tractor-only", tractorOnly);
+        Say("for the implement", forImplement);
+        Assert.Multiple(() =>
+        {
+            Assert.That(tractorOnly.OnPass && forImplement.OnPass, "both drove the way onto the pass");
+            Assert.That(forImplement.Stopped, Is.Null);
+            Assert.That(forImplement.Steered, Is.GreaterThan(0), "steered for the implement on the way");
+            Assert.That(forImplement.MeanM, Is.LessThanOrEqualTo(tractorOnly.MeanM), "mean: never worse than tractor-only");
+            Assert.That(forImplement.P95M, Is.LessThanOrEqualTo(tractorOnly.P95M), "p95: never worse than tractor-only");
+        });
+    }
+
+    private static double P95(List<double> v)
+    {
+        var c = new List<double>(v);
+        c.Sort();
+        return c[(int)(0.95 * (c.Count - 1))];
+    }
+
+    private sealed record StepRun(double MeanM, double P95M, int SFixes, int Steered, bool SawS, string? Stopped, double WorstOutM, double EndE,
+        double AfterMeanM, double AfterP95M, int AfterSteered);
+
+    /// <summary>On the pass beside the hard west fence's pass, moved one pass left onto it (the drill's west end on the
+    /// fence there): the S beside the fence, then the pass. The S keeps the app's own steering (held to the working
+    /// point's path behind it, the drill swung 11 cm over the fence after it, against 3 cm); the pass after it is steered
+    /// for the implement. The drill's working point off its pass from the move to 160 m on, on the pass after the S, and how far its west end
+    /// went over the fence.</summary>
+    private StepRun DriveStep(bool on)
+    {
+        var c = ConfigurationStore.Instance;
+        _pipeline.SetYouTurnEnabled(false);
+        _pipeline.SetBoundary(new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon
+            {
+                Points = Square(Half).Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(), IsHard = true,
+            },
+        });
+        var chain = ProfileChain.From(c.Vehicle, c.Tool, c.Connections, c.Guidance, c.AutoSteer);
+        _link.Settings = new ImplementSteerSettings(on, chain, null, 1, "rig", false, 0, null);
+        var sim = new GpsSimulationService(c) { IsRealistic = true };
+        const double from = -141; // pass -24's working line, the one beside the fence's at -147
+        _pipeline.SetActiveTrack(Models.Track.Track.FromABLine("AB", new Vec3(0, -Half, 0), new Vec3(0, Half, 0)), -24, 0);
+        sim.Initialize(_plane.ConvertGeoCoordToWgs84(new GeoCoord(-110, from)));
+        sim.SetHeading(0);
+        sim.StepDistance = Kmh / 40.0;
+        sim.GpsDataUpdated += (_, e) => Feed(e.Data);
+        sim.ImplementSentence += s =>
+        {
+            if (ImplementGpsSentence.TryParse(Encoding.ASCII.GetBytes(s), out var fix)) _link.Heard(fix);
+        };
+        _pipeline.SetAutoSteerEngaged(true);
+
+        var off = new List<double>();
+        var after = new List<double>();
+        int sFixes = 0, steered = 0, afterSteered = 0;
+        bool sawS = false;
+        double movedAt = double.NaN, sEndedAt = double.NaN, worstOut = 0, steer = 0, endE = double.NaN;
+        string? stopped = null;
+        for (double t = 0; t < 200 && stopped == null; t += Dt)
+        {
+            _clock.AdvanceSeconds(Dt);
+            int before = _results.Count;
+            sim.Tick(steer, Dt);
+            if (_results.Count == before) continue;
+            var r = _results[^1];
+            if (r.AutoSteerDisengagedThisCycle) stopped = r.DisengageReason;
+            steer = r.IsAutoSteerEngaged ? r.Guidance?.SteerAngle ?? 0 : 0;
+            var rig = sim.Realistic!.Rig!;
+            var w = rig.WorkingPoint;
+            var wp = _plane.ConvertWgs84ToGeoCoord(sim.Realistic.Plane!.ConvertGeoCoordToWgs84(new GeoCoord(w.N, w.E)));
+            if (double.IsNaN(movedAt) && wp.Northing > -60) { _intents.RequestGuidanceSnap(left: true); movedAt = wp.Northing; }
+            if (r.LineEntryPath is { Count: > 1 }) { sawS = true; sFixes++; if (_link.View.Steering) steered++; }
+            else if (sawS && double.IsNaN(sEndedAt)) sEndedAt = wp.Northing;
+            if (!double.IsNaN(movedAt))
+            {
+                // the drill's west end, half its width left of the working point across its heading
+                double westE = wp.Easting - Math.Cos(w.Heading) * ToolWidth / 2;
+                worstOut = Math.Max(worstOut, -Half - westE);
+                if (wp.Northing > movedAt + 5) off.Add(OffNearestPass(wp.Easting));
+                if (wp.Northing > sEndedAt + 10) { after.Add(OffNearestPass(wp.Easting)); if (_link.View.Steering) afterSteered++; }
+                endE = wp.Easting;
+                if (wp.Northing > movedAt + 160) break;
+            }
+        }
+        off.Sort();
+        return new StepRun(off.Count == 0 ? double.NaN : off.Average(),
+            off.Count == 0 ? double.NaN : off[(int)(0.95 * (off.Count - 1))], sFixes, steered, sawS, stopped, worstOut, endE,
+            after.Count == 0 ? double.NaN : after.Average(), after.Count == 0 ? double.NaN : P95(after), afterSteered);
+    }
+
+    [Test]
+    public void Moved_onto_the_pass_along_a_hard_fence_the_S_keeps_the_apps_own_steering()
+    {
+        var tractorOnly = DriveStep(false);
+        TearDown(); SetUp();
+        var forImplement = DriveStep(true);
+        void Say(string name, StepRun r) => TestContext.Out.WriteLine(
+            $"{name}: from the move on mean {r.MeanM * 100:F2} cm, p95 {r.P95M * 100:F2} cm off its pass " +
+            $"({r.SFixes} fixes on the S, {r.Steered} steered for the implement); S {r.SawS}, west end at most " +
+            $"{r.WorstOutM * 100:F2} cm over the fence, ends at E {r.EndE:F2}, stopped: {r.Stopped ?? "no"}; " +
+            $"the pass after the S mean {r.AfterMeanM * 100:F2} cm, p95 {r.AfterP95M * 100:F2} cm " +
+            $"({r.AfterSteered} fixes steered for the implement)");
+        Say("tractor-only", tractorOnly);
+        Say("for the implement", forImplement);
+        // Phase 8's code gives these same numbers to the last digit (run on its tree, 10 Dec 2026): on this flat pass
+        // the line steered for the implement is within 1 mm of tractor-only (p95 2.96 cm against 2.87, the west end
+        // 3.1 cm over the fence against 2.9). Held here so a change shows; raised with T as phase 8's.
+        const double Tie = 0.002;
+        Assert.Multiple(() =>
+        {
+            Assert.That(tractorOnly.SawS && forImplement.SawS, "the S driven both times");
+            Assert.That(forImplement.Steered, Is.Zero, "the S keeps the app's own steering");
+            Assert.That(forImplement.AfterSteered, Is.GreaterThan(0), "the pass after the S steered for the implement");
+            Assert.That(tractorOnly.Stopped, Is.Null);
+            Assert.That(forImplement.Stopped, Is.Null);
+            Assert.That(forImplement.EndE, Is.EqualTo(-Half + ToolWidth / 2).Within(0.1), "on the pass along the fence");
+            Assert.That(forImplement.MeanM, Is.LessThanOrEqualTo(tractorOnly.MeanM + Tie), "mean");
+            Assert.That(forImplement.P95M, Is.LessThanOrEqualTo(tractorOnly.P95M + Tie), "p95");
+            Assert.That(forImplement.AfterMeanM, Is.LessThanOrEqualTo(tractorOnly.AfterMeanM + Tie), "the pass after: mean");
+            Assert.That(forImplement.AfterP95M, Is.LessThanOrEqualTo(tractorOnly.AfterP95M + Tie), "the pass after: p95");
+            Assert.That(forImplement.WorstOutM, Is.LessThanOrEqualTo(Math.Max(tractorOnly.WorstOutM, 0) + 0.003),
+                "over the fence");
         });
     }
 }

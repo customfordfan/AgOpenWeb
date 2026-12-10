@@ -480,15 +480,17 @@ on an ordinary field) through the real GPS cycle and the implement receiver's pa
 from its pass on average and 4.0 cm at the 95th percentile, against 5.8 and 8.9 cm with tractor-only guidance.
 
 **Everywhere else** (phase 9, 10 Dec 2026). The contour pass and a recorded route are the working point's own line,
-steered as a pass is. A path planned for the tractor (a U-turn, the way onto a pass, the S beside a fence, the way to a
-recorded route) is not where the implement goes: a trailed implement cuts inside every bend. So the path the working point
-draws behind the tractor driving it is worked out once (`PlannedPathTarget`) and the planner holds the implement on that,
-the path's own guidance still deciding where it ends and the guards reading the angle steered. On a straight that path is
-the path itself, and the planner reads it exactly as a line. In a turn tighter than 30 m (and for 30 m after it) the
-estimator stops learning the receivers' wander and its biases, taken back to just before the turn: the turn's error is the
-model's, and learned as wander it was carried onto the next pass. On the turn rig (`ImplementSteerTurnRigTests`, a keyhole
-U-turn, the 6 m drill): 34 cm mean from the planned path in the turn against tractor-only's 37, and on the next pass
-4.7 cm at the 95th percentile against 7.8. Lines and curves give phase 8's numbers to the last digit.
+steered as a pass is. A path planned for the tractor (a U-turn, the way onto a pass, the way to a recorded route) is not
+where the implement goes: a trailed implement cuts inside every bend. So the path the working point draws behind the
+tractor driving it is worked out once (`PlannedPathTarget`) and the planner holds the implement on that, the path's own
+guidance still deciding where it ends and the guards reading the angle steered. On a straight that path is the path
+itself, and the planner reads it exactly as a line. The S onto a line beside a hard fence keeps the app's own steering:
+held to the working point's path behind it, the drill went further over the fence (11 cm against 3). On a planned path
+(and for 30 m after it) the estimator stops learning the receivers' wander and its biases, taken back to just before the
+path: the turn's error is the model's, and learned as wander it was carried onto the next pass. Lines and curves are never
+held, and give phase 8's numbers to the last digit. On the rigs (`ImplementSteerTurnRigTests`, the 6 m drill): a keyhole
+U-turn 34 cm mean from the planned path against tractor-only's 37, the next pass 4.0 cm at the 95th percentile against
+7.8; joining a pass from the headland, the first 40 m of crop 6.8 cm mean against 10.4.
 
 ## Setting up a receiver
 

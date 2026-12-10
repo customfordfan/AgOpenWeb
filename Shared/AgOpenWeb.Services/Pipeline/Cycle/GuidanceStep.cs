@@ -580,7 +580,10 @@ internal sealed class GuidanceStep
             {
                 // On the S onto a line beside a hard fence (fork only); the line takes over at its end.
                 steerAngle = stepSteer.steerAngle;
-                SteerForImplement(sideStepPath!, planned: true, sameWay: true, isReverse, ref steerAngle);
+                // the S keeps the app's own steering, implement steering or not (phase 9): it is planned for the
+                // implement already (its ends kept inside the fence), and held to the working point's path behind it a
+                // trailed drill swung 11 cm over the fence after the S where the app's own steering went 3 cm (the
+                // realistic rig, ImplementSteerTurnRigTests). The pass after it is steered for the implement.
                 crossTrackError = stepSteer.xte;
                 goalE = stepSteer.goalE;
                 goalN = stepSteer.goalN;

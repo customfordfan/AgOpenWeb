@@ -41,6 +41,8 @@ public sealed class PlannedPathTarget
     /// <summary>The resampled point the first working point was kept at, and the resampled point the path given now
     /// starts at (a cut moves it on): stations along the path given are (index - origin) times <see cref="Step"/>.</summary>
     private int _startIndex, _originIndex;
+    /// <summary>The resampled point at the path's own end (the run-on starts there).</summary>
+    private int _endIndex;
     /// <summary>How far behind the rear axle the working point is along a straight path, metres.</summary>
     private double _chain;
     private IReadOnlyList<Vec3>? _source;
@@ -149,6 +151,7 @@ public sealed class PlannedPathTarget
             _chain = Math.Sqrt(Sq(wp0.E - inLine.E) + Sq(wp0.N - inLine.N));
         }
         _startIndex = start; _originIndex = 0;
+        _endIndex = Math.Min(n - 1, (int)Math.Round(total / Step));
         int keep = (n - start) / KeepEvery + 2;
         if (_we.Length < keep)
         {
@@ -226,6 +229,51 @@ public sealed class PlannedPathTarget
             m++;
         }
         if (m < 2) return;
+        SetTargets(line, m);
+    }
+
+    /// <summary>
+    /// After the path, on the line it hands over to (the pass a U-turn, a way onto a pass or an S ends on): the working
+    /// point still settles behind the tractor onto it (the path's run-on), so its target is where it settles, not the
+    /// line itself. Asked to be on the line at once, the planner pulled a trailed drill past it: 11 cm over a hard fence
+    /// after the S where tractor-only went 3 cm. False when the path did not end on this <paramref name="line"/> (within
+    /// <see cref="SamePathM"/> and 10°) or the tractor (the line's <see cref="LinePreview.Anchor"/>) is past the run-on:
+    /// the target is forgotten then.
+    /// </summary>
+    public bool FillOnto(LinePreview line)
+    {
+        if (!Ready || line.Count < 2 || _endIndex <= 0) return false;
+        int hint = line.AnchorHint;
+        double se = line.Project(_pe[_endIndex], _pn[_endIndex], ref hint, out double endLat);
+        if (Math.Abs(endLat) > SamePathM) return false;
+        line.PointAt(se, out _, out _, out double lh);
+        if (Math.Abs(ChainModel.Wrap(HeadingAt(_endIndex) - lh)) > 10 * Math.PI / 180) return false;
+        int h2 = hint;
+        double runOnEnd = line.Project(_pe[_pCount - 1], _pn[_pCount - 1], ref h2, out _);
+        if (line.Anchor > runOnEnd) return false;
+        // the working point from where the rear axle was a chain and 10 m before the path's end: before that it is on
+        // the path's own bends, which may fold back across the line (a U-turn's other leg)
+        int from = _endIndex - (int)Math.Ceiling((_chain + 10) / Step);
+        int m = 0;
+        hint = line.HintAt(se - _chain - 12);
+        for (int j = 0; j < _wCount; j++)
+        {
+            int idx = j == _wCount - 1 ? _pCount - 1 : _startIndex + j * KeepEvery;
+            if (idx < from) continue;
+            double st = line.Project(_we[j], _wn[j], ref hint, out double lat);
+            line.PointAt(st, out _, out _, out double h);
+            _sig[m] = m > 0 && st < _sig[m - 1] ? _sig[m - 1] : st;
+            _lat[m] = lat;
+            _dh[m] = ChainModel.Wrap(_wh[j] - h);
+            m++;
+        }
+        if (m < 2) return false;
+        SetTargets(line, m);
+        return true;
+    }
+
+    private void SetTargets(LinePreview line, int m)
+    {
         int k = 0;
         for (int i = 0; i < line.Count; i++)
         {

@@ -217,10 +217,10 @@ public class ChainEstimatorTests
         TestContext.Out.WriteLine($"{sw.Elapsed.TotalMilliseconds * 1000 / (n / 2):0.0} µs a fix (estimate and a 1 s prediction) {predict:0}");
     }
 
-    // Phase 9: in a turn tighter than ChainTuning.HoldWanderRadius the receivers' wander and the biases are held (a
-    // Schmidt update: still weighed, never moved), as a U-turn's error is the model's, not the receiver's. On anything
-    // wider, the lines and the field's curves of phase 8, the estimator is the same to the last digit.
-    private static ChainEstimator DriveCircle(double radius, ChainTuning tuning)
+    // Phase 9: on a path planned for the tractor (a U-turn, a way onto a pass) and for 30 m after it, the receivers'
+    // wander and the biases are held (a Schmidt update: still weighed, never moved). Never on a line or a curve, however
+    // tight the tractor turns there: the estimate is the same as with no hold at all, to the last digit.
+    private static ChainEstimator DriveCircle(double radius, ChainTuning tuning, bool planned)
     {
         var g = Trailed;
         double wheel = Math.Atan(g.Wheelbase / radius) / Deg;
@@ -231,6 +231,7 @@ public class ChainEstimatorTests
         {
             double t = i * 0.1;
             truth.WheelDeg = i < 100 ? 0 : wheel;
+            est.OnPlannedPath = planned && i >= 100 && i < 400;
             if (i > 0) ChainModel.Step(ref truth, g, NoSlip, 0.1);
             var (ae, an) = ChainModel.TractorAntennaGround(truth, g);
             var (ie, inn, ih) = ChainModel.ImplementAntennaGround(truth, g);
@@ -241,21 +242,22 @@ public class ChainEstimatorTests
         return est;
     }
 
-    [TestCase(50.0)]
+    [TestCase(6.0)]
+    [TestCase(25.0)]
     [TestCase(200.0)]
-    public void On_a_bend_wider_than_the_hold_the_estimate_is_the_same_as_without_it(double radius)
+    public void Off_a_planned_path_nothing_is_held_however_tight_the_turn(double radius)
     {
-        var with = DriveCircle(radius, ChainTuning.Default);
-        var without = DriveCircle(radius, ChainTuning.Default with { HoldWanderRadius = 0 });
+        var with = DriveCircle(radius, ChainTuning.Default, planned: false);
+        var without = DriveCircle(radius, ChainTuning.Default with { HoldWanderAfterMetres = 0 }, planned: false);
         Assert.That(with.WorkingPoint, Is.EqualTo(without.WorkingPoint), "to the last digit");
         Assert.That(with.State.CurveBias, Is.EqualTo(without.State.CurveBias));
     }
 
     [Test]
-    public void In_a_tight_turn_the_wander_and_biases_are_held()
+    public void On_a_planned_path_the_wander_and_biases_are_held()
     {
-        var with = DriveCircle(6, ChainTuning.Default);
-        var without = DriveCircle(6, ChainTuning.Default with { HoldWanderRadius = 0 });
-        Assert.That(with.WorkingPoint, Is.Not.EqualTo(without.WorkingPoint), "held in the turn");
+        var with = DriveCircle(6, ChainTuning.Default, planned: true);
+        var without = DriveCircle(6, ChainTuning.Default with { HoldWanderAfterMetres = 0 }, planned: true);
+        Assert.That(with.WorkingPoint, Is.Not.EqualTo(without.WorkingPoint), "held on the path");
     }
 }
