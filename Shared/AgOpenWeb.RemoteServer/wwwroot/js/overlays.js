@@ -175,8 +175,8 @@ function updateLightbarText() {
 
 // Steering the tractor for the implement (fork only): two distances from the line, so each says whose it is. The big
 // readout above stays the tractor's (its arrow the way to steer, as ever) and gets a small "Tractor" beside it; under
-// it, in the cyan of the implement's predicted path, the implement's own distance from the line in words ("3 cm right
-// of the line"), from the Status frame. Shown with the guidance bar, while the option is on and the implement's place
+// it, in the cyan of the implement's predicted path, the implement's own distance from the line ("Implement: ◀ 3 cm",
+// its arrow as the readout's), from the Status frame. Shown with the guidance bar, while the option is on and the implement's place
 // against the line is known; otherwise neither, and the readout is as before.
 const lbImpl = document.getElementById('lb-impl');
 const lbWho = lbCore.insertBefore(document.createElement('span'), lbArrow);
@@ -193,9 +193,9 @@ function updateImplementLine(shown) {
   }
   lbWho.textContent = tr('Tractor');
   lbWho.style.display = 'inline';
-  const cm = Math.abs(m) * 100, d = fmtUnit(cm, 'cm', 0);
-  lbImpl.textContent = cm < 0.5 ? tr('Implement: on the line')
-    : m > 0 ? tr('Implement: {d} right of the line', { d }) : tr('Implement: {d} left of the line', { d });
+  // As short as the tractor's readout (T, 10 Dec 2026: no "right of the line"): its arrow the same way, the way to steer.
+  const cm = Math.abs(m) * 100, arrow = cm < 0.5 ? '●' : m > 0 ? '◀' : '▶';
+  lbImpl.textContent = tr('Implement: {arrow} {d}', { arrow, d: fmtUnit(cm, 'cm', 0) });
   lbImpl.style.display = 'block';
 }
 
