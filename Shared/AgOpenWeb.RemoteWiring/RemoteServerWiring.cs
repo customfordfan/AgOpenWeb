@@ -52,6 +52,10 @@ public static partial class RemoteServerWiring
             services.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("Screen"));
         server.OperatorLog = operatorLog;
         vm.OperatorLog = operatorLog;
+        // ... and into the implement GPS file's next row (its "told" column: a field trial's day says why AutoSteer went
+        // off whatever took it off; phase 10 of the plan for steering a passive implement)
+        if (services.GetService<AgOpenWeb.Services.Implement.ImplementGpsService>() is { } implementGpsTold)
+            operatorLog.Told += implementGpsTold.Told;
 
         // Alert sounds play on the CLIENT, not the host (a headless box has no speaker).
         // The gating-aware WebClientAudioService raises an effect; forward it to clients.

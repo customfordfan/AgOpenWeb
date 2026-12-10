@@ -475,4 +475,53 @@ public class ImplementGpsServiceTests
         Assert.DoesNotThrow(() => service.Stop(), "and the stop may come from any thread");
     }
 #endif
+
+    // Phase 10's field trials judge a day by its file: how it was steered, and why AutoSteer went off whatever took it off.
+    [Test]
+    public void The_days_file_says_how_the_implement_was_steered_and_why_AutoSteer_went_off_once()
+    {
+        _config.Tool.IsToolTrailing = true;
+        _config.Tool.IsToolTBT = false;
+        _config.Tool.IsToolRearFixed = false;
+        _config.Tool.IsToolFrontFixed = false;
+        var link = new ImplementSteerLink();
+        _service.SteerLink = link;
+        link.Settings = link.Settings with { On = true };
+        link.View = ImplementSteerView.Off with { On = true, Steering = true, MeasuredErrorM = 0.021, PredictedErrorM = -0.03 };
+        _config.Connections.ImplementGpsEnabled = true;
+        _service.StatusTick();
+        Assume.That(_service.View.Listening, Is.True, _service.View.Error);
+        _service.SetLocalPlane(PlaneAtTheAntenna());
+
+        _service.OnCycle(TractorFix(0));
+        BoardFix(0);
+        _service.StatusTick();
+        _service.Told("Toast: AutoSteer off: implement fix lost");
+        _service.OnCycle(TractorFix(1) with { AutoSteerDisengagedThisCycle = true, DisengageReason = "Implement fix lost" });
+        link.View = ImplementSteerView.Off with { On = true };
+        BoardFix(1);
+        _service.StatusTick();
+        _service.OnCycle(TractorFix(2));
+        link.Settings = link.Settings with { On = false };
+        BoardFix(2);
+        _service.StatusTick();
+
+        var lines = _service.RecentCsv()!.TrimEnd('\n').Split('\n');
+        var cols = ImplementGpsLog.Header.Split(',');
+        string V(int row, string name) => lines[row].Split(',')[Array.IndexOf(cols, name)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(lines, Has.Length.EqualTo(4));
+            Assert.That(V(1, "impl_steer"), Is.EqualTo("steering"));
+            Assert.That(V(1, "impl_steer_est_cm"), Is.EqualTo("2.1"));
+            Assert.That(V(1, "autosteer_off"), Is.Empty);
+            Assert.That(V(2, "impl_steer"), Is.EqualTo("on"));
+            Assert.That(V(2, "autosteer_off"), Is.EqualTo("Implement fix lost"), "the first row after");
+            Assert.That(V(2, "told"), Is.EqualTo("Toast: AutoSteer off: implement fix lost"));
+            Assert.That(V(3, "impl_steer"), Is.EqualTo("off"), "the setting off: tractor-only");
+            Assert.That(V(3, "autosteer_off"), Is.Empty, "once");
+            Assert.That(V(3, "told"), Is.Empty, "once");
+            Assert.That(V(3, "profiles"), Is.EqualTo(_config.ActiveVehicleProfileName + "+" + _config.ActiveToolProfileName));
+        });
+    }
 }

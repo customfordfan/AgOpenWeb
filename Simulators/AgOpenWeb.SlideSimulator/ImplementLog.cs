@@ -26,8 +26,9 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
         "antenna_e", "antenna_n", "centre_e", "centre_n", "impl_heading", "work_e", "work_n",
         "model_work_e", "model_work_n", "model_heading", "across_cm", "along_cm", "heading_diff",
         "pin_e", "pin_n", "pivot_e", "pivot_n", "tractor_heading", "tractor_speed_kmh", "tractor_roll", "steer_angle", "xte_cm",
-        "autosteer", "behind_pin", "antenna_height", "antenna_right", "tractor_fix", "no_pose", "impl_work_input",
+        "autosteer", "pass", "behind_pin", "antenna_height", "antenna_right", "tractor_fix", "no_pose", "impl_work_input",
         "tow_between", "tank_to_hitch", "antenna_behind_hitch", "hitch_e", "hitch_n", "tank_heading",
+        "impl_xte_cm", "impl_steer",
     };
 
     public static readonly string[] TruthColumns =
@@ -51,6 +52,13 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
     private readonly StringBuilder _b = new(512);
 
     public long Rows { get; private set; }
+
+    /// <summary>What the file's <c>impl_steer</c> says of this run (the app's words: <c>off</c> tractor-only,
+    /// <c>steering</c> for the implement); empty by default.</summary>
+    public string SteerMode { get; init; } = "";
+
+    /// <summary>What the file's <c>pass</c> says (the app's pass label); empty by default.</summary>
+    public string Pass { get; init; } = "";
 
     public ImplementLogWriter(TextWriter output, IRig rig, GuidePath path, bool ownWriter = false)
     {
@@ -155,6 +163,7 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
         Col(t.SpeedMs * 3.6, "0.00"); Col(t.RollDeg, "0.00"); Col(t.WheelDeg, "0.00");
         Col(_path.Project(_pivotE, _pivotN).Lateral * 100, "0.0");
         Sep(); b.Append('1');
+        Sep(); b.Append(Pass);
         Col(_rig.Implement.ToWork, "0.000"); Col(a.Height, "0.000"); Col(a.Right, "0.000");
         Sep(); b.Append(t.FixQuality.ToString(inv));
         Sep(); if (pose is null) b.Append(tbt ? "chain_apart" : trailed ? "antenna_on_pin" : "not_trailing");
@@ -166,6 +175,9 @@ public sealed class ImplementLogWriter : ISimObserver, IDisposable
             Col(h.HitchE, "0.000"); Col(h.HitchN, "0.000"); Col(h.TankHeadingRad * 180 / Math.PI, "0.000");
         }
         else b.Append(",,,");
+        // the field trial's columns: the solved working point against the pass, as the app measures it
+        Col(pose is { } w ? _path.Project(w.WorkE, w.WorkN).Lateral * 100 : double.NaN, "0.0");
+        Sep(); b.Append(SteerMode);
 
         // the truth
         var tr = frame.Truth;
@@ -243,7 +255,7 @@ public static class ImplementLogReader
         return rows;
     }
 
-    private static void Split(string line, List<string> into)
+    internal static void Split(string line, List<string> into)
     {
         into.Clear();
         int i = 0;
@@ -271,10 +283,10 @@ public static class ImplementLogReader
         }
     }
 
-    private static double Num(string s) =>
+    internal static double Num(string s) =>
         double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : double.NaN;
 
-    private static double TimeOfDay(string s)
+    internal static double TimeOfDay(string s)
     {
         var p = s.Split(':');
         if (p.Length != 3) return double.NaN;

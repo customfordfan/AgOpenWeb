@@ -170,7 +170,13 @@ tractor's own fix (`tractor_fix`, and `tractor_rtk_hold_m`: how far its position
 row with nothing worked out, why (`no_pose`: `no_fix`, `no_tractor_fix`, `tractor_fix_missing`, `no_plane`,
 `not_trailing`, `antenna_on_pin`, `antenna_not_placed`, `chain_apart`), and after the WORK input a tow-between's
 measures and the cart's hitch (`tow_between`, `tank_to_hitch`, `antenna_behind_hitch`, `hitch_e`, `hitch_n`,
-`tank_heading`; empty for a trailing tool). Every position heard gets a row; one that could not be written is counted, and
+`tank_heading`; empty for a trailing tool), and last, for the field trials of steering the tractor for the implement
+(phase 10 of the plan), the working centre's distance from its own pass (`impl_xte_cm`, + right of the way driven: the
+pass the tool runs on, as the cycle had it, `PassLateral.RightOf`; empty with no line), how it was steered (`impl_steer`:
+`off`, `on` while the setting is on and the planner is not steering, `steering`), the planner's estimate and prediction
+of the implement's error (`impl_steer_est_cm`, `impl_steer_pred_cm`), the vehicle and tool profiles (`profiles`,
+`vehicle+tool`), why AutoSteer went off (`autosteer_off`, on the first row after it did) and what the operator was told
+(`told`: the `[Screen]` lines since the last row, joined by ` | `). Every position heard gets a row; one that could not be written is counted, and
 Network IO shows the count. It grows by about 10 MB an hour while the implement's GPS sends, and the app never deletes
 these files: turn the setting off when the measuring is done, and delete the old ones by hand. A day's file stops at
 512 MB (two days without a stop), and Network IO says so.
