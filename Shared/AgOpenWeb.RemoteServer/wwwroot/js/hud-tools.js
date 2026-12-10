@@ -30,8 +30,8 @@ function renderRoll() {
     rollImplShown = shown;
     rollBarImpl.setAttribute('visibility', shown ? 'visible' : 'hidden');
     rollLegend.setAttribute('visibility', shown ? 'visible' : 'hidden');
-    rollGauge.setAttribute('height', shown ? '96' : '80');
-    rollGauge.setAttribute('viewBox', shown ? '0 0 200 96' : '0 0 200 80');
+    rollGauge.setAttribute('height', shown ? '104' : '80');
+    rollGauge.setAttribute('viewBox', shown ? '0 0 200 104' : '0 0 200 80');
     placeCorner();
   }
   if (!shown) return;

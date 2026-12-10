@@ -189,12 +189,15 @@ function implementOffLine() {
 function updateImplementLine(shown) {
   const m = shown ? implementOffLine() : null;
   if (m === null) {
-    if (lbImpl.style.display !== 'none') { lbImpl.style.display = 'none'; lbWho.style.display = 'none'; lbText.style.color = ''; lbText.style.fontWeight = ''; }
+    if (lbImpl.style.display !== 'none') { lbImpl.style.display = 'none'; lbWho.style.display = 'none'; lbText.style.color = ''; lbText.style.fontWeight = ''; lbText.style.fontSize = lbArrow.style.fontSize = ''; }
     return;
   }
   lbWho.textContent = tr('Tractor');
   lbWho.style.display = 'inline';
-  lbText.style.color = '#2ECC71'; lbText.style.fontWeight = '700'; // the tractor's distance in its label's green (T, 10 Dec 2026); the average stays yellow
+  // The tractor's line one size, its label's (T, 10 Dec 2026), a little over the implement's line; its distance in the
+  // label's green and weight, the average yellow as it was.
+  lbText.style.color = '#2ECC71'; lbText.style.fontWeight = '700';
+  lbText.style.fontSize = lbArrow.style.fontSize = 'calc(17px * var(--hud-s))';
   // As short as the tractor's readout (T, 10 Dec 2026: no "right of the line"): its arrow the same way, the way to steer.
   const cm = Math.abs(m) * 100, arrow = cm < 0.5 ? '●' : m > 0 ? '◀' : '▶';
   lbImpl.textContent = tr('Implement: {arrow} {d}', { arrow, d: fmtUnit(cm, 'cm', 0) });
