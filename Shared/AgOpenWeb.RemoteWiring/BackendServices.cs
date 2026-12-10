@@ -195,6 +195,10 @@ public static class BackendServices
             sp.GetRequiredService<IUiDispatcher>(), sp.GetRequiredService<IUiTimerFactory>(),
             sp.GetRequiredService<IGpsPipelineService>(),
             sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
+        // Its stronger learning's training, on a thread of its own below normal priority (fork only, phase 11): joined to
+        // the steering's link by WebBackend.WireCrossServices, started and stopped by WebBackend.
+        services.AddSingleton(sp => new AgOpenWeb.Services.Implement.ImplementModelTrainer(
+            sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
         services.AddSingleton<IGpsPipelineService, GpsPipelineService>();
 
         // No native map control in the web build — the browser/CanvasKit client renders the map.

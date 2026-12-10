@@ -165,6 +165,7 @@ public sealed class WebBackend
             implementSteer.Notice += vm.ReportFailure;
             implementSteer.Start();
         }
+        sp.GetService<Services.Implement.ImplementModelTrainer>()?.Start(); // the stronger learning's training thread (phase 11)
         // The simulator's implement (the sim bar's realistic roll, pitch and side draft, phase 7b; fork only): its board's
         // sentences to the implement's GPS, as a board's on UDP 9990. A rig without the simulator has none.
         var simulator = sp.GetService<IGpsSimulationService>();
@@ -192,6 +193,7 @@ public sealed class WebBackend
         vm.StopBackgroundLoops();
         sp.GetService<Services.Calibration.CalibrationHistoryService>()?.Stop();
         sp.GetService<Services.Extras.ForkExtrasService>()?.Stop(); // no longer follows the store's choice (fork only)
+        sp.GetService<Services.Implement.ImplementModelTrainer>()?.Stop(); // a training left is answered with no model
         if (sp.GetService<Services.Implement.ImplementSteerService>() is { } implementSteer)
         {   // its timer stopped, what was learned saved, its toasts let go of this view model
             implementSteer.Stop();
@@ -259,6 +261,8 @@ public sealed class WebBackend
             sp.GetRequiredService<Services.Implement.ImplementGpsService>().SteerLink = implementSteer.Link;
             if (sp.GetService<Services.Fields.TerrainSurfaceService>() is { } terrain)
                 implementSteer.Link.Map = () => terrain.Surface;
+            // the stronger learning's training away from the cycle (phase 11); a rig without it trains in the cycle
+            implementSteer.Link.Trainer = sp.GetService<Services.Implement.ImplementModelTrainer>();
         }
     }
 }

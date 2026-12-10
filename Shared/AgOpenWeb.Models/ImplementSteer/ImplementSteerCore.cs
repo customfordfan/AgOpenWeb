@@ -206,7 +206,12 @@ public sealed class ImplementSteerCore
         if (lineMoved) _plan.Valid = false;
         var (e, n, _) = Pivot(fix);
         line.TakeRollFrom(_track);
-        if (Ground is not null) Ground.Fill(line, line.Project(e, n, ref _memoryHint, out _), fix.T);
+        if (Ground is not null)
+        {
+            double pivotStation = line.Project(e, n, ref _memoryHint, out _);
+            Ground.Fill(line, pivotStation, fix.T);
+            Ground.FillLearned(line, Estimator, pivotStation, fix.T);
+        }
         if (Map is not null) line.TakeGroundFrom(Map);
         else if (TrueGround is not null)
             for (int i = 0; i < line.Count; i++) line.SetGround(i, TrueGround(line.E(i), line.N(i)));

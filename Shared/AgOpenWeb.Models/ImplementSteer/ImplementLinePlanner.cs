@@ -569,6 +569,8 @@ public sealed class ImplementLinePlanner
         double workOff = 0;
 
         double command = _lastCommand;
+        bool learned = line.LearnedPoints > 0;
+        double baseBias = s.ImplementBias;
         for (int step = 1; step <= _steps; step++)
         {
             // Pure Pursuit on the tractor path, at each fix (the angle asked held between); or the angle planned
@@ -616,6 +618,8 @@ public sealed class ImplementLinePlanner
                 roll = held + _mapTrust * (Corrected(ig, Anchor(ws - _pivotStation)).RollDeg(wp.Heading) + _dImplRoll * Anchor(ws - _implStation) - held);
             s.ImplementRoll = double.IsFinite(roll) ? roll : held;
             if (_mapTrust > 0 && g.Bodies == 2) s.TankRollShift = TankRoll(s, ref tankHint) - 0.5 * (s.TractorRoll + s.ImplementRoll);
+            // the stronger learning (phase 11): the live bias changed as the conditions there change it
+            if (learned) s.ImplementBias = baseBias + line.LearnedAt(ws);
             if (_memory)
             {
                 // the ground's memory under each body (phase 7): held where it is not known

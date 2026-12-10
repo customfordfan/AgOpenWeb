@@ -5,7 +5,8 @@ name: Slide Simulator Hardening
 # simulated world, with the machine's physics off what the planner assumes, the steering's speed
 # measured wrong, late fixes and old ruts; and phase 6's (MapPreviewGateTests, category MapPreview):
 # the map preview against phase 5 and tractor-only with right and wrong maps; and phase 7's (LearningGateTests,
-# category Learning): learning on the job on a field of passes. About three hours and
+# category Learning): learning on the job on a field of passes; and phase 11's (StrongerLearningGateTests, category
+# StrongerLearning): the stronger learning against phase 7 and tractor-only over 30 passes of each course. About three hours and
 # one hour of simulated passes, side by side, so the PR CI leaves them out (build-and-release.yml)
 # and they run here.
 #
@@ -37,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        category: [Hardening, MapPreview, Learning]
+        category: [Hardening, MapPreview, Learning, StrongerLearning]
     name: ${{ matrix.category }} gates
     runs-on: ubuntu-latest
     timeout-minutes: 300

@@ -425,6 +425,45 @@ sandy strip, three passes in a row at 12 mph, the gain carried over, the learnin
 (20.6 to 17.4 cm, and 23.8 to 16.5 cm); a tractor whose steering is twice as slow as the planner is told learns the
 same gain within 0.5; never worse than tractor-only.
 
+## The stronger learning (fork only)
+
+Phase 11 of the passive implement steering plan: a second model, learned in the background, used only where it makes
+the implement steer better than phase 7's linear model. `Models/ImplementSteer` (`SparseGp`, `LearnedSlip`,
+`SlipFeatures`), trained by `ImplementModelTrainer` (`Services/Implement`).
+
+- **What it learns from**: phase 7's replays (`MemoryGainLearner`, every half second, 2 s along the tractor's actual
+  path). For each it keeps the working point's miss with the linear model, how much a little more slip in each quarter
+  of the replay moves that miss, and the conditions at the start and in each quarter: the implement's cross slope, the
+  grade, the pull in a curve (v² κ), the curve, the speed and η. The joint angle is left out on purpose: in loose ground
+  it is the slide's own result.
+- **The model** (`SparseGp`): a sparse Gaussian process (48 points at most, squared-exponential kernel), fitted so that
+  its change from the conditions now to the conditions ahead, added to the implement's live bias, takes the misses
+  away; its length, noise and signal are chosen on the newest quarter of the replays held back. Trained after a minute
+  of replays, then every two minutes on the last 4000 (about half an hour), on a thread of its own below normal
+  priority; with no pattern left it gives no model. Far from what it was trained on it is not sure and changes
+  nothing; it never moves a slip by more than the trust gate's 3°. The planner reads it 2.5 s of travel ahead
+  (`LinePreview.TakeLearnedFrom`), what it was trained over.
+- **Adopted only when better**, twice over (`LearnedSlip`). Every model is scored on the replays against the linear
+  model in each part of the field (straight or curve, level or side hill). Beating it by 10 % for a minute of replays in
+  a part earns a **trial** there: the model steers 10 s, then not for 10 s, in turn, coming in and going out over 2 s,
+  and the implement's distance from its line is measured in each (the first 4 s of a turn left out). With it 10 %
+  closer over a minute each way, it is used there; otherwise, or as soon as a turn with it takes the implement twice as
+  far off as without (0.5 s), not. A part where a trial was lost is tried again only for a model forecasting far better
+  (0.6 of the linear model's score), and never after two lost. In use, it stops being used in a part as soon as it
+  stops beating the linear model there for 10 s of replays. A newer model replaces the one in use only after beating
+  it by 5 % for two minutes of replays, and then has its own trials. Why the trial: on the slide simulator a model
+  whose 2 s forecasts were twice as good as the linear model's steered worse on the S-curve, as often as it steered
+  better elsewhere.
+- **Kept per vehicle and tool pair** with phase 7's state (`MemoryGainState.Slip`: the model, where it is used, its
+  scores, the trials lost), in `<data folder>/ImplementSteer/<vehicle>+<tool>.json`.
+
+The gate (`StrongerLearningGateTests`, category `StrongerLearning`, run by `slide-hardening.yml`): each of 16 cases (the
+first world and the second with the machine 40 % off, S-curve, terrace curve, sandy strip, side hill, the drawbar
+planter and the tow-between) driven 30 times at 12 mph: never worse than tractor-only on any pass; over the last 15
+passes no case worse than phase 7 by more than 5 mm at the 95th percentile (the worst, the tow-between on the second
+world's terrace, 8.83 to 9.13 cm, the trials' cost), and the drawbar planter on the terrace curves 10.26 to 8.85 cm and
+9.09 to 8.76 cm. All its values are Simulator-only until real logs (phase 10) check them.
+
 ## Steering the tractor for the implement (fork only)
 
 Phase 8 of the passive implement steering plan: what phases 3 to 7 built now steers the tractor, on lines. Network IO ›

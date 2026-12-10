@@ -394,6 +394,17 @@ ground under the tractor*). Docs/GPS_RECEIVERS.md. Tests: `ImplementSteerStepTes
 `ImplementSteerFullRigTests` (the realistic simulator through the real cycle: 2.4 cm mean against tractor-only's 5.8),
 `ImplementSteerServiceTests`, `ProfileChainTests`, `LineWindowTests` (Models), `AgOpenGpsElevationGateTests` (slide simulator).
 
+**The stronger learning** (fork only, phase 11, 10 Dec 2026): beside phase 7's linear model (`MemoryGainLearner`), a sparse
+Gaussian process (`SparseGp`, `Models/ImplementSteer`) fitted to the same 2 s replays' misses, as a change of the
+implement's live bias with the conditions ahead (`SlipFeatures`: cross slope, grade, v²κ, curve, speed, η; read 2.5 s
+ahead, `LinePreview.TakeLearnedFrom`, held to 3°). `LearnedSlip` keeps the replays, starts trainings (every 2 minutes,
+on `ImplementModelTrainer`'s low-priority thread: registered in `BackendServices`, joined to the cycle by
+`ImplementSteerLink.Trainer` in `WebBackend.WireCrossServices`, started and stopped by `WebBackend`; a rig without it
+trains in the cycle) and decides where a model steers: beating the linear model on the replays in a part of the field
+(straight or curve, level or side hill) earns an on/off trial there (`Steered`, 10 s turns), and only a trial won makes
+it used. Its state goes with `MemoryGainState.Slip`. Docs/GPS_RECEIVERS.md. Tests: `StrongerLearningTests` (Models),
+`ImplementModelTrainerTests`, `StrongerLearningGateTests` (slide simulator, category `StrongerLearning`).
+
 ### Field trials of steering for the implement
 Phase 10 of the passive implement steering plan (fork only). The implement GPS day file ends with the columns a trial is
 judged by (`ImplementGpsLog.Header`: `impl_xte_cm`, the working centre against its own pass, `PassLateral.RightOf` on

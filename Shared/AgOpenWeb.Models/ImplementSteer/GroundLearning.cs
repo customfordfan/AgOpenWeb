@@ -67,6 +67,13 @@ public sealed class GroundLearning
     /// sides it moved the 3-point cultivator 0.5 cm further off (p95) than phase 6: untested, it stays off.</summary>
     public double TractorGain { get; set; }
 
+    /// <summary>The stronger learning (phase 11, <see cref="LearnedSlip"/>): a model of how the implement's slip goes with
+    /// the conditions beyond what phase 7 holds, learned from its replays, trained in the background and used only where
+    /// it out-scores the linear model. Off: phase 7 exactly.</summary>
+    public bool LearnsSlip { get; set; } = true;
+    public LearnedSlip Slip { get; init; } = new();
+
+
     /// <summary>For looks only: off, the memory is written by its owner (the simulator's truth), not read.</summary>
     public bool ReadsTractor { get; set; } = true;
     /// <summary>The gain used when it is not learned.</summary>
@@ -86,7 +93,7 @@ public sealed class GroundLearning
         {
             if (Learner is null)
             {
-                Learner = new MemoryGainLearner(g, estimator.Slips);
+                Learner = new MemoryGainLearner(g, estimator.Slips) { Slip = LearnsSlip ? Slip : null };
                 if (StartFrom is not null) Learner.Restore(StartFrom);
             }
             double pt = double.NaN, pi = double.NaN;
@@ -107,6 +114,7 @@ public sealed class GroundLearning
         Memory.Clear();
         _reader.Reset();
         Baseline = 0; Refused = 0; Taken = 0; Learner = null;
+        Slip.Clear();
         _lastTurnT = double.NegativeInfinity; _lastT = double.NaN; _lastK = double.NaN;
     }
 
@@ -159,4 +167,19 @@ public sealed class GroundLearning
     /// <summary>The ground's memory along <paramref name="line"/> (<see cref="LinePreview.TakeMemoryFrom"/>).</summary>
     public void Fill(LinePreview line, double tractorStation, double t) =>
         line.TakeMemoryFrom(Memory, tractorStation, t, t - EarlierPassSeconds);
+
+    /// <summary>The stronger learning's change of the implement's live bias along <paramref name="line"/>
+    /// (<see cref="LinePreview.TakeLearnedFrom"/>), where it is used; nothing where it is not.</summary>
+    public void FillLearned(LinePreview line, ChainEstimator estimator, double tractorStation, double t)
+    {
+        if (!LearnsSlip || Slip.InUse is null || !estimator.Started || estimator.Geometry.Bodies == 0) { line.ClearLearned(); return; }
+        var s = estimator.State;
+        var wp = ChainModel.WorkingPoint(s, estimator.Geometry);
+        int hint = line.HintAt(line.Start);
+        double implStation = line.Project(wp.E, wp.N, ref hint, out double lateral);
+        int region = line.LearnedRegion(implStation, tractorStation, s.ImplementRoll, s.TractorRoll, s.Pitch, s.Speed, s.Eta);
+        Slip.Steered(t, region, lateral - line.TargetAt(implStation));
+        if (!Slip.SteersAnywhere) { line.ClearLearned(); return; }
+        line.TakeLearnedFrom(Slip, implStation, tractorStation, s.ImplementRoll, s.TractorRoll, s.Pitch, s.Speed, s.Eta);
+    }
 }
