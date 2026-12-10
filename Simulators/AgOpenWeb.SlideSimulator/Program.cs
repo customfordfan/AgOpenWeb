@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using AgOpenWeb.Models.ImplementSteer;
 using AgOpenWeb.SlideSimulator;
 
 // dotnet run --project Simulators/AgOpenWeb.SlideSimulator -- [options]
@@ -13,12 +14,15 @@ using AgOpenWeb.SlideSimulator;
 //   --pace 100        run at 100 times real time (0, the default: as fast as it can)
 //   --csv file.csv    write the implement GPS file, as the app writes one
 //   --compare a.csv [b.csv ...]   read recorded implement GPS files and compare their slip with the run's
+//   --trial day.csv [more.csv ...]  a field trial's implement GPS files: each stretch measured, driven again in the
+//                     simulator with --implement on the ground the tractor's roll gives, and judged (exit 1 if a check fails)
 var inv = CultureInfo.InvariantCulture;
 string course = "sidehill", implement = "planter", csv = "";
 double mph = 10, hz = 10, implHz = 10, seconds = 600, pace = 0;
 int seed = 1;
 bool implRoll = true;
 var compare = new List<string>();
+var trialFiles = new List<string>();
 for (int i = 0; i < args.Length; i++)
 {
     string a = args[i];
@@ -35,6 +39,7 @@ for (int i = 0; i < args.Length; i++)
         case "--pace": pace = double.Parse(Next(), inv); break;
         case "--seed": seed = int.Parse(Next(), inv); break;
         case "--csv": csv = Next(); break;
+        case "--trial": while (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) trialFiles.Add(args[++i]); break;
         case "--compare": while (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) compare.Add(args[++i]); break;
         default: Console.Error.WriteLine($"Unknown option {a}"); return 2;
     }
@@ -60,6 +65,17 @@ var impl = implement switch
     "front" => ImplementSpec.FrontBoom,
     _ => throw new ArgumentException($"Unknown implement {implement}"),
 };
+if (trialFiles.Count > 0)
+{
+    var rows = trialFiles.SelectMany(f => TrialReader.Read(f)).OrderBy(r => r.T).ToList();
+    var trial = FieldTrial.From(rows);
+    var machine = new TrialMachine(TractorSpec.RowCrop, impl, PurePursuitTuning.AppDefault);
+    var driven = trial.Runs.ToDictionary(r => r, r => TrialReplay.Drive(r, machine, r.Mode));
+    Console.Write(TrialJudge.Report(trial, (run, _) => driven[run]));
+    var judged = trial.Runs.SelectMany(r => TrialJudge.Against(r, driven[r]))
+        .Concat(TrialJudge.NeverWorse(trial)).Concat(TrialJudge.Stops(trial));
+    return judged.Any(k => !k.Pass) ? 1 : 0;
+}
 var sensors = new SensorSpec { TractorHz = hz, ImplementHz = implHz, ImplementRoll = implRoll, Seed = seed };
 var sim = Sim.On(c, impl, Units.Mph(mph), sensors, realTimeFactor: pace);
 var stats = new Stats();

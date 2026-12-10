@@ -43,7 +43,8 @@ public sealed class ImplementGpsLog : IDisposable
         "model_work_e,model_work_n,model_heading,across_cm,along_cm,heading_diff,receiver_heading_diff," +
         "pin_e,pin_n,pivot_e,pivot_n,tractor_heading,tractor_speed_kmh,tractor_roll,steer_angle,xte_cm,autosteer,pass," +
         "behind_pin,antenna_height,antenna_right,tractor_fix,tractor_rtk_hold_m,no_pose,impl_work_input," +
-        "tow_between,tank_to_hitch,antenna_behind_hitch,hitch_e,hitch_n,tank_heading";
+        "tow_between,tank_to_hitch,antenna_behind_hitch,hitch_e,hitch_n,tank_heading," +
+        "impl_xte_cm,impl_steer,impl_steer_est_cm,impl_steer_pred_cm,profiles,autosteer_off,told";
 
     private readonly string _folder;
     private readonly long _maxFileBytes;
@@ -216,11 +217,13 @@ public sealed class ImplementGpsLog : IDisposable
         return r.ReadLine() != Header;
     }
 
-    /// <summary>One row for <see cref="Header"/>.</summary>
-    public static string Row(DateTime utc, in ImplementGpsSample s, in ImplementGpsFitting f)
+    /// <summary>One row for <see cref="Header"/>. <paramref name="trial"/>: the field trial's columns (phase 10 of the
+    /// plan for steering a passive implement), all empty by default.</summary>
+    public static string Row(DateTime utc, in ImplementGpsSample s, in ImplementGpsFitting f, ImplementTrialColumns? trialColumns = null)
     {
+        var trial = trialColumns ?? ImplementTrialColumns.None;
         var inv = CultureInfo.InvariantCulture;
-        var b = new StringBuilder(420);
+        var b = new StringBuilder(480);
         var t = s.Tractor;
         var x = s.Fix;
         void N(double v, string fmt) { b.Append(','); if (double.IsFinite(v)) b.Append(v.ToString(fmt, inv)); }
@@ -270,6 +273,14 @@ public sealed class ImplementGpsLog : IDisposable
             N(h.HitchE, "0.000"); N(h.HitchN, "0.000"); Deg(h.TankHeadingRad);
         }
         else b.Append(",,,");
+        // the field trial's columns: the implement's working point against its pass, whatever steers (the receiver's
+        // measure, not the planner's), the steering for the implement and what the app said
+        N(s.Pose is { } q2 ? PassLateral.RightOf(t.ToolPass, q2.WorkE, q2.WorkN, t.HeadingRad) * 100 : double.NaN, "0.0");
+        b.Append(','); b.Append(trial.Steer ?? "");
+        N(trial.EstimatedM * 100, "0.0"); N(trial.PredictedM * 100, "0.0");
+        b.Append(','); b.Append(Csv(trial.Profiles ?? ""));
+        b.Append(','); b.Append(Csv(trial.AutoSteerOff ?? ""));
+        b.Append(','); b.Append(Csv(trial.Told ?? ""));
         return b.ToString();
     }
 
@@ -305,4 +316,22 @@ public sealed class ImplementGpsLog : IDisposable
         _rows.Writer.TryComplete();
         try { _writer.Wait(TimeSpan.FromSeconds(2)); } catch (AggregateException) { }
     }
+}
+
+/// <summary>
+/// The implement GPS file's field trial columns (phase 10 of the plan for steering a passive implement): what a day in
+/// the field is judged by afterwards, whatever steered.
+/// </summary>
+/// <param name="Steer">The steering for the implement: <c>off</c> (the setting off: tractor-only), <c>on</c> (on, not
+/// steering now: AutoSteer off, settling, a turn), <c>steering</c>; empty with no steering for the implement at all.</param>
+/// <param name="EstimatedM">The steering's own estimate of the working point right of its line, metres (NaN: none).</param>
+/// <param name="PredictedM">The largest the steering's plan expected over its horizon, metres (NaN: none).</param>
+/// <param name="Profiles">The vehicle and tool profiles in use, <c>vehicle+tool</c>.</param>
+/// <param name="AutoSteerOff">Why the GPS cycle took AutoSteer off since the row before (its words), or null.</param>
+/// <param name="Told">What the operator was told since the row before (the log's <c>[Screen]</c> lines, joined by
+/// " | "), or null.</param>
+public readonly record struct ImplementTrialColumns(string? Steer, double EstimatedM, double PredictedM, string? Profiles,
+    string? AutoSteerOff, string? Told)
+{
+    public static ImplementTrialColumns None => new(null, double.NaN, double.NaN, null, null, null);
 }

@@ -127,6 +127,13 @@ public sealed class ImplementGpsService : IDisposable
     }
 
     private Action<ImplementGpsFix>? _steerHeard;
+    private ImplementSteerLink? _steerLink;
+
+    // the field trial's columns (phase 10): why the cycle took AutoSteer off and what the operator was told since the
+    // last row written; the host loop owns the first, the second is queued from any thread
+    private string? _offReason;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _told = new();
+    private const int MaxToldQueued = 50;
 
     /// <summary>The steering for the implement (phase 8): each fix heard goes to its link as it comes, on the receiver's
     /// thread, besides the queue this service drains. Set once by the backend before <see cref="Start"/>.</summary>
@@ -134,9 +141,23 @@ public sealed class ImplementGpsService : IDisposable
     {
         set
         {
+            _steerLink = value;
             _steerHeard = value is null ? null : value.Heard;
             if (_receiver is { } r) r.Heard = _steerHeard;
         }
+    }
+
+    /// <summary>
+    /// Something the operator was told (a <c>[Screen]</c> line of the log: a toast, an alarm, a dialog), from any thread:
+    /// written in the next row's <c>told</c> column while the file is written, so a day's file says why AutoSteer went
+    /// off whatever took it off (the field trials, phase 10). Kept only while the listener is open, at most
+    /// <see cref="MaxToldQueued"/> waiting.
+    /// </summary>
+    public void Told(string line)
+    {
+        if (_receiver == null || string.IsNullOrEmpty(line)) return;
+        _told.Enqueue(line);
+        while (_told.Count > MaxToldQueued && _told.TryDequeue(out _)) { }
     }
 
     /// <summary>The implement GPS as the screens show it.</summary>
@@ -324,9 +345,12 @@ public sealed class ImplementGpsService : IDisposable
                 // file's xte_cm and pass were empty all day (a tester's drill, 3 Dec 2026)
                 g is { HasGuidance: true } ? g.CrossTrackError : double.NaN,
                 result.IsAutoSteerEngaged, g is { HasGuidance: true } ? g.CurrentLineLabel : "",
-                result.DriftEasting, result.DriftNorthing, result.FixQuality, result.RtkHoldM),
+                result.DriftEasting, result.DriftNorthing, result.FixQuality, result.RtkHoldM,
+                g is { HasGuidance: true } ? g.ToolPass : null),
                 Environment.TickCount64);
         }
+        if (result.AutoSteerDisengagedThisCycle)
+            _offReason = string.IsNullOrEmpty(result.DisengageReason) ? "(no reason given)" : result.DisengageReason;
         Drain();
     }
 
@@ -340,6 +364,31 @@ public sealed class ImplementGpsService : IDisposable
         bool another = _toolProfile != null && !string.Equals(tool, _toolProfile, StringComparison.Ordinal);
         _toolProfile = tool;
         if (another) _tracker.ClearTractor();
+    }
+
+    /// <summary>The field trial's columns for the rows written now (host loop): the steering for the implement as its
+    /// link shows it, the profiles, and what waited to be written.</summary>
+    private ImplementTrialColumns TrialColumns()
+    {
+        string? steer = null;
+        double est = double.NaN, pred = double.NaN;
+        if (_steerLink is { } link)
+        {
+            var v = link.View;
+            steer = !link.Settings.On ? "off" : v.Steering ? "steering" : "on";
+            if (v.On) { est = v.MeasuredErrorM; pred = v.PredictedErrorM; }
+        }
+        string profiles = (_configStore.ActiveVehicleProfileName ?? "") + "+" + (_configStore.ActiveToolProfileName ?? "");
+        string? told = null;
+        if (!_told.IsEmpty)
+        {
+            var parts = new List<string>();
+            while (_told.TryDequeue(out var line)) parts.Add(line);
+            told = string.Join(" | ", parts);
+        }
+        string? off = _offReason;
+        _offReason = null;
+        return new ImplementTrialColumns(steer, est, pred, profiles, off, told);
     }
 
     /// <param name="flush">The listener is stopping: nothing waits for a tractor fix still to come.</param>
@@ -367,9 +416,12 @@ public sealed class ImplementGpsService : IDisposable
 
         var utc = DateTime.UtcNow;
         var log = _log;
+        var trial = TrialColumns();
         foreach (var s in _samples)
         {
-            string row = ImplementGpsLog.Row(utc, s, fitting);
+            string row = ImplementGpsLog.Row(utc, s, fitting, trial);
+            // why AutoSteer went off and what was told: once, in the first row after
+            trial = trial with { AutoSteerOff = null, Told = null };
             log?.Add(utc, row);
             _recent.Add(now, row);
             _last = s;
