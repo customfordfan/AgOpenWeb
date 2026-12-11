@@ -74,6 +74,11 @@ public sealed class ImplementSteerStep : IImplementLineSteering
     private readonly LineWindow _window = new();
     private readonly WheelFollowWatch _wheels = new();
     private readonly GrowingErrorWatch _growing = new();
+    // the backstop: the implement's distance itself, past BackstopM, kept growing (a plan whose forecast follows the
+    // implement away is no excuse)
+    private readonly GrowingErrorWatch _runaway = new();
+    /// <summary>The implement this far off its line and still going is a runaway whatever the plan said, metres.</summary>
+    public const double BackstopM = 2.0;
     private readonly PlannedPathTarget _target = new();
 
     /// <summary>How far ahead a plan's prediction is kept to judge the growing error by while the implement comes onto
@@ -333,11 +338,14 @@ public sealed class ImplementSteerStep : IImplementLineSteering
                 else
                 {
                     if (_planned != _plannedBefore) { _growing.Reset(); StartJoining(); }
-                    if (_growing.Add(t, GrowingMeasure(t))) _stop = SteerStop.GrowingError;
+                    double off = double.IsFinite(_measured) ? Math.Abs(_measured) : double.NaN;
+                    if (_growing.Add(t, GrowingMeasure(t), off)) _stop = SteerStop.GrowingError;
+                    else if (!_joining && _runaway.Add(t, Math.Max(0, off - BackstopM + GrowingErrorWatch.PastPlanM), off))
+                        _stop = SteerStop.GrowingError;
                 }
             }
         }
-        if (!(_onLine && _engaged && _steered)) { _wheels.Reset(); _growing.Reset(); StartJoining(); }
+        if (!(_onLine && _engaged && _steered)) { _wheels.Reset(); _growing.Reset(); _runaway.Reset(); StartJoining(); }
         else KeepForecast(t, core);
         _plannedBefore = _planned;
         // the estimator holds the receivers' wander on a path planned for the tractor and just after (phase 9)
@@ -388,7 +396,7 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _implementRollFitted = false; _rollBorrowed = false; _implementRtk = true;
         _lastImplementT = double.NaN; _lastImplementCs = -1;
         _hasPending = false;
-        _wheels.Reset(); _growing.Reset(); StartJoining();
+        _wheels.Reset(); _growing.Reset(); _runaway.Reset(); StartJoining();
         _measured = double.NaN; _predicted = double.NaN;
         _workHint = 0;
         _target.Forget();
@@ -431,7 +439,17 @@ public sealed class ImplementSteerStep : IImplementLineSteering
             double m = double.IsFinite(beyond) ? Math.Max(beyond, past) : past;
             return Math.Max(0, m);
         }
-        if (!_planned) return _measured;
+        if (!_planned)
+        {
+            // on the line: how much further off than the plan made JoinCheckAheadS ago said it would be now. Round a
+            // bend the plan knows the implement will be off (it can't do better there), and a steady drag inside comes
+            // out of every forecast alike: neither grows. Steered the wrong way, or sliding beyond the model, the
+            // implement goes on away from where the plan said: that grows. No forecast for now (the plan bridged): the
+            // distance itself, as before
+            if (!double.IsFinite(_measured)) return double.NaN;
+            double f = ForecastFor(t);
+            return double.IsFinite(f) ? Math.Max(0, Math.Abs(_measured) - Math.Abs(f)) : Math.Abs(_measured);
+        }
         if (!double.IsFinite(_measured)) return double.NaN;
         double expected = double.IsFinite(_predicted) ? Math.Abs(_predicted) : 0;
         return Math.Max(0, Math.Abs(_measured) - expected);
@@ -467,10 +485,10 @@ public sealed class ImplementSteerStep : IImplementLineSteering
     }
 
     /// <summary>Keeps the plan's forecast of the working point's distance off its line <see cref="JoinCheckAheadS"/>
-    /// on (while coming onto the line only).</summary>
+    /// on (on a line, coming onto it and on it; not on a path planned for the tractor).</summary>
     private void KeepForecast(double t, ImplementSteerCore core)
     {
-        if (!_joining || _planned) return;
+        if (_planned) return;
         var p = core.Planner;
         int i = (int)Math.Round(JoinCheckAheadS / ImplementLinePlanner.CostStep) - 1;
         if (core.LastOutcome != SteerOutcome.Planned || p.PredictedCount <= i) return;

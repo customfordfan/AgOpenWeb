@@ -492,7 +492,8 @@ the rest is steered for the implement too: U-turns, the way onto a pass, the S b
   in the log (`SteerSupervisor`, `SteerStops`): the implement's fix lost, the implement or the tractor no longer RTK
   fixed, the tractor's roll lost, a roll sensor on the implement gone silent (never swapped for borrowed roll), the
   planner failing twice running, the wheels not following the angle asked for 2 s (`WheelFollowWatch`: a steering
-  fault), and the implement's distance from its line growing on and on (`GrowingErrorWatch`). It never falls back to
+  fault), and the implement run away from its line (`GrowingErrorWatch`: 5 s running 1 m or more off, 0.5 m or more past what
+  the plan expected and not coming back; 2 m off and not coming back whatever the plan said). It never falls back to
   plain line guidance by itself. Each stop is triggered in `ImplementSteerStepTests`.
 - **The frame it works in** is the receivers' own: the tractor's fix less the Offset Fix and the RTK hold, so both
   receivers are compared as they were measured. Their times are the receivers' centiseconds when both sentences carry
