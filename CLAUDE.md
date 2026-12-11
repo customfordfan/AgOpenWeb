@@ -407,14 +407,7 @@ ended) *error growing* is judged against the plan's forecast made 2 s before for
 been plus the tractor's turning radius and the rig's length, until the implement is within 0.3 m and expected to stay there
 (`ImplementSteerStep.GrowingMeasure`): a drill swung round by a turn by hand goes on further off for seconds as planned, and it
 took AutoSteer off 10 to 12 m after it went on (T, 10 Dec 2026). Tests: `ImplementSteerFullRigTests`
-(`AutoSteer_put_on_after_a_turn_by_hand_...`), `ImplementSteerStepTests` (`A_steering_that_turns_the_wrong_way_...`).
-**Only a runaway** (11 Dec 2026; T: "still way way too sensitive"): on the line the error is judged against the plan's forecast
-made 2 s before too (a bend the plan knows it can't hold, a steady drag inside, are in every forecast), and a stop
-(`GrowingErrorWatch`) is 5 seconds running with the implement 1 m or more off its line, 0.5 m or more further off than
-planned and no nearer than the second before; 2 m off and not coming back stops it whatever the plan said
-(`ImplementSteerStep.BackstopM`). It was 0.3 m and 4 s each 3 cm further, which a drill dragged a few tenths inside a bend
-met. The toast: "the implement went well off its line and did not come back". Tests: `GrowingErrorWatchTests` (Models),
-`ImplementSteerStepTests` (`A_slide_the_steering_holds_...`). The host loop and the cycle meet only through `ImplementSteerLink` (settings and view
+(`AutoSteer_put_on_after_a_turn_by_hand_...`), `ImplementSteerStepTests` (`A_steering_that_turns_the_wrong_way_...`). The host loop and the cycle meet only through `ImplementSteerLink` (settings and view
 replaced whole, fixes and stops queued; the implement receiver hands it each fix as heard, `ImplementGpsReceiver.Heard`).
 What each vehicle and tool pair learned (`MemoryGainState`) is kept in `<data folder>/ImplementSteer/<vehicle>+<tool>.json`.
 The Status frame ends with `ImplementSteerDto` (after the simulator's realistic byte); the map draws the predicted path
