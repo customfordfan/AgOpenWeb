@@ -213,6 +213,7 @@ autosteer.isStanleyMode
   app      GuidanceStep.CalculateYouTurnGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.LineStanley  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.Run  (via GuidanceConfig.IsStanley)
+  app      GuidanceStep.SteerForImplement  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Accept  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Stanley  (via GuidanceConfig.IsStanley)
   app      LineTuneViewModel.Start  (via GuidanceConfig.IsStanley)
@@ -285,6 +286,7 @@ autosteer.maxSteerAngle
   app      GuidanceStep.CalculateYouTurnGuidance
   app      GuidanceStep.FrontToolSteered  (via VehicleConfig.MinTurningRadius)
   app      GuidanceStep.Run
+  app      GuidanceStep.SteerForImplement
   app      MainViewModel.SimulatorSteerAngle
   app      MainViewModel.ctor
   app      MaxSteeringAngleStepViewModel.Keep
@@ -682,8 +684,9 @@ conn.implementGpsAntennaBehindHitch
   app      ProfileChain.From
   app      ProfileChain.Stamp
   app      ProfileChain.WhyNot
-  app      RealisticSimulation.Implement
+  app      RealisticSimulation.AntennaBehind
   app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.MountedAntenna
   save     ConfigurationService
 
 conn.implementGpsAntennaHeight
@@ -694,6 +697,7 @@ conn.implementGpsAntennaHeight
   app      ProfileChain.Stamp
   app      RealisticSimulation.Implement
   app      RealisticSimulation.MachineStamp
+  app      SimulatedImplementGps.Step
   save     ConfigurationService
 
 conn.implementGpsAntennaRight
@@ -711,6 +715,9 @@ conn.implementGpsEnabled
   app      ImplementGpsService.OwnsWorkSwitch
   app      ImplementGpsService.SyncListener
   app      ProfileChain.WhyNot
+  app      RealisticSimulation.MachineStamp
+  app      RealisticSimulation.MountedAntenna
+  app      SimulatedImplementGps.Step
   save     ConfigurationService
 
 conn.implementGpsRollInvert
@@ -718,7 +725,7 @@ conn.implementGpsRollInvert
   app      ImplementGpsService.FittingNow
   app      ImplementGpsService.PublishView
   app      ImplementSteerService.Tick
-  app      RealisticSimulation.ImplementSentence
+  app      SimulatedImplementGps.Panda
   save     ConfigurationService
 
 conn.implementGpsRollZero
@@ -726,7 +733,7 @@ conn.implementGpsRollZero
   app      ImplementGpsService.FittingNow
   app      ImplementGpsService.PublishView
   app      ImplementSteerService.Tick
-  app      RealisticSimulation.ImplementSentence
+  app      SimulatedImplementGps.Panda
   save     ConfigurationService
 
 conn.implementGpsWorkSwitch
@@ -2591,6 +2598,7 @@ vehicle.antennaHeight
   app      ProfileChain.Stamp
   app      RealisticSimulation.MachineStamp
   app      RealisticSimulation.Tractor
+  app      SimulatedImplementGps.Step
   app      TerrainSurfaceService.OnCycle
   app      TerrainSurfaceService.Tick
   page     SceneProjector.BuildConfig -> AntennaHeight
