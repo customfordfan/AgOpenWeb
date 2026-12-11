@@ -491,9 +491,12 @@ the rest is steered for the implement too: U-turns, the way onto a pass, the S b
 - **Every stop takes AutoSteer off**, with the alarm, a toast in words and an `[Implement steer]` block of the last 10 s
   in the log (`SteerSupervisor`, `SteerStops`): the implement's fix lost, the implement or the tractor no longer RTK
   fixed, the tractor's roll lost, a roll sensor on the implement gone silent (never swapped for borrowed roll), the
-  planner failing twice running, the wheels not following the angle asked for 2 s (`WheelFollowWatch`: a steering
-  fault), and the implement's distance from its line growing on and on (`GrowingErrorWatch`). It never falls back to
-  plain line guidance by itself. Each stop is triggered in `ImplementSteerStepTests`.
+  planner failing twice running, and the wheels not following the angle asked for 2 s (`WheelFollowWatch`: a steering
+  fault). It never falls back to plain line guidance by itself. Each stop is triggered in `ImplementSteerStepTests`.
+  **No stop for the implement's distance off its line** (T, 11 Dec 2026): the original program never takes AutoSteer
+  off for how far the tractor or the implement is from the line, and a stop for an error that kept growing took it off
+  round ordinary bends; the operator watches the distance, and the wheels' own runaway check (`SteerRunawayDetector`)
+  still runs.
 - **The frame it works in** is the receivers' own: the tractor's fix less the Offset Fix and the RTK hold, so both
   receivers are compared as they were measured. Their times are the receivers' centiseconds when both sentences carry
   them (across midnight too), else the motion clock (the simulator).
