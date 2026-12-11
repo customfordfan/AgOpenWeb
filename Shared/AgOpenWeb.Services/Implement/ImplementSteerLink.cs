@@ -37,9 +37,10 @@ public readonly record struct HeardImplementFix(ImplementGpsFix Fix, double Hear
 /// <param name="SolveMs">The last plan's time, milliseconds.</param>
 /// <param name="PathE">The working point's predicted path, east (the cycle's plane, the Offset Fix added); null: none.</param>
 /// <param name="PathN">The same, north.</param>
+/// <param name="AverageErrorM">The working point's average distance from its line, metres, either side (NaN: none yet).</param>
 public sealed record ImplementSteerView(bool On, bool Steering, string? WhyNot, bool Settled, bool MapUsed, bool LearningUsed,
     bool RollBorrowed, bool TractorRoll, double MeasuredErrorM, double PredictedErrorM, double Confidence, double MapTrust,
-    double LearnedGain, double SolveMs, float[]? PathE, float[]? PathN)
+    double LearnedGain, double SolveMs, float[]? PathE, float[]? PathN, double AverageErrorM = double.NaN)
 {
     public static readonly ImplementSteerView Off = new(false, false, null, false, false, false, false, false,
         double.NaN, double.NaN, 0, 0, 0, 0, null, null);

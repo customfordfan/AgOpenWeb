@@ -373,10 +373,11 @@ window.RemoteTransport = {
             const measured = f32(), predicted = f32(), confidence = f32(), mapTrust = f32(), learnedGain = f32(), solveMs = f32();
             const n = i32(); const path = new Array(n);
             for (let k = 0; k < n; k++) { const e = f32(), nn = f32(); path[k] = [e, nn]; }
+            const average = o + 4 <= dv.byteLength ? f32() : NaN; // the implement's average distance, either side
             implementSteer = {
               on: !!(flags & 1), steering: !!(flags & 2), settled: !!(flags & 4), mapUsed: !!(flags & 8),
               learningUsed: !!(flags & 16), rollBorrowed: !!(flags & 32), tractorRoll: !!(flags & 64),
-              whyNot, measured, predicted, confidence, mapTrust, learnedGain, solveMs, path,
+              whyNot, measured, predicted, confidence, mapTrust, learnedGain, solveMs, path, average,
             };
           }
           handlers.onStatusBar && handlers.onStatusBar({

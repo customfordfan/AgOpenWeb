@@ -180,6 +180,13 @@ function updateLightbarText() {
 // its arrow as the readout's), from the Status frame. Shown with the guidance bar, while the option is on and the implement's place
 // against the line is known; otherwise neither, and the readout is as before.
 const lbImpl = document.getElementById('lb-impl');
+// The implement's line: its distance, and its average beside it in the tractor's average's yellow, hanging off the right
+// so the distance stays centred (T, 11 Dec 2026). The host averages every GPS fix on a line (not in a U-turn).
+const lbImplCore = lbImpl.appendChild(document.createElement('span'));
+lbImplCore.className = 'lb-core';
+const lbImplText = lbImplCore.appendChild(document.createElement('span'));
+const lbImplAvg = lbImplCore.appendChild(document.createElement('span'));
+lbImplAvg.className = 'lb-avg';
 const lbWho = lbCore.insertBefore(document.createElement('span'), lbArrow);
 lbWho.className = 'lb-who';
 function implementOffLine() {
@@ -200,7 +207,12 @@ function updateImplementLine(shown) {
   lbText.style.fontSize = lbArrow.style.fontSize = 'calc(17px * var(--hud-s))';
   // As short as the tractor's readout (T, 10 Dec 2026: no "right of the line"): its arrow the same way, the way to steer.
   const cm = Math.abs(m) * 100, arrow = cm < 0.5 ? '●' : m > 0 ? '◀' : '▶';
-  lbImpl.textContent = tr('Implement: {arrow} {d}', { arrow, d: fmtUnit(cm, 'cm', 0) });
+  lbImplText.textContent = tr('Implement: {arrow} {d}', { arrow, d: fmtUnit(cm, 'cm', 0) });
+  const avg = statusBar.implementSteer.average;
+  if (Number.isFinite(avg)) {
+    lbImplAvg.textContent = tr('avg {d}', { d: fmtUnit(avg * 100, 'cm', 1) });
+    lbImplAvg.style.display = 'inline';
+  } else lbImplAvg.style.display = 'none';
   lbImpl.style.display = 'block';
 }
 

@@ -164,6 +164,27 @@ public class ImplementSteerStepTests
     }
 
     [Test]
+    public void The_screen_gets_the_implements_average_distance_from_the_line()
+    {
+        // the light bar's line for the implement: its distance now and its average (T, 11 Dec 2026), as the tractor's
+        // "avg": 98 % of the last and 2 % of each fix's, either side of the line
+        var rig = new Rig();
+        Assert.That(rig.Run(30), Is.EqualTo(SteerStop.None));
+        double mean = 0;
+        int n = 0;
+        for (int i = 0; i < 200; i++)
+        {
+            Assert.That(rig.Cycle(), Is.EqualTo(SteerStop.None));
+            if (i >= 100) { mean += Math.Abs(rig.Link.View.MeasuredErrorM); n++; }
+        }
+        mean /= n;
+        double avg = rig.Link.View.AverageErrorM;
+        TestContext.Out.WriteLine($"average shown {avg * 100:F2} cm, mean of the last 10 s {mean * 100:F2} cm");
+        Assert.That(avg, Is.GreaterThanOrEqualTo(0));
+        Assert.That(avg, Is.EqualTo(mean).Within(0.01), "the average of the distances the screen has been shown");
+    }
+
+    [Test]
     public void A_drill_sliding_downhill_is_held_on_the_line()
     {
         // a 6° side hill (left side down): the drill slides downhill, left

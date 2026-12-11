@@ -1106,7 +1106,8 @@ public static class WireCodec
         w.Write((byte)(s.SimRealistic ? 1 : 0));
         // Steering the tractor for the implement (phase 8): u8 there; then u8 flags, str why not, f32 the error now,
         // f32 the error predicted, f32 the plan's share, f32 the map's trust, f32 the gain learned, f32 the plan's ms,
-        // i32 n and n pairs of f32 east, north (the predicted path).
+        // i32 n and n pairs of f32 east, north (the predicted path), f32 the implement's average distance from its line
+        // (last in the frame: a page from before it stops reading before it).
         var st = s.ImplementSteer;
         w.Write((byte)(st != null ? 1 : 0));
         if (st != null)
@@ -1122,6 +1123,7 @@ public static class WireCodec
             int n = Math.Min(st.PathE.Length, st.PathN.Length);
             w.Write(n);
             for (int i = 0; i < n; i++) { w.Write(st.PathE[i]); w.Write(st.PathN[i]); }
+            w.Write((float)st.AverageErrorM);
         }
         return ms.ToArray();
     }

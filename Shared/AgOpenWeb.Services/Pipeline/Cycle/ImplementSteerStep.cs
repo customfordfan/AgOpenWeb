@@ -113,6 +113,11 @@ public sealed class ImplementSteerStep : IImplementLineSteering
     private double _lastViewT = double.NegativeInfinity, _lastLearnedT = double.NegativeInfinity;
     private int _workHint;
     private double _measured = double.NaN, _predicted = double.NaN, _lastCmd;
+    // the implement's average distance from its line, as the light bar's "avg" for the tractor (AgOpenGPS: 98 % of the
+    // last and 2 % of this fix's, about 5 s at 10 Hz); on a line only, not on a planned path (a U-turn, a way onto a
+    // pass); NaN: none yet. Started afresh with the steering.
+    internal const double AverageKeep = 0.98;
+    private double _averageAbs = double.NaN;
 
     // the log ring: the last LogSeconds of inputs, predictions and errors
     private readonly Sample[] _ring = new Sample[1024];
@@ -389,7 +394,7 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _lastImplementT = double.NaN; _lastImplementCs = -1;
         _hasPending = false;
         _wheels.Reset(); _growing.Reset(); StartJoining();
-        _measured = double.NaN; _predicted = double.NaN;
+        _measured = double.NaN; _predicted = double.NaN; _averageAbs = double.NaN;
         _workHint = 0;
         _target.Forget();
     }
@@ -501,6 +506,10 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _workHint = _line.AnchorHint;
         double ws = _line.Project(w.E, w.N, ref _workHint, out double lateral);
         _measured = lateral - _line.TargetAt(ws);
+        if (!_planned && double.IsFinite(_measured))
+            _averageAbs = double.IsFinite(_averageAbs)
+                ? _averageAbs * AverageKeep + Math.Abs(_measured) * (1 - AverageKeep)
+                : Math.Abs(_measured);
         var p = core.Planner;
         if (core.LastOutcome is SteerOutcome.Planned or SteerOutcome.Bridged && p.PredictedCount > 0)
         {
@@ -571,6 +580,6 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _link.View = new ImplementSteerView(true, _steered && core.LastOutcome != SteerOutcome.Settling, s.WhyNot,
             core.Estimator.Started && core.LastOutcome != SteerOutcome.Settling,
             core.LastMapTrust >= 0.5, gain > 0, _rollBorrowed, _tractorRoll, _measured, _predicted,
-            p.Biases.PlanShare, core.LastMapTrust, gain, core.LastSolveMs, pe, pn);
+            p.Biases.PlanShare, core.LastMapTrust, gain, core.LastSolveMs, pe, pn, _averageAbs);
     }
 }
