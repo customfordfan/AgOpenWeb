@@ -148,7 +148,9 @@ body.fs-on #sb-role { margin-left: 75px; }
   margin-right: calc(10px * var(--hud-s)); white-space: nowrap; color: #2ECC71; font: 700 calc(17px * var(--hud-s)) system-ui, sans-serif; }
 #lb-impl { display: none; text-align: center; color: #22D3EE; font: 700 calc(15px * var(--hud-s)) system-ui, sans-serif;
   text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
-#lb-impl .lb-core { position: relative; display: inline-block; white-space: nowrap; }
+#lb-impl .lb-core { position: relative; display: inline-block; white-space: nowrap; text-align: left; }
+#lb-impl .lb-who { display: inline; position: absolute; right: 100%; top: 50%; transform: translateY(-50%);
+  margin-right: calc(10px * var(--hud-s)); white-space: nowrap; color: #22D3EE; font: inherit; }
 #lb-impl .lb-avg { display: none; position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
   margin-left: calc(10px * var(--hud-s)); white-space: nowrap; color: #f2f366; font: 600 calc(12px * var(--hud-s)) system-ui, sans-serif; }
 #lb .lb-probe .lb-avg { display: inline; position: static; transform: none; margin: 0; }

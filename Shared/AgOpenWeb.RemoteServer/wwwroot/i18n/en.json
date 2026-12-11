@@ -650,7 +650,6 @@
   "Implement {side} of where the app expects it (not its distance from the line)": "Implement {side} of where the app expects it (not its distance from the line)",
   "Implement: whole turn": "Implement: whole turn",
   "Implement: wide exit": "Implement: wide exit",
-  "Implement: {arrow} {d}": "Implement: {arrow} {d}",
   "Import \"{file}\" as the field boundary? This replaces the current outer boundary.": "Import \"{file}\" as the field boundary? This replaces the current outer boundary.",
   "Import boundary from a KML/KMZ file": "Import boundary from a KML/KMZ file",
   "Import KML": "Import KML",
