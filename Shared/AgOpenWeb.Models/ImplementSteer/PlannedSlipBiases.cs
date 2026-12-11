@@ -47,10 +47,14 @@ namespace AgOpenWeb.Models.ImplementSteer;
 /// 21.9 to 12.7; round bends it chased the slips (the S-curve's tow-between 4 cm worse), so not there. At 6 mph the
 /// trailed implements lose 2 to 4 mm p95 on the side hill, and gain 3.6 cm on the Iowa terraces; by distance instead
 /// of time it was the same.</param>
+/// <param name="BendSeconds">Where the line ahead bends (by <paramref name="ShownByBend"/>), every bias is smoothed over
+/// this long instead (0: as estimated). The slips change with the bend: on the realistic simulator round a 25 m loop
+/// (11 Dec 2026) a 20 s mean held a drill 5 cm outside its pass where tractor-only held it 3 cm off, and planned as
+/// estimated it is 2.3 cm, every speed to 12 mph nearer than tractor-only; the slide simulator's gates hold.</param>
 public sealed record BiasDamping(double SmoothSeconds = 20, double NoiseRatio = 2, double CurveFloor = 0.0005,
     double RearFloor = 0.001, double ImplementFloor = 0.001, double EffectFloor = 0.03, double ShownByBend = 0.01,
     double ShownBySlopeDeg = 2, double MountedShownSeconds = 5, bool LevelHandsBack = true, double ShownDeadZone = 0.25,
-    double SlopeSeconds = 2.5)
+    double SlopeSeconds = 2.5, double BendSeconds = 0)
 {
     public static readonly BiasDamping Default = new();
     /// <summary>Every bias as the estimator gives it.</summary>
@@ -136,6 +140,11 @@ public sealed class PlannedSlipBiases
             double t = Math.Clamp(dt, 0, 1);
             _nCurve.Add(now.CurveBias, t); _nRear.Add(now.RearBias, t); _nImpl.Add(now.ImplementBias, t);
             double tauAll = _d.SmoothSeconds + (_d.SlopeSeconds - _d.SmoothSeconds) * slope;
+            if (double.IsFinite(_d.BendSeconds))
+            {
+                double bend = Math.Min(1, BendAhead(line) / _d.ShownByBend);
+                tauAll += (_d.BendSeconds - tauAll) * bend;
+            }
             double a = tauAll > 0 ? 1 - Math.Exp(-t / tauAll) : 1;
             double tau = tauAll + (_d.MountedShownSeconds - tauAll) * mountedShown;
             double aT = tau > 0 ? 1 - Math.Exp(-t / tau) : 1;

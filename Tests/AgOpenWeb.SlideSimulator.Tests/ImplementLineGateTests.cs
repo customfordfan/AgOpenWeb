@@ -261,9 +261,12 @@ public class ImplementLineGateTests
     /// <summary>The chain model's steps a solve may run (<see cref="ImplementLinePlanner.ModelSteps"/>), p99: its cost
     /// counted the same on any machine, so the gate holds on a busy CI runner as on the cab's PC. p99 2560, 1.7 ms, on the
     /// development container (8 Dec 2026); with the plan made for a softer and a stiffer machine too
-    /// (<see cref="PlannerMachine.RobustShare"/>, phase 5b) three rollouts a try: p99 7360.
+    /// (<see cref="PlannerMachine.RobustShare"/>, phase 5b) three rollouts a try: p99 7360. With the slips planned as
+    /// estimated round a bend (<see cref="BiasDamping.BendSeconds"/>) and the miss round a bend taken back
+    /// (<see cref="AimTrim"/>), 11 Dec 2026: p99 8080, two rollouts more on a solve in a hundred (the plan moves more
+    /// from fix to fix round a bend), p99 4.7 ms; T trades compute for precision.
     /// <see cref="A_solve_takes_under_10_ms"/> times it on the machine at hand.</summary>
-    internal const int SolveStepBudget = 8000;
+    internal const int SolveStepBudget = 8800;
 
     private static (int[] Steps, double[] Ms) SolveCosts(double hz)
     {

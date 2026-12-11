@@ -119,6 +119,9 @@ public sealed class ChainEstimator
     /// </summary>
     public bool OnPlannedPath { get; set; }
 
+    /// <summary>Whether the last tractor fix held the receivers' wander and the biases (on a planned path or just after).</summary>
+    public bool HoldsWander => _holdWander;
+
     public ChainEstimator(ChainGeometry geometry, ChainSlips? slips = null, ChainTuning? tuning = null)
     {
         _g = geometry;

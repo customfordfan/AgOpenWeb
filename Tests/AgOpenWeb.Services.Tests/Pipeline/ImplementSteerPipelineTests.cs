@@ -125,7 +125,7 @@ public class ImplementSteerPipelineTests
         _gpsService.UpdateGpsData(new GpsData
         {
             CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Heading = _h * 180 / Math.PI, Speed = 8 / 3.6 },
-            FixQuality = 4, IsValid = true, ImuValid = true, ImuRoll = 0, FixTimeCentiseconds = _cs,
+            FixQuality = 4, IsValid = true, ImuValid = true, ImuHeading = _h * 180 / Math.PI, ImuRoll = 0, FixTimeCentiseconds = _cs,
         });
         var r = _results[^1];
         double cmd = r.Guidance?.SteerAngle ?? 0;
