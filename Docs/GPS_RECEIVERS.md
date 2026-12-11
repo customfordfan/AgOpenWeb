@@ -504,6 +504,10 @@ the rest is steered for the implement too: U-turns, the way onto a pass, the S b
 - **The screen**: the card's line under the switch (steering, settled, map and learning in use, borrowed roll, the
   error now and the one the plan expects, the planner's time) from the Status frame's last field (`ImplementSteerDto`),
   and the working point's predicted path drawn on the map in cyan (`implementSteerPathSk` in `js/map-layers.js`).
+  Under the light bar's readout (which stays the tractor's real distance from the line, off it on purpose where the
+  implement needs it) the implement's own distance, and beside it its average in the tractor's "avg" yellow
+  (`ImplementSteerView.AverageErrorM`: averaged by `ImplementSteerStep` on every fix as the light bar's avg, 98 % of the
+  last and 2 % of this fix's, on a line only, not on a planned path; the Status frame's last f32, read only when there).
 
 **AgOpenGPS's elevation files** (T, 9 Dec 2026: "make sure that elevation files logged with AgOpenGPS aren't causing us
 any issues accuracy-wise"). AgOpenGPS (`Position.designer.cs`) writes its fix already moved sideways by its roll, the
