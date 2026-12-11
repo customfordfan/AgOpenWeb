@@ -178,8 +178,14 @@ public sealed class ImplementSteerCore
     /// where the tractor drove near it.</summary>
     public void AddImplement(in SteerImplementFix i)
     {
-        Estimator.AddImplement(new ImplementReading(i.T, i.AntennaE, i.AntennaN, BorrowRoll(i), i.HeadingDeg));
+        double roll = BorrowRoll(i);
+        LastImplementRollDeg = roll;
+        Estimator.AddImplement(new ImplementReading(i.T, i.AntennaE, i.AntennaN, roll, i.HeadingDeg));
     }
+
+    /// <summary>The implement's roll given to the estimator with the last implement fix: its own, else borrowed (NaN:
+    /// neither). For the roll gauge.</summary>
+    public double LastImplementRollDeg { get; private set; } = double.NaN;
 
     /// <summary>The implement's roll: its own, else borrowed (NaN: neither).</summary>
     public double BorrowRoll(in SteerImplementFix i)

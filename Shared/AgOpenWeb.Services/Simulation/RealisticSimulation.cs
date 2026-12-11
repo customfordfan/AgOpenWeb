@@ -148,13 +148,17 @@ public sealed class RealisticSimulation
     }
 
     /// <summary>The implement board's <c>$PANDA</c> (no time: the simulator's fixes have none, and the app pairs such a
-    /// fix with the tractor's latest; no IMU heading; its roll with the operator's roll settings undone, so the app's
-    /// roll used is the implement's own; W1 in work). Null for an implement with no receiver (a mounted one).</summary>
+    /// fix with the tractor's latest; a board with an IMU: the implement's heading and its roll, with the operator's roll
+    /// settings undone, so the app's roll used is the implement's own; W1 in work). Null for an implement with no receiver
+    /// (a mounted one). It sent heading 65535 (no IMU) with the roll, and the app, reading a PANDA's roll only with an IMU
+    /// heading, took no roll from it: the steering borrowed the tractor's, and the roll gauge had no implement bar
+    /// (T, 11 Dec 2026).</summary>
     private string? ImplementSentence()
     {
         if (_rig?.ImplementAntenna is not { } x) return null;
         var ll = _plane!.ConvertGeoCoordToWgs84(new GeoCoord(x.N, x.E));
-        return SimulatedImplementGps.Panda(_sentence, ll, x.Up, _rig.Speed, x.Roll, _rig.InWork, _config.Connections);
+        return SimulatedImplementGps.Panda(_sentence, ll, x.Up, _rig.Speed, x.Roll, _rig.InWork, _config.Connections,
+            x.Heading * 180 / Math.PI);
     }
 
     /// <summary>What the rig is built from in the profiles, as one number: another machine builds it again.</summary>

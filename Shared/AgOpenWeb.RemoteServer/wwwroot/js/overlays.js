@@ -147,14 +147,18 @@ function updateLightbarText() {
   lbArrow.textContent = (onLine ? '●' : xte > 0 ? '◀' : '▶') + ' '; // arrow = steer direction
   lbArrow.style.color = !onLine && xte > 0 ? LB_LEFT : LB_RIGHT;
   lbText.textContent = fmtUnit(Math.abs(xte) * 100, 'cm', 0);
-  if (cfg.steerBarEnabled) lbAvg.style.display = 'none';
+  // Steering for the implement the tractor is off the line on purpose, so its average is always shown, not held to
+  // 15 cm (T, 11 Dec 2026), beside the implement's; otherwise AgOpenGPS's way.
+  const both = lbImpl.style.display === 'block';
+  if (cfg.steerBarEnabled && !both) lbAvg.style.display = 'none';
   else {
     // Once per tick (AgOpenGPS: once per GPS fix), not per frame.
-    if (tick !== lbAvgTick) { lbAvgTick = tick; lbAvgM = Math.min(lbAvgM * 0.98 + Math.abs(xte) * 0.02, 0.15); }
+    if (tick !== lbAvgTick) { lbAvgTick = tick; lbAvgM = lbAvgM * 0.98 + Math.abs(xte) * 0.02; if (!both) lbAvgM = Math.min(lbAvgM, 0.15); }
     lbAvg.textContent = tr('avg {d}', { d: fmtUnit(lbAvgM * 100, 'cm', 1) });
-    lbAvg.style.display = lbAvgM < 0.15 ? 'inline' : 'none';
+    lbAvg.style.display = both || lbAvgM < 0.15 ? 'inline' : 'none';
   }
   lbEl.style.display = 'block';
+  alignImplementRow(both);
   // Screen pixels (the canvas isn't zoomed): the readout's reach and its row's centre, for
   // the light bar's cells; the steer bar's slot centre. The reach is the widest readout's, not
   // this one's, so the cells don't jump as the digits or the average come and go; only a
@@ -180,6 +184,15 @@ function updateLightbarText() {
 // its arrow as the readout's), from the Status frame. Shown with the guidance bar, while the option is on and the implement's place
 // against the line is known; otherwise neither, and the readout is as before.
 const lbImpl = document.getElementById('lb-impl');
+// The implement's line: its distance, and its average beside it in the tractor's average's yellow, hanging off the right
+// so the distance stays centred (T, 11 Dec 2026). The host averages every GPS fix on a line (not in a U-turn).
+const lbImplCore = lbImpl.appendChild(document.createElement('span'));
+lbImplCore.className = 'lb-core';
+const lbImplWho = lbImplCore.appendChild(document.createElement('span'));
+lbImplWho.className = 'lb-who';
+const lbImplText = lbImplCore.appendChild(document.createElement('span'));
+const lbImplAvg = lbImplCore.appendChild(document.createElement('span'));
+lbImplAvg.className = 'lb-avg';
 const lbWho = lbCore.insertBefore(document.createElement('span'), lbArrow);
 lbWho.className = 'lb-who';
 function implementOffLine() {
@@ -200,8 +213,25 @@ function updateImplementLine(shown) {
   lbText.style.fontSize = lbArrow.style.fontSize = 'calc(17px * var(--hud-s))';
   // As short as the tractor's readout (T, 10 Dec 2026: no "right of the line"): its arrow the same way, the way to steer.
   const cm = Math.abs(m) * 100, arrow = cm < 0.5 ? '●' : m > 0 ? '◀' : '▶';
-  lbImpl.textContent = tr('Implement: {arrow} {d}', { arrow, d: fmtUnit(cm, 'cm', 0) });
+  lbImplWho.textContent = tr('Implement');
+  lbImplText.textContent = arrow + ' ' + fmtUnit(cm, 'cm', 0);
+  const avg = statusBar.implementSteer.average;
+  if (Number.isFinite(avg)) {
+    lbImplAvg.textContent = tr('avg {d}', { d: fmtUnit(avg * 100, 'cm', 1) });
+    lbImplAvg.style.display = 'inline';
+  } else lbImplAvg.style.display = 'none';
   lbImpl.style.display = 'block';
+}
+
+// The two rows as a table (T, 11 Dec 2026): the names right-aligned on one edge, the arrows and distances starting on one
+// edge, the averages on one edge. Each row's distance is a box as wide as the wider of the two, centred, so its left edge
+// is the same; the name hangs off its left and the average off its right.
+function alignImplementRow(both) {
+  if (!both) { if (lbCore.style.minWidth) lbCore.style.minWidth = lbImplCore.style.minWidth = lbCore.style.textAlign = ''; return; }
+  lbCore.style.minWidth = lbImplCore.style.minWidth = '';
+  const w = Math.max(lbCore.offsetWidth, lbImplCore.offsetWidth);
+  lbCore.style.minWidth = lbImplCore.style.minWidth = w + 'px';
+  lbCore.style.textAlign = 'left';
 }
 
 // Tram lights (#451): AgOpenGPS's two dots, left and right of the light bar. The host sends

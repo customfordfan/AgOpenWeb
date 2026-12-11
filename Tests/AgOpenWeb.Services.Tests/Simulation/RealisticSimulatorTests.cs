@@ -243,6 +243,11 @@ public class RealisticSimulatorTests
             Assert.That(at.Northing, Is.EqualTo(x.N).Within(0.01));
             Assert.That(fix.TimeCentiseconds, Is.EqualTo(-1), "no time: the app pairs it with the tractor's latest fix");
             Assert.That(fix.WorkInput, Is.EqualTo(ImplementWorkInput.Closed));
+            // a board with an IMU: the app reads a PANDA's roll only with an IMU heading, and with 65535 there the
+            // simulator's roll was dropped (the steering borrowed the tractor's, the gauge had no implement bar)
+            Assert.That(fix.Roll, Is.EqualTo(x.Roll).Within(0.06), "the implement's own roll is read");
+            double hdg = x.Heading * 180 / Math.PI;
+            Assert.That(Math.Abs(((fix.Heading - hdg) % 360 + 540) % 360 - 180), Is.LessThan(0.06), "its IMU heading");
         });
     }
 

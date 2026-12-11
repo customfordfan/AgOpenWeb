@@ -124,11 +124,11 @@ public class ImplementGpsTowBetweenFrameTests
         var status = Projector().BuildStatus() with
         {
             ImplementSteer = new ImplementSteerDto(1 | 2 | 8, "", 0.021, 0.018, 0.9, 0.7, 1.1, 1.6,
-                [10f, 11f], [20f, 21f]),
+                [10f, 11f], [20f, 21f], 0.013, 1.25),
         };
         byte[] frame = WireCodec.EncodeStatus(status);
-        // from the end: n pairs of f32 (16), i32 n, six f32 (24), the why-not string (empty), u8 flags, u8 there
-        int pathAt = frame.Length - 16, nAt = pathAt - 4, floatsAt = nAt - 24;
+        // from the end: f32 the borrowed roll, f32 the average, n pairs of f32 (16), i32 n, six f32 (24), the why-not string (empty), u8 flags, u8 there
+        int rollAt = frame.Length - 4, avgAt = rollAt - 4, pathAt = avgAt - 16, nAt = pathAt - 4, floatsAt = nAt - 24;
         Assert.Multiple(() =>
         {
             Assert.That(BitConverter.ToInt32(frame, nAt), Is.EqualTo(2));
@@ -136,9 +136,14 @@ public class ImplementGpsTowBetweenFrameTests
             Assert.That(BitConverter.ToSingle(frame, pathAt + 4), Is.EqualTo(20f), "east then north");
             Assert.That(BitConverter.ToSingle(frame, floatsAt), Is.EqualTo(0.021f), "the error now");
             Assert.That(BitConverter.ToSingle(frame, floatsAt + 20), Is.EqualTo(1.6f), "the plan's time");
+            Assert.That(BitConverter.ToSingle(frame, avgAt), Is.EqualTo(0.013f), "the implement's average");
+            Assert.That(BitConverter.ToSingle(frame, rollAt), Is.EqualTo(1.25f), "the roll borrowed for it, last");
             string js = File.ReadAllText(Path.Combine(WwwRoot(), "transport.js"));
             Assert.That(js, Does.Contain("if (o < dv.byteLength && u8()) {\n            const flags = u8(), whyNot = str();"),
                 "read only when the frame has it");
+            Assert.That(js, Does.Contain("const average = o + 4 <= dv.byteLength ? f32() : NaN;"),
+                "the average read only when the frame has it: a host from before it sends none");
+            Assert.That(js, Does.Contain("const borrowedRoll = o + 4 <= dv.byteLength ? f32() : NaN;"));
         });
     }
 }

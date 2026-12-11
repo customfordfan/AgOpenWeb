@@ -375,10 +375,13 @@ public record StatusDto(
 /// <summary>Steering the tractor for the implement, for Network IO and the map (phase 8 of the passive implement
 /// steering plan; fork only). Flags: 1 on, 2 steering now, 4 settled, 8 the ground map used, 16 the ground learning used,
 /// 32 the implement's roll borrowed from the tractor's track, 64 the tractor has its roll. Errors in metres (+ right of
-/// the line; NaN: not known); <see cref="PathE"/>, <see cref="PathN"/>: the implement's working point's predicted path on
+/// the line; NaN: not known); <see cref="AverageErrorM"/> the implement's average distance from its line, either side
+/// (NaN: none yet); <see cref="BorrowedRollDeg"/> the roll borrowed for an implement with no roll sensor (NaN: none, or
+/// its own); <see cref="PathE"/>, <see cref="PathN"/>: the implement's working point's predicted path on
 /// the field's plane (empty: none).</summary>
 public record ImplementSteerDto(int Flags, string WhyNot, double MeasuredErrorM, double PredictedErrorM,
-    double Confidence, double MapTrust, double LearnedGain, double SolveMs, float[] PathE, float[] PathN);
+    double Confidence, double MapTrust, double LearnedGain, double SolveMs, float[] PathE, float[] PathN,
+    double AverageErrorM = double.NaN, double BorrowedRollDeg = double.NaN);
 
 /// <summary>A GPS on a trailed implement, for Network IO › Implement GPS (fork only, <c>ImplementGpsView</c>).</summary>
 /// <param name="Why">Why no implement is drawn, as a short name the page puts into words ("no_fix", "silent" ...); "" when one is.</param>

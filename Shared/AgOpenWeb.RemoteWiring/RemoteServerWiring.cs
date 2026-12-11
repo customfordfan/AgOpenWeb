@@ -1349,7 +1349,8 @@ public static partial class RemoteServerWiring
                                 | (v.LearningUsed ? 16 : 0) | (v.RollBorrowed ? 32 : 0) | (v.TractorRoll ? 64 : 0);
                             return new AgOpenWeb.RemoteServer.ImplementSteerDto(flags, v.WhyNot ?? "", v.MeasuredErrorM,
                                 v.PredictedErrorM, v.Confidence, v.MapTrust, v.LearnedGain, v.SolveMs,
-                                v.PathE ?? System.Array.Empty<float>(), v.PathN ?? System.Array.Empty<float>());
+                                v.PathE ?? System.Array.Empty<float>(), v.PathN ?? System.Array.Empty<float>(), v.AverageErrorM,
+                                v.BorrowedRollDeg);
                         };
                     server.ImplementPoseProvider = () =>
                     {

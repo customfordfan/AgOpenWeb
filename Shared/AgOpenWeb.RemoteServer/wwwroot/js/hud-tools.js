@@ -9,8 +9,8 @@ const rollBar = document.getElementById('roll-bar');
 const rollDeg = document.getElementById('roll-deg');
 // The implement's own roll (fork only): a GPS on the implement whose board has a roll sensor (Network IO › Implement
 // GPS, its roll after Invert and Zero). Then a cyan bar under the tractor's green one, and the implement's degrees under
-// the gauge (the big number stays the tractor's; T, 10 Dec 2026: no second tractor line), the gauge made taller for it (and the corner laid out again). No sensor (the roll borrowed from the
-// tractor's track), the board not heard, or the option off: the gauge as before, the tractor's only.
+// the gauge (the big number stays the tractor's; T, 10 Dec 2026: no second tractor line), the gauge made taller for it (and the corner laid out again). No sensor: the roll the steering borrows
+// from the tractor's track, the same way (implementRollNow). Neither (the board not heard, the option off): the tractor's only.
 const rollBarImpl = document.getElementById('roll-bar-impl');
 const rollLegend = document.getElementById('roll-legend');
 const rollLegendI = document.getElementById('roll-legend-i');
@@ -21,9 +21,14 @@ function setRollBar(bar, h) {
   if (!bar) return;
   bar.setAttribute('height', String(h)); bar.setAttribute('y', String(40 - h / 2)); bar.setAttribute('rx', String(h / 2));
 }
+// With no roll sensor on the implement, the roll the steering for the implement borrows from the tractor's track, shown
+// exactly as its own would be (T, 11 Dec 2026: the setup already warns about borrowed roll).
 function implementRollNow() {
   const g = statusBar && statusBar.implementGps;
-  return g && g.heard && Number.isFinite(g.rollUsed) ? g.rollUsed : null;
+  if (g && g.heard && Number.isFinite(g.rollUsed)) return g.rollUsed;
+  const st = statusBar && statusBar.implementSteer;
+  if (st && st.on && st.rollBorrowed && Number.isFinite(st.borrowedRoll)) return st.borrowedRoll;
+  return null;
 }
 function renderRoll() {
   const r = (tick && typeof tick.roll === 'number') ? tick.roll : 0;
