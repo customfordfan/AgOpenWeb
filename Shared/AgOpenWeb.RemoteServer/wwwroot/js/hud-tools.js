@@ -21,9 +21,16 @@ function setRollBar(bar, h) {
   if (!bar) return;
   bar.setAttribute('height', String(h)); bar.setAttribute('y', String(40 - h / 2)); bar.setAttribute('rx', String(h / 2));
 }
+// With no roll sensor on the implement, the roll the steering for the implement borrows from the tractor's track (T,
+// 11 Dec 2026): the same cyan bar, paler, and "Implement (borrowed)" under the gauge.
+let rollImplBorrowed = false;
 function implementRollNow() {
   const g = statusBar && statusBar.implementGps;
-  return g && g.heard && Number.isFinite(g.rollUsed) ? g.rollUsed : null;
+  rollImplBorrowed = false;
+  if (g && g.heard && Number.isFinite(g.rollUsed)) return g.rollUsed;
+  const st = statusBar && statusBar.implementSteer;
+  if (st && st.on && st.rollBorrowed && Number.isFinite(st.borrowedRoll)) { rollImplBorrowed = true; return st.borrowedRoll; }
+  return null;
 }
 function renderRoll() {
   const r = (tick && typeof tick.roll === 'number') ? tick.roll : 0;
@@ -46,7 +53,10 @@ function renderRoll() {
   }
   if (!shown) return;
   rollBarImpl.setAttribute('transform', 'rotate(' + ri.toFixed(2) + ' 100 40)');
-  rollLegendI.textContent = tr('Implement {deg}°', { deg: ri.toFixed(1) });
+  rollBarImpl.setAttribute('fill-opacity', rollImplBorrowed ? '0.55' : '1');
+  rollLegend.setAttribute('font-size', rollImplBorrowed ? '12.5' : '18');
+  rollLegendI.textContent = rollImplBorrowed ? tr('Implement (borrowed) {deg}°', { deg: ri.toFixed(1) })
+    : tr('Implement {deg}°', { deg: ri.toFixed(1) });
 }
 const cpMode = document.getElementById('cp-mode');
 function camModeLabel() { return cameraMode === 1 ? 'H' : cameraMode === 0 ? 'N' : cameraMode === 3 ? 'M' : 'C'; }

@@ -642,6 +642,7 @@
   "Ignore worked tracks": "Ignore worked tracks",
   "Imperial": "Imperial",
   "Implement": "Implement",
+  "Implement (borrowed) {deg}°": "Implement (borrowed) {deg}°",
   "Implement GPS": "Implement GPS",
   "Implement length": "Implement length",
   "Implement predicted at most {pred} from the line": "Implement predicted at most {pred} from the line",

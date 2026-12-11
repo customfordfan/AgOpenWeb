@@ -458,6 +458,7 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _link.View = new ImplementSteerView(true, _steered && core.LastOutcome != SteerOutcome.Settling, s.WhyNot,
             core.Estimator.Started && core.LastOutcome != SteerOutcome.Settling,
             core.LastMapTrust >= 0.5, gain > 0, _rollBorrowed, _tractorRoll, _measured, _predicted,
-            p.Biases.PlanShare, core.LastMapTrust, gain, core.LastSolveMs, pe, pn, _averageAbs);
+            p.Biases.PlanShare, core.LastMapTrust, gain, core.LastSolveMs, pe, pn, _averageAbs,
+            _rollBorrowed ? core.LastImplementRollDeg : double.NaN);
     }
 }

@@ -257,6 +257,7 @@ public class ImplementSteerStepTests
         var rig = new Rig { ImplementRoll = double.NaN };
         Assert.That(rig.Run(20), Is.EqualTo(SteerStop.None));
         Assert.That(rig.Link.View.RollBorrowed, Is.True);
+        Assert.That(rig.Link.View.BorrowedRollDeg, Is.Not.NaN, "the roll borrowed, for the roll gauge");
         Assert.That(Math.Abs(rig.WorkOff), Is.LessThan(0.05));
     }
 
