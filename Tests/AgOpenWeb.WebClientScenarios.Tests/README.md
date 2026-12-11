@@ -51,7 +51,10 @@ the bar scrolls); buttons under 40 px are listed; the role, speed, heading, fix,
 cross-track are on the screen and not cut; AutoSteer and the section master work by touch; eleven
 menus open by their own buttons (File, Screen & Alerts, Tools, Vehicle & Tool, Vehicle settings,
 Tool settings, AutoSteer and its full view, Field Operations, Field Tools, Network) and every
-control in them can be reached; no script errors.
+control in them can be reached; no script errors. S3: the tick boxes whose choice the host keeps
+(the sim bar's realistic roll, pitch and side draft; Network IO's Steer the tractor for the
+implement) are tapped on and off, and each must show the choice tapped from the tap on, and the
+host's once it has it.
 
 **O, a second screen** (`ObserverScenarios.cs`). O1 a second tablet joins as observer and sees what the
 operator does; O2 from the second tablet, every button of its bars tapped and every command id in the

@@ -739,8 +739,9 @@ function renderSimBar() {
   if (!s || s.simPanelVisible === false) return;
   SIM.enable.classList.toggle('on', !!s.simEnabled);
   SIM.tenx.classList.toggle('on', !!s.sim10x);
-  SIM.real.checked = !!s.simRealistic;
-  SIM.real.parentElement.classList.toggle('on', !!s.simRealistic);
+  const real = simRealShown(!!s.simRealistic);
+  SIM.real.checked = real;
+  SIM.real.parentElement.classList.toggle('on', real);
   // Bench test button: only where it can do something (simulator on, a steer module answering).
   // The host drops the choice when either ends, so it is never on while hidden.
   SIM.drive.classList.toggle('show', !!s.simEnabled && !!s.autoSteerOk);

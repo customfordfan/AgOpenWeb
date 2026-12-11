@@ -224,18 +224,27 @@ function renderImplementGps(s) {
   ww.textContent = wwText;
 }
 // Steering the tractor for the implement (phase 8; fork only): the switch, why it can't steer, and what it does now.
+// The box always shows the host's choice, or the value just asked for while the host's answer is awaited (HOLD_TAP_MS,
+// js/sim-bar.js). It kept the page's own value while it had the focus, and a tapped box keeps the focus: switched off
+// it stayed ticked, and the next tap, meant to switch it on, sent "off" again and asked nothing.
 const nioImplSteer = document.getElementById('nio-impl-steer');
+let implSteerAsked = null;               // { on, at }: switching asked of the host, not answered yet
+function implSteerAsk(on) {
+  implSteerAsked = { on, at: performance.now() };
+  transport.send('implementSteer.set|' + (on ? 1 : 0));
+}
 nioImplSteer.addEventListener('change', () => {
   const want = nioImplSteer.checked;
-  nioImplSteer.checked = !want;          // the host's answer sets it
+  nioImplSteer.checked = !want;          // the host's answer sets it (or the ask below, while it is awaited)
+  nioImplSteer.blur();
   if (!iHoldControl) return;
-  if (!want) { transport.send('implementSteer.set|0'); return; }
+  if (!want) { implSteerAsk(false); return; }
   const g = statusBar && statusBar.implementGps;
   const lines = [tr('AutoSteer will steer the tractor so the implement stays on the line. Every fault (the implement\'s GPS lost or not RTK, the tractor\'s roll lost, the steering not following, an error that keeps growing) takes AutoSteer off with the alarm.')];
   if (!g || !Number.isFinite(g.rollRaw)) lines.push(implSteerBorrowedText(g ? g.antennaHeight : NaN));
   if (!(config && config.display && config.display.elevationLogEnabled))
     lines.push(tr('Turn the Elevation Log on (File › App Settings): the ground map it builds lets the steering see side hills before the implement gets there.'));
-  showConfirm(tr('Steer the tractor for the implement?'), lines.join('\n\n'), () => transport.send('implementSteer.set|1'));
+  showConfirm(tr('Steer the tractor for the implement?'), lines.join('\n\n'), () => implSteerAsk(true));
 });
 // What borrowing the tractor's roll can cost (BorrowedRoll.CostText on the host): the antenna's height times the roll's error.
 function implSteerBorrowedText(h) {
@@ -246,7 +255,8 @@ function implSteerBorrowedText(h) {
 }
 function renderImplementSteer(s, g) {
   const st = s.implementSteer, on = !!st;
-  if (document.activeElement !== nioImplSteer) nioImplSteer.checked = on;
+  if (implSteerAsked && (implSteerAsked.on === on || performance.now() - implSteerAsked.at > HOLD_TAP_MS)) implSteerAsked = null;
+  nioImplSteer.checked = implSteerAsked ? implSteerAsked.on : on;
   const dot = document.getElementById('nio-impl-steer-dot');
   dot.style.background = !on ? '#6b7280' : st.whyNot ? '#ef4444' : st.steering ? '#22c55e' : '#eab308';
   const why = document.getElementById('nio-impl-steer-why');
