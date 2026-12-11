@@ -544,6 +544,32 @@ held, and give phase 8's numbers to the last digit. On the rigs (`ImplementSteer
 U-turn 34 cm mean from the planned path against tractor-only's 37, the next pass 4.0 cm at the 95th percentile against
 7.8; joining a pass from the headland, the first 40 m of crop 6.8 cm mean against 10.4.
 
+**Round a bend** (11 Dec 2026; T: "the implement always drags to the inside" of his boundary curve in the realistic
+simulator at 12 mph). Three changes, measured in `ImplementSteerFullRigTests`' loop (two 200 m straights and two half
+circles, the app's real cycle):
+- **The tractor's heading the model is given is the body's where the line bends.** With Dual GPS off the app's fused
+  heading is the IMU's held to the antenna's course, and on a bend the antenna ahead of the rear axle goes round outside
+  the body: 2.7° on a 25 m bend with the antenna 1.2 m ahead. The model took that for the body's heading and put the rear
+  axle 4 cm and the implement 2 to 5 cm off where they were. `BodyHeading` (`Models/ImplementSteer`, run by
+  `ImplementSteerStep.OnFix`) gives the fused heading as it is going straight and, round a bend, the IMU's turned by the
+  offset held from the last straight (the antenna's course read over a 2 m chord, its own sideways swing
+  atan2(ω·ahead, v − ω·right) taken off, says which); an IMU heading that does not turn with the tractor is dropped at its
+  first turn. The step gives it to the model only while a line steered for the implement bends near the implement
+  (`ImplementSteerCore.BendNear`, sharper than a 400 m radius from 20 m behind to 30 m ahead), eased over 2 s, never on a
+  planned path: on a straight the model gets the fused heading, so lines steer exactly as before. With Dual GPS the dual
+  antennas' own heading (`PoseStep.SentenceHeading` plus its offset) is the body's and is given everywhere.
+- **The slips are planned as estimated where the line ahead bends** (`BiasDamping.BendSeconds`, 0): their 20 s mean held
+  a drill 5 cm outside a 22 m bend.
+- **The steady miss left round a bend is learned** as a gain on the line's curvature (`AimTrim`: the estimator's working
+  point against its line, only on a line and round a steady bend; the planner aims `LinePreview.TrimAt`, gain × curvature,
+  so nothing on a straight).
+
+The loop at 9 to 19 km/h, 25 to 100 m bends, the rig's drill and a tester's (discs 1.6 m ahead of the wheels): the
+implement nearer its pass than tractor-only, mean and 95th percentile, in every case, with no lasting drag either way
+(under 4 cm); before, 2 to 5 cm to one side, and worse than tractor-only with the tester's drill. The slide simulator's
+solve budget is 8800 model steps (p99 8080, from 7360). Tests: `BodyHeadingTests` (Models), `ImplementSteerFullRigTests`
+(`Round_a_boundary_curves_bends_...`, `At_twelve_mph_...`).
+
 ## Setting up a receiver
 
 ### Bynav T1-FD / Unicore UM982, dual antenna

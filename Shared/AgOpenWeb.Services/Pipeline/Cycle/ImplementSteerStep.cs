@@ -126,12 +126,16 @@ public sealed class ImplementSteerStep : IImplementLineSteering
     /// cycle's plane with the Offset Fix (<paramref name="driftE"/>, <paramref name="driftN"/>) added.
     /// <paramref name="plane"/>: the cycle's plane (implement fixes are placed on it). <paramref name="wheelDeg"/>: the
     /// wheel angle sensor's reading (NaN: none, or not fresh). <paramref name="rtkHeld"/>: the position is held over an
-    /// RTK loss.
+    /// RTK loss. <paramref name="dualHeadingDeg"/>: the dual antennas' heading with its offset (NaN: no dual heading).
+    /// The tractor's heading given to the model is the body's (<see cref="BodyHeading"/>): the dual heading, else the
+    /// IMU's with an offset learned from the antenna's travel with the turn taken out, else the fused one.
     /// </summary>
     public void OnFix(GpsData data, Position pos, double antennaE, double antennaN, double driftE, double driftN,
-        double rollDeg, LocalPlane? plane, bool autoSteerEngaged, bool isReverse, double wheelDeg, bool rtkHeld)
+        double rollDeg, LocalPlane? plane, bool autoSteerEngaged, bool isReverse, double wheelDeg, bool rtkHeld,
+        double dualHeadingDeg = double.NaN)
     {
         _stop = SteerStop.None; _stopDetail = null;
+        bool steeredLine = _steered && !_planned;
         _onLine = false; _steered = false; _planned = false;
         _haveFix = false;
         var s = _link.Settings;
@@ -200,8 +204,21 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         double roll = _tractorRoll ? rollDeg : double.NaN;
         double pitch = data.ImuValid ? data.ImuPitch : double.NaN;
         double yawRate = data.ImuValid && double.IsFinite(data.ImuYawRate) ? data.ImuYawRate : double.NaN;
+        var g = s.Chain.Geometry;
+        double fromImu = _bodyHeading.Update(t, antennaE - driftE, antennaN - driftN,
+            data.ImuValid ? data.ImuHeading : double.NaN, !isReverse, pos.Speed, g.AntennaAhead, g.AntennaRight, pos.Heading);
+        // the body's heading where a line steered for the implement bends (not on a planned path, where the model is held),
+        // the fused one on a straight and elsewhere, as before; eased from one to the other over BodyHeadingEaseSeconds
+        bool bodyHeading = steeredLine && _core is { } bc && !bc.Estimator.HoldsWander && bc.BendNear >= BodyHeadingBend;
+        double since = double.IsFinite(_bodyShareT) ? Math.Max(0, t - _bodyShareT) : 0;
+        _bodyShareT = t;
+        _bodyShare = Math.Clamp(_bodyShare + (bodyHeading ? 1 : -1) * since / BodyHeadingEaseSeconds, 0, 1);
+        double eased = double.IsFinite(fromImu) && double.IsFinite(pos.Heading)
+            ? pos.Heading + _bodyShare * ChainModel.Wrap((fromImu - pos.Heading) * Math.PI / 180) * 180 / Math.PI
+            : pos.Heading;
+        double heading = double.IsFinite(dualHeadingDeg) ? dualHeadingDeg : eased;
         _fix = new SteerTractorFix(t, antennaE - driftE, antennaN - driftN, pos.Altitude, Math.Abs(pos.Speed) * (isReverse ? -1 : 1),
-            pos.Heading, roll, pitch, yawRate, wheelDeg, data.FixQuality == 4);
+            heading, roll, pitch, yawRate, wheelDeg, data.FixQuality == 4);
 
         var core = _core!;
         if (_link.Map is { } map) core.Map = map();
@@ -217,6 +234,13 @@ public sealed class ImplementSteerStep : IImplementLineSteering
 
     private HeardImplementFix _pending;
     private bool _hasPending;
+    private readonly BodyHeading _bodyHeading = new();
+    private double _bodyShare, _bodyShareT = double.NaN;
+    /// <summary>How long the heading given to the model takes to go from the fused one to the body's, or back.</summary>
+    public const double BodyHeadingEaseSeconds = 2.0;
+    /// <summary>A line bending this sharply (1/m) near the implement gets the body's heading: a 400 m radius puts the
+    /// antenna's course a fifth of a degree off the body's with the antenna 1.5 m ahead.</summary>
+    public const double BodyHeadingBend = 1.0 / 400;
 
     private void TakeImplementFixes(ImplementSteerCore core, LocalPlane plane, ImplementSteerSettings s, double upTo)
     {
@@ -365,6 +389,8 @@ public sealed class ImplementSteerStep : IImplementLineSteering
     private void Restart()
     {
         _core?.Restart();
+        _bodyHeading.Reset();
+        _bodyShare = 0; _bodyShareT = double.NaN;
         _receiverTime = null;
         _dayOffsetCs = 0; _lastTractorCs = -1; _minLate = double.NaN;
         _implementRollFitted = false; _rollBorrowed = false; _implementRtk = true;

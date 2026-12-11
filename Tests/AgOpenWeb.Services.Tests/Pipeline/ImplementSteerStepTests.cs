@@ -99,7 +99,7 @@ public class ImplementSteerStepTests
             var data = new GpsData
             {
                 CurrentPosition = pos, FixQuality = TractorRtk ? 4 : 5, IsValid = true,
-                ImuValid = TractorRoll, ImuRoll = Roll, ImuPitch = 0, FixTimeCentiseconds = Cs,
+                ImuValid = TractorRoll, ImuHeading = H * 180 / Math.PI, ImuRoll = Roll, ImuPitch = 0, FixTimeCentiseconds = Cs,
             };
             Step.OnFix(data, pos, te, tn, 0, 0, Roll, Plane, engaged, false, WheelReading ?? Wheel, rtkHeld: false);
             if (Step.Wants && Step.TrySteer(Line, false, true, out double deg)) Cmd = deg;

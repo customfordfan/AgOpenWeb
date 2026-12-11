@@ -612,6 +612,7 @@ public sealed class ImplementLinePlanner
             var wp = ChainModel.WorkingPoint(s, g);
             double ws = line.Project(wp.E, wp.N, ref workHint, out workOff);
             if (line.HasTarget) workOff -= line.TargetAt(ws);
+            workOff -= line.TrimAt(ws);
             double roll = line.RollAt(ws);
             double held = ws >= _pivotStation ? _tractorRoll : _now.ImplementRoll;
             if (!double.IsFinite(roll) && _mapTrust > 0 && line.GroundAt(ws, out var ig))
@@ -642,6 +643,7 @@ public sealed class ImplementLinePlanner
                 wp = ChainModel.WorkingPoint(s, g);
                 double wst = line.Project(wp.E, wp.N, ref workHint, out workOff);
                 if (line.HasTarget) workOff -= line.TargetAt(wst);
+                workOff -= line.TrimAt(wst);
                 line.Project(s.E, s.N, ref pivotHint, out double tractorOff);
                 double wheelRate = (wheel - lastWheel) / CostStep;
                 lastWheel = wheel;

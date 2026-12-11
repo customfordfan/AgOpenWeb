@@ -64,6 +64,13 @@ public sealed class ImplementSteerCore
     private bool _haveTractor;
 
     public ChainEstimator Estimator { get; }
+    /// <summary>The line's sharpest bend (1/m) from <see cref="BendBehindMetres"/> behind the working point to
+    /// <see cref="BendAheadMetres"/> ahead of it, at the last fix steered: 0 on a straight.</summary>
+    public double BendNear { get; private set; }
+    public const double BendBehindMetres = 20, BendAheadMetres = 30;
+
+    /// <summary>The steady miss round a bend taken back (<see cref="AimTrim"/>); null: not.</summary>
+    public AimTrim? Trim { get; init; } = new();
     public ImplementLinePlanner Planner { get; }
     public PurePursuitTuning Tuning => _tuning;
     public PurePursuitMemory FollowerMemory => _memory;
@@ -209,7 +216,8 @@ public sealed class ImplementSteerCore
     {
         if (double.IsFinite(_lastFixT) && fix.T > _lastFixT) _fixInterval = fix.T - _lastFixT;
         _lastFixT = fix.T;
-        if (lineMoved) _plan.Valid = false;
+        if (lineMoved) { _plan.Valid = false; Trim?.Reset(); }
+        line.Trim = 0;
         var (e, n, _) = Pivot(fix);
         line.TakeRollFrom(_track);
         if (Ground is not null)
@@ -238,6 +246,30 @@ public sealed class ImplementSteerCore
         if (MovesOnByAge && age > 1e-3) state = MovedOn(state, fix.T, age);
         double since = fix.T - _lastPlanT;
         _lastPlanT = fix.T;
+        BendNear = 0;
+        if (line.Count > 1)
+        {
+            var bw = Estimator.WorkingPoint;
+            int bh = line.AnchorHint;
+            double bs = line.Project(bw.E, bw.N, ref bh, out _);
+            for (double d = -BendBehindMetres; d <= BendAheadMetres; d += 2)
+                BendNear = Math.Max(BendNear, Math.Abs(line.CurvatureAt(bs + d)));
+        }
+        // on a line only: a path planned for the tractor (a U-turn) has a target of its own, and keeps what was learned
+        if (Trim is not null && !line.HasTarget)
+        {
+            {
+                var w = Estimator.WorkingPoint;
+                int h = line.AnchorHint;
+                double ws = line.Project(w.E, w.N, ref h, out double lateral);
+                // learned only round a steady bend: where it starts or ends the working point swings as the plan expects
+                double k = line.CurvatureAt(ws), steady = AimTrim.SteadyMetres;
+                bool settled = Math.Abs(line.CurvatureAt(ws - steady) - k) <= AimTrim.SteadyShare * Math.Abs(k)
+                    && Math.Abs(line.CurvatureAt(ws + steady) - k) <= AimTrim.SteadyShare * Math.Abs(k);
+                line.Trim = settled ? Trim.Update(lateral - line.TargetAt(ws), k, since, fix.SpeedMs) : Trim.Gain;
+                line.TrimMaxM = Trim.MaxM;
+            }
+        }
         _clock.Restart();
         bool direct = Planner.Machine.SendsWheelAngles;
         bool solved = Planner.Solve(state, line, _memory, direct ? _sent : _lastCommand, _plan, since, _fixInterval, mapTrust);
@@ -286,6 +318,7 @@ public sealed class ImplementSteerCore
     public void Restart()
     {
         Estimator.Reset();
+        Trim?.Reset();
         _plan.Valid = false;
         _memory = default;
         _lastFollowT = double.NaN; _lastFixT = double.NaN; _lastPlanT = double.NegativeInfinity;

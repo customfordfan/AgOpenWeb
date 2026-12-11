@@ -242,6 +242,35 @@ public sealed class LinePreview
         if (lateral != 0 || headingOff != 0) HasTarget = true;
     }
 
+    /// <summary>The steady miss round a bend the planner's model leaves, measured and taken back, as a gain on the line's
+    /// curvature (<see cref="AimTrim"/>, square metres): the working point is aimed <see cref="TrimAt"/> right of its
+    /// target. 0: none. Not part of <see cref="TargetAt"/>, which the miss is measured against.</summary>
+    public double Trim { get; set; }
+
+    /// <summary>The most <see cref="TrimAt"/> shifts the aim, metres.</summary>
+    public double TrimMaxM { get; set; } = 0.3;
+
+    /// <summary>The shift of the working point's aim at <paramref name="station"/>, metres right of its target:
+    /// <see cref="Trim"/> times the line's curvature there.</summary>
+    public double TrimAt(double station)
+    {
+        if (Trim == 0 || _count == 0) return 0;
+        return Math.Clamp(Trim * CurvatureAt(station), -TrimMaxM, TrimMaxM);
+    }
+
+    /// <summary>The line's curvature at <paramref name="station"/> (1/m, between the two nearest points; held past the
+    /// ends).</summary>
+    public double CurvatureAt(double station)
+    {
+        if (_count == 0) return 0;
+        double x = (station - Start) / Spacing;
+        if (x <= 0) return _k[0];
+        if (x >= _count - 1) return _k[_count - 1];
+        int i = (int)x;
+        double f = x - i;
+        return _k[i] + (_k[i + 1] - _k[i]) * f;
+    }
+
     /// <summary>The working point's target at <paramref name="station"/>: metres right of the path (between the two
     /// nearest points; held past the ends). 0 on a line.</summary>
     public double TargetAt(double station)

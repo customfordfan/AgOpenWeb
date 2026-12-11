@@ -1356,9 +1356,13 @@ public sealed class GpsPipelineService : IGpsPipelineService
             // the app's simulator's own wheels on its fixes: a steer module answering then reads a parked tractor's
             double wheel = double.IsFinite(data.SimulatorWheelDeg) ? data.SimulatorWheelDeg
                 : wheelFresh ? steerData.ActualSteerAngle : double.NaN;
+            // the dual antennas' own heading is the body's (the fused one may be held to the antenna's course)
+            var con = _configStore.Connections;
+            double dual = con.IsDualGps && data.HasDualHeading
+                ? _poseStep.SentenceHeading + con.DualHeadingOffset : double.NaN;
             implementSteer.OnFix(data, pos, antennaE, antennaN, driftE + hold.OffsetE, driftN + hold.OffsetN,
                 _poseStep.Roll, headingPlane ?? committedLocalPlane, autoSteerEngaged, _poseStep.IsReverse,
-                wheel, hold.IsHolding);
+                wheel, hold.IsHolding, dual);
         }
 
         // ── Step 11: the guidance (GuidanceStep): the line shown, the steering, free drive ──
