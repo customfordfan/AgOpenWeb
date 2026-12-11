@@ -118,9 +118,12 @@ public sealed class SimulatedImplementGps
     }
 
     /// <summary>The implement board's <c>$PANDA</c> (no time: the simulator's fixes have none, and the app pairs such a
-    /// fix with the tractor's latest; no IMU heading; its roll with the operator's roll settings undone, so the app's roll
-    /// used is the implement's own; W1 in work).</summary>
-    internal static string Panda(StringBuilder sb, Wgs84 ll, double up, double speedMs, double rollDeg, bool inWork, ConnectionConfig c)
+    /// fix with the tractor's latest; W1 in work). With <paramref name="imuHeadingDeg"/> a board with an IMU: its heading
+    /// and its roll, with the operator's roll settings undone, so the app's roll used is the implement's own. Without one
+    /// (NaN) a board with no IMU: heading 65535, and the app reads no roll from it (as from the AiO firmware, whose roll
+    /// field means nothing without an IMU), so the steering borrows the tractor's.</summary>
+    internal static string Panda(StringBuilder sb, Wgs84 ll, double up, double speedMs, double rollDeg, bool inWork, ConnectionConfig c,
+        double imuHeadingDeg = double.NaN)
     {
         double roll = rollDeg + c.ImplementGpsRollZero;
         if (c.ImplementGpsRollInvert) roll = -roll;
@@ -130,7 +133,13 @@ public sealed class SimulatedImplementGps
         Degrees(sb, Math.Abs(ll.Latitude), 2).Append(',').Append(ll.Latitude >= 0 ? 'N' : 'S').Append(',');
         Degrees(sb, Math.Abs(ll.Longitude), 3).Append(',').Append(ll.Longitude >= 0 ? 'E' : 'W').Append(',');
         sb.Append("4,14,0.7,").Append(up.ToString("0.000", ci)).Append(",1.0,");
-        sb.Append((Math.Abs(speedMs) / 0.514444).ToString("0.000", ci)).Append(",65535,");
+        sb.Append((Math.Abs(speedMs) / 0.514444).ToString("0.000", ci)).Append(',');
+        if (double.IsFinite(imuHeadingDeg))
+        {
+            int tenths = (int)Math.Round(imuHeadingDeg * 10) % 3600;
+            sb.Append((tenths < 0 ? tenths + 3600 : tenths).ToString(ci)).Append(',');
+        }
+        else sb.Append("65535,");
         sb.Append(((int)Math.Round(roll * 10)).ToString(ci)).Append(",,,").Append(inWork ? "W1" : "W0");
         byte sum = 0;
         for (int i = 1; i < sb.Length; i++) sum ^= (byte)sb[i];
