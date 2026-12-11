@@ -128,6 +128,8 @@ namespace AgOpenWeb.Services
         // Realistic roll, pitch and side draft (phase 7b; fork only): the tractor driven by phase 5b's physics.
         private RealisticSimulation? _realistic;
         private bool _isRealistic;
+        // The implement's GPS without the tick box: the profiles' implement followed behind CSim's tractor (fork only).
+        private SimulatedImplementGps? _implementGps;
 
         /// <inheritdoc/>
         /// <remarks>Only with a configuration (the app's simulator): a simulator built without one, a test's own, stays
@@ -141,8 +143,12 @@ namespace AgOpenWeb.Services
                 if (on == _isRealistic) return;
                 _isRealistic = on;
                 _realistic?.Unplace();
+                _implementGps?.Unplace();
             }
         }
+
+        /// <summary>The implement's GPS without the tick box (null until it first steps): for the tests that read its truth.</summary>
+        public SimulatedImplementGps? ImplementGps => _implementGps;
 
         /// <summary>The realistic simulation (null until it first steps): for the tests that read its truth.</summary>
         public RealisticSimulation? Realistic => _realistic;
@@ -194,6 +200,7 @@ namespace AgOpenWeb.Services
         public void Initialize(Wgs84 startPosition)
         {
             _realistic?.Unplace();
+            _implementGps?.Unplace();
             _currentPosition = startPosition;
             _initialPosition = startPosition;
             _headingRadians = 0;
@@ -319,6 +326,16 @@ namespace AgOpenWeb.Services
 
             // Raise event
             GpsDataUpdated?.Invoke(this, new GpsSimulationEventArgs(data));
+
+            // and the implement's board, with Network IO › Implement GPS on (as the realistic simulation sends it)
+            if (_config != null)
+            {
+                _implementGps ??= new SimulatedImplementGps(_config);
+                double speedMs = effectiveStep / Math.Max(1e-6, dtSeconds);
+                string? implement = _implementGps.Step(_currentPosition, _headingRadians, dtSeconds > 0 ? speedMs : 0,
+                    _steerAngleAverage, dtSeconds, altitude);
+                if (implement != null) ImplementSentence?.Invoke(implement);
+            }
         }
 
         /// <summary>A step of the realistic simulation (phase 7b): the wheels, the tractor's travel and its attitude are the
@@ -361,6 +378,7 @@ namespace AgOpenWeb.Services
         public void Reset()
         {
             _realistic?.Unplace();
+            _implementGps?.Unplace();
             _currentPosition = _initialPosition;
             _headingRadians = 0;
             _steerAngle = 0;
@@ -378,6 +396,7 @@ namespace AgOpenWeb.Services
             {
                 _headingRadians = NormalizeHeading(headingRadians);
                 _realistic?.Unplace();
+                _implementGps?.Unplace();
             }
         }
 
