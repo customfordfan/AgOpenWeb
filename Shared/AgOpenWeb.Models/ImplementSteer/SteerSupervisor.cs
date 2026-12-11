@@ -25,8 +25,6 @@ public enum SteerStop : byte
     SolverFailed,
     /// <summary>The wheels did not reach the angle asked for 2 s: a steering fault.</summary>
     SteeringFault,
-    /// <summary>The implement went well off its line and did not come back (a runaway).</summary>
-    GrowingError,
     /// <summary>The setting cannot steer with these settings (Stanley chosen, a measure missing).</summary>
     NotSetUp,
 }
@@ -43,7 +41,6 @@ public static class SteerStops
         SteerStop.ImplementRollLost => "AutoSteer off: the implement's roll sensor stopped reporting",
         SteerStop.SolverFailed => "AutoSteer off: steering for the implement could not plan twice running",
         SteerStop.SteeringFault => "AutoSteer off: the wheels did not follow the angle asked for 2 s - check the steering",
-        SteerStop.GrowingError => "AutoSteer off: the implement went well off its line and did not come back",
         SteerStop.NotSetUp => "AutoSteer off: steering for the implement can't steer: " + (detail ?? "not set up"),
         _ => "",
     };
@@ -111,57 +108,5 @@ public sealed class WheelFollowWatch
             if (_askedAt[i] <= t) return cmd;
         }
         return cmd;
-    }
-}
-
-/// <summary>
-/// The implement run away from its line (phase 8): a fault the planner can't correct (the steering turning the wrong
-/// way, wheels that do not answer with no sensor to tell, a broken hitch measure, the implement sliding beyond anything
-/// modelled, a receiver drifting). Each fix gives two numbers: how much further off the line the implement is than the
-/// plan expected, and its distance off the line itself. A second in which the implement was at least
-/// <see cref="StopAtM"/> off its line, at least <see cref="PastPlanM"/> further off than planned, and no nearer than the
-/// second before (by <see cref="ComeBackM"/>) counts; <see cref="Seconds"/> of them running is a stop. A bump comes back;
-/// the implement dragged inside a bend or cutting a corner is where the plan said it would be, or comes back; a runaway
-/// does neither. These are a runaway's numbers, not a precision limit: at 0.3 m and 4 s of 3 cm more each the realistic
-/// simulator's bends took AutoSteer off (T, 11 Dec 2026, "still way way too sensitive"), and tractor-only guidance never
-/// takes AutoSteer off for the implement at all. Steered the wrong way the implement is past 1 m within seconds.
-/// Pure; one thread.
-/// </summary>
-public sealed class GrowingErrorWatch
-{
-    /// <summary>Near the line: coming onto it ends once the implement is this close (not a stop threshold).</summary>
-    public const double MinErrorM = 0.30;
-    /// <summary>The implement this far off its line, at least, before it can be a runaway, metres.</summary>
-    public const double StopAtM = 1.0;
-    /// <summary>And this much further off than the plan expected, metres.</summary>
-    public const double PastPlanM = 0.5;
-    /// <summary>A second this much nearer than the one before is the implement coming back, metres.</summary>
-    public const double ComeBackM = 0.05;
-    /// <summary>Seconds running far off and not coming back: a stop.</summary>
-    public const int Seconds = 5;
-
-    private double _secondStart = double.NaN, _secondMax, _secondOff, _lastMax = double.NaN;
-    private int _away;
-
-    public void Reset()
-    {
-        _secondStart = double.NaN; _lastMax = double.NaN; _away = 0; _secondMax = 0; _secondOff = 0;
-    }
-
-    /// <summary>One fix: the time, how much further off its line the implement is than planned, and its distance off
-    /// the line (metres; NaN: the first is the distance too). True: a stop.</summary>
-    public bool Add(double t, double pastPlanM, double offM = double.NaN)
-    {
-        if (!double.IsFinite(pastPlanM) || !double.IsFinite(t)) return false;
-        double a = Math.Abs(pastPlanM);
-        double off = double.IsFinite(offM) ? Math.Abs(offM) : a;
-        if (double.IsNaN(_secondStart) || t < _secondStart) { _secondStart = t; _secondMax = a; _secondOff = off; return false; }
-        if (t - _secondStart < 1.0) { _secondMax = Math.Max(_secondMax, a); _secondOff = Math.Max(_secondOff, off); return false; }
-        bool far = _secondMax >= PastPlanM && _secondOff >= StopAtM;
-        bool notBack = !double.IsFinite(_lastMax) || _secondMax > _lastMax - ComeBackM;
-        _away = far && notBack ? _away + 1 : 0;
-        _lastMax = _secondMax;
-        _secondStart = t; _secondMax = a; _secondOff = off;
-        return _away >= Seconds;
     }
 }

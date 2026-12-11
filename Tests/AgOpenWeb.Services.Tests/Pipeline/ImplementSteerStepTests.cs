@@ -262,32 +262,19 @@ public class ImplementSteerStepTests
     }
 
     [Test]
-    public void An_error_that_keeps_growing_stops_it()
+    // T, 11 Dec 2026: no stop for the implement's distance off its line, as in the original program (a stop for an
+    // error that kept growing took AutoSteer off round ordinary bends). The drill slid 1.75 m off and held there by
+    // wheels that go straight whatever is asked, with no wheel angle sensor to tell: AutoSteer stays on, the operator
+    // sees the distance
+    public void The_implement_far_off_its_line_is_no_stop_of_its_own()
     {
         var rig = new Rig();
         Assert.That(rig.Run(10), Is.EqualTo(SteerStop.None));
-        // the drill slides away faster than the tractor can bring it back (the wheels go straight whatever is asked,
-        // with no wheel angle sensor to tell): 1.75 m off and not coming back
         rig.FollowCommand = false;
         rig.WheelReading = double.NaN;
         rig.SlipLeft = 1.0;
-        Assert.That(rig.Run(10), Is.EqualTo(SteerStop.GrowingError));
-    }
-
-    [Test]
-    // Coming onto a line the growing error is judged against the plan's own forecast (a drill swung out by a turn by
-    // hand goes on further off for seconds, as planned): a plan that has given up, its forecast following the drill
-    // away, still stops it once the drill is further out than the rig and the tractor's turn can explain
-    public void A_steering_that_turns_the_wrong_way_while_coming_onto_the_line_still_stops_it()
-    {
-        var rig = new Rig { E = -4, H = 45 * Math.PI / 180, Psi = 80 * Math.PI / 180 };
-        Assert.That(rig.Run(4), Is.EqualTo(SteerStop.None));
-        // still on its way to the line: the wheels turn the other way from the angle asked, with no wheel angle sensor
-        // to tell
-        Assert.That(Math.Abs(rig.ImplementAt(ToolToAxle).E), Is.GreaterThan(0.5), "still coming onto the line");
-        rig.InvertCommand = true;
-        rig.WheelReading = double.NaN;
-        Assert.That(rig.Run(20), Is.EqualTo(SteerStop.GrowingError));
+        Assert.That(rig.Run(30), Is.EqualTo(SteerStop.None));
+        Assert.That(Math.Abs(rig.ImplementAt(ToolToAxle).E), Is.GreaterThan(1.0), "the drill is well off its line");
     }
 
     [Test]
@@ -315,21 +302,5 @@ public class ImplementSteerStepTests
         Assert.That(rig.Run(25), Is.EqualTo(SteerStop.None));
         Assert.That(rig.Link.Learned, Is.Not.Null);
         Assert.That(rig.Link.Learned!.Value.Pair, Is.EqualTo("rig"));
-    }
-
-    [Test]
-    // T, 11 Dec 2026: "the implement keeps going away from the line is still way way too sensitive". A drill sliding a
-    // little downhill that the steering brings back, and the steering turning the wrong way, which it does not
-    public void A_slide_the_steering_holds_is_no_runaway_and_wheels_turning_the_wrong_way_are()
-    {
-        var rig = new Rig();
-        Assert.That(rig.Run(10), Is.EqualTo(SteerStop.None));
-        rig.SlipLeft = 0.3;
-        Assert.That(rig.Run(30), Is.EqualTo(SteerStop.None), "a slide the steering holds");
-        rig.SlipLeft = 0;
-        Assert.That(rig.Run(10), Is.EqualTo(SteerStop.None));
-        rig.InvertCommand = true;
-        rig.WheelReading = double.NaN;
-        Assert.That(rig.Run(30), Is.EqualTo(SteerStop.GrowingError), "the wheels turning the wrong way");
     }
 }
