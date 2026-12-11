@@ -79,7 +79,7 @@ public sealed class RealisticSimulation
     /// <paramref name="dtSeconds"/> of driving from where the last step left the tractor (or from
     /// <paramref name="pivot"/> and <paramref name="headingRadians"/> when it is to be placed), the wheels asked to
     /// <paramref name="steerCommandDeg"/>, at <paramref name="speedMs"/> (negative in reverse). Returns the implement
-    /// board's sentence when one is due (a trailed implement only), else null.
+    /// board's sentence when one is due (an implement with a receiver), else null.
     /// </summary>
     public string? Step(Wgs84 pivot, double headingRadians, double steerCommandDeg, double speedMs, double dtSeconds)
     {
@@ -153,30 +153,8 @@ public sealed class RealisticSimulation
     private string? ImplementSentence()
     {
         if (_rig?.ImplementAntenna is not { } x) return null;
-        var c = _config.Connections;
-        double roll = x.Roll + c.ImplementGpsRollZero;
-        if (c.ImplementGpsRollInvert) roll = -roll;
         var ll = _plane!.ConvertGeoCoordToWgs84(new GeoCoord(x.N, x.E));
-        var ci = CultureInfo.InvariantCulture;
-        var sb = _sentence.Clear();
-        sb.Append("$PANDA,,");
-        Degrees(sb, Math.Abs(ll.Latitude), 2).Append(',').Append(ll.Latitude >= 0 ? 'N' : 'S').Append(',');
-        Degrees(sb, Math.Abs(ll.Longitude), 3).Append(',').Append(ll.Longitude >= 0 ? 'E' : 'W').Append(',');
-        sb.Append("4,14,0.7,").Append(x.Up.ToString("0.000", ci)).Append(",1.0,");
-        sb.Append((Math.Abs(_rig.Speed) / 0.514444).ToString("0.000", ci)).Append(",65535,");
-        sb.Append(((int)Math.Round(roll * 10)).ToString(ci)).Append(",,,").Append(_rig.InWork ? "W1" : "W0");
-        byte sum = 0;
-        for (int i = 1; i < sb.Length; i++) sum ^= (byte)sb[i];
-        sb.Append('*').Append(sum.ToString("X2", ci));
-        return sb.ToString();
-    }
-
-    private static StringBuilder Degrees(StringBuilder sb, double value, int degreeDigits)
-    {
-        int d = (int)value;
-        double minutes = (value - d) * 60;
-        return sb.Append(d.ToString(degreeDigits == 2 ? "00" : "000", CultureInfo.InvariantCulture))
-            .Append(minutes.ToString("00.0000000", CultureInfo.InvariantCulture));
+        return SimulatedImplementGps.Panda(_sentence, ll, x.Up, _rig.Speed, x.Roll, _rig.InWork, _config.Connections);
     }
 
     /// <summary>What the rig is built from in the profiles, as one number: another machine builds it again.</summary>
@@ -194,6 +172,7 @@ public sealed class RealisticSimulation
             Add(t.TrailingToolToPivotLength); Add(t.TrailingMaxAngle);
             Add(t.IsToolTrailing ? 1 : 0); Add(t.IsToolTBT ? 1 : 0); Add(t.IsToolRearFixed ? 1 : 0); Add(t.IsToolFrontFixed ? 1 : 0);
             Add(c.ImplementGpsAntennaHeight); Add(c.ImplementGpsAntennaRight); Add(c.ImplementGpsAntennaBehindHitch);
+            Add(c.ImplementGpsEnabled ? 1 : 0);
             return h;
         }
     }
@@ -232,7 +211,8 @@ public sealed class RealisticSimulation
     }
 
     /// <summary>The tool profile's implement: its type, width and lengths; an ordinary machine of that width's masses, tyres
-    /// and openers. A trailed one carries a receiver where Network IO › Implement GPS says it is.</summary>
+    /// and openers. A trailed one carries a receiver where Network IO › Implement GPS says it is, a mounted one only with
+    /// Implement GPS on.</summary>
     public static ImplementSpec Implement(ConfigurationStore config)
     {
         var t = config.Tool; var c = config.Connections;
@@ -254,8 +234,7 @@ public sealed class RealisticSimulation
             if (t.IsToolTBT)
             {
                 double cart = Positive(Math.Abs(t.TankTrailingHitchLength), 3, 0.5, 20);
-                double behind = c.ImplementGpsAntennaBehindHitch > 0 && double.IsFinite(c.ImplementGpsAntennaBehindHitch)
-                    ? c.ImplementGpsAntennaBehindHitch : toAxle;
+                double behind = AntennaBehind(c, toAxle);
                 return new ImplementSpec
                 {
                     Name = "tow-between", Linkage = Linkage.TowBetween, Width = w, ToWork = toWork, Tool = tool,
@@ -270,7 +249,7 @@ public sealed class RealisticSimulation
             return new ImplementSpec
             {
                 Name = "trailed", Linkage = Linkage.Drawbar, Width = w, ToWork = toWork, Tool = tool,
-                Antenna = new AntennaSpec(toAxle, right, height),
+                Antenna = new AntennaSpec(AntennaBehind(c, toAxle), right, height),
             };
         }
         double reach = double.IsFinite(t.WorkingPointFromHitch) ? t.WorkingPointFromHitch : 0;
@@ -278,13 +257,26 @@ public sealed class RealisticSimulation
             return new ImplementSpec
             {
                 Name = "front", Linkage = Linkage.FrontMounted, Width = w, MountedReach = reach,
-                MountedMass = Math.Clamp(120 * w, 300, 3000), Antenna = null,
+                MountedMass = Math.Clamp(120 * w, 300, 3000), Antenna = MountedAntenna(c, right, height),
             };
         return new ImplementSpec
         {
             Name = "rear", Linkage = Linkage.RearMounted, Width = w, MountedReach = reach,
             MountedMass = Math.Clamp(300 * w, 300, 4000), MountedOpenerStiffness = 15000 * w, MountedOpenerSidePull = 20 * w,
-            Antenna = null,
+            Antenna = MountedAntenna(c, right, height),
         };
     }
+
+    /// <summary>A trailed implement's antenna behind its hitch: where Network IO › Implement GPS says it is (the app steers
+    /// by that measure; put at the implement's axle, the simulator's fixes were off by the difference), the axle when it is
+    /// not measured.</summary>
+    private static double AntennaBehind(ConnectionConfig c, double toAxle) =>
+        c.ImplementGpsAntennaBehindHitch > 0 && double.IsFinite(c.ImplementGpsAntennaBehindHitch) ? c.ImplementGpsAntennaBehindHitch : toAxle;
+
+    /// <summary>A mounted implement carries a receiver only with Network IO › Implement GPS on, where it says (its distance
+    /// on from the hitch, as the app's chain takes it).</summary>
+    private static AntennaSpec? MountedAntenna(ConnectionConfig c, double right, double height) =>
+        c.ImplementGpsEnabled
+            ? new AntennaSpec(double.IsFinite(c.ImplementGpsAntennaBehindHitch) ? Math.Max(0, c.ImplementGpsAntennaBehindHitch) : 0, right, height)
+            : null;
 }

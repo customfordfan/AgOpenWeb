@@ -129,13 +129,13 @@ public class ImplementSteerFullRigTests
     /// <summary><paramref name="metres"/> along the AB line's pass 0 from a standing start on it, AutoSteer on, the
     /// steering for the implement <paramref name="on"/>; the drill's working point against its pass from 80 m on.</summary>
     private Run Drive(bool on, double metres, double startRight = 0, double startHeading = 0, double handSteer = 0,
-        double handSeconds = 0, double radius = 0, int turn = 1)
+        double handSeconds = 0, double radius = 0, int turn = 1, bool realistic = true)
     {
         if (radius > 0) UseCurve(radius, turn);
         var c = ConfigurationStore.Instance;
         _link.Settings = new ImplementSteerSettings(on,
             ProfileChain.From(c.Vehicle, c.Tool, c.Connections, c.Guidance, c.AutoSteer), null, 1, "rig", false, 0, null);
-        var sim = new GpsSimulationService(c) { IsRealistic = true };
+        var sim = new GpsSimulationService(c) { IsRealistic = realistic };
         // the pass lies half the implement's width right of the line: start the tractor there, facing north
         var at = _plane.ConvertGeoCoordToWgs84(new GeoCoord(radius > 0 ? -400 : -100, ToolWidth / 2 + startRight));
         sim.Initialize(at);
@@ -165,9 +165,17 @@ public class ImplementSteerFullRigTests
             if (r.AutoSteerDisengagedThisCycle) stopped = $"{r.DisengageReason} after {travelled:F0} m";
             steer = r.IsAutoSteerEngaged ? r.Guidance?.SteerAngle ?? 0 : 0;
             if (_link.View.Steering) steered++;
-            var rig = sim.Realistic!.Rig!;
-            var w = rig.WorkingPoint;
-            var wp = _plane.ConvertWgs84ToGeoCoord(sim.Realistic.Plane!.ConvertGeoCoordToWgs84(new GeoCoord(w.N, w.E)));
+            GeoCoord wp;
+            if (realistic)
+            {
+                var w = sim.Realistic!.Rig!.WorkingPoint;
+                wp = _plane.ConvertWgs84ToGeoCoord(sim.Realistic.Plane!.ConvertGeoCoordToWgs84(new GeoCoord(w.N, w.E)));
+            }
+            else
+            {
+                var w = sim.ImplementGps!.Working;
+                wp = _plane.ConvertWgs84ToGeoCoord(sim.ImplementGps.Plane!.ConvertGeoCoordToWgs84(new GeoCoord(w.N, w.E)));
+            }
             if (radius > 0)
             {
                 if (double.IsFinite(lastN)) travelled += Math.Sqrt(Sq(wp.Northing - lastN) + Sq(wp.Easting - lastE));
@@ -257,6 +265,58 @@ public class ImplementSteerFullRigTests
     // put on after a turn by hand, the drill still swung round behind the tractor: as the tractor turns onto the line
     // the drill goes on further off it for seconds, as the plan expects, and "the implement kept moving further off its
     // line" took AutoSteer off 10 to 12 m after it went on
+    // T (11 Dec 2026): "it says no implement GPS when I try to engage AutoSteer in the simulator". Without the realistic
+    // tick box the simulator sent no implement board's sentences, so AutoSteer went off a few seconds after it went on.
+    [TestCase(0, 1)]
+    [TestCase(60, 1)]
+    [TestCase(60, -1)]
+    [TestCase(25, 1)]
+    [TestCase(25, -1)]
+    public void Without_the_realistic_tick_box_the_simulator_gives_the_implement_its_GPS(double radius, int turn)
+    {
+        double metres = radius > 0 ? 300 + radius * Math.PI * 170 / 180 + 60 : 500;
+        var tractorOnly = Drive(false, metres, radius: radius, turn: turn, realistic: false);
+        TearDown(); SetUp();
+        var forImplement = Drive(true, metres, radius: radius, turn: turn, realistic: false);
+        TestContext.Out.WriteLine($"R{radius} {turn}: tractor-only mean {tractorOnly.MeanM * 100:F2} cm, p95 {tractorOnly.P95M * 100:F2}; " +
+            $"for the implement mean {forImplement.MeanM * 100:F2} cm, p95 {forImplement.P95M * 100:F2}, " +
+            $"steered for it {forImplement.Steered} of {forImplement.Fixes}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(tractorOnly.Stopped, Is.Null);
+            Assert.That(forImplement.Stopped, Is.Null, "no stop: the implement's GPS is there");
+            Assert.That(forImplement.Steered, Is.GreaterThan(forImplement.Fixes * 0.9));
+            Assert.That(forImplement.MeanM, Is.LessThanOrEqualTo(tractorOnly.MeanM), "mean: never worse than tractor-only");
+            Assert.That(forImplement.P95M, Is.LessThanOrEqualTo(tractorOnly.P95M), "p95: never worse than tractor-only");
+        });
+    }
+
+    [Test]
+    public void Without_the_realistic_tick_box_a_mounted_implement_has_its_GPS_too()
+    {
+        void Rear()
+        {
+            var c = ConfigurationStore.Instance;
+            c.Tool.IsToolTrailing = false; c.Tool.IsToolRearFixed = true;
+            c.Vehicle.ThreePointHitchLength = 1.1; c.Tool.WorkingPointFromHitch = 1.0;
+            c.Connections.ImplementGpsAntennaBehindHitch = 0.8;
+        }
+        double metres = 300 + 60 * Math.PI * 170 / 180 + 60;
+        Rear();
+        var tractorOnly = Drive(false, metres, radius: 60, turn: 1, realistic: false);
+        TearDown(); SetUp(); Rear();
+        var run = Drive(true, metres, radius: 60, turn: 1, realistic: false);
+        TestContext.Out.WriteLine($"rear mounted, R60: tractor-only mean {tractorOnly.MeanM * 100:F2} cm, p95 {tractorOnly.P95M * 100:F2}; " +
+            $"for the implement mean {run.MeanM * 100:F2} cm, p95 {run.P95M * 100:F2}, steered {run.Steered} of {run.Fixes}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(run.Stopped, Is.Null, "no stop: the mounted implement's GPS is there");
+            Assert.That(run.Steered, Is.GreaterThan(run.Fixes * 0.9));
+            Assert.That(run.MeanM, Is.LessThanOrEqualTo(tractorOnly.MeanM), "mean: never worse than tractor-only");
+            Assert.That(run.P95M, Is.LessThanOrEqualTo(tractorOnly.P95M), "p95: never worse than tractor-only");
+        });
+    }
+
     [TestCase(-15, 60, -15, 6)]
     [TestCase(-10, 180, 30, 8)]
     [TestCase(-20, 90, -30, 5)]

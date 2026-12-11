@@ -379,6 +379,15 @@ parked tractor's wheels). It had a yaw rate of 0 and no wheels, and the implemen
 T saw the simulator miss the precision reported, a 6 m drill 15 cm off a 60 m bend against tractor-only's 6, 29 against
 19 on a 25 m one; with both, 0.9 and 3.3 cm. Tests: `ImplementSteerFullRigTests` (`Round_a_bend_...`),
 `RealisticSimulatorTests` (`Each_fix_says_how_fast_the_tractor_turns_...`).
+**The implement's GPS without the tick box** (11 Dec 2026; T: "it says no implement GPS when I try to engage AutoSteer in
+the simulator"): only the realistic simulation sent the implement board's sentences, so unticked, steering for the
+implement had no implement fix and took AutoSteer off as it went on. With Network IO › Implement GPS on, CSim's tractor now
+pulls the profiles' implement too (`SimulatedImplementGps`, `Services/Simulation`: the app's own chain, `ChainModel` from
+`ProfileChain.From`, trailed, TBT or mounted, on firm level ground with no slip; the tractor's place and heading CSim's at
+every step) and sends its `$PANDA` ten times a second, as the realistic one does (`SimulatedImplementGps.Panda`, which both
+use). The realistic rig puts a trailed implement's antenna where Network IO says (it was at the implement's axle whatever
+the measure), and gives a mounted one a receiver with Implement GPS on. Tests: `ImplementSteerFullRigTests`
+(`Without_the_realistic_tick_box_...`: a 25 m bend 2.6 cm mean against tractor-only's 32.6).
 
 ### Steering the tractor for the implement
 Network IO › Implement GPS › *Steer the tractor for the implement* (`Connections.ImplementSteerEnabled`,
