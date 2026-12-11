@@ -25,8 +25,6 @@ public enum SteerStop : byte
     SolverFailed,
     /// <summary>The wheels did not reach the angle asked for 2 s: a steering fault.</summary>
     SteeringFault,
-    /// <summary>The implement's distance off its line kept growing.</summary>
-    GrowingError,
     /// <summary>The setting cannot steer with these settings (Stanley chosen, a measure missing).</summary>
     NotSetUp,
 }
@@ -43,7 +41,6 @@ public static class SteerStops
         SteerStop.ImplementRollLost => "AutoSteer off: the implement's roll sensor stopped reporting",
         SteerStop.SolverFailed => "AutoSteer off: steering for the implement could not plan twice running",
         SteerStop.SteeringFault => "AutoSteer off: the wheels did not follow the angle asked for 2 s - check the steering",
-        SteerStop.GrowingError => "AutoSteer off: the implement kept moving further off its line",
         SteerStop.NotSetUp => "AutoSteer off: steering for the implement can't steer: " + (detail ?? "not set up"),
         _ => "",
     };
@@ -111,41 +108,5 @@ public sealed class WheelFollowWatch
             if (_askedAt[i] <= t) return cmd;
         }
         return cmd;
-    }
-}
-
-/// <summary>
-/// The implement's distance off its line, kept growing (phase 8): a fault the planner can't correct (a broken hitch
-/// measure, the implement sliding beyond anything modelled, a receiver drifting). Each second's largest distance is
-/// compared with the last one's: <see cref="GrowingSeconds"/> seconds running each larger by at least
-/// <see cref="MinGrowthM"/> and the distance now over <see cref="MinErrorM"/> is a stop. A bump comes back; this does
-/// not. Pure; one thread.
-/// </summary>
-public sealed class GrowingErrorWatch
-{
-    public const double MinErrorM = 0.30;
-    public const double MinGrowthM = 0.03;
-    public const int GrowingSeconds = 4;
-
-    private double _secondStart = double.NaN, _secondMax, _lastMax = double.NaN;
-    private int _grown;
-
-    public void Reset()
-    {
-        _secondStart = double.NaN; _lastMax = double.NaN; _grown = 0; _secondMax = 0;
-    }
-
-    /// <summary>One fix: the time and the implement's distance off its line (metres). True: a stop.</summary>
-    public bool Add(double t, double offM)
-    {
-        if (!double.IsFinite(offM) || !double.IsFinite(t)) return false;
-        double a = Math.Abs(offM);
-        if (double.IsNaN(_secondStart) || t < _secondStart) { _secondStart = t; _secondMax = a; return false; }
-        if (t - _secondStart < 1.0) { _secondMax = Math.Max(_secondMax, a); return false; }
-        if (double.IsFinite(_lastMax) && _secondMax >= _lastMax + MinGrowthM) _grown++;
-        else _grown = 0;
-        _lastMax = _secondMax;
-        _secondStart = t; _secondMax = a;
-        return _grown >= GrowingSeconds && a >= MinErrorM;
     }
 }

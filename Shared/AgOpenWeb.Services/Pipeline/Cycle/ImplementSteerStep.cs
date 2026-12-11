@@ -41,7 +41,7 @@ public interface IImplementLineSteering
 /// else the motion clock's; on a line the guidance asks <see cref="TrySteer"/> for the angle that keeps the implement on
 /// it; after the guidance <see cref="StopNow"/> says whether AutoSteer must go off and why (every stop of the plan: the
 /// implement fix lost or not RTK fixed, the tractor's roll correction or a fitted implement roll sensor lost, the solver
-/// failing twice, the wheels not following, an error that keeps growing). Never a fallback to plain line guidance:
+/// failing twice, the wheels not following). Never a fallback to plain line guidance:
 /// what it can't steer turns AutoSteer off. Not in reverse. Phase 9: everywhere else AutoSteer steers forward too, on
 /// a U-turn, a way onto a pass, an S beside a fence and the way to a recorded path (<see cref="TrySteerPath"/>: the
 /// working point held where the path planned for the tractor puts it, <see cref="PlannedPathTarget"/>), and on a
@@ -73,28 +73,13 @@ public sealed class ImplementSteerStep : IImplementLineSteering
     private readonly LinePreview _line = new();
     private readonly LineWindow _window = new();
     private readonly WheelFollowWatch _wheels = new();
-    private readonly GrowingErrorWatch _growing = new();
     private readonly PlannedPathTarget _target = new();
-
-    /// <summary>How far ahead a plan's prediction is kept to judge the growing error by while the implement comes onto
-    /// its line, seconds.</summary>
-    public const double JoinCheckAheadS = 2.0;
-    // coming onto the line: from AutoSteer on, a pass or line changed, or a planned path begun or ended, until the
-    // implement is first within GrowingErrorWatch.MinErrorM of it. Meanwhile the error is judged against what the plan
-    // made JoinCheckAheadS ago said it would be now (a trailed implement swings further out for seconds while the
-    // tractor turns onto the line, which is planned, not a fault)
-    private bool _joining = true;
-    // the implement's nearest to its line since coming onto it began (NaN: not measured yet)
-    private double _joinNearest = double.NaN;
-    private readonly double[] _forecastAt = new double[64], _forecastOff = new double[64];
-    private int _forecastHead, _forecastCount;
 
     // this cycle
     private SteerTractorFix _fix;
     private bool _haveFix, _engaged, _reverse, _onLine, _tractorRoll, _tractorRtk, _steered;
-    // this cycle's path is one planned for the tractor (phase 9), and the last cycle's: the growing error is judged
-    // against what the plan expects there, and its count starts again when that changes
-    private bool _planned, _plannedBefore;
+    // this cycle's path is one planned for the tractor (phase 9)
+    private bool _planned;
     private double _driftE, _driftN, _arrived, _wheelDeg;
     private SteerStop _stop;
     private string? _stopDetail;
@@ -285,7 +270,6 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         if (!Wants || core is null) return false;
         var (pe, pn, _) = core.Pivot(_fix);
         if (!_window.Fill(line, closed, sameWay, -_driftE, -_driftN, pe, pn, _line, out bool moved)) return false;
-        if (moved) StartJoining();
         if (planned)
         {
             // the working point's path behind the tractor driving this path, made once for it (a cut of it keeps it)
@@ -335,16 +319,9 @@ public sealed class ImplementSteerStep : IImplementLineSteering
             {
                 if (_wheels.Add(t, _lastCmd, _wheelDeg, _fix.SpeedMs, core.Planner.Machine.Steering, core.Planner.Machine.MaxSteerDeg))
                     _stop = SteerStop.SteeringFault;
-                else
-                {
-                    if (_planned != _plannedBefore) { _growing.Reset(); StartJoining(); }
-                    if (_growing.Add(t, GrowingMeasure(t))) _stop = SteerStop.GrowingError;
-                }
             }
         }
-        if (!(_onLine && _engaged && _steered)) { _wheels.Reset(); _growing.Reset(); StartJoining(); }
-        else KeepForecast(t, core);
-        _plannedBefore = _planned;
+        if (!(_onLine && _engaged && _steered)) _wheels.Reset();
         // the estimator holds the receivers' wander on a path planned for the tractor and just after (phase 9)
         core.Estimator.OnPlannedPath = _planned && _onLine && _engaged && _steered;
         Keep(core);
@@ -393,109 +370,10 @@ public sealed class ImplementSteerStep : IImplementLineSteering
         _implementRollFitted = false; _rollBorrowed = false; _implementRtk = true;
         _lastImplementT = double.NaN; _lastImplementCs = -1;
         _hasPending = false;
-        _wheels.Reset(); _growing.Reset(); StartJoining();
+        _wheels.Reset();
         _measured = double.NaN; _predicted = double.NaN; _averageAbs = double.NaN;
         _workHint = 0;
         _target.Forget();
-    }
-
-    /// <summary>What the growing-error watch is given. On a line, the working point's distance off it. On a path planned
-    /// for the tractor (phase 9) the working point's own path there is the zero-slip one, which a raw way onto a pass (a
-    /// Dubins path, its bends changing at once) asks more of than the wheels can give: the planner says how far off it
-    /// will be, and only what goes past that grows (a fault, a sign wrong, is far past it). Judged against the path alone,
-    /// the way onto a pass in the realistic rig stopped AutoSteer with the planner expecting the 0.8 m it got. Coming onto
-    /// a line (AutoSteer put on, another pass, a planned path ended) only what goes past the plan's own forecast for now,
-    /// or past the nearest the implement has been by more than the rig and the tractor's turn explain, until the
-    /// implement is within <see cref="GrowingErrorWatch.MinErrorM"/> of the line and expected to stay there: a drill
-    /// swung round by a turn by hand goes on further off for seconds as the tractor turns onto the line (T, 10 Dec 2026,
-    /// AutoSteer taken off 10 to 12 m after it went on in the realistic simulator).</summary>
-    private double GrowingMeasure(double t)
-    {
-        if (!_planned && _joining)
-        {
-            if (!double.IsFinite(_measured)) return double.NaN;
-            // on the line once the implement is near it and the plan expects it to stay near it (not crossing it at an
-            // angle on its way to swinging out the other side)
-            if (Math.Abs(_measured) < GrowingErrorWatch.MinErrorM && double.IsFinite(_predicted)
-                && Math.Abs(_predicted) < GrowingErrorWatch.MinErrorM)
-            {
-                // from here the distance itself is judged, afresh
-                _joining = false;
-                _growing.Reset();
-                return _measured;
-            }
-            // still coming onto the line: only what goes past the plan's own forecast for now grows (a fault, a sign
-            // wrong, a slide the plan does not know, is far past it; the implement swinging out as planned is not)
-            double forecast = ForecastFor(t);
-            double a = Math.Abs(_measured);
-            _joinNearest = double.IsFinite(_joinNearest) ? Math.Min(_joinNearest, a) : a;
-            // and never further than the rig's own length past the nearest it has been on the way (a plan that has
-            // given up, its forecast following the implement away, is not an excuse)
-            double past = a - _joinNearest - JoinSwingAllowance();
-            double beyond = double.IsFinite(forecast) ? a - Math.Abs(forecast) : double.NaN;
-            double m = double.IsFinite(beyond) ? Math.Max(beyond, past) : past;
-            return Math.Max(0, m);
-        }
-        if (!_planned) return _measured;
-        if (!double.IsFinite(_measured)) return double.NaN;
-        double expected = double.IsFinite(_predicted) ? Math.Abs(_predicted) : 0;
-        return Math.Max(0, Math.Abs(_measured) - expected);
-    }
-
-    /// <summary>How much further from its line than the nearest it has been the implement may swing while coming onto
-    /// it, metres: the tractor's tightest turning radius (it goes past the line by up to that coming onto it square)
-    /// and the rig's length from the tractor's rear axle to the implement's axle (a trailed implement goes on along its
-    /// own heading for about that while the tractor turns it). In the realistic simulator, the drill crossing the line
-    /// at a slant after a loop by hand swung 4.8 m out on the other side, as planned, with 10.6 m allowed.</summary>
-    private double JoinSwingAllowance()
-    {
-        var m = _core?.Planner.Machine;
-        if (m is null) return 0;
-        var g = m.Geometry;
-        double lock_ = Math.Clamp(m.MaxSteerDeg, 5, 60) * Math.PI / 180;
-        double radius = g.Wheelbase / Math.Tan(lock_);
-        double length = g.Bodies switch
-        {
-            0 => Math.Abs(g.MountedAlong),
-            1 => g.PinBehind + g.ToolToAxle,
-            _ => g.PinBehind + g.TankToAxle + g.TankToRearHitch + g.ToolToAxle,
-        };
-        return radius + Math.Max(1, length);
-    }
-
-    private void StartJoining()
-    {
-        _joining = true;
-        _joinNearest = double.NaN;
-        _growing.Reset();
-        _forecastCount = 0;
-    }
-
-    /// <summary>Keeps the plan's forecast of the working point's distance off its line <see cref="JoinCheckAheadS"/>
-    /// on (while coming onto the line only).</summary>
-    private void KeepForecast(double t, ImplementSteerCore core)
-    {
-        if (!_joining || _planned) return;
-        var p = core.Planner;
-        int i = (int)Math.Round(JoinCheckAheadS / ImplementLinePlanner.CostStep) - 1;
-        if (core.LastOutcome != SteerOutcome.Planned || p.PredictedCount <= i) return;
-        if (_forecastCount == _forecastAt.Length) { _forecastHead = (_forecastHead + 1) % _forecastAt.Length; _forecastCount--; }
-        int k = (_forecastHead + _forecastCount) % _forecastAt.Length;
-        _forecastAt[k] = t + JoinCheckAheadS; _forecastOff[k] = p.PredictedOff(i);
-        _forecastCount++;
-    }
-
-    /// <summary>The forecast made for <paramref name="t"/> (the latest one for no later than a fix after it); NaN: none
-    /// yet, or none near it.</summary>
-    private double ForecastFor(double t)
-    {
-        double off = double.NaN;
-        while (_forecastCount > 0 && _forecastAt[_forecastHead] <= t + 0.05)
-        {
-            if (t - _forecastAt[_forecastHead] < 0.5) off = _forecastOff[_forecastHead];
-            _forecastHead = (_forecastHead + 1) % _forecastAt.Length; _forecastCount--;
-        }
-        return off;
     }
 
     private void UpdateMeasures(ImplementSteerCore core)
