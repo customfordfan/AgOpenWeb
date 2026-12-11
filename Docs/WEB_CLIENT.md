@@ -131,6 +131,16 @@ doesn't exist.
 Every command needs control: an observer (a browser without control) sees everything and
 changes nothing (#397).
 
+A tick box or button **whose state the host keeps** is drawn from the host's frame on every
+frame, so after a tap it shows the host's old value until the host's answer comes (a Status frame
+is up to half a second away). Keep the value tapped until a frame agrees or `HOLD_TAP_MS` (3 s,
+`js/sim-bar.js`) has gone by, as the sim bar's *realistic* box (`simRealShown`) and Network IO's
+*Steer the tractor for the implement* (`implSteerAsked`) do, and the Bar Buttons page's
+`PENDING_MS`. Never keep the page's own value because the box has the focus
+(`document.activeElement`): a tapped box keeps the focus, so it shows its own value until the
+operator taps somewhere else, and a tap the host refused or reversed is never put right (the
+steering switch stayed ticked after it was switched off). Test: the web client harness's S3.
+
 ## Checking a change
 
 - `node --check` on the files you changed (CI runs it on all of them).

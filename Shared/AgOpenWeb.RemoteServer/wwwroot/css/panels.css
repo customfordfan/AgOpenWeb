@@ -257,6 +257,8 @@ input.as-valbox { width: 80px; box-sizing: content-box; }
   background: rgba(var(--ov),0.05); border-radius: 6px; padding: 4px 6px; margin-top: 2px; }
 .sd-sent.stale .sd-senttext, .sd-sent.stale .sd-senthead { color: var(--text-dim); }
 .nio-chk { width: 18px; height: 18px; accent-color: #4A90D9; margin: 0; }
+/* Its own switch (not a .nio-chk: the host answers it), drawn as the others. */
+#nio-impl-steer { width: 18px; height: 18px; accent-color: #4A90D9; margin: 0; }
 .nio-dot { width: 12px; height: 12px; border-radius: 50%; background: #6b7280; }
 .nio-mod { color: var(--text); font: 500 13px system-ui, sans-serif; }
 .nio-ip { color: var(--text-2); font: 600 12px ui-monospace, monospace; text-align: right; }
