@@ -44,8 +44,10 @@ function renderRoll() {
     rollGauge.setAttribute('viewBox', shown ? '0 0 200 104' : '0 0 200 80');
     // Both bars fine while the two are compared (T, 10 Dec 2026: a small difference between them is easier to see),
     // the centre dot smaller with them; the gauge as before with the tractor's alone.
-    setRollBar(rollBar, shown ? 1.5 : 4);
-    setRollBar(rollBarImpl, shown ? 1.5 : 3);
+    // The implement's drawn over the tractor's and half as thick: the same rolls, the cyan line runs inside the green
+    // one and both show (drawn the same thickness, the green hid the cyan whenever the two agreed; T, 12 Dec 2026).
+    setRollBar(rollBar, shown ? 3 : 4);
+    setRollBar(rollBarImpl, shown ? 1.2 : 3);
     if (rollDot) rollDot.setAttribute('r', shown ? '1.5' : '3');
     placeCorner();
   }
