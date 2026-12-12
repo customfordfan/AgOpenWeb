@@ -21,7 +21,9 @@ namespace AgOpenWeb.Services.Implement;
 /// off by default). The steering itself runs in the GPS cycle (<c>ImplementSteerStep</c>, the planner validated in the
 /// slide simulator, <see cref="ImplementSteerCore"/>); this service gives it its settings, keeps what it learned for each
 /// vehicle and tool pair (<c>&lt;data folder&gt;/ImplementSteer/&lt;vehicle&gt;+&lt;tool&gt;.json</c>), and tells the
-/// operator each stop (a toast) with the last 10 s in the log.
+/// operator each stop (a toast) with the last 10 s in the log. With the simulator as the GPS source what is learned is
+/// kept apart (<c>&lt;vehicle&gt;+&lt;tool&gt;+simulator.json</c>, <see cref="SimulatorPairName"/>): the simulated
+/// implement slides as the model says, so its lessons are not the machine's and never reach the field.
 ///
 /// <para><b>Thread.</b> The host loop owns its state: its 5 Hz timer fires there, <see cref="Set"/> is called there by the
 /// web command, and debug and test builds fail a call from another thread (<see cref="OwnerThread"/>). It crosses to the
@@ -128,6 +130,7 @@ public sealed class ImplementSteerService
         OwnerThread.Assert(_host, "Implement steering's tick");
         var v = _store.Vehicle; var t = _store.Tool; var c = _store.Connections; var g = _store.Guidance;
         string pair = PairName(_store.ActiveVehicleProfileName, _store.ActiveToolProfileName);
+        if (_pipeline?.IsSimulatorEnabled == true) pair = SimulatorPairName(pair);
         if (pair != _pair)
         {
             SaveLearned(force: true);
@@ -197,6 +200,10 @@ public sealed class ImplementSteerService
     /// <summary>The pair's file name: each name with <c>%XX</c> for a character a file name cannot hold, a <c>%</c> or
     /// a <c>+</c>, joined by <c>+</c>, so two pairs never share a file.</summary>
     public static string PairName(string vehicle, string tool) => Safe(vehicle) + "+" + Safe(tool);
+
+    /// <summary>The pair's name while the simulator drives: a third part no profile name can make (a <c>+</c> in a
+    /// name is written <c>%2B</c>), so the simulator's file is never a real pair's.</summary>
+    public static string SimulatorPairName(string pair) => pair + "+simulator";
 
     private static string Safe(string name)
     {

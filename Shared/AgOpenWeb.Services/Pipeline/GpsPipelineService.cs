@@ -480,6 +480,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
     /// <summary>Whether the internal simulator is the GPS source (no steer speed limits then, #106).
     /// It does not steer the real module (<see cref="HoldSteeringOnTheSimulator"/>).</summary>
+    public bool IsSimulatorEnabled { get { lock (_stateLock) return _simulatorEnabled; } }
+
     public void SetSimulatorEnabled(bool enabled)
     {
         lock (_stateLock) _simulatorEnabled = enabled;

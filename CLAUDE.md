@@ -409,7 +409,9 @@ been plus the tractor's turning radius and the rig's length, until the implement
 took AutoSteer off 10 to 12 m after it went on (T, 10 Dec 2026). Tests: `ImplementSteerFullRigTests`
 (`AutoSteer_put_on_after_a_turn_by_hand_...`), `ImplementSteerStepTests` (`A_steering_that_turns_the_wrong_way_...`). The host loop and the cycle meet only through `ImplementSteerLink` (settings and view
 replaced whole, fixes and stops queued; the implement receiver hands it each fix as heard, `ImplementGpsReceiver.Heard`).
-What each vehicle and tool pair learned (`MemoryGainState`) is kept in `<data folder>/ImplementSteer/<vehicle>+<tool>.json`.
+What each vehicle and tool pair learned (`MemoryGainState`) is kept in `<data folder>/ImplementSteer/<vehicle>+<tool>.json`; with the simulator as the GPS source in
+`<vehicle>+<tool>+simulator.json` (`ImplementSteerService.SimulatorPairName`, `IGpsPipelineService.IsSimulatorEnabled`), so
+the simulator's lessons never reach the field (`ImplementSteerServiceTests`).
 The Status frame ends with `ImplementSteerDto` (after the simulator's realistic byte); the map draws the predicted path
 (`implementSteerPathSk`). **Which distance is whose** (10 Dec 2026, T: "how do I know which number is the implement's and which the tractor's"): with it on and the implement's distance from the line known, the light bar's big readout gets a small green *Tractor* on its left (`lb-who`) and, under it, the implement's own distance in the predicted path's cyan (`#lb-impl`, "Implement: ◀ 3 cm", its arrow the way to steer as the big readout's; `updateImplementLine` in `js/overlays.js`); Network IO names both. **The implement's roll** on the roll gauge: with a board that sends roll, a cyan bar under the tractor's green one and the implement's degrees under the gauge (the gauge's own number is the tractor's) (`renderRoll` in `js/hud-tools.js`, from `implementGps.rollUsed`); no roll sensor, the gauge as before. AgOpenGPS's `Elevation.txt` rows are read as AgOpenGPS wrote them (*The elevation log is the
 ground under the tractor*). Docs/GPS_RECEIVERS.md. Tests: `ImplementSteerStepTests` (every stop), `ImplementSteerPipelineTests`,
