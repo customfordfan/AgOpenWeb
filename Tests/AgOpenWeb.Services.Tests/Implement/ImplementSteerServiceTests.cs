@@ -190,6 +190,32 @@ public class ImplementSteerServiceTests
     }
 
     [Test]
+    public void What_the_simulator_learns_is_kept_apart_from_the_machine()
+    {
+        _service.Start();
+        _service.Link.Learned = ("Puma+Drill 3m", new MemoryGainState(0.6, new[] { 0.1 }, 1));
+        _pipeline.IsSimulatorEnabled.Returns(true);   // the simulator on: the field's lessons saved, the simulator's own used
+        _service.Tick();
+        Assert.That(_service.Link.Settings.Pair, Is.EqualTo("Puma+Drill 3m+simulator"));
+        Assert.That(_service.Link.Settings.Learned, Is.Null, "the simulator starts from nothing, not from the field");
+
+        _service.Link.Learned = ("Puma+Drill 3m+simulator", new MemoryGainState(2.5, new[] { 0.9 }, 3));
+        _pipeline.IsSimulatorEnabled.Returns(false);  // back to the real receiver
+        _service.Tick();
+        Assert.That(_service.Link.Settings.Pair, Is.EqualTo("Puma+Drill 3m"));
+        Assert.That(_service.Link.Settings.Learned!.Gain, Is.EqualTo(0.6), "the field's own, untouched by the simulator");
+        Assert.That(_service.Load("Puma+Drill 3m+simulator")!.Gain, Is.EqualTo(2.5), "the simulator's kept in its own file");
+    }
+
+    [Test]
+    public void No_profile_name_makes_the_simulators_file()
+    {
+        // a tool named to look like the simulator's part is written another way
+        Assert.That(ImplementSteerService.PairName("Puma", "Drill 3m+simulator"),
+            Is.Not.EqualTo(ImplementSteerService.SimulatorPairName(ImplementSteerService.PairName("Puma", "Drill 3m"))));
+    }
+
+    [Test]
     public void A_damaged_file_is_nothing_learned()
     {
         Directory.CreateDirectory(_folder);

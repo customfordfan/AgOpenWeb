@@ -503,7 +503,10 @@ the rest is steered for the implement too: U-turns, the way onto a pass, the S b
 - **What a pair learned is kept** (T's note on phase 8): the ground's memory gain (`MemoryGainState`) of each vehicle and
   tool profile pair in `<data folder>/ImplementSteer/<vehicle>+<tool>.json` (each name with `%XX` for a character a file
   can't hold, `%` and `+`), saved every 30 s and at the stop, read back when the pair is used again
-  (`ImplementSteerService`, host loop, its own 5 Hz timer).
+  (`ImplementSteerService`, host loop, its own 5 Hz timer). With the simulator as the GPS source the pair learns into
+  a file of its own, `<vehicle>+<tool>+simulator.json` (`ImplementSteerService.SimulatorPairName`; no profile name can
+  make it, a `+` in a name being `%2B`): the simulated implement slides as the model says, so its lessons are not the
+  machine's and never reach the field, and the simulator does not start from the field's (T, 12 Dec 2026).
 - **The screen**: the card's line under the switch (steering, settled, map and learning in use, borrowed roll, the
   error now and the one the plan expects, the planner's time) from the Status frame's last field (`ImplementSteerDto`),
   and the working point's predicted path drawn on the map in cyan (`implementSteerPathSk` in `js/map-layers.js`).
