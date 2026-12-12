@@ -109,12 +109,14 @@ public sealed class SimulatedImplementGps
         _sinceS += dtSeconds;
         if (_sinceS + 1e-9 < RealisticSimulation.ImplementPeriodS) return null;
         _sinceS %= RealisticSimulation.ImplementPeriodS;
-        var (ae, an, _) = Antenna;
+        var (ae, an, ah) = Antenna;
         if (!double.IsFinite(ae) || !double.IsFinite(an)) return null;
         var ll = _plane.ConvertGeoCoordToWgs84(new GeoCoord(an, ae));
         // level ground: the implement's antenna as high over it as Network IO says, the ground where the tractor's is
         double up = antennaAltitude - v.AntennaHeight + (double.IsFinite(c.ImplementGpsAntennaHeight) ? c.ImplementGpsAntennaHeight : 0);
-        return Panda(_sentence, ll, up, speedMs, 0, speedMs > 0, c);
+        // a board with an IMU, as the realistic one: level ground, roll 0, so the roll gauge has the implement's bar
+        // (T, 12 Dec 2026: with no IMU heading the app reads no roll and there was none)
+        return Panda(_sentence, ll, up, speedMs, 0, speedMs > 0, c, double.IsFinite(ah) ? ah * 180 / Math.PI : double.NaN);
     }
 
     /// <summary>The implement board's <c>$PANDA</c> (no time: the simulator's fixes have none, and the app pairs such a
